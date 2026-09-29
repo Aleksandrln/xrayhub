@@ -134,7 +134,11 @@ class GroupSection(tk.Frame):
         q = query.lower()
         shown = [s for s in servers if q in s.name.lower()] if q else servers
         self._count_lbl.configure(text=f"{len(shown)}" if not q else f"{len(shown)} из {len(servers)}")
-        if not self._collapsed:
+        # Frame, из которого удалили все дочерние виджеты, сохраняет прежнюю высоту — прячем его целиком.
+        if self._collapsed:
+            self._body.pack_forget()
+        else:
+            self._body.pack(fill="x")
             for s in shown:
                 row = _ServerRow(self._body, self, s)
                 row.pack(fill="x")
