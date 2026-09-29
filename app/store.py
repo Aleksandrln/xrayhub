@@ -7,7 +7,7 @@ import sys
 from dataclasses import asdict, fields
 from pathlib import Path
 
-from servers.links import Server
+from common.parser.models import Server
 from .models import Binding, Settings, Subscription
 
 MANUAL = "manual"

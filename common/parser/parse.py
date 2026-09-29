@@ -1,59 +1,13 @@
-"""Разбор share-ссылок (vless/vmess/trojan/ss/socks/http) и xray-JSON в Server."""
+"""Share-ссылки (vless/vmess/trojan/ss/socks/http), тело подписки и xray-JSON → Server."""
 from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import json
-from dataclasses import asdict, dataclass
 from urllib.parse import parse_qs, unquote, urlsplit
 
-_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
-
-
-class _LinkError(ValueError):
-    pass
-
-
-@dataclass
-class Server:
-    name: str
-    protocol: str                 # протокол для отображения; "json" не используется — см. is_json
-    address: str
-    port: int
-    raw: str                      # исходная ссылка или JSON-строка; по ней считается id
-    outbound: dict | None = None  # для ссылок: готовый xray outbound
-    config: dict | None = None    # для xray-JSON из подписки: полный конфиг
-    source: str = "manual"        # id подписки или "manual"
-    id: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.id:
-            self.id = hashlib.sha1(self.raw.encode()).hexdigest()[:12]
-
-    @property
-    def is_json(self) -> bool:
-        return self.config is not None
-
-    @property
-    def label(self) -> str:
-        """Строка вида 'VLESS / XHTTP / REALITY'."""
-        ob = self.outbound or _main_outbound(self.config or {})
-        parts = [self.protocol.upper()]
-        if ob:
-            ss = ob.get("streamSettings") or {}
-            parts.append((ss.get("network") or "raw").upper())
-            parts.append((ss.get("security") or "none").upper())
-        if self.config and self.config.get("routing", {}).get("balancers"):
-            parts.append("BALANCER")
-        return " / ".join(parts)
-
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-    @classmethod
-    def from_dict(cls, d: dict) -> "Server":
-        return cls(**d)
+from .errors import LinkError
+from .models import Server, main_outbound
 
 
 def _b64decode(s: str) -> bytes:
@@ -62,7 +16,7 @@ def _b64decode(s: str) -> bytes:
     try:
         return base64.urlsafe_b64decode(s.replace("+", "-").replace("/", "_"))
     except (binascii.Error, ValueError) as e:
-        raise _LinkError(f"невалидный base64: {e}") from e
+        raise LinkError(f"невалидный base64: {e}") from e
 
 
 def _clean(d: dict) -> dict:
@@ -87,7 +41,7 @@ def _stream(q: dict, address: str) -> dict:
             try:
                 x["extra"] = json.loads(q["extra"])
             except json.JSONDecodeError as e:
-                raise _LinkError(f"xhttp extra не JSON: {e}") from e
+                raise LinkError(f"xhttp extra не JSON: {e}") from e
         ss["xhttpSettings"] = x
     elif net == "grpc":
         ss["grpcSettings"] = _clean({
@@ -112,7 +66,7 @@ def _stream(q: dict, address: str) -> dict:
         })
     elif sec == "reality":
         if not q.get("pbk"):
-            raise _LinkError("reality без pbk")
+            raise LinkError("reality без pbk")
         ss["realitySettings"] = _clean({
             "serverName": q.get("sni"),
             "fingerprint": q.get("fp") or "chrome",
@@ -132,9 +86,9 @@ def _hostport(url) -> tuple[str, int]:
     try:
         host, port = url.hostname, url.port
     except ValueError as e:
-        raise _LinkError(f"порт: {e}") from e
+        raise LinkError(f"порт: {e}") from e
     if not host or not port:
-        raise _LinkError("нет адреса или порта")
+        raise LinkError("нет адреса или порта")
     return host, port
 
 
@@ -144,7 +98,7 @@ def _name(fragment: str) -> str:
     if desc:
         try:
             desc = _b64decode(desc).decode().strip()
-        except (_LinkError, UnicodeDecodeError):
+        except (LinkError, UnicodeDecodeError):
             desc = ""
     return f"{name} · {desc}" if desc else name
 
@@ -155,7 +109,7 @@ def _vless_trojan(link: str, proto: str) -> Server:
     q = _query(u)
     secret = unquote(u.username or "")
     if not secret:
-        raise _LinkError("нет uuid/пароля")
+        raise LinkError("нет uuid/пароля")
     if proto == "vless":
         settings = {"vnext": [{"address": host, "port": port, "users": [_clean({
             "id": secret, "encryption": q.get("encryption") or "none", "flow": q.get("flow"),
@@ -171,10 +125,10 @@ def _vmess(link: str) -> Server:
     try:
         j = json.loads(_b64decode(link[len("vmess://"):]))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        raise _LinkError(f"vmess: {e}") from e
+        raise LinkError(f"vmess: {e}") from e
     host, port = j.get("add"), int(j.get("port") or 0)
     if not host or not port or not j.get("id"):
-        raise _LinkError("vmess: нет add/port/id")
+        raise LinkError("vmess: нет add/port/id")
     net = j.get("net") or "tcp"
     q = {
         "type": net, "security": j.get("tls") or "none", "sni": j.get("sni"), "host": j.get("host"),
@@ -223,27 +177,6 @@ def _socks_http(link: str, proto: str) -> Server:
     return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
 
 
-def subscription_url(line: str) -> str | None:
-    """URL подписки, если строка — ссылка на подписку, а не на сервер.
-
-    happ://add/<url> → <url>. http(s)://host/path без порта или с путём — подписка;
-    ссылка http-прокси всегда вида http(s)://[user:pass@]host:port.
-    """
-    line = line.strip()
-    if line.lower().startswith("happ://add/"):
-        line = line[len("happ://add/"):]
-    if not line.lower().startswith(("http://", "https://")):
-        return None
-    u = urlsplit(line)
-    try:
-        port = u.port
-    except ValueError:
-        return None
-    if u.hostname and not u.username and (port is None or u.path.strip("/")):
-        return line
-    return None
-
-
 def _parse_link(link: str) -> Server:
     link = link.strip()
     scheme = link.split("://", 1)[0].lower()
@@ -259,15 +192,8 @@ def _parse_link(link: str) -> Server:
         if scheme in ("http", "https"):
             return _socks_http(link, "http")
     except UnicodeDecodeError as e:
-        raise _LinkError(str(e)) from e
-    raise _LinkError(f"неподдерживаемая схема: {scheme}")
-
-
-def _main_outbound(cfg: dict) -> dict | None:
-    for ob in cfg.get("outbounds", []):
-        if ob.get("protocol") in _PROXY_PROTOCOLS:
-            return ob
-    return None
+        raise LinkError(str(e)) from e
+    raise LinkError(f"неподдерживаемая схема: {scheme}")
 
 
 def _ob_address(ob: dict) -> tuple[str, int]:
@@ -277,9 +203,9 @@ def _ob_address(ob: dict) -> tuple[str, int]:
 
 
 def _server_from_json(cfg: dict, index: int = 0) -> Server:
-    ob = _main_outbound(cfg)
+    ob = main_outbound(cfg)
     if not ob:
-        raise _LinkError("в JSON-конфиге нет proxy outbound")
+        raise LinkError("в JSON-конфиге нет proxy outbound")
     host, port = _ob_address(ob)
     raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
     name = cfg.get("remarks") or f"json-{index + 1}"
@@ -302,14 +228,14 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         for i, cfg in enumerate(configs):
             try:
                 servers.append(_server_from_json(cfg, i))
-            except (_LinkError, AttributeError, TypeError, ValueError) as e:
+            except (LinkError, AttributeError, TypeError, ValueError) as e:
                 errors.append(f"JSON #{i + 1}: {e}")
         return servers, errors
 
     if "://" not in text:
         try:
             text = _b64decode(text).decode()
-        except (_LinkError, UnicodeDecodeError):
+        except (LinkError, UnicodeDecodeError):
             return [], ["не удалось распознать формат (не JSON, не ссылки, не base64)"]
 
     servers, errors = [], []
@@ -323,6 +249,27 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
             continue
         try:
             servers.append(_parse_link(line))
-        except _LinkError as e:
+        except LinkError as e:
             errors.append(f"{line[:40]}…: {e}")
     return servers, errors
+
+
+def subscription_url(line: str) -> str | None:
+    """URL подписки, если строка — ссылка на подписку, а не на сервер.
+
+    happ://add/<url> → <url>. http(s)://host/path без порта или с путём — подписка;
+    ссылка http-прокси всегда вида http(s)://[user:pass@]host:port.
+    """
+    line = line.strip()
+    if line.lower().startswith("happ://add/"):
+        line = line[len("happ://add/"):]
+    if not line.lower().startswith(("http://", "https://")):
+        return None
+    u = urlsplit(line)
+    try:
+        port = u.port
+    except ValueError:
+        return None
+    if u.hostname and not u.username and (port is None or u.path.strip("/")):
+        return line
+    return None

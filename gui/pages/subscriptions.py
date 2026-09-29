@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 
 from app.models import Binding, Subscription
 from app.store import MANUAL
+from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
                            split_flag)
 from gui.kit.widgets import ScrollFrame, bind_tree, button, entry, frame, header, label, popup
 from gui.present import binding_status, group_title
-from servers.links import Server
 
 if TYPE_CHECKING:
     from gui.window import MainWindow

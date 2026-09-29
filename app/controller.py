@@ -12,11 +12,12 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from common.fetch import fetch
+from common.parser.models import Server
+from common.parser.parse import parse_text, subscription_url
 from common.runtime.xray import Xray
 from engine import probe, xrayconf
 from engine.core import State, XrayCore
-from servers.links import Server, parse_text, subscription_url
-from servers.subscription import fetch
 from .models import CORE_SETTINGS, Binding, Settings, Subscription
 from .store import MANUAL, Store
 
@@ -141,7 +142,7 @@ class Controller:
 
         def work():
             try:
-                servers, errors = fetch(sub.url, sub.user_agent, sub.hwid)
+                servers, errors = fetch(sub.url, parse_text, sub.headers)
             except OSError as e:
                 self.emit("busy", sub_id, False)
                 self.emit("error", f"{sub.name}: не удалось загрузить подписку: {e}")

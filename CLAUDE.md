@@ -4,6 +4,8 @@
 
 ## Команды
 
+Python — всегда 3.14.7+ с Tk 9, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14` (python-build-standalone, в нём Tk 9.0), venv с `pytest` и `sv-ttk`.
+
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)
 python run.pyw                            # запуск с консолью
@@ -14,7 +16,7 @@ python -m py_compile run.pyw */*.py */*/*.py
 
 ## Инварианты
 
-- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального проекта, `engine` — только из них, `app` — из них и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
+- Пакеты: `common` (`runtime/`, `parser/`, `fetch`, `winapi`) не импортирует ничего из остального проекта, `engine` — только из `common`, `app` — из `common` и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
 - Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Порты меняются только через `XrayCore.apply` (полный набор «порт → фрагмент»): ядро само считает дифф с тем, что поднято в процессе. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
@@ -44,7 +46,7 @@ python -m py_compile run.pyw */*.py */*/*.py
 Схема: второй xray как «удалённые серверы» (inbound vless tcp/xhttp, shadowsocks на 127.0.0.1) + локальный HTTP-сервер, отвечающий 204 на `/generate_204` и отдающий подписки. GUI — через `xvfb-run` и скриншоты `import -window root`.
 
 - curl в песочнице — только с `--noproxy ""`: в окружении `NO_PROXY=127.0.0.1…`, без флага curl обходит прокси, и тест проходит ложно.
-- GUI в песочнице — на Python 3.14.7 из python-build-standalone (в нём Tk 9.0.4): свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14`, venv с `sv-ttk`; `apt-get install imagemagick xdotool`. Эта сборка Tk без Xft: шрифты растровые, не масштабируются, символы вроде ☰ ⚙ ⟳ … не рисуются — это не баг проекта. HiDPI проверяется через `xvfb-run -s "-screen 0 1900x1200x24 -dpi 144"`. xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
+- GUI в песочнице — в том же venv на 3.14 (см. «Команды»); `apt-get install imagemagick xdotool`. Эта сборка Tk без Xft: шрифты растровые, не масштабируются, символы вроде ☰ ⚙ ⟳ … не рисуются — это не баг проекта. HiDPI проверяется через `xvfb-run -s "-screen 0 1900x1200x24 -dpi 144"`. xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
 - Раскладку в Xvfb песочницы сменить нельзя (setxkbmap/xmodmap молча игнорируются). Нелатинскую клавишу даёт `xdotool key ctrl+Cyrillic_em`: она приходит в Tk как keysym `??` с кодом 8, а не с кодом физической V, поэтому `edit_bindings` так не проверить. `event_generate` с `keysym` тоже не подходит: keysym подменяет keycode.
 - XHTTP без TLS (HTTP/1.1 packet-up) в песочнице не работает даже с ручным клиентским конфигом, это не баг проекта. XHTTP проверяется на реальном сервере.
 

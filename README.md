@@ -27,7 +27,7 @@ pythonw run.pyw --minimized  # сразу в трей
 
 ## Архитектура
 
-В корне — точка входа `run.pyw` и пакеты. Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `servers` — ни от чего, `engine` — от `common` и `servers`, `app` — от всех трёх, `gui` — от всего.
+В корне — точка входа `run.pyw` и пакеты. Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common`, `app` — от `common` и `engine`, `gui` — от всего.
 
 | Модуль | Назначение |
 |---|---|
@@ -35,13 +35,14 @@ pythonw run.pyw --minimized  # сразу в трей
 | `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
 | `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
 | `common/runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
+| `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
+| `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
+| `common/fetch.py` | HTTP GET: тело ответа → результат переданной фабрики (`parse_text` для подписок) |
 | `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок |
-| `servers/links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
-| `servers/subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
 | `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
 | `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
 | `engine/probe.py` | задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `app/models.py` | данные состояния: `Settings`, `Subscription`, `Binding` (dataclass, в JSON через `asdict`) |
+| `app/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`), `Binding` (dataclass, в JSON через `asdict`) |
 | `app/store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, настройки, свёрнутые группы |
 | `app/controller.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
 | `gui/` | tkinter/ttk (Tk 9), тема sv-ttk, подробнее ниже |
