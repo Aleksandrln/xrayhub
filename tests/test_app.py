@@ -1,6 +1,6 @@
 """Controller без ядра: добавление подписок из вставленного текста."""
-from xrayhub.app import Controller
-from xrayhub.store import Store
+from app import Controller
+from store import Store
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:

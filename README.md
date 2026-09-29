@@ -8,9 +8,9 @@
 
 ```
 pip install -r requirements.txt
-pythonw run.pyw            # без консоли
-python -m xrayhub          # с консолью
-python -m xrayhub --minimized   # сразу в трей
+pythonw run.pyw              # без консоли
+python run.pyw               # с консолью
+pythonw run.pyw --minimized  # сразу в трей
 ```
 
 Ядро: `xray.exe` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`). Всё содержимое архива распаковывается в `core\` рядом с `run.pyw`. Путь можно поменять в настройках. `geoip.dat` и `geosite.dat` должны лежать рядом с `xray.exe`.
@@ -27,7 +27,7 @@ python -m xrayhub --minimized   # сразу в трей
 
 ## Архитектура
 
-Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `servers` — ни от чего, `engine` — от `common` и `servers`, `app`/`store` — от всех трёх, `gui` — от всего.
+Модули и пакеты лежат в корне репозитория, точка входа — `run.pyw`. Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `servers` — ни от чего, `engine` — от `common` и `servers`, `app`/`store` — от всех трёх, `gui` — от всего.
 
 | Модуль | Назначение |
 |---|---|
@@ -69,7 +69,7 @@ r-{port}-{gen}-{i}         правило (ruleTag)
 
 ### Шаблоны конфига
 
-Статические части конфига ядра лежат в `xrayhub/assets/xray.toml`:
+Статические части конфига ядра лежат в `assets/xray.toml`:
 - `[base]` — базовый конфиг процесса: log, api, stats, policy, burstObservatory, outbounds `block` и `direct`;
 - `[inbound]` — локальный inbound порта.
 

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from xrayhub.servers.links import Server
+from servers.links import Server
 
 _OBS_PREFIX = "obs-"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")

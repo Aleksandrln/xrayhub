@@ -7,8 +7,8 @@ import time
 from enum import Enum
 from typing import Callable
 
-from xrayhub.common import winapi
-from xrayhub.common.runtime.xray import ApiError, Xray, free_port
+from common import winapi
+from common.runtime.xray import ApiError, Xray, free_port
 from . import xrayconf
 from .xrayconf import Fragment
 

@@ -5,7 +5,7 @@ import contextlib
 import subprocess
 from typing import Iterator
 
-from xrayhub.common import winapi
+from common import winapi
 from .models import Executable, Result
 
 
