@@ -8,10 +8,10 @@ import json
 from dataclasses import asdict, dataclass
 from urllib.parse import parse_qs, unquote, urlsplit
 
-PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
+_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
 
 
-class LinkError(ValueError):
+class _LinkError(ValueError):
     pass
 
 
@@ -56,13 +56,13 @@ class Server:
         return cls(**d)
 
 
-def b64decode(s: str) -> bytes:
+def _b64decode(s: str) -> bytes:
     s = "".join(s.split())
     s += "=" * (-len(s) % 4)
     try:
         return base64.urlsafe_b64decode(s.replace("+", "-").replace("/", "_"))
     except (binascii.Error, ValueError) as e:
-        raise LinkError(f"невалидный base64: {e}") from e
+        raise _LinkError(f"невалидный base64: {e}") from e
 
 
 def _clean(d: dict) -> dict:
@@ -87,7 +87,7 @@ def _stream(q: dict, address: str) -> dict:
             try:
                 x["extra"] = json.loads(q["extra"])
             except json.JSONDecodeError as e:
-                raise LinkError(f"xhttp extra не JSON: {e}") from e
+                raise _LinkError(f"xhttp extra не JSON: {e}") from e
         ss["xhttpSettings"] = x
     elif net == "grpc":
         ss["grpcSettings"] = _clean({
@@ -112,7 +112,7 @@ def _stream(q: dict, address: str) -> dict:
         })
     elif sec == "reality":
         if not q.get("pbk"):
-            raise LinkError("reality без pbk")
+            raise _LinkError("reality без pbk")
         ss["realitySettings"] = _clean({
             "serverName": q.get("sni"),
             "fingerprint": q.get("fp") or "chrome",
@@ -132,9 +132,9 @@ def _hostport(url) -> tuple[str, int]:
     try:
         host, port = url.hostname, url.port
     except ValueError as e:
-        raise LinkError(f"порт: {e}") from e
+        raise _LinkError(f"порт: {e}") from e
     if not host or not port:
-        raise LinkError("нет адреса или порта")
+        raise _LinkError("нет адреса или порта")
     return host, port
 
 
@@ -144,7 +144,7 @@ def _vless_trojan(link: str, proto: str) -> Server:
     q = _query(u)
     secret = unquote(u.username or "")
     if not secret:
-        raise LinkError("нет uuid/пароля")
+        raise _LinkError("нет uuid/пароля")
     if proto == "vless":
         settings = {"vnext": [{"address": host, "port": port, "users": [_clean({
             "id": secret, "encryption": q.get("encryption") or "none", "flow": q.get("flow"),
@@ -158,12 +158,12 @@ def _vless_trojan(link: str, proto: str) -> Server:
 
 def _vmess(link: str) -> Server:
     try:
-        j = json.loads(b64decode(link[len("vmess://"):]))
+        j = json.loads(_b64decode(link[len("vmess://"):]))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        raise LinkError(f"vmess: {e}") from e
+        raise _LinkError(f"vmess: {e}") from e
     host, port = j.get("add"), int(j.get("port") or 0)
     if not host or not port or not j.get("id"):
-        raise LinkError("vmess: нет add/port/id")
+        raise _LinkError("vmess: нет add/port/id")
     net = j.get("net") or "tcp"
     q = {
         "type": net, "security": j.get("tls") or "none", "sni": j.get("sni"), "host": j.get("host"),
@@ -180,7 +180,7 @@ def _vmess(link: str) -> Server:
 def _userinfo(raw: str) -> tuple[str, str]:
     raw = unquote(raw)
     if ":" not in raw:
-        raw = b64decode(raw).decode()
+        raw = _b64decode(raw).decode()
     a, _, b = raw.partition(":")
     return a, b
 
@@ -189,7 +189,7 @@ def _shadowsocks(link: str) -> Server:
     body, _, frag = link[len("ss://"):].partition("#")
     body = body.split("?")[0].rstrip("/")
     if "@" not in body:
-        body = b64decode(body).decode()
+        body = _b64decode(body).decode()
     userinfo, _, hostport = body.rpartition("@")
     method, password = _userinfo(userinfo)
     u = urlsplit("//" + hostport)
@@ -212,7 +212,7 @@ def _socks_http(link: str, proto: str) -> Server:
     return Server(unquote(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
 
 
-def parse_link(link: str) -> Server:
+def _parse_link(link: str) -> Server:
     link = link.strip()
     scheme = link.split("://", 1)[0].lower()
     try:
@@ -227,13 +227,13 @@ def parse_link(link: str) -> Server:
         if scheme in ("http", "https"):
             return _socks_http(link, "http")
     except UnicodeDecodeError as e:
-        raise LinkError(str(e)) from e
-    raise LinkError(f"неподдерживаемая схема: {scheme}")
+        raise _LinkError(str(e)) from e
+    raise _LinkError(f"неподдерживаемая схема: {scheme}")
 
 
 def _main_outbound(cfg: dict) -> dict | None:
     for ob in cfg.get("outbounds", []):
-        if ob.get("protocol") in PROXY_PROTOCOLS:
+        if ob.get("protocol") in _PROXY_PROTOCOLS:
             return ob
     return None
 
@@ -244,10 +244,10 @@ def _ob_address(ob: dict) -> tuple[str, int]:
     return str(node.get("address", "")), int(node.get("port") or 0)
 
 
-def server_from_json(cfg: dict, index: int = 0) -> Server:
+def _server_from_json(cfg: dict, index: int = 0) -> Server:
     ob = _main_outbound(cfg)
     if not ob:
-        raise LinkError("в JSON-конфиге нет proxy outbound")
+        raise _LinkError("в JSON-конфиге нет proxy outbound")
     host, port = _ob_address(ob)
     raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
     name = cfg.get("remarks") or f"json-{index + 1}"
@@ -269,15 +269,15 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         servers, errors = [], []
         for i, cfg in enumerate(configs):
             try:
-                servers.append(server_from_json(cfg, i))
-            except (LinkError, AttributeError, TypeError, ValueError) as e:
+                servers.append(_server_from_json(cfg, i))
+            except (_LinkError, AttributeError, TypeError, ValueError) as e:
                 errors.append(f"JSON #{i + 1}: {e}")
         return servers, errors
 
     if "://" not in text:
         try:
-            text = b64decode(text).decode()
-        except (LinkError, UnicodeDecodeError):
+            text = _b64decode(text).decode()
+        except (_LinkError, UnicodeDecodeError):
             return [], ["не удалось распознать формат (не JSON, не ссылки, не base64)"]
 
     servers, errors = [], []
@@ -289,7 +289,7 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
             errors.append("happ://… (служебная или шифрованная ссылка Happ) пропущена")
             continue
         try:
-            servers.append(parse_link(line))
-        except LinkError as e:
+            servers.append(_parse_link(line))
+        except _LinkError as e:
             errors.append(f"{line[:40]}…: {e}")
     return servers, errors

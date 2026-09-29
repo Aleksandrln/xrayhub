@@ -8,37 +8,64 @@
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
 gen растёт при каждой смене сервера на порту: теги старого и нового набора не пересекаются,
 поэтому горячая замена не упирается в «tag already exists».
+
+Статические части (базовый конфиг, inbound порта) — шаблоны в assets/xray.toml.
 """
 from __future__ import annotations
 
 import copy
+import re
+import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
-from .links import PROXY_PROTOCOLS, Server
+from .links import Server
 
-API_SERVICES = ["HandlerService", "RoutingService", "StatsService", "ObservatoryService"]
-OBS_PREFIX = "obs-"
-LOCAL_PROTOCOLS = ("socks", "http", "mixed")
+_OBS_PREFIX = "obs-"
+_LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "https://www.gstatic.com/generate_204"
+_TEMPLATE_PATH = Path(__file__).parent / "assets" / "xray.toml"
+
+_VAR = re.compile(r"\$\{(\w+)\}")
+
+
+def _load_templates(path: Path = _TEMPLATE_PATH) -> dict:
+    t = tomllib.loads(path.read_text("utf-8"))
+    obs = t["base"]["outbounds"]
+    if not obs or obs[0].get("protocol") != "blackhole":
+        raise ValueError(f"{path}: первый outbound base должен быть blackhole")
+    return t
+
+
+_TEMPLATES = _load_templates()
+
+
+def _render(node: Any, **env: Any) -> Any:
+    """Копия шаблона с подставленными ${имя}. Неизвестная переменная — KeyError."""
+    if isinstance(node, dict):
+        return {k: _render(v, **env) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_render(v, **env) for v in node]
+    if isinstance(node, str):
+        if m := _VAR.fullmatch(node):
+            return env[m[1]]
+        return _VAR.sub(lambda m: str(env[m[1]]), node)
+    return node
 
 
 def inbound_tag(port: int) -> str:
     return f"in-{port}"
 
 
-def inbound(port: int, listen: str, tag: str | None = None, auth: tuple[str, str] | None = None,
-            sniffing: dict | None = None) -> dict:
-    settings: dict = {"auth": "noauth", "udp": True}
+def _inbound(port: int, listen: str, tag: str | None = None, auth: tuple[str, str] | None = None,
+             sniffing: dict | None = None) -> dict:
+    ib = _render(_TEMPLATES["inbound"], tag=tag or inbound_tag(port), listen=listen, port=port)
     if auth:
-        settings = {"auth": "password", "accounts": [{"user": auth[0], "pass": auth[1]}], "udp": True}
-    return {
-        "tag": tag or inbound_tag(port),
-        "listen": listen,
-        "port": port,
-        "protocol": "mixed",
-        "settings": settings,
-        "sniffing": sniffing or {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True},
-    }
+        ib["settings"].update(auth="password", accounts=[{"user": auth[0], "pass": auth[1]}])
+    if sniffing:
+        ib["sniffing"] = sniffing
+    return ib
 
 
 @dataclass
@@ -72,7 +99,7 @@ def fragment(server: Server, port: int, gen: int, listen: str = "127.0.0.1",
     ob = copy.deepcopy(server.outbound)
     ob["tag"] = f"px-{port}-{gen}"
     rule = {"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [inbound_tag(port)], "outboundTag": ob["tag"]}
-    return Fragment(port, inbound(port, listen, auth=auth), [ob], [rule])
+    return Fragment(port, _inbound(port, listen, auth=auth), [ob], [rule])
 
 
 def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragment:
@@ -81,11 +108,11 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragmen
     c = copy.deepcopy(cfg)
     routing = c.get("routing") or {}
     has_balancers = bool(routing.get("balancers"))
-    prefix = f"{OBS_PREFIX if has_balancers else 'px-'}{port}-{gen}-"
+    prefix = f"{_OBS_PREFIX if has_balancers else 'px-'}{port}-{gen}-"
     in_tag = inbound_tag(port)
 
-    local_tags = {i.get("tag") for i in c.get("inbounds", []) if i.get("protocol") in LOCAL_PROTOCOLS}
-    local = [i for i in c.get("inbounds", []) if i.get("protocol") in LOCAL_PROTOCOLS]
+    local_tags = {i.get("tag") for i in c.get("inbounds", []) if i.get("protocol") in _LOCAL_PROTOCOLS}
+    local = [i for i in c.get("inbounds", []) if i.get("protocol") in _LOCAL_PROTOCOLS]
     sniff = local[0].get("sniffing") if local else None
 
     outbounds, tag_map = [], {}
@@ -144,25 +171,12 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragmen
     # Остальной трафик порта — в первый outbound конфига (в xray он маршрут по умолчанию).
     rules.append({"ruleTag": f"r-{port}-{gen}-{len(rules)}", "inboundTag": [in_tag],
                   "outboundTag": outbounds[0]["tag"]})
-    return Fragment(port, inbound(port, listen, auth=auth, sniffing=sniff), outbounds, rules, balancers)
+    return Fragment(port, _inbound(port, listen, auth=auth, sniffing=sniff), outbounds, rules, balancers)
 
 
 def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:
-    return {
-        "log": {"loglevel": loglevel, "access": "none"},
-        "api": {"tag": "api", "listen": f"127.0.0.1:{api_port}", "services": API_SERVICES},
-        "stats": {},
-        "policy": {"system": {"statsInboundUplink": True, "statsInboundDownlink": True}},
-        "burstObservatory": {
-            "subjectSelector": [OBS_PREFIX],
-            "pingConfig": {"destination": probe_url, "interval": "1m", "sampling": 3, "timeout": "5s"},
-        },
-        "inbounds": [],
-        # block первым — маршрут по умолчанию: трафик порта без правил (момент смены сервера)
-        # отбрасывается, а не уходит напрямую в обход прокси.
-        "outbounds": [{"tag": "block", "protocol": "blackhole"}, {"tag": "direct", "protocol": "freedom"}],
-        "routing": {"rules": [], "balancers": []},
-    }
+    return _render(_TEMPLATES["base"], api_port=api_port, loglevel=loglevel, probe_url=probe_url,
+                   obs_prefix=_OBS_PREFIX)
 
 
 def full_config(base: dict, fragments: list[Fragment]) -> dict:
@@ -183,7 +197,3 @@ def batch_config(pairs: list[tuple[Server, int]]) -> dict:
     c.pop("policy")
     c["log"] = {"loglevel": "error", "access": "none"}
     return full_config(c, [fragment(s, p, 0) for s, p in pairs])
-
-
-def is_proxy_outbound(ob: dict) -> bool:
-    return ob.get("protocol") in PROXY_PROTOCOLS

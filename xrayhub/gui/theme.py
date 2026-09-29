@@ -20,11 +20,11 @@ YELLOW = "#e0b341"
 RED = "#e5534b"
 GREY = "#5d5e6a"
 
-FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
+_FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 
 
 def font(size: int = 10, weight: str = "normal") -> tuple:
-    return (FAMILY, size, weight)
+    return (_FAMILY, size, weight)
 
 
 _FLAG = re.compile("([\U0001F1E6-\U0001F1FF])([\U0001F1E6-\U0001F1FF])")
