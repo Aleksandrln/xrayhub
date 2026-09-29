@@ -1,0 +1,154 @@
+# Тексты интерфейса. В коде: T.раздел.ключ, подстановки {…} — через .format().
+# tests/test_texts.py проверяет, что ключи из кода есть здесь и что здесь нет неиспользуемых.
+
+[app]
+name = "XrayHub"
+need_tk = "Нужен Tk 9 (Python 3.14.7+ с python.org), сейчас Tk {version}."
+running = "XrayHub уже запущен — значок в трее."
+state_unreadable = "Не удалось прочитать {path}:\n{error}\nБудет создано новое состояние."
+tooltip = "XrayHub — {status}"
+copied = "Скопировано"
+crash = "Внутренняя ошибка: {error} — подробности в логе"
+log_crash = "[сбой] "
+log_error = "[ошибка] "
+
+[tray]
+show = "Открыть"
+start_all = "Запустить все порты"
+stop_all = "Остановить все порты"
+exit = "Выход"
+
+[edit]
+cut = "Вырезать"
+copy = "Копировать"
+paste = "Вставить"
+select_all = "Выделить всё"
+
+[nav]
+logo = "XH"
+subs = "Подписки"
+log = "Лог"
+settings = "Настройки"
+
+[subs]
+title = "Подписки"
+add_sub = "+ Подписка"
+add_links = "+ Ссылки"
+refresh = "↻ Обновить"
+ping = "⚡ Пинг"
+search = "Поиск по серверам"
+empty = "Подписок нет. Нажмите «+ Подписка» или «+ Ссылки»."
+manual = "Добавленные вручную"
+delete_title = "Удалить подписку"
+delete_ask = "Удалить «{name}» и её порты?"
+
+[group]
+count = "{shown} из {total}"
+busy = "  · обновление…"
+add_port = "+ порт"
+ping = "⚡"
+refresh = "↻"
+menu = "⋯"
+no_servers = "Нет серверов — обновите подписку"
+not_found = "Ничего не найдено"
+connect = "Подключить на порт {port}"
+open_new = "Открыть на новом порту"
+check_ping = "Проверить пинг"
+copy_link = "Копировать ссылку"
+delete = "Удалить"
+menu_add_links = "Добавить ссылки…"
+menu_refresh = "Обновить"
+menu_edit = "Изменить…"
+menu_copy_url = "Копировать ссылку подписки"
+menu_delete = "Удалить подписку"
+
+[ports]
+title = "Порты"
+start_all = "Старт все"
+stop_all = "Стоп все"
+empty = """Нет портов.
+
+Клик по серверу в подписке — поднять порт с этим сервером. «+ порт» в заголовке подписки — ещё один порт на ту \
+же подписку."""
+restart_core = "⟳"
+no_server = "сервер не выбран"
+missing = "  (нет в подписке)"
+traffic = "   ↑ {up}   ↓ {down}"
+copy = "Копировать"
+ping = "Пинг"
+change = "Порт…"
+remove = "✕"
+menu_disable = "Выключить"
+menu_enable = "Включить"
+menu_change = "Изменить порт…"
+menu_copy = "Копировать {url}"
+menu_remove = "Удалить порт"
+
+[status]
+off = "выключен"
+server_missing = "сервер не найден в подписке"
+running = "работает"
+applying = "применяется…"
+starting = "запуск ядра…"
+failed = "ошибка ядра — см. лог"
+waiting = "ожидание"
+
+[core]
+running = "Ядро работает"
+starting = "Запуск ядра…"
+restarting = "Перезапуск…"
+failed = "Ядро: ошибка"
+stopped = "Ядро остановлено"
+
+[log]
+title = "Лог"
+clear = "Очистить"
+
+[settings]
+title = "Настройки"
+xray = "Путь к xray.exe"
+xray_hint = "Рядом должны лежать geoip.dat и geosite.dat (есть в архиве Xray-core)"
+browse = "Обзор…"
+all_files = "Все файлы"
+lan = "Доступ из локальной сети"
+lan_hint = "Порты слушают 0.0.0.0 — к ним смогут подключаться другие устройства в сети"
+first_port = "Первый порт"
+first_port_hint = "С него начинается нумерация новых портов"
+first_port_error = "Первый порт — число"
+probe_url = "URL проверки задержки"
+probe_url_hint = "Используется для пинга и для Auto-балансировщиков (leastPing)"
+loglevel = "Уровень лога ядра"
+tray = "Закрывать в трей"
+tray_hint = "Крестик прячет окно, порты продолжают работать. Выход — из меню значка в трее"
+save = "Сохранить"
+saved = "Сохранено · {version}"
+
+[dialog]
+cancel = "Отмена"
+add = "Добавить"
+save = "Сохранить"
+
+[sub_dialog]
+title_new = "Новая подписка"
+title_edit = "Подписка"
+url = "Ссылка на подписку"
+url_hint = "https://… или happ://add/https://… из панели (Remnawave, Marzban и т.п.)"
+url_error = "Нужна ссылка вида https://… или happ://add/https://…"
+name = "Название"
+name_hint = "Пусто — возьмётся домен"
+ua = "User-Agent"
+ua_hint = "От него зависит формат ответа панели. Happ/… — обычно xray-JSON с Auto-балансировщиками; v2rayN/… — список ссылок."
+hwid = "HWID (необязательно)"
+hwid_hint = "Нужен, если в панели включён лимит устройств. Отправляется в заголовке x-hwid."
+hwid_generate = "Сгенерировать HWID"
+
+[links_dialog]
+title = "Добавить серверы"
+prompt = "Ссылки (по одной на строку), base64 подписки, xray-JSON или URL подписок"
+nothing = "Новых серверов не найдено"
+
+[port_dialog]
+title = "Порт"
+port = "Локальный порт (SOCKS5 + HTTP)"
+apply = "Применить"
+error = "Нужно число"

@@ -6,10 +6,9 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-import customtkinter as ctk
-
 from app import Controller
 from common import winapi
+from gui.texts import T
 from gui.window import MainWindow
 from store import Store
 
@@ -17,19 +16,19 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 
 
 def _main() -> None:
+    winapi.dpi_aware()
+    if tk.TkVersion < 9.0:
+        messagebox.showerror(T.app.name, T.app.need_tk.format(version=tk.TkVersion))
+        sys.exit(1)
     if not winapi.acquire_single_instance("XrayHub"):
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showinfo("XrayHub", "XrayHub уже запущен — значок в трее.")
+        messagebox.showinfo(T.app.name, T.app.running)
         sys.exit(0)
 
-    ctk.set_appearance_mode("dark")
-    ctk.set_default_color_theme("blue")
     store = Store()
     try:
         store.load()
     except (OSError, ValueError, TypeError) as e:
-        messagebox.showerror("XrayHub", f"Не удалось прочитать {store.path}:\n{e}\nБудет создано новое состояние.")
+        messagebox.showerror(T.app.name, T.app.state_unreadable.format(path=store.path, error=e))
     ctrl = Controller(store)
     win = MainWindow(ctrl)
     try:
@@ -40,7 +39,9 @@ def _main() -> None:
     except tk.TclError:
         pass
     try:
-        win.attach_tray(winapi.Tray("XrayHub", lambda a: ctrl.emit("tray", a), str(_ASSETS / "xrayhub.ico")))
+        menu = [(T.tray.show, "show"), (T.tray.start_all, "start_all"), (T.tray.stop_all, "stop_all"), None,
+                (T.tray.exit, "exit")]
+        win.attach_tray(winapi.Tray(T.app.name, menu, lambda a: ctrl.emit("tray", a), str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if "--minimized" in sys.argv and win.tray:

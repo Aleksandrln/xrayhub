@@ -7,20 +7,21 @@ import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox
 
-import customtkinter as ctk
-
 from app import Controller
 from common import winapi
 from engine.core import State
 from servers.subscription import Subscription
 from store import MANUAL, Binding
 from .dialogs import LinksDialog, PortDialog, SubscriptionDialog
-from .subscriptions import GroupSection, bind_tree
-from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED,
-                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, plain,
-                    split_flag)
+from .subscriptions import GroupSection
+from .texts import T
+from .theme import (ACCENT, BADGE, BG, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_bytes, fmt_speed,
+                    fmt_uptime, ping_text, plain, px, setup, split_flag)
+from .widgets import (Form, ScrollFrame, TextBox, bind_tree, button, combo, entry, frame, header, label, popup,
+                      switch)
 
 _LOG_LIMIT = 3000
+_LOGLEVELS = ["debug", "info", "warning", "error", "none"]
 
 # Физические коды V/C/X/A (Windows VK / X11). Tk связывает <<Paste>> и др. с keysym латиницы,
 # поэтому при русской раскладке Ctrl+V приходит как Ctrl+«м» и ничего не делает.
@@ -37,14 +38,13 @@ def _edit_bindings(root: tk.Misc) -> None:
             return "break"
 
     def on_menu(e):
-        e.widget.focus_set()
-        m = tk.Menu(e.widget, tearoff=False)
-        for label, ev in (("Вырезать", "<<Cut>>"), ("Копировать", "<<Copy>>"), ("Вставить", "<<Paste>>"),
-                          ("Выделить всё", "<<SelectAll>>")):
-            m.add_command(label=label, command=lambda ev=ev: e.widget.event_generate(ev))
-        m.tk_popup(e.x_root, e.y_root)
+        w = e.widget
+        w.focus_set()
+        popup(w, [(text, lambda ev=ev: w.event_generate(ev)) for text, ev in (
+            (T.edit.cut, "<<Cut>>"), (T.edit.copy, "<<Copy>>"), (T.edit.paste, "<<Paste>>"),
+            (T.edit.select_all, "<<SelectAll>>"))])
 
-    for cls in ("Entry", "Text"):
+    for cls in ("TEntry", "Text"):
         root.bind_class(cls, "<Control-KeyPress>", on_key, add="+")
         root.bind_class(cls, "<Button-3>", on_menu, add="+")
 
@@ -55,48 +55,41 @@ class _PortCard(tk.Frame):
         self.win, self.binding = win, b
         ctrl = win.ctrl
         srv = ctrl.store.resolve(b)
-        sub = ctrl.store.subscription(b.sub_id)
         host = "0.0.0.0" if ctrl.store.settings.listen_lan else "127.0.0.1"
 
-        top = tk.Frame(self, bg=CARD)
-        top.pack(fill="x", padx=12, pady=(10, 0))
-        self.dot = tk.Label(top, text="●", bg=CARD, fg=win.binding_color(b), font=font(10))
+        top = frame(self)
+        top.pack(fill="x", padx=px(12), pady=px(10, 0))
+        self.dot = label(top, "●", color=win.binding_color(b))
         self.dot.pack(side="left")
-        tk.Label(top, text=f"{host}:{b.port}", bg=CARD, fg=TEXT, font=font(11, "bold")).pack(side="left", padx=6)
-        self.switch = ctk.CTkSwitch(top, text="", width=40, progress_color=ACCENT,
-                                    command=lambda: ctrl.set_enabled(b.id, bool(self.switch.get())))
-        if b.enabled:
-            self.switch.select()
+        label(top, f"{host}:{b.port}", 11, bold=True).pack(side="left", padx=px(6))
+        self.on = tk.BooleanVar(value=b.enabled)
+        sw = switch(top, self.on, lambda: ctrl.set_enabled(b.id, self.on.get()))
         if not b.server_id:
-            self.switch.configure(state="disabled")
-        self.switch.pack(side="right")
+            sw.state(["disabled"])
+        sw.pack(side="right")
 
-        cc, name = split_flag(srv.name) if srv else ("", b.server_name or "сервер не выбран")
-        line = tk.Frame(self, bg=CARD)
-        line.pack(fill="x", padx=12, pady=(4, 0))
+        cc, name = split_flag(srv.name) if srv else ("", b.server_name or T.ports.no_server)
+        line = frame(self)
+        line.pack(fill="x", padx=px(12), pady=px(4, 0))
         if cc:
-            tk.Label(line, text=cc, bg=BADGE, fg=TEXT, font=font(7, "bold"), padx=3).pack(side="left", padx=(0, 6))
-        tk.Label(line, text=name + ("" if srv or not b.server_name else "  (нет в подписке)"), bg=CARD,
-                 fg=TEXT if srv else RED, font=font(9), anchor="w").pack(side="left", fill="x")
-        tk.Label(self, text=sub.name if sub else "Добавленные вручную" if b.sub_id == MANUAL else "",
-                 bg=CARD, fg=MUTED, font=font(8), anchor="w").pack(fill="x", padx=12)
+            label(line, cc, 7, bold=True, bg=BADGE, padx=px(3)).pack(side="left", padx=px(0, 6))
+        label(line, name + ("" if srv or not b.server_name else T.ports.missing), 9, TEXT if srv else RED,
+              anchor="w").pack(side="left", fill="x")
+        label(self, win.group_title(b.sub_id), 8, MUTED, anchor="w").pack(fill="x", padx=px(12))
 
-        self.status = tk.Label(self, text="", bg=CARD, fg=MUTED, font=font(8), anchor="w", justify="left",
-                               wraplength=280)
-        self.status.pack(fill="x", padx=12, pady=(4, 0))
+        self.status = label(self, "", 8, MUTED, anchor="w", justify="left", wraplength=px(280))
+        self.status.pack(fill="x", padx=px(12), pady=px(4, 0))
 
-        bar = tk.Frame(self, bg=CARD)
-        bar.pack(fill="x", padx=8, pady=(4, 8))
-        small = dict(height=24, fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT, font=font(9))
-        ctk.CTkButton(bar, text="Копировать", width=84,
-                      command=lambda: win.copy(f"socks5://127.0.0.1:{b.port}"), **small).pack(side="left")
-        ctk.CTkButton(bar, text="Пинг", width=50, command=lambda: ctrl.ping_binding(b.id), **small).pack(side="left")
-        self.ping = tk.Label(bar, text="", bg=CARD, fg=MUTED, font=font(9))
-        self.ping.pack(side="left", padx=2)
-        ctk.CTkButton(bar, text="✕", width=28, command=lambda: ctrl.remove_binding(b.id), **small).pack(side="right")
-        ctk.CTkButton(bar, text="Порт…", width=56, command=lambda: win._change_port(b), **small).pack(side="right")
+        bar = frame(self)
+        bar.pack(fill="x", padx=px(8), pady=px(4, 8))
+        button(bar, T.ports.copy, lambda: win.copy(f"socks5://127.0.0.1:{b.port}"), "tool").pack(side="left")
+        button(bar, T.ports.ping, lambda: ctrl.ping_binding(b.id), "tool").pack(side="left")
+        self.ping = label(bar, "", 9, MUTED)
+        self.ping.pack(side="left", padx=px(2))
+        button(bar, T.ports.remove, lambda: ctrl.remove_binding(b.id), "tool").pack(side="right")
+        button(bar, T.ports.change, lambda: win._change_port(b), "tool").pack(side="right")
         self._server_id = srv.id if srv else ""
-        bind_tree(self, "<Button-3>", lambda e: win.binding_menu(b, e))
+        bind_tree(self, "<Button-3>", lambda _e: win.binding_menu(b))
         self.refresh()
 
     def refresh(self) -> None:
@@ -105,15 +98,17 @@ class _PortCard(tk.Frame):
         text, color = self.win._binding_status(b)
         st = ctrl.stats.get(b.port)
         if st and color == GREEN:
-            text += f"   ↑ {fmt_speed(st['up'])}   ↓ {fmt_speed(st['down'])}"
+            text += T.ports.traffic.format(up=fmt_speed(st["up"]), down=fmt_speed(st["down"]))
         self.status.configure(text=text, fg=color if color in (RED, YELLOW) else MUTED)
         ptxt, pcolor = ping_text(ctrl.pings.get(self._server_id, False))
         self.ping.configure(text=ptxt, fg=pcolor)
 
 
-class MainWindow(ctk.CTk):
+class MainWindow(tk.Tk):
     def __init__(self, ctrl: Controller) -> None:
-        super().__init__(fg_color=BG)
+        super().__init__()
+        setup(self)
+        self.configure(bg=BG)
         self.ctrl = ctrl
         self.query = ""
         self._sections: dict[str, GroupSection] = {}
@@ -124,9 +119,9 @@ class MainWindow(ctk.CTk):
         self._toast_job = None
         self._version = ""
 
-        self.title("XrayHub")
-        self.geometry("1180x720")
-        self.minsize(900, 520)
+        self.title(T.app.name)
+        self.geometry("%dx%d" % px(1180, 720))
+        self.minsize(*px(900, 520))
         winapi.dark_title_bar(self)
         _edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -143,140 +138,97 @@ class MainWindow(ctk.CTk):
     # --- каркас ---
 
     def _build_nav(self) -> None:
-        nav = tk.Frame(self, bg=PANEL, width=64)
+        nav = frame(self, PANEL, width=px(64))
         nav.pack(side="left", fill="y")
         nav.pack_propagate(False)
-        tk.Label(nav, text="XH", bg=PANEL, fg=ACCENT, font=font(13, "bold")).pack(pady=(14, 18))
-        self._nav_buttons = {}
-        for key, glyph, tip in (("subs", "☰", "Подписки"), ("log", "≣", "Лог"), ("settings", "⚙", "Настройки")):
-            b = ctk.CTkButton(nav, text=glyph, width=44, height=40, corner_radius=8, font=font(16),
-                              fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT,
-                              command=lambda k=key: self._show(k))
-            b.pack(pady=3)
-            self._nav_buttons[key] = b
-            tk.Label(nav, text=tip, bg=PANEL, fg=MUTED, font=font(7)).pack()
-        self._content = tk.Frame(self, bg=BG)
+        label(nav, T.nav.logo, 13, ACCENT, bold=True).pack(pady=px(14, 18))
+        self._nav_items = {}
+        for key, glyph, caption in (("subs", "☰", T.nav.subs), ("log", "≣", T.nav.log),
+                                    ("settings", "⚙", T.nav.settings)):
+            item = frame(nav, cursor="hand2")
+            item.pack(fill="x", padx=px(4), pady=px(3))
+            label(item, glyph, 16).pack(pady=px(4, 0))
+            label(item, caption, 7, MUTED).pack(pady=px(0, 4))
+            bind_tree(item, "<Button-1>", lambda _e, k=key: self._show(k))
+            self._nav_items[key] = item
+        self._content = frame(self)
         self._content.pack(side="left", fill="both", expand=True)
-        self._toast = tk.Label(self, text="", bg=RED, fg="white", font=font(9), padx=12, pady=6,
-                               wraplength=700, justify="left")
+        self._toast = label(self, "", 9, "white", bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
+                            justify="left")
 
     def _show(self, key: str) -> None:
         for k, page in self._pages.items():
             page.pack_forget()
-            self._nav_buttons[k].configure(fg_color=BADGE if k == key else "transparent")
+            item = self._nav_items[k]
+            for w in (item, *item.winfo_children()):
+                w.configure(bg=BADGE if k == key else PANEL)
         self._pages[key].pack(fill="both", expand=True)
 
     def _build_subs_page(self) -> tk.Frame:
-        page = tk.Frame(self._content, bg=BG)
+        page = frame(self._content)
 
-        right = tk.Frame(page, bg=PANEL, width=340)
+        right = frame(page, PANEL, width=px(340))
         right.pack(side="right", fill="y")
         right.pack_propagate(False)
-        head = tk.Frame(right, bg=PANEL)
-        head.pack(fill="x", padx=14, pady=(16, 8))
-        tk.Label(head, text="Порты", bg=PANEL, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        btn = dict(height=28, fg_color="transparent", border_width=1, border_color=BORDER,
-                   hover_color=ROW_HOVER, font=font(9))
-        ctk.CTkButton(head, text="Стоп все", width=72, command=lambda: self.ctrl.set_all(False), **btn
-                      ).pack(side="right")
-        ctk.CTkButton(head, text="Старт все", width=72, command=lambda: self.ctrl.set_all(True), **btn
-                      ).pack(side="right", padx=6)
-        self._cards_box = ctk.CTkScrollableFrame(right, fg_color=PANEL, corner_radius=0)
-        self._cards_box.pack(fill="both", expand=True, padx=(8, 0))
-        self._cards_empty = tk.Label(self._cards_box, bg=PANEL, fg=MUTED, font=font(9), justify="left",
-                                     wraplength=280, text="Нет портов.\n\nКлик по серверу в подписке — поднять "
-                                     "порт с этим сервером. «+ порт» в заголовке подписки — ещё один порт на ту же "
-                                     "подписку.")
-        core_bar = tk.Frame(right, bg=CARD)
+        header(right, T.ports.title, (T.ports.start_all, lambda: self.ctrl.set_all(True)),
+               (T.ports.stop_all, lambda: self.ctrl.set_all(False))).pack(fill="x", padx=px(14), pady=px(16, 8))
+        self._cards_box = ScrollFrame(right)
+        self._cards_box.pack(fill="both", expand=True, padx=px(8, 0))
+        self._cards_empty = label(self._cards_box.body, T.ports.empty, 9, MUTED, justify="left",
+                                  wraplength=px(280))
+        core_bar = frame(right, CARD)
         core_bar.pack(fill="x", side="bottom")
-        self._core_dot = tk.Label(core_bar, text="●", bg=CARD, fg=GREY, font=font(10))
-        self._core_dot.pack(side="left", padx=(12, 4), pady=10)
-        self._core_lbl = tk.Label(core_bar, text="Ядро остановлено", bg=CARD, fg=MUTED, font=font(9),
-                                  anchor="w", justify="left", wraplength=250)
+        self._core_dot = label(core_bar, "●", color=GREY)
+        self._core_dot.pack(side="left", padx=px(12, 4), pady=px(10))
+        self._core_lbl = label(core_bar, T.core.stopped, 9, MUTED, anchor="w", justify="left", wraplength=px(250))
         self._core_lbl.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(core_bar, text="⟳", width=30, height=26, fg_color="transparent", hover_color=ROW_HOVER,
-                      command=self.ctrl.restart_core).pack(side="right", padx=8)
+        button(core_bar, T.ports.restart_core, self.ctrl.restart_core, "tool").pack(side="right", padx=px(8))
 
-        left = tk.Frame(page, bg=BG)
+        left = frame(page)
         left.pack(side="left", fill="both", expand=True)
-        top = tk.Frame(left, bg=BG)
-        top.pack(fill="x", padx=18, pady=(16, 10))
-        tk.Label(top, text="Подписки", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        ctk.CTkButton(top, text="⚡ Пинг", width=80, command=self._ping_all, **btn).pack(side="right")
-        ctk.CTkButton(top, text="↻ Обновить", width=96, command=self.ctrl.refresh_all, **btn).pack(side="right", padx=6)
-        ctk.CTkButton(top, text="+ Ссылки", width=84, command=self.add_links, **btn).pack(side="right")
-        ctk.CTkButton(top, text="+ Подписка", width=100, fg_color=ACCENT, hover_color=ACCENT_HOVER, height=28,
-                      font=font(9), command=self._add_subscription).pack(side="right", padx=6)
-        self._search = ctk.CTkEntry(left, placeholder_text="Поиск по серверам", height=34, font=font(10),
-                                    fg_color=CARD, border_color=BORDER)
-        self._search.pack(fill="x", padx=18, pady=(0, 10))
+        header(left, T.subs.title, (T.subs.add_sub, self._add_subscription, "accent"),
+               (T.subs.add_links, self.add_links), (T.subs.refresh, self.ctrl.refresh_all),
+               (T.subs.ping, self._ping_all)).pack(fill="x", padx=px(18), pady=px(16, 10))
+        self._search = entry(left, placeholder=T.subs.search)
+        self._search.pack(fill="x", padx=px(18), pady=px(0, 10))
         self._search.bind("<KeyRelease>", self._on_search)
-        self._groups_box = ctk.CTkScrollableFrame(left, fg_color=BG, corner_radius=0)
-        self._groups_box.pack(fill="both", expand=True, padx=(12, 0), pady=(0, 8))
-        self._groups_empty = tk.Label(self._groups_box, bg=BG, fg=MUTED, font=font(10), justify="left",
-                                      text="Подписок нет. Нажмите «+ Подписка» или «+ Ссылки».")
+        self._groups_box = ScrollFrame(left)
+        self._groups_box.pack(fill="both", expand=True, padx=px(12, 0), pady=px(0, 8))
+        self._groups_empty = label(self._groups_box.body, T.subs.empty, color=MUTED, justify="left")
         return page
 
     def _build_log_page(self) -> tk.Frame:
-        page = tk.Frame(self._content, bg=BG)
-        top = tk.Frame(page, bg=BG)
-        top.pack(fill="x", padx=18, pady=(16, 10))
-        tk.Label(top, text="Лог", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        ctk.CTkButton(top, text="Очистить", width=90, height=28, fg_color="transparent", border_width=1,
-                      border_color=BORDER, command=lambda: self._log_clear()).pack(side="right")
-        self._log = ctk.CTkTextbox(page, font=("Consolas", 10), fg_color=CARD, wrap="none")
-        self._log.pack(fill="both", expand=True, padx=18, pady=(0, 18))
-        self._log.configure(state="disabled")
+        page = frame(self._content)
+        header(page, T.log.title, (T.log.clear, self._log_clear)).pack(fill="x", padx=px(18), pady=px(16, 10))
+        box = TextBox(page, wrap="none", state="disabled")
+        box.pack(fill="both", expand=True, padx=px(18), pady=px(0, 18))
+        self._log = box.text
         return page
 
     def _build_settings_page(self) -> tk.Frame:
         s = self.ctrl.store.settings
-        page = tk.Frame(self._content, bg=BG)
-        tk.Label(page, text="Настройки", bg=BG, fg=TEXT, font=font(16, "bold")).pack(anchor="w", padx=18, pady=(16, 10))
-        box = tk.Frame(page, bg=CARD)
-        box.pack(fill="x", padx=18)
-        box.grid_columnconfigure(1, weight=1)
+        page = frame(self._content)
+        header(page, T.settings.title).pack(fill="x", padx=px(18), pady=px(16, 10))
+        form = Form(page, inline=True, bg=CARD)
+        form.pack(fill="x", padx=px(18))
 
-        def row(r, label, widget_fn, hint="", stretch=True):
-            tk.Label(box, text=label, bg=CARD, fg=TEXT, font=font(10), anchor="w").grid(
-                row=r * 2, column=0, sticky="w", padx=14, pady=(12, 0))
-            w = widget_fn(box)
-            w.grid(row=r * 2, column=1, sticky="ew" if stretch else "w", padx=14, pady=(12, 0))
-            tk.Label(box, text=hint, bg=CARD, fg=MUTED, font=font(8), anchor="w").grid(
-                row=r * 2 + 1, column=1, sticky="w", padx=14)
-            return w
-
-        def path_widget(parent):
-            f = tk.Frame(parent, bg=CARD)
-            self._xray_entry = ctk.CTkEntry(f, height=30, font=font(9))
-            self._xray_entry.insert(0, s.xray_path)
-            self._xray_entry.pack(side="left", fill="x", expand=True)
-            ctk.CTkButton(f, text="Обзор…", width=80, height=30, fg_color=BADGE, hover_color=ROW_HOVER,
-                          command=self._browse_xray).pack(side="left", padx=(6, 0))
-            return f
-        row(0, "Путь к xray.exe", path_widget, "Рядом должны лежать geoip.dat и geosite.dat (есть в архиве Xray-core)")
+        path = frame(form)
+        self._xray_entry = entry(path, s.xray_path, 9)
+        self._xray_entry.pack(side="left", fill="x", expand=True)
+        button(path, T.settings.browse, self._browse_xray).pack(side="left", padx=px(6, 0))
+        form.field(T.settings.xray, path, T.settings.xray_hint)
 
         self._lan_var = tk.BooleanVar(value=s.listen_lan)
-        row(1, "Доступ из локальной сети", lambda p: ctk.CTkSwitch(p, text="", variable=self._lan_var,
-                                                                     progress_color=ACCENT),
-            "Порты слушают 0.0.0.0 — к ним смогут подключаться другие устройства в сети", stretch=False)
-        self._port_entry = row(2, "Первый порт", lambda p: ctk.CTkEntry(p, width=100, height=30),
-                               "С него начинается нумерация новых портов", stretch=False)
-        self._port_entry.insert(0, str(s.first_port))
-        self._url_entry = row(3, "URL проверки задержки", lambda p: ctk.CTkEntry(p, height=30, font=font(9)),
-                              "Используется для пинга и для Auto-балансировщиков (leastPing)")
-        self._url_entry.insert(0, s.probe_url)
+        form.field(T.settings.lan, switch(form, self._lan_var), T.settings.lan_hint, stretch=False)
+        self._port_entry = form.field(T.settings.first_port, entry(form, str(s.first_port), width=8),
+                                      T.settings.first_port_hint, stretch=False)
+        self._url_entry = form.field(T.settings.probe_url, entry(form, s.probe_url, 9), T.settings.probe_url_hint)
         self._level_var = tk.StringVar(value=s.loglevel)
-        row(4, "Уровень лога ядра", lambda p: ctk.CTkOptionMenu(
-            p, values=["debug", "info", "warning", "error", "none"], variable=self._level_var, width=120,
-            fg_color=BADGE, button_color=BADGE, button_hover_color=ROW_HOVER), "", stretch=False)
+        form.field(T.settings.loglevel, combo(form, _LOGLEVELS, self._level_var, width=9), stretch=False)
         self._tray_var = tk.BooleanVar(value=s.close_to_tray)
-        row(5, "Закрывать в трей", lambda p: ctk.CTkSwitch(p, text="", variable=self._tray_var,
-                                                            progress_color=ACCENT),
-            "Крестик прячет окно, порты продолжают работать. Выход — из меню значка в трее", stretch=False)
-        tk.Frame(box, bg=CARD, height=12).grid(row=20, column=0)
-        ctk.CTkButton(page, text="Сохранить", width=130, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=self._save_settings).pack(anchor="e", padx=18, pady=12)
+        form.field(T.settings.tray, switch(form, self._tray_var), T.settings.tray_hint, stretch=False)
+
+        button(page, T.settings.save, self._save_settings, "accent").pack(anchor="e", padx=px(18), pady=px(12))
         return page
 
     # --- события контроллера ---
@@ -299,8 +251,8 @@ class MainWindow(ctk.CTk):
         if sys.stderr:
             sys.stderr.write(text)
         try:
-            self._log_append("[сбой] " + text.rstrip())
-            self._show_toast(f"Внутренняя ошибка: {exc.__name__}: {val} — подробности в логе")
+            self._log_append(T.app.log_crash + text.rstrip())
+            self._show_toast(T.app.crash.format(error=f"{exc.__name__}: {val}"))
         except Exception:  # noqa: BLE001 — окно уже разрушено
             pass
 
@@ -336,7 +288,7 @@ class MainWindow(ctk.CTk):
             self._log_append(args[0])
         elif kind == "error":
             self._show_toast(plain(args[0]))
-            self._log_append("[ошибка] " + plain(args[0]))
+            self._log_append(T.app.log_error + plain(args[0]))
         elif kind == "info":
             self._show_toast(plain(args[0]), color=GREEN)
             self._log_append(plain(args[0]))
@@ -353,16 +305,16 @@ class MainWindow(ctk.CTk):
         for sid in list(self._sections):
             self._sections.pop(sid).destroy()
         self._groups_empty.pack_forget()
-        for sid, title in groups:
-            sec = GroupSection(self._groups_box, self, sid, title)
-            sec.pack(fill="x", pady=(0, 12), padx=(0, 10))
+        for sid in groups:
+            sec = GroupSection(self._groups_box.body, self, sid)
+            sec.pack(fill="x", pady=px(0, 12), padx=px(0, 10))
             self._sections[sid] = sec
             try:
                 sec.rebuild(self.query)
             except Exception:  # noqa: BLE001 — сбой одной группы не скрывает остальные
                 self.report_callback_exception(*sys.exc_info())
         if not groups:
-            self._groups_empty.pack(anchor="w", pady=20, padx=6)
+            self._groups_empty.pack(anchor="w", pady=px(20), padx=px(6))
 
     def _rebuild_cards(self) -> None:
         for c in self._cards.values():
@@ -370,38 +322,44 @@ class MainWindow(ctk.CTk):
         self._cards.clear()
         self._cards_empty.pack_forget()
         for b in sorted(self.ctrl.store.bindings, key=lambda x: x.port):
-            card = _PortCard(self._cards_box, self, b)
-            card.pack(fill="x", pady=(0, 8), padx=(0, 8))
+            card = _PortCard(self._cards_box.body, self, b)
+            card.pack(fill="x", pady=px(0, 8), padx=px(0, 8))
             self._cards[b.id] = card
         if not self._cards:
-            self._cards_empty.pack(anchor="w", pady=10, padx=6)
+            self._cards_empty.pack(anchor="w", pady=px(10), padx=px(6))
 
     def _binding_status(self, b: Binding) -> tuple[str, str]:
         ctrl = self.ctrl
         if not b.enabled:
-            return "выключен", GREY
+            return T.status.off, GREY
         if b.port in ctrl.port_errors:
             return ctrl.port_errors[b.port], RED
         if not ctrl.store.resolve(b):
-            return "сервер не найден в подписке", RED
+            return T.status.server_missing, RED
         st = ctrl.core_state
         if st == State.RUNNING:
-            return ("работает", GREEN) if b.port in ctrl.core.active else ("применяется…", YELLOW)
+            return (T.status.running, GREEN) if b.port in ctrl.core.active else (T.status.applying, YELLOW)
         if st in (State.STARTING, State.RESTARTING):
-            return "запуск ядра…", YELLOW
+            return T.status.starting, YELLOW
         if st == State.FAILED:
-            return "ошибка ядра — см. лог", RED
-        return "ожидание", YELLOW
+            return T.status.failed, RED
+        return T.status.waiting, YELLOW
 
     def binding_color(self, b: Binding) -> str:
         return self._binding_status(b)[1]
+
+    def group_title(self, sub_id: str) -> str:
+        if sub_id == MANUAL:
+            return T.subs.manual
+        sub = self.ctrl.store.subscription(sub_id)
+        return sub.name if sub else ""
 
     def _update_core(self) -> None:
         st, ctrl = self.ctrl.core_state, self.ctrl
         color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW,
                  State.FAILED: RED}.get(st, GREY)
-        text = {State.RUNNING: "Ядро работает", State.STARTING: "Запуск ядра…", State.RESTARTING: "Перезапуск…",
-                State.FAILED: "Ядро: ошибка", State.STOPPED: "Ядро остановлено"}[st]
+        text = {State.RUNNING: T.core.running, State.STARTING: T.core.starting, State.RESTARTING: T.core.restarting,
+                State.FAILED: T.core.failed, State.STOPPED: T.core.stopped}[st]
         if st == State.RUNNING and self._sys_stats:
             mem = self._sys_stats.get("Sys") or self._sys_stats.get("Alloc") or 0
             text += f" · {fmt_bytes(mem)} · {fmt_uptime(int(self._sys_stats.get('Uptime', 0)))}"
@@ -412,7 +370,7 @@ class MainWindow(ctk.CTk):
         self._core_dot.configure(fg=color)
         self._core_lbl.configure(text=text)
         if self.tray:
-            self.tray.set_tooltip(f"XrayHub — {text.splitlines()[0]}")
+            self.tray.set_tooltip(T.app.tooltip.format(status=text.splitlines()[0]))
 
     def _log_append(self, line: str) -> None:
         self._log.configure(state="normal")
@@ -430,7 +388,7 @@ class MainWindow(ctk.CTk):
 
     def _show_toast(self, text: str, color: str = RED) -> None:
         self._toast.configure(text=text, bg=color)
-        self._toast.place(relx=0.5, rely=1.0, y=-16, anchor="s")
+        self._toast.place(relx=0.5, rely=1.0, y=-px(16), anchor="s")
         self._toast.lift()
         if self._toast_job:
             self.after_cancel(self._toast_job)
@@ -461,7 +419,7 @@ class MainWindow(ctk.CTk):
     def copy(self, text: str) -> None:
         self.clipboard_clear()
         self.clipboard_append(text)
-        self._show_toast("Скопировано", color=GREEN)
+        self._show_toast(T.app.copied, color=GREEN)
 
     def _ping_all(self) -> None:
         servers = [s for lst in self.ctrl.store.servers.values() for s in lst
@@ -478,7 +436,7 @@ class MainWindow(ctk.CTk):
         SubscriptionDialog(self, save, sub)
 
     def delete_subscription(self, sub: Subscription) -> None:
-        if messagebox.askyesno("Удалить подписку", f"Удалить «{sub.name}» и её порты?", parent=self):
+        if messagebox.askyesno(T.subs.delete_title, T.subs.delete_ask.format(name=sub.name), parent=self):
             self.ctrl.remove_subscription(sub.id)
 
     def add_links(self) -> None:
@@ -492,22 +450,21 @@ class MainWindow(ctk.CTk):
     def _change_port(self, b: Binding) -> None:
         PortDialog(self, b.port, lambda p: self.ctrl.set_port(b.id, p))
 
-    def binding_menu(self, b: Binding, event) -> None:
-        m = tk.Menu(self, tearoff=False)
-        m.add_command(label="Выключить" if b.enabled else "Включить",
-                      command=lambda: self.ctrl.set_enabled(b.id, not b.enabled))
-        m.add_command(label="Изменить порт…", command=lambda: self._change_port(b))
-        m.add_command(label="Копировать socks5://127.0.0.1:%d" % b.port,
-                      command=lambda: self.copy(f"socks5://127.0.0.1:{b.port}"))
-        m.add_command(label="Копировать http://127.0.0.1:%d" % b.port,
-                      command=lambda: self.copy(f"http://127.0.0.1:{b.port}"))
-        m.add_separator()
-        m.add_command(label="Удалить порт", command=lambda: self.ctrl.remove_binding(b.id))
-        m.tk_popup(event.x_root, event.y_root)
+    def binding_menu(self, b: Binding) -> None:
+        socks, http = f"socks5://127.0.0.1:{b.port}", f"http://127.0.0.1:{b.port}"
+        popup(self, [
+            (T.ports.menu_disable if b.enabled else T.ports.menu_enable,
+             lambda: self.ctrl.set_enabled(b.id, not b.enabled)),
+            (T.ports.menu_change, lambda: self._change_port(b)),
+            (T.ports.menu_copy.format(url=socks), lambda: self.copy(socks)),
+            (T.ports.menu_copy.format(url=http), lambda: self.copy(http)),
+            "-",
+            (T.ports.menu_remove, lambda: self.ctrl.remove_binding(b.id)),
+        ])
 
     def _browse_xray(self) -> None:
         path = filedialog.askopenfilename(parent=self, title="xray.exe",
-                                          filetypes=[("xray", "xray.exe xray"), ("Все файлы", "*")])
+                                          filetypes=[("xray", "xray.exe xray"), (T.settings.all_files, "*")])
         if path:
             self._xray_entry.delete(0, "end")
             self._xray_entry.insert(0, path)
@@ -517,7 +474,7 @@ class MainWindow(ctk.CTk):
         try:
             first_port = int(self._port_entry.get())
         except ValueError:
-            self._show_toast("Первый порт — число")
+            self._show_toast(T.settings.first_port_error)
             return
         restart = (s.xray_path, s.listen_lan, s.loglevel, s.probe_url) != (
             self._xray_entry.get().strip(), self._lan_var.get(), self._level_var.get(), self._url_entry.get().strip())
@@ -530,7 +487,7 @@ class MainWindow(ctk.CTk):
         self.ctrl.store.save()
         ok, msg = self.ctrl.xray_ok()
         self._version = msg if ok else ""
-        self._show_toast(msg if not ok else f"Сохранено · {msg}", color=GREEN if ok else RED)
+        self._show_toast(T.settings.saved.format(version=msg) if ok else msg, color=GREEN if ok else RED)
         if restart:
             self.ctrl.restart_core()
             self._rebuild_cards()

@@ -73,6 +73,17 @@ def acquire_single_instance(name: str) -> bool:
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
+def dpi_aware() -> None:
+    """Вызывать до создания окон. Иначе Windows растягивает окно картинкой и текст получается мыльным.
+    Tk берёт DPI экрана при запуске и сам масштабирует шрифты в пунктах; смену DPI на лету не отслеживает."""
+    if not IS_WINDOWS:
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # PROCESS_SYSTEM_DPI_AWARE
+    except (OSError, AttributeError):
+        pass
+
+
 def dark_title_bar(tk_window) -> None:
     if not IS_WINDOWS:
         return
@@ -87,17 +98,16 @@ def dark_title_bar(tk_window) -> None:
 
 class Tray:
     """Значок в области уведомлений (Shell_NotifyIconW) со своим окном и циклом сообщений
-    в отдельном потоке. on_action(str) вызывается из этого потока: "show", "start_all",
-    "stop_all", "exit"."""
+    в отдельном потоке. menu — пункты (текст, действие), None — разделитель. on_action(действие)
+    вызывается из потока трея."""
 
-    _MENU = ((1, "Открыть", "show"), (2, "Запустить все порты", "start_all"),
-             (3, "Остановить все порты", "stop_all"), (0, None, None), (9, "Выход", "exit"))
-
-    def __init__(self, tooltip: str, on_action, icon_path: str | None = None) -> None:
+    def __init__(self, tooltip: str, menu: list[tuple[str, str] | None], on_action,
+                 icon_path: str | None = None) -> None:
         if not IS_WINDOWS:
             raise OSError("трей поддерживается только в Windows")
         import threading
         self._tooltip, self._on_action, self._icon_path = tooltip, on_action, icon_path
+        self._menu = [(i + 1, *item) if item else (0, None, None) for i, item in enumerate(menu)]
         self._ready = threading.Event()
         self._hwnd = None
         threading.Thread(target=self._run, name="tray", daemon=True).start()
@@ -153,11 +163,11 @@ class Tray:
         NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
         NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
         taskbar_created = u32.RegisterWindowMessageW("TaskbarCreated")
-        actions = {cid: act for cid, _t, act in self._MENU if cid}
+        actions = {cid: act for cid, _t, act in self._menu if cid}
 
         def show_menu(hwnd):
             menu = u32.CreatePopupMenu()
-            for cid, text, _a in self._MENU:
+            for cid, text, _a in self._menu:
                 u32.AppendMenuW(menu, 0x800 if not cid else 0, cid, text)  # MF_SEPARATOR / MF_STRING
             pt = w.POINT()
             u32.GetCursorPos(ctypes.byref(pt))
