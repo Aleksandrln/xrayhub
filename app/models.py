@@ -5,7 +5,8 @@ import uuid
 from dataclasses import dataclass, field
 
 from engine.xrayconf import DEFAULT_PROBE_URL
-from servers.subscription import DEFAULT_UA
+
+DEFAULT_UA = "Happ/4.2.1"
 
 
 def _new_id() -> str:
@@ -15,7 +16,7 @@ def _new_id() -> str:
 @dataclass
 class Settings:
     xray_path: str = ""
-    listen_lan: bool = False       # 0.0.0.0 вместо 127.0.0.1
+    listen_lan: bool = False  # 0.0.0.0 вместо 127.0.0.1
     probe_url: str = DEFAULT_PROBE_URL
     loglevel: str = "warning"
     first_port: int = 10808
@@ -35,7 +36,7 @@ class Subscription:
     name: str
     url: str
     user_agent: str = DEFAULT_UA
-    hwid: str = ""               # пусто — заголовки x-hwid не отправляются
+    hwid: str = ""  # пусто — заголовки x-hwid не отправляются
     id: str = field(default_factory=_new_id)
 
 

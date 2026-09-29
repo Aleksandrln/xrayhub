@@ -1,12 +1,9 @@
-"""Загрузка подписок."""
 from __future__ import annotations
 
 import platform
 import urllib.request
 
-from .links import Server, parse_text
-
-DEFAULT_UA = "Happ/4.2.1"
+from servers.links import Server, parse_text
 
 
 def fetch(url: str, user_agent: str, hwid: str = "", timeout: float = 20) -> tuple[list[Server], list[str]]:

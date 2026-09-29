@@ -16,7 +16,7 @@ from common.runtime.xray import Xray
 from engine import probe, xrayconf
 from engine.core import State, XrayCore
 from servers.links import Server, parse_text, subscription_url
-from servers.subscription import fetch
+from common.fetch import fetch
 from .models import CORE_SETTINGS, Binding, Settings, Subscription
 from .store import MANUAL, Store
 

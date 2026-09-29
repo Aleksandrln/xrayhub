@@ -6,10 +6,9 @@ import uuid
 from dataclasses import replace
 from typing import Callable
 
-from app.models import Subscription
+from app.models import Subscription, DEFAULT_UA
 from common import winapi
 from servers.links import subscription_url
-from servers.subscription import DEFAULT_UA
 from .kit.texts import T
 from .kit.theme import PANEL, RED, px
 from .kit.widgets import Form, TextBox, button, entry, frame
