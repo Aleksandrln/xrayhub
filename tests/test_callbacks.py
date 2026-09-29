@@ -53,7 +53,7 @@ def _callbacks(tree: ast.AST):
 
 def test_callbacks_are_on_handlers():
     bad = []
-    for f in sorted((_ROOT / "gui").glob("*.py")):
+    for f in sorted((_ROOT / "gui").rglob("*.py")):
         for cb in _callbacks(ast.parse(f.read_text("utf-8"))):
             if not _is_handler(cb):
                 bad.append(f"{f.relative_to(_ROOT).as_posix()}:{cb.lineno} {ast.unparse(cb)}")

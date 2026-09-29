@@ -1,10 +1,10 @@
 """Controller без ядра: добавление подписок из вставленного текста, набор портов для ядра."""
 from types import SimpleNamespace
 
-from app import Controller
+from app.controller import Controller
+from app.models import Binding, Subscription
+from app.store import MANUAL, Store
 from engine.core import State
-from models import Binding, Subscription
-from store import MANUAL, Store
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:

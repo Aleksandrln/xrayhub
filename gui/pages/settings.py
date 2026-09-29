@@ -6,13 +6,13 @@ from dataclasses import replace
 from tkinter import filedialog
 from typing import TYPE_CHECKING
 
-from models import Settings
-from .texts import T
-from .theme import BG, CARD, GREEN, RED, px
-from .widgets import Form, button, combo, entry, frame, header, switch
+from app.models import Settings
+from gui.kit.texts import T
+from gui.kit.theme import BG, CARD, GREEN, RED, px
+from gui.kit.widgets import Form, button, combo, entry, frame, header, switch
 
 if TYPE_CHECKING:
-    from .window import MainWindow
+    from gui.window import MainWindow
 
 _LOGLEVELS = ["debug", "info", "warning", "error", "none"]
 

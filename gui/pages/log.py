@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from .texts import T
-from .theme import BG, px
-from .widgets import TextBox, header
+from gui.kit.texts import T
+from gui.kit.theme import BG, px
+from gui.kit.widgets import TextBox, header
 
 _LOG_LIMIT = 3000
 

@@ -6,17 +6,18 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
-from models import Binding, Subscription
+from app.models import Binding, Subscription
+from app.store import MANUAL
+from gui.dialogs import LinksDialog, SubscriptionDialog
+from gui.kit.texts import T
+from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
+                           split_flag)
+from gui.kit.widgets import ScrollFrame, bind_tree, button, entry, frame, header, label, popup
+from gui.present import binding_status, group_title
 from servers.links import Server
-from store import MANUAL
-from .dialogs import LinksDialog, SubscriptionDialog
-from .present import binding_status, group_title
-from .texts import T
-from .theme import ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px, split_flag
-from .widgets import ScrollFrame, bind_tree, button, entry, frame, header, label, popup
 
 if TYPE_CHECKING:
-    from .window import MainWindow
+    from gui.window import MainWindow
 
 
 def _matches(servers: list[Server], query: str) -> list[Server]:

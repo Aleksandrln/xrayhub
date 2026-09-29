@@ -7,14 +7,14 @@
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)
 python run.pyw                            # запуск с консолью
-python -m py_compile run.pyw *.py */*.py */*/*.py
+python -m py_compile run.pyw */*.py */*/*.py
 ```
 
 Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin).
 
 ## Инварианты
 
-- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального проекта, `engine` — только из них. Проверяет `tests/test_layers.py`.
+- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального проекта, `engine` — только из них, `app` — из них и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
 - Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Порты меняются только через `XrayCore.apply` (полный набор «порт → фрагмент»): ядро само считает дифф с тем, что поднято в процессе. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
@@ -26,8 +26,8 @@ python -m py_compile run.pyw *.py */*.py */*/*.py
 - `XrayCore.active` — порты, реально поднятые в процессе (`_live`), от них считается дифф. Занятый другой программой порт остаётся в `fragments` и заново проверяется при следующем `apply`.
 - События из фоновых потоков идут в GUI только через `Controller.events` (queue). Опрос — `MainWindow._on_poll`: событие `kind` уходит в обработчик из `MainWindow._events`, исключение в нём не должно останавливать опрос. Исключения Tk-обработчиков идут в `MainWindow.report_callback_exception` → лог «[сбой] traceback» и тост (под pythonw stderr нет). Tk-виджеты трогает только главный поток.
 - Tk 9 обязателен: `run.pyw` проверяет `tkinter.TkVersion`, используется `ttk.Entry(placeholder=…)`.
-- Виджеты создаются хелперами `gui/widgets.py` (`frame`, `label`, `button`, `entry`, `switch`, `combo`, `header`, `Form`, `TextBox`, `ScrollFrame`, `popup`), а не `tk.*`/`ttk.*` напрямую. Хелпер берёт фон у родителя, контролам ttk (тема sv-ttk) подбирает стиль `theme.ttk_style(bg, base)`: ttk-виджет заливает свой прямоугольник фоном стиля, и на поверхности цвета, отличного от `BG`, без этого виден квадрат. Новую поверхность добавлять в `theme._SURFACES`.
-- Тексты интерфейса (`gui/`, `run.pyw`, меню трея) — только в `gui/texts.toml`, в коде `T.раздел.ключ`. `tests/test_texts.py` проверяет, что ключи из кода есть в файле и неиспользуемых нет, поэтому к ключам обращаться только литералом `T.a.b`. Сообщения контроллера (`app.py`: ошибки портов, события `error`/`info`) остаются в `app.py`.
+- Виджеты создаются хелперами `gui/kit/widgets.py` (`frame`, `label`, `button`, `entry`, `switch`, `combo`, `header`, `Form`, `TextBox`, `ScrollFrame`, `popup`), а не `tk.*`/`ttk.*` напрямую. Хелпер берёт фон у родителя, контролам ttk (тема sv-ttk) подбирает стиль `theme.ttk_style(bg, base)`: ttk-виджет заливает свой прямоугольник фоном стиля, и на поверхности цвета, отличного от `BG`, без этого виден квадрат. Новую поверхность добавлять в `theme._SURFACES`.
+- Тексты интерфейса (`gui/`, `run.pyw`, меню трея) — только в `gui/kit/texts.toml`, в коде `T.раздел.ключ`. `tests/test_texts.py` проверяет, что ключи из кода есть в файле и неиспользуемых нет, поэтому к ключам обращаться только литералом `T.a.b`. Сообщения контроллера (ошибки портов, события `error`/`info`) остаются в `app/controller.py`.
 - Процесс DPI-aware (`winapi.dpi_aware`), Tk масштабирует только шрифты в пунктах. Все размеры в пикселях (отступы, ширины, `wraplength`, геометрия) — через `theme.px`.
 - `theme.setup` снимает привязку sv-ttk `<<ThemeChanged>>` → `tk_setPalette`: в Tk 9 она перекрашивает все существующие виджеты, включая явно заданные цвета, а `<<ThemeChanged>>` шлёт и каждый `ttk::style configure`.
 - Не называть методы виджетов `update`: это перекрывает `tk.Misc.update`.

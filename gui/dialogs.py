@@ -6,13 +6,13 @@ import uuid
 from dataclasses import replace
 from typing import Callable
 
+from app.models import Subscription
 from common import winapi
-from models import Subscription
 from servers.links import subscription_url
 from servers.subscription import DEFAULT_UA
-from .texts import T
-from .theme import PANEL, RED, px
-from .widgets import Form, TextBox, button, entry, frame
+from .kit.texts import T
+from .kit.theme import PANEL, RED, px
+from .kit.widgets import Form, TextBox, button, entry, frame
 
 
 class _Modal(tk.Toplevel):

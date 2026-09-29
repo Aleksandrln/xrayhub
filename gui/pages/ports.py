@@ -4,15 +4,16 @@ from __future__ import annotations
 import tkinter as tk
 from typing import TYPE_CHECKING
 
-from models import Binding
-from .dialogs import PortDialog
-from .present import binding_status, group_title
-from .texts import T
-from .theme import BADGE, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_speed, ping_text, px, split_flag
-from .widgets import ScrollFrame, bind_tree, button, frame, header, label, popup, switch
+from app.models import Binding
+from gui.dialogs import PortDialog
+from gui.kit.texts import T
+from gui.kit.theme import (BADGE, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_speed, ping_text, px,
+                           split_flag)
+from gui.kit.widgets import ScrollFrame, bind_tree, button, frame, header, label, popup, switch
+from gui.present import binding_status, group_title
 
 if TYPE_CHECKING:
-    from .window import MainWindow
+    from gui.window import MainWindow
 
 
 class _PortCard(tk.Frame):

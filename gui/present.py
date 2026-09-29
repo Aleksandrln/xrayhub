@@ -1,12 +1,12 @@
 """Состояние контроллера → текст и цвет для виджетов."""
 from __future__ import annotations
 
-from app import Controller
+from app.controller import Controller
+from app.models import Binding
+from app.store import MANUAL
 from engine.core import State
-from models import Binding
-from store import MANUAL
-from .texts import T
-from .theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime
+from .kit.texts import T
+from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime
 
 
 def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:

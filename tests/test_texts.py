@@ -1,10 +1,10 @@
-"""gui/texts.toml ↔ код: каждый T.раздел.ключ есть в файле, в файле нет неиспользуемых ключей."""
+"""gui/kit/texts.toml ↔ код: каждый T.раздел.ключ есть в файле, в файле нет неиспользуемых ключей."""
 import ast
 import tomllib
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-_FILES = sorted((_ROOT / "gui").glob("*.py")) + [_ROOT / "run.pyw"]
+_FILES = sorted((_ROOT / "gui").rglob("*.py")) + [_ROOT / "run.pyw"]
 
 
 def _used() -> set[tuple[str, str]]:
@@ -18,7 +18,7 @@ def _used() -> set[tuple[str, str]]:
 
 
 def _defined() -> set[tuple[str, str]]:
-    data = tomllib.loads((_ROOT / "gui" / "texts.toml").read_text("utf-8"))
+    data = tomllib.loads((_ROOT / "gui" / "kit" / "texts.toml").read_text("utf-8"))
     return {(section, key) for section, keys in data.items() for key in keys}
 
 

@@ -6,16 +6,16 @@ import sys
 import tkinter as tk
 import traceback
 
-from app import Controller
+from app.controller import Controller
 from common import winapi
-from .log import LogPage
-from .ports import PortsPanel
+from .kit.texts import T
+from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, plain, px, setup
+from .kit.widgets import bind_tree, edit_bindings, frame, label
+from .pages.log import LogPage
+from .pages.ports import PortsPanel
+from .pages.settings import SettingsPage
+from .pages.subscriptions import SubscriptionsView
 from .present import core_status
-from .settings import SettingsPage
-from .subscriptions import SubscriptionsView
-from .texts import T
-from .theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, plain, px, setup
-from .widgets import bind_tree, edit_bindings, frame, label
 
 
 class MainWindow(tk.Tk):
