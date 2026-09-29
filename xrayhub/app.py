@@ -115,6 +115,10 @@ class Controller:
         self.emit("bindings")
         self.sync()
 
+    def set_collapsed(self, sub_id: str, on: bool) -> None:
+        (self.store.collapsed.add if on else self.store.collapsed.discard)(sub_id)
+        self.store.save()
+
     def refresh(self, sub_id: str) -> None:
         sub = self.store.subscription(sub_id)
         if not sub:

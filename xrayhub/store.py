@@ -51,6 +51,7 @@ class Store:
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.bindings: list[Binding] = []
+        self.collapsed: set[str] = set()   # sub_id свёрнутых групп
 
     def load(self) -> None:
         if not self.path.exists():
@@ -61,6 +62,7 @@ class Store:
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
         self.bindings = [Binding(**b) for b in d.get("bindings", [])]
+        self.collapsed = set(d.get("collapsed", []))
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,6 +71,7 @@ class Store:
             "subscriptions": [s.to_dict() for s in self.subscriptions],
             "servers": {k: [s.to_dict() for s in v] for k, v in self.servers.items()},
             "bindings": [asdict(b) for b in self.bindings],
+            "collapsed": sorted(self.collapsed),
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
@@ -116,3 +119,4 @@ class Store:
         self.subscriptions = [s for s in self.subscriptions if s.id != sub_id]
         self.servers.pop(sub_id, None)
         self.bindings = [b for b in self.bindings if b.sub_id != sub_id]
+        self.collapsed.discard(sub_id)

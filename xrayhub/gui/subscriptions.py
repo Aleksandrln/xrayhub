@@ -94,11 +94,11 @@ class GroupSection(tk.Frame):
         self._rows: dict[str, _ServerRow] = {}
         self._chips: dict[str, _PortChip] = {}
         self._target: str | None = None
-        self._collapsed = False
+        self._collapsed = sub_id in win.ctrl.store.collapsed
 
         head = tk.Frame(self, bg=PANEL)
         head.pack(fill="x")
-        self._arrow = tk.Label(head, text="▾", bg=PANEL, fg=MUTED, font=font(11), cursor="hand2")
+        self._arrow = tk.Label(head, text="▸" if self._collapsed else "▾", bg=PANEL, fg=MUTED, font=font(11), cursor="hand2")
         self._arrow.pack(side="left", padx=(10, 4), pady=8)
         self._title_lbl = tk.Label(head, text=title, bg=PANEL, fg=TEXT, font=font(11, "bold"), cursor="hand2")
         self._title_lbl.pack(side="left")
@@ -152,6 +152,7 @@ class GroupSection(tk.Frame):
     def _toggle(self) -> None:
         self._collapsed = not self._collapsed
         self._arrow.configure(text="▸" if self._collapsed else "▾")
+        self._win.ctrl.set_collapsed(self._sub_id, self._collapsed)
         self.rebuild(self._win.query)
 
     def set_busy(self, busy: bool) -> None:

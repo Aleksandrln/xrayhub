@@ -20,3 +20,18 @@ def test_add_manual_subscriptions(tmp_path, monkeypatch):
         ("a.example.ru (2)", "https://a.example.ru/sub/8Waj/")]
     assert [s.name for s in c.store.servers["manual"]] == ["tr"]
     assert c.add_manual(text) == 0
+
+
+def test_collapsed_persists(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_subscription("a", "https://a.example.ru/1", "", "")
+    c.add_subscription("b", "https://a.example.ru/2", "", "")
+    a, b = (s.id for s in c.store.subscriptions)
+    c.set_collapsed(a, True)
+    c.set_collapsed(b, True)
+    c.set_collapsed(b, False)
+    s = Store(tmp_path / "state.json")
+    s.load()
+    assert s.collapsed == {a}
+    c.remove_subscription(a)
+    assert c.store.collapsed == set()
