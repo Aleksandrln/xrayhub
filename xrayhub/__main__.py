@@ -13,7 +13,7 @@ from .app import Controller
 from .gui.window import MainWindow
 from .store import Store
 
-ASSETS = Path(__file__).parent / "assets"
+_ASSETS = Path(__file__).parent / "assets"
 
 
 def main() -> None:
@@ -34,13 +34,13 @@ def main() -> None:
     win = MainWindow(ctrl)
     try:
         if winapi.IS_WINDOWS:
-            win.iconbitmap(str(ASSETS / "xrayhub.ico"))
+            win.iconbitmap(str(_ASSETS / "xrayhub.ico"))
         else:
-            win.iconphoto(True, tk.PhotoImage(file=str(ASSETS / "xrayhub.png")))
+            win.iconphoto(True, tk.PhotoImage(file=str(_ASSETS / "xrayhub.png")))
     except tk.TclError:
         pass
     try:
-        win.attach_tray(winapi.Tray("XrayHub", lambda a: ctrl.emit("tray", a), str(ASSETS / "xrayhub.ico")))
+        win.attach_tray(winapi.Tray("XrayHub", lambda a: ctrl.emit("tray", a), str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if "--minimized" in sys.argv and win.tray:

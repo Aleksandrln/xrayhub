@@ -90,8 +90,8 @@ class Tray:
     в отдельном потоке. on_action(str) вызывается из этого потока: "show", "start_all",
     "stop_all", "exit"."""
 
-    MENU = ((1, "Открыть", "show"), (2, "Запустить все порты", "start_all"),
-            (3, "Остановить все порты", "stop_all"), (0, None, None), (9, "Выход", "exit"))
+    _MENU = ((1, "Открыть", "show"), (2, "Запустить все порты", "start_all"),
+             (3, "Остановить все порты", "stop_all"), (0, None, None), (9, "Выход", "exit"))
 
     def __init__(self, tooltip: str, on_action, icon_path: str | None = None) -> None:
         if not IS_WINDOWS:
@@ -99,9 +99,9 @@ class Tray:
         import threading
         self._tooltip, self._on_action, self._icon_path = tooltip, on_action, icon_path
         self._ready = threading.Event()
-        self.hwnd = None
+        self._hwnd = None
         threading.Thread(target=self._run, name="tray", daemon=True).start()
-        if not self._ready.wait(5) or not self.hwnd:
+        if not self._ready.wait(5) or not self._hwnd:
             raise OSError("не удалось создать значок в трее")
 
     def _run(self) -> None:
@@ -153,11 +153,11 @@ class Tray:
         NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
         NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
         taskbar_created = u32.RegisterWindowMessageW("TaskbarCreated")
-        actions = {cid: act for cid, _t, act in self.MENU if cid}
+        actions = {cid: act for cid, _t, act in self._MENU if cid}
 
         def show_menu(hwnd):
             menu = u32.CreatePopupMenu()
-            for cid, text, _a in self.MENU:
+            for cid, text, _a in self._MENU:
                 u32.AppendMenuW(menu, 0x800 if not cid else 0, cid, text)  # MF_SEPARATOR / MF_STRING
             pt = w.POINT()
             u32.GetCursorPos(ctypes.byref(pt))
@@ -193,8 +193,8 @@ class Tray:
         hinst = k32.GetModuleHandleW(None)
         wc = WNDCLASSW(lpfnWndProc=self._wndproc, hInstance=hinst, lpszClassName="XrayHubTray")
         u32.RegisterClassW(ctypes.byref(wc))
-        self.hwnd = u32.CreateWindowExW(0, "XrayHubTray", "XrayHub", 0, 0, 0, 0, 0, None, None, hinst, None)
-        if not self.hwnd:
+        self._hwnd = u32.CreateWindowExW(0, "XrayHubTray", "XrayHub", 0, 0, 0, 0, 0, None, None, hinst, None)
+        if not self._hwnd:
             self._ready.set()
             return
 
@@ -205,7 +205,7 @@ class Tray:
 
         nid = NOTIFYICONDATAW()
         nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
-        nid.hWnd, nid.uID = self.hwnd, 1
+        nid.hWnd, nid.uID = self._hwnd, 1
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage, nid.hIcon, nid.szTip = WM_APP_TRAY, hicon, self._tooltip[:127]
         self._nid, self._sh, self._u32 = nid, sh, u32
@@ -224,6 +224,6 @@ class Tray:
         self._sh.Shell_NotifyIconW(self._NIM_MODIFY, ctypes.byref(self._nid))
 
     def close(self) -> None:
-        if self.hwnd:
-            self._u32.PostMessageW(self.hwnd, 0x0010, 0, 0)  # WM_CLOSE
-            self.hwnd = None
+        if self._hwnd:
+            self._u32.PostMessageW(self._hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            self._hwnd = None

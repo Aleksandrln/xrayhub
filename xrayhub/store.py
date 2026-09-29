@@ -15,7 +15,7 @@ from .subscription import Subscription
 MANUAL = "manual"
 
 
-def app_dir() -> Path:
+def _app_dir() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     else:
@@ -35,7 +35,7 @@ class Binding:
 
 
 @dataclass
-class Settings:
+class _Settings:
     xray_path: str = ""
     listen_lan: bool = False       # 0.0.0.0 вместо 127.0.0.1
     probe_url: str = DEFAULT_URL
@@ -46,8 +46,8 @@ class Settings:
 
 class Store:
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or app_dir() / "state.json"
-        self.settings = Settings()
+        self.path = path or _app_dir() / "state.json"
+        self.settings = _Settings()
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.bindings: list[Binding] = []
@@ -56,7 +56,7 @@ class Store:
         if not self.path.exists():
             return
         d = json.loads(self.path.read_text("utf-8"))
-        self.settings = Settings(**{k: v for k, v in d.get("settings", {}).items() if k in Settings.__annotations__})
+        self.settings = _Settings(**{k: v for k, v in d.get("settings", {}).items() if k in _Settings.__annotations__})
         self.subscriptions = [Subscription.from_dict(s) for s in d.get("subscriptions", [])]
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
@@ -85,13 +85,6 @@ class Store:
 
     def subscription(self, sub_id: str) -> Subscription | None:
         return next((s for s in self.subscriptions if s.id == sub_id), None)
-
-    def server(self, server_id: str) -> Server | None:
-        for lst in self.servers.values():
-            for s in lst:
-                if s.id == server_id:
-                    return s
-        return None
 
     def resolve(self, b: Binding) -> Server | None:
         lst = self.servers.get(b.sub_id, [])

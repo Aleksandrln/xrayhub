@@ -9,7 +9,6 @@ import itertools
 import queue
 import shutil
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -20,7 +19,7 @@ from .store import MANUAL, Binding, Store
 from .subscription import Subscription, fetch
 
 
-def find_xray() -> str:
+def _find_xray() -> str:
     exe = "xray.exe" if sys.platform == "win32" else "xray"
     here = Path(sys.argv[0]).resolve().parent
     for p in (here / exe, here / "core" / exe, here.parent / "core" / exe):
@@ -42,9 +41,8 @@ class Controller:
         self._net = ThreadPoolExecutor(4, thread_name_prefix="net")      # подписки и пинг
         self._gen = itertools.count(1)
         self._applied: dict[int, tuple] = {}   # port → (server_id, raw, listen) — что сейчас в ядре
-        self._lock = threading.Lock()
         if not store.settings.xray_path:
-            store.settings.xray_path = find_xray()
+            store.settings.xray_path = _find_xray()
         self.core = self._new_core()
 
     # --- вспомогательное ---

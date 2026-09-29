@@ -15,13 +15,13 @@ from typing import Callable
 from . import winapi, xrayconf
 from .xrayconf import Fragment
 
-WATCH_INTERVAL = 2.0
-API_FAILS_BEFORE_RESTART = 3
-BACKOFF = (1, 2, 4, 8, 16, 30)
-STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+_WATCH_INTERVAL = 2.0
+_API_FAILS_BEFORE_RESTART = 3
+_BACKOFF = (1, 2, 4, 8, 16, 30)
+_STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
 
 
-def spawn_xray(xray: str, args: list[str]) -> subprocess.Popen:
+def _spawn_xray(xray: str, args: list[str]) -> subprocess.Popen:
     exe = Path(xray)
     env = dict(os.environ, XRAY_LOCATION_ASSET=str(exe.parent))  # geoip.dat / geosite.dat рядом с xray
     proc = subprocess.Popen(
@@ -35,7 +35,7 @@ def spawn_xray(xray: str, args: list[str]) -> subprocess.Popen:
 
 def run_with_config(xray: str, config: dict, test: bool = False) -> subprocess.Popen:
     args = ["run", "-format", "json", "-c", "stdin:"]
-    proc = spawn_xray(xray, args[:1] + (["-test"] if test else []) + args[1:])
+    proc = _spawn_xray(xray, args[:1] + (["-test"] if test else []) + args[1:])
     proc.stdin.write(json.dumps(config).encode())
     proc.stdin.close()
     return proc
@@ -56,7 +56,7 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def port_free(port: int, host: str = "127.0.0.1") -> bool:
+def _port_free(port: int, host: str = "127.0.0.1") -> bool:
     """Занят ли порт слушающим сокетом. На POSIX SO_REUSEADDR — как у Go/xray, иначе порт
     в TIME_WAIT после недавних соединений ложно считается занятым. На Windows SO_REUSEADDR
     разрешает перехват чужого порта, поэтому там обычный bind."""
@@ -70,15 +70,15 @@ def port_free(port: int, host: str = "127.0.0.1") -> bool:
             return False
 
 
-class ApiError(RuntimeError):
+class _ApiError(RuntimeError):
     pass
 
 
-class PortBusy(ApiError):
+class _PortBusy(_ApiError):
     pass
 
 
-class XrayApi:
+class _XrayApi:
     """Клиент gRPC API xray через `xray api …` (JSON → protobuf делает сам xray)."""
 
     def __init__(self, xray: str, port: int) -> None:
@@ -92,10 +92,10 @@ class XrayApi:
             r = subprocess.run(argv, input=json.dumps(payload).encode() if payload is not None else None,
                                capture_output=True, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired) as e:
-            raise ApiError(f"{cmd}: {e}") from e
+            raise _ApiError(f"{cmd}: {e}") from e
         out = r.stdout.decode(errors="replace")
         if r.returncode != 0:
-            raise ApiError(f"{cmd}: {(out + r.stderr.decode(errors='replace')).strip()}")
+            raise _ApiError(f"{cmd}: {(out + r.stderr.decode(errors='replace')).strip()}")
         return out
 
     def add_inbound(self, ib: dict) -> None:
@@ -126,9 +126,6 @@ class XrayApi:
     def sys_stats(self) -> dict:
         return json.loads(self._call("statssys"))
 
-    def balancer_info(self, tag: str) -> str:
-        return self._call("bi", tag)
-
 
 class State(str, Enum):
     STOPPED = "stopped"
@@ -143,24 +140,24 @@ class State(str, Enum):
 #   "log"    {"line": str}
 #   "stats"  {"ports": {port: {"up": B/s, "down": B/s, "up_total": B, "down_total": B}}, "sys": dict}
 #   "port"   {"port": int, "ok": bool, "error": str}   — результат применения фрагмента
-EventCb = Callable[[str, dict], None]
+_EventCb = Callable[[str, dict], None]
 
 
 class XrayCore:
     """Один процесс xray на все локальные порты. Методы потокобезопасны; события приходят
     из фоновых потоков — GUI должен перекладывать их в свой поток."""
 
-    def __init__(self, xray: str, on_event: EventCb, loglevel: str = "warning",
+    def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
                  probe_url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
-        self.xray, self.on_event = xray, on_event
-        self.loglevel, self.probe_url = loglevel, probe_url
+        self._xray, self._on_event = xray, on_event
+        self._loglevel, self._probe_url = loglevel, probe_url
         self.fragments: dict[int, Fragment] = {}
         self.active: set[int] = set()  # порты, реально поднятые в текущем процессе
-        self.state = State.STOPPED
-        self.log_tail: collections.deque[str] = collections.deque(maxlen=300)
+        self._state = State.STOPPED
+        self._log_tail: collections.deque[str] = collections.deque(maxlen=300)
         self._lock = threading.RLock()
         self._proc: subprocess.Popen | None = None
-        self._api: XrayApi | None = None
+        self._api: _XrayApi | None = None
         self._want_running = False
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
@@ -188,7 +185,7 @@ class XrayCore:
             self._kill()
             self._set_state(State.STOPPED)
 
-    def restart(self, reason: str = "") -> None:
+    def _restart(self, reason: str = "") -> None:
         with self._lock:
             self._set_state(State.RESTARTING, reason)
             self._kill()
@@ -199,63 +196,63 @@ class XrayCore:
         with self._lock:
             old = self.fragments.get(frag.port) if frag.port in self.active else None
             self.fragments[frag.port] = frag
-            if self.state != State.RUNNING:
+            if self._state != State.RUNNING:
                 return
             try:
                 self._hot_apply(old, frag)
                 self.active.add(frag.port)
                 self._emit("port", {"port": frag.port, "ok": True, "error": ""})
-            except PortBusy as e:
+            except _PortBusy as e:
                 self._emit("port", {"port": frag.port, "ok": False, "error": str(e)})
-            except ApiError as e:
+            except _ApiError as e:
                 self._emit("log", {"line": f"[xrayhub] горячее применение не удалось, перезапуск: {e}"})
-                self.restart("перенастройка")
+                self._restart("перенастройка")
 
     def remove_fragment(self, port: int) -> None:
         with self._lock:
             old = self.fragments.pop(port, None)
-            if not old or self.state != State.RUNNING or port not in self.active:
+            if not old or self._state != State.RUNNING or port not in self.active:
                 return
             self.active.discard(port)
             try:
                 self._api.remove_rules(old.rule_tags)
                 self._api.remove_inbound(old.inbound["tag"])
                 self._api.remove_outbounds(old.outbound_tags)
-            except ApiError as e:
+            except _ApiError as e:
                 self._emit("log", {"line": f"[xrayhub] удаление порта {port}: {e}; перезапуск"})
-                self.restart("перенастройка")
+                self._restart("перенастройка")
 
     @property
-    def running(self) -> bool:
+    def _running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
     # --- внутреннее ---
 
     def _emit(self, kind: str, data: dict) -> None:
         try:
-            self.on_event(kind, data)
+            self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять ядро
             pass
 
     def _set_state(self, state: State, detail: str = "") -> None:
-        self.state = state
+        self._state = state
         self._emit("state", {"state": state, "detail": detail})
 
     def _launch(self) -> None:
         self._set_state(State.STARTING)
-        busy = [p for p in self.fragments if not port_free(p, "127.0.0.1")]
+        busy = [p for p in self.fragments if not _port_free(p, "127.0.0.1")]
         for p in busy:
             self._emit("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
         frags = [f for p, f in self.fragments.items() if p not in busy]
 
         api_port = free_port()
-        config = xrayconf.full_config(xrayconf.base_config(api_port, self.loglevel, self.probe_url), frags)
-        self._api = XrayApi(self.xray, api_port)
+        config = xrayconf.full_config(xrayconf.base_config(api_port, self._loglevel, self._probe_url), frags)
+        self._api = _XrayApi(self._xray, api_port)
         self.active = set()
         self._prev = None
         self._api_fails = 0
         try:
-            self._proc = run_with_config(self.xray, config)
+            self._proc = run_with_config(self._xray, config)
         except OSError as e:
             self._fail(f"не удалось запустить xray: {e}")
             return
@@ -265,12 +262,12 @@ class XrayCore:
         while time.monotonic() < deadline:
             if self._proc.poll() is not None:
                 time.sleep(0.2)  # дать _pump дочитать вывод
-                self._fail("xray завершился при запуске:\n" + "\n".join(list(self.log_tail)[-8:]))
+                self._fail("xray завершился при запуске:\n" + "\n".join(list(self._log_tail)[-8:]))
                 return
             try:
                 self._api.sys_stats()
                 break
-            except ApiError:
+            except _ApiError:
                 time.sleep(0.2)
         else:
             self._kill()
@@ -286,7 +283,7 @@ class XrayCore:
     def _fail(self, detail: str) -> None:
         self._set_state(State.FAILED, detail)
         if self._want_running:
-            delay = BACKOFF[min(self._attempt, len(BACKOFF) - 1)]
+            delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
             self._attempt += 1
             self._restart_at = time.monotonic() + delay
             self._emit("log", {"line": f"[xrayhub] повторный запуск через {delay} с"})
@@ -296,8 +293,8 @@ class XrayCore:
         if old is None or old.inbound != new.inbound:
             if old is not None:
                 api.remove_inbound(old.inbound["tag"])
-            elif not port_free(new.port):
-                raise PortBusy("порт занят другой программой")
+            elif not _port_free(new.port):
+                raise _PortBusy("порт занят другой программой")
             api.add_inbound(new.inbound)
         api.add_outbounds(new.outbounds)
         if old is not None:
@@ -311,7 +308,7 @@ class XrayCore:
         for raw in proc.stdout:
             line = raw.decode(errors="replace").rstrip()
             if line:
-                self.log_tail.append(line)
+                self._log_tail.append(line)
                 self._emit("log", {"line": line})
 
     def _kill(self) -> None:
@@ -327,32 +324,32 @@ class XrayCore:
 
     def _watchdog(self) -> None:
         while self._want_running:
-            self._wake.wait(WATCH_INTERVAL)
+            self._wake.wait(_WATCH_INTERVAL)
             self._wake.clear()
             with self._lock:
                 if not self._want_running:
                     return
-                if self.state == State.FAILED:
+                if self._state == State.FAILED:
                     if time.monotonic() >= self._restart_at:
                         self._launch()
                     continue
-                if self.state != State.RUNNING:
+                if self._state != State.RUNNING:
                     continue
-                if not self.running:
+                if not self._running:
                     code = self._proc.returncode if self._proc else None
-                    self._fail(f"xray неожиданно завершился (код {code}):\n" + "\n".join(list(self.log_tail)[-8:]))
+                    self._fail(f"xray неожиданно завершился (код {code}):\n" + "\n".join(list(self._log_tail)[-8:]))
                     continue
-                if time.monotonic() - self._started_at > STABLE_AFTER:
+                if time.monotonic() - self._started_at > _STABLE_AFTER:
                     self._attempt = 0
                 api = self._api
             try:
                 stats, sysinfo = api.stats(), api.sys_stats()
                 self._api_fails = 0
-            except (ApiError, json.JSONDecodeError) as e:
+            except (_ApiError, json.JSONDecodeError) as e:
                 self._api_fails += 1
-                if self._api_fails >= API_FAILS_BEFORE_RESTART:
+                if self._api_fails >= _API_FAILS_BEFORE_RESTART:
                     self._emit("log", {"line": f"[xrayhub] API не отвечает ({e}), перезапуск"})
-                    self.restart("API не отвечает")
+                    self._restart("API не отвечает")
                 continue
             self._emit("stats", {"ports": self._rates(stats), "sys": sysinfo})
 

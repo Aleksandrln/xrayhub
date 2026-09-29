@@ -3,7 +3,7 @@ import base64
 import json
 
 from xrayhub import xrayconf
-from xrayhub.links import parse_link, parse_text
+from xrayhub.links import _parse_link, parse_text
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
                  "&sni=example.com&fp=chrome&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=6ba8"
@@ -11,7 +11,7 @@ VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=
 
 
 def test_vless_reality_xhttp():
-    s = parse_link(VLESS_REALITY)
+    s = _parse_link(VLESS_REALITY)
     assert s.name == "🇧🇷 Brazil" and s.label == "VLESS / XHTTP / REALITY"
     ss = s.outbound["streamSettings"]
     assert ss["xhttpSettings"] == {"path": "/x", "mode": "auto"}
@@ -22,11 +22,11 @@ def test_vless_reality_xhttp():
 def test_vmess_trojan_ss():
     vm = {"v": "2", "ps": "vm", "add": "h.com", "port": "443", "id": "u", "net": "ws", "path": "/w",
           "host": "h.com", "tls": "tls", "sni": "h.com"}
-    s = parse_link("vmess://" + base64.b64encode(json.dumps(vm).encode()).decode())
+    s = _parse_link("vmess://" + base64.b64encode(json.dumps(vm).encode()).decode())
     assert s.outbound["streamSettings"]["wsSettings"] == {"path": "/w", "host": "h.com"}
-    t = parse_link("trojan://pass@h.com:443?sni=h.com#tr")
+    t = _parse_link("trojan://pass@h.com:443?sni=h.com#tr")
     assert t.outbound["streamSettings"]["security"] == "tls"
-    ss = parse_link("ss://" + base64.urlsafe_b64encode(b"aes-128-gcm:p@ss").decode() + "@h.com:8388#ss")
+    ss = _parse_link("ss://" + base64.urlsafe_b64encode(b"aes-128-gcm:p@ss").decode() + "@h.com:8388#ss")
     assert ss.outbound["settings"]["servers"][0] == {"address": "h.com", "port": 8388,
                                                       "method": "aes-128-gcm", "password": "p@ss"}
 
@@ -40,8 +40,8 @@ def test_subscription_base64_and_skips():
 def test_json_config_fragment_remaps_tags():
     cfg = {"remarks": "Auto",
            "inbounds": [{"tag": "socks", "protocol": "socks", "port": 10808}],
-           "outbounds": [{"tag": "proxy-a", **parse_link(VLESS_REALITY).outbound},
-                         {"tag": "proxy-b", **parse_link(VLESS_REALITY).outbound},
+           "outbounds": [{"tag": "proxy-a", **_parse_link(VLESS_REALITY).outbound},
+                         {"tag": "proxy-b", **_parse_link(VLESS_REALITY).outbound},
                          {"tag": "direct", "protocol": "freedom"}],
            "routing": {"balancers": [{"tag": "auto", "selector": ["proxy-"], "strategy": {"type": "leastPing"}}],
                        "rules": [{"type": "field", "domain": ["geosite:private"], "outboundTag": "direct"},
@@ -58,6 +58,6 @@ def test_json_config_fragment_remaps_tags():
 
 
 def test_full_config_default_is_block():
-    c = xrayconf.full_config(xrayconf.base_config(1234), [xrayconf.fragment(parse_link(VLESS_REALITY), 10808, 1)])
+    c = xrayconf.full_config(xrayconf.base_config(1234), [xrayconf.fragment(_parse_link(VLESS_REALITY), 10808, 1)])
     assert c["outbounds"][0]["protocol"] == "blackhole"
     assert c["inbounds"][0]["protocol"] == "mixed"
