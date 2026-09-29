@@ -92,6 +92,10 @@ class Controller:
     def add_subscription(self, name: str, url: str, user_agent: str, hwid: str) -> None:
         if not name:
             name = url.split("/")[2] if "://" in url else url
+            names = {s.name for s in self.store.subscriptions}
+            base, i = name, 2
+            while name in names:
+                name, i = f"{base} ({i})", i + 1
         sub = Subscription(name=name, url=url, user_agent=user_agent, hwid=hwid)
         self.store.subscriptions.append(sub)
         self.store.servers[sub.id] = []

@@ -35,6 +35,7 @@ python -m py_compile xrayhub/*.py xrayhub/gui/*.py
 Схема: второй xray как «удалённые серверы» (inbound vless tcp/xhttp, shadowsocks на 127.0.0.1) + локальный HTTP-сервер, отвечающий 204 на `/generate_204` и отдающий подписки. GUI — через `xvfb-run` и скриншоты `import -window root`.
 
 - curl в песочнице — только с `--noproxy ""`: в окружении `NO_PROXY=127.0.0.1…`, без флага curl обходит прокси, и тест проходит ложно.
+- В песочнице у `/usr/local/bin/python3` нет tkinter: GUI запускать через `/usr/bin/python3.12` (нужны `pip install --break-system-packages customtkinter` и `apt-get install imagemagick`). xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
 - XHTTP без TLS (HTTP/1.1 packet-up) в песочнице не работает даже с ручным клиентским конфигом, это не баг проекта. XHTTP проверяется на реальном сервере.
 
 ## Windows-специфика
