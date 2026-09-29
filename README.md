@@ -32,8 +32,8 @@ python -m xrayhub --minimized   # сразу в трей
 | `links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
 | `subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
 | `xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
-| `runtime/process.py` | обвязка subprocess: `Process` (пайпы, завершение), `Process.run` — разовая команда |
-| `runtime/program.py` | `Program`: исполняемый файл и его запущенный экземпляр, чтение вывода, хвост лога, остановка |
+| `runtime/process.py` | `Process`: исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
+| `runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
 | `runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
 | `core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
 | `probe.py` | задержка через порт в режиме HTTP-прокси |

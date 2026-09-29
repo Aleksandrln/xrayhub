@@ -14,7 +14,7 @@ python -m py_compile xrayhub/*.py xrayhub/gui/*.py xrayhub/runtime/*.py
 
 ## Инварианты
 
-- Слои запуска (пакет `runtime/`): `process` (subprocess) ← `program.Program` (экземпляр и его вывод) ← `xray.Xray` ← `core.XrayCore` / `probe`. subprocess вызывается только в `runtime/process.py`. `runtime` не импортирует ничего из пакета, кроме `winapi`.
+- Слои запуска (пакет `runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `core.XrayCore` / `probe`. subprocess вызывается только в `runtime/process.py`. `runtime` не импортирует ничего из пакета, кроме `winapi`.
 - Один процесс xray на все порты. Любое изменение порта идёт через `XrayCore.set_fragment` / `remove_fragment`. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
 - Схема тегов (`in-`, `px-`, `obs-`, `bl-`, `r-` + port + gen) описана в `xrayconf.py`. `burstObservatory` выбирает outbounds по префиксу `obs-`: в `assets/xray.toml` он задан переменной `${obs_prefix}`, значение — только `_OBS_PREFIX`. Литерал в шаблон не писать.

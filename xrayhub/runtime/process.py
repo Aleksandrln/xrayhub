@@ -1,4 +1,4 @@
-"""Обвязка subprocess: процессы без окна консоли, пайпы, завершение."""
+"""Обвязка subprocess: исполняемый файл, его процесс без окна консоли, пайпы, завершение."""
 from __future__ import annotations
 
 import contextlib
@@ -17,28 +17,23 @@ class Result:
 
 
 class Process:
-    """Дочерний процесс без окна консоли. `run` — разовая команда с ожиданием результата.
+    """Один исполняемый файл: долгоживущий процесс (`start`, не больше одного) и разовые команды
+    того же файла (`run`). OSError — не удалось запустить.
 
-    Экземпляр — долгоживущий процесс: stdout и stderr объединены, stdin получает данные один раз и закрывается.
-    На Windows он привязан к жизни XrayHub (Job Object). OSError — не удалось запустить."""
+    Долгоживущий процесс: stdout и stderr объединены, stdin получает данные один раз и закрывается.
+    На Windows он привязан к жизни XrayHub (Job Object)."""
 
-    @staticmethod
-    def run(argv: list[str], stdin: bytes | None = None, cwd: str | None = None, env: dict[str, str] | None = None,
-            timeout: float = 10) -> Result:
-        """Разовая команда. Ошибка запуска — OSError, таймаут — TimeoutError (процесс убивается)."""
-        try:
-            r = subprocess.run(argv, input=stdin, capture_output=True, cwd=cwd, env=env, timeout=timeout,
-                               creationflags=winapi.CREATE_NO_WINDOW)
-        except subprocess.TimeoutExpired as e:
-            raise TimeoutError(f"нет ответа за {timeout} с") from e
-        return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))
+    def __init__(self, exe: str, cwd: str | None = None, env: dict[str, str] | None = None) -> None:
+        self._exe, self._cwd, self._env = exe, cwd, env
+        self._p: subprocess.Popen | None = None
 
-    def __init__(self, argv: list[str], stdin: bytes | None = None, cwd: str | None = None,
-                 env: dict[str, str] | None = None) -> None:
+    def start(self, args: list[str], stdin: bytes | None = None) -> None:
+        """Запустить процесс, предыдущий завершается."""
+        self.stop()
         self._p = subprocess.Popen(
-            argv, stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+            [self._exe, *args], stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            cwd=cwd, env=env, creationflags=winapi.CREATE_NO_WINDOW,
+            cwd=self._cwd, env=self._env, creationflags=winapi.CREATE_NO_WINDOW,
         )
         winapi.bind_to_lifetime(self._p)
         if stdin is not None:
@@ -46,23 +41,42 @@ class Process:
                 with self._p.stdin as pipe:
                     pipe.write(stdin)
 
+    def run(self, args: list[str], stdin: bytes | None = None, timeout: float = 10) -> Result:
+        """Разовая команда, независимая от процесса `start`. Таймаут — TimeoutError (команда убивается)."""
+        try:
+            r = subprocess.run([self._exe, *args], input=stdin, capture_output=True, cwd=self._cwd,
+                               env=self._env, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired as e:
+            raise TimeoutError(f"нет ответа за {timeout} с") from e
+        return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))
+
+    @property
+    def alive(self) -> bool:
+        return self._p is not None and self._p.poll() is None
+
     @property
     def returncode(self) -> int | None:
-        return self._p.poll()
+        return self._p.poll() if self._p else None
 
     def lines(self) -> Iterator[str]:
-        """Непустые строки вывода; блокирует до завершения процесса."""
-        for raw in self._p.stdout:
-            line = raw.decode(errors="replace").rstrip()
-            if line:
-                yield line
+        """Непустые строки вывода текущего процесса; итерация блокирует до его завершения.
+        Итератор привязан к процессу на момент вызова, перезапуск его не переключает."""
+        p = self._p
+
+        def gen() -> Iterator[str]:
+            for raw in p.stdout if p else ():
+                line = raw.decode(errors="replace").rstrip()
+                if line:
+                    yield line
+        return gen()
 
     def stop(self, timeout: float = 3) -> None:
-        if self._p.poll() is not None:
+        p = self._p
+        if p is None or p.poll() is not None:
             return
-        self._p.terminate()  # Windows: TerminateProcess; остальные ОС: SIGTERM
+        p.terminate()  # Windows: TerminateProcess; остальные ОС: SIGTERM
         try:
-            self._p.wait(timeout)
+            p.wait(timeout)
         except subprocess.TimeoutExpired:
-            self._p.kill()
-            self._p.wait()
+            p.kill()
+            p.wait()
