@@ -1,12 +1,19 @@
 """Базовые блоки интерфейса. Фон берётся у родителя, стиль ttk подбирается под него (theme.ttk_style)."""
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import ttk
 
+from .texts import T
 from .theme import CARD, MUTED, TEXT, font, px, ttk_style
 
 _BUTTONS = {"": "TButton", "accent": "Accent.TButton", "tool": "Toolbutton"}
+
+# Физические коды V/C/X/A (Windows VK / X11). Tk связывает <<Paste>> и др. с keysym латиницы,
+# поэтому при русской раскладке Ctrl+V приходит как Ctrl+«м» и ничего не делает.
+_EDIT_KEYS = ({86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"} if sys.platform == "win32"
+              else {55: "<<Paste>>", 54: "<<Copy>>", 53: "<<Cut>>", 38: "<<SelectAll>>"})
 
 
 def _bg(master) -> str:
@@ -64,11 +71,31 @@ def popup(master, items: list) -> None:
     m.tk_popup(*master.winfo_pointerxy())
 
 
-def bind_tree(widget: tk.Misc, seq: str, fn) -> None:
+def edit_bindings(root: tk.Misc) -> None:
+    """Ctrl+V/C/X/A при любой раскладке и меню правой кнопки во всех полях ввода приложения."""
+    def on_key(e):
+        ev = _EDIT_KEYS.get(e.keycode)
+        if ev and e.keysym.lower() not in ("v", "c", "x", "a"):
+            e.widget.event_generate(ev)
+            return "break"
+
+    def on_menu(e):
+        w = e.widget
+        w.focus_set()
+        popup(w, [(text, lambda ev=ev: w.event_generate(ev)) for text, ev in (
+            (T.edit.cut, "<<Cut>>"), (T.edit.copy, "<<Copy>>"), (T.edit.paste, "<<Paste>>"),
+            (T.edit.select_all, "<<SelectAll>>"))])
+
+    for cls in ("TEntry", "Text"):
+        root.bind_class(cls, "<Control-KeyPress>", on_key, add="+")
+        root.bind_class(cls, "<Button-3>", on_menu, add="+")
+
+
+def bind_tree(widget: tk.Misc, seq: str, on_event) -> None:
     """Привязка к виджету и всем его потомкам: у Frame с подписями клик приходит в подпись."""
-    widget.bind(seq, fn, add="+")
+    widget.bind(seq, on_event, add="+")
     for child in widget.winfo_children():
-        bind_tree(child, seq, fn)
+        bind_tree(child, seq, on_event)
 
 
 def _scrollbar(master, orient: str, command) -> ttk.Scrollbar:
@@ -141,10 +168,16 @@ class ScrollFrame(tk.Frame):
         bar.pack(side="right", fill="y")
         self._canvas.pack(side="left", fill="both", expand=True)
         self.body = frame(self._canvas)
-        item = self._canvas.create_window(0, 0, window=self.body, anchor="nw")
-        self.body.bind("<Configure>", lambda _e: self._canvas.configure(scrollregion=self._canvas.bbox(item)))
-        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfigure(item, width=e.width))
+        self._item = self._canvas.create_window(0, 0, window=self.body, anchor="nw")
+        self.body.bind("<Configure>", self._on_body_resize)
+        self._canvas.bind("<Configure>", self._on_canvas_resize)
         self.bind_all("<MouseWheel>", _on_wheel)
+
+    def _on_body_resize(self, _e) -> None:
+        self._canvas.configure(scrollregion=self._canvas.bbox(self._item))
+
+    def _on_canvas_resize(self, e) -> None:
+        self._canvas.itemconfigure(self._item, width=e.width)
 
     def _scroll(self, units: int) -> None:
         if self._canvas.yview() != (0.0, 1.0):  # содержимое помещается — иначе canvas сдвинет его вверх
