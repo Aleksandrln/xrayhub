@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
-from xrayhub.common.runtime.models import Executable
-from xrayhub.common.runtime.program import Program
+from common.runtime.models import Executable
+from common.runtime.program import Program
 
 _PY = Executable(sys.executable)
 

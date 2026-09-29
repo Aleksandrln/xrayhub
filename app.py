@@ -12,18 +12,18 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .common.runtime.xray import Xray
-from .engine import probe, xrayconf
-from .engine.core import State, XrayCore
-from .servers.links import Server, parse_text, subscription_url
-from .servers.subscription import DEFAULT_UA, Subscription, fetch
-from .store import MANUAL, Binding, Store
+from common.runtime.xray import Xray
+from engine import probe, xrayconf
+from engine.core import State, XrayCore
+from servers.links import Server, parse_text, subscription_url
+from servers.subscription import DEFAULT_UA, Subscription, fetch
+from store import MANUAL, Binding, Store
 
 
 def _find_xray() -> str:
     exe = "xray.exe" if sys.platform == "win32" else "xray"
     here = Path(sys.argv[0]).resolve().parent
-    for p in (here / exe, here / "core" / exe, here.parent / "core" / exe):
+    for p in (here / exe, here / "core" / exe):
         if p.is_file():
             return str(p)
     return shutil.which(exe) or ""

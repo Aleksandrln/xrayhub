@@ -1,7 +1,7 @@
 """Шаблоны assets/xray.toml и подстановка ${имя}."""
 import pytest
 
-from xrayhub.engine import xrayconf
+from engine import xrayconf
 
 
 def test_render_keeps_type_and_formats_strings():

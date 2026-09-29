@@ -6,8 +6,8 @@ from typing import Callable
 
 import customtkinter as ctk
 
-from xrayhub.servers.links import subscription_url
-from xrayhub.servers.subscription import DEFAULT_UA, Subscription
+from servers.links import subscription_url
+from servers.subscription import DEFAULT_UA, Subscription
 from .theme import ACCENT, ACCENT_HOVER, MUTED, PANEL, RED, font
 
 

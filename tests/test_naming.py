@@ -1,6 +1,6 @@
 """Правило «_» из CODESTYLE.md: имя, которое используется только внутри своего модуля, начинается с «_».
 
-Использование ищется по имени (Name, атрибут, импорт) в остальных модулях пакета и run.pyw; tests не считаются.
+Использование ищется по имени (Name, атрибут, импорт) в остальных модулях проекта и run.pyw; tests не считаются.
 Совпадение имён в разных модулях проверка не различает, поэтому она пропускает часть нарушений, но не даёт
 ложных срабатываний.
 """
@@ -8,7 +8,9 @@ import ast
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-_FILES = sorted((_ROOT / "xrayhub").rglob("*.py")) + [_ROOT / "run.pyw"]
+# Модули в корне и пакеты (каталоги с __init__.py); tests и .venv не пакеты.
+_FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.py") for f in i.parent.rglob("*.py"))
+          + [_ROOT / "run.pyw"])
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
 # Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же.
 _OVERRIDES = {"report_callback_exception"}

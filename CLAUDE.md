@@ -6,15 +6,15 @@
 
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)
-python -m xrayhub                         # запуск с консолью
-python -m py_compile xrayhub/*.py xrayhub/*/*.py xrayhub/*/*/*.py
+python run.pyw                            # запуск с консолью
+python -m py_compile run.pyw *.py */*.py */*/*.py
 ```
 
 Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin).
 
 ## Инварианты
 
-- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального пакета, `engine` — только из них. Проверяет `tests/test_layers.py`.
+- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального проекта, `engine` — только из них. Проверяет `tests/test_layers.py`.
 - Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Любое изменение порта идёт через `XrayCore.set_fragment` / `remove_fragment`. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
