@@ -4,13 +4,11 @@ from __future__ import annotations
 import json
 import os
 import sys
-import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, fields
 from pathlib import Path
 
-from engine.xrayconf import DEFAULT_PROBE_URL
 from servers.links import Server
-from servers.subscription import Subscription
+from .models import Binding, Settings, Subscription
 
 MANUAL = "manual"
 
@@ -23,31 +21,10 @@ def _app_dir() -> Path:
     return base / "XrayHub"
 
 
-@dataclass
-class Binding:
-    """Локальный порт → сервер. Сервер ищется по id, после обновления подписки — по имени."""
-    port: int
-    sub_id: str
-    server_id: str = ""
-    server_name: str = ""
-    enabled: bool = False
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
-
-
-@dataclass
-class _Settings:
-    xray_path: str = ""
-    listen_lan: bool = False       # 0.0.0.0 вместо 127.0.0.1
-    probe_url: str = DEFAULT_PROBE_URL
-    loglevel: str = "warning"
-    first_port: int = 10808
-    close_to_tray: bool = True
-
-
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _app_dir() / "state.json"
-        self.settings = _Settings()
+        self.settings = Settings()
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.bindings: list[Binding] = []
@@ -57,8 +34,9 @@ class Store:
         if not self.path.exists():
             return
         d = json.loads(self.path.read_text("utf-8"))
-        self.settings = _Settings(**{k: v for k, v in d.get("settings", {}).items() if k in _Settings.__annotations__})
-        self.subscriptions = [Subscription.from_dict(s) for s in d.get("subscriptions", [])]
+        known = {f.name for f in fields(Settings)}
+        self.settings = Settings(**{k: v for k, v in d.get("settings", {}).items() if k in known})
+        self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
         self.bindings = [Binding(**b) for b in d.get("bindings", [])]
@@ -68,7 +46,7 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "settings": asdict(self.settings),
-            "subscriptions": [s.to_dict() for s in self.subscriptions],
+            "subscriptions": [asdict(s) for s in self.subscriptions],
             "servers": {k: [s.to_dict() for s in v] for k, v in self.servers.items()},
             "bindings": [asdict(b) for b in self.bindings],
             "collapsed": sorted(self.collapsed),

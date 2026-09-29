@@ -16,8 +16,9 @@ from common.runtime.xray import Xray
 from engine import probe, xrayconf
 from engine.core import State, XrayCore
 from servers.links import Server, parse_text, subscription_url
-from servers.subscription import DEFAULT_UA, Subscription, fetch
-from store import MANUAL, Binding, Store
+from servers.subscription import fetch
+from .models import CORE_SETTINGS, Binding, Settings, Subscription
+from .store import MANUAL, Store
 
 
 def _find_xray() -> str:
@@ -89,16 +90,25 @@ class Controller:
         except RuntimeError as e:
             return False, str(e)
 
+    def update_settings(self, new: Settings) -> None:
+        """Сохранить настройки; изменения конфига ядра перезапускают его."""
+        old, self.store.settings = self.store.settings, new
+        self.store.save()
+        self.emit("bindings")  # адрес прослушивания в карточках портов
+        if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
+            self.restart_core()
+
     # --- подписки ---
 
-    def add_subscription(self, name: str, url: str, user_agent: str, hwid: str) -> None:
-        if not name:
-            name = url.split("/")[2] if "://" in url else url
+    def add_subscription(self, sub: Subscription) -> None:
+        """Пустое имя заменяется доменом из URL."""
+        if not sub.name:
+            name = sub.url.split("/")[2] if "://" in sub.url else sub.url
             names = {s.name for s in self.store.subscriptions}
             base, i = name, 2
             while name in names:
                 name, i = f"{base} ({i})", i + 1
-        sub = Subscription(name=name, url=url, user_agent=user_agent, hwid=hwid)
+            sub.name = name
         self.store.subscriptions.append(sub)
         self.store.servers[sub.id] = []
         self.store.save()
@@ -106,6 +116,8 @@ class Controller:
         self.refresh(sub.id)
 
     def update_subscription(self, sub: Subscription) -> None:
+        """Заменить подписку с тем же id."""
+        self.store.subscriptions = [sub if s.id == sub.id else s for s in self.store.subscriptions]
         self.store.save()
         self.emit("groups")
         self.refresh(sub.id)
@@ -129,7 +141,7 @@ class Controller:
 
         def work():
             try:
-                servers, errors = fetch(sub)
+                servers, errors = fetch(sub.url, sub.user_agent, sub.hwid)
             except OSError as e:
                 self.emit("busy", sub_id, False)
                 self.emit("error", f"{sub.name}: не удалось загрузить подписку: {e}")
@@ -159,7 +171,7 @@ class Controller:
         known = {s.url for s in self.store.subscriptions}
         urls = [u for u in dict.fromkeys(map(subscription_url, lines)) if u and u not in known]
         for url in urls:
-            self.add_subscription("", url, DEFAULT_UA, "")
+            self.add_subscription(Subscription("", url))
         text = "\n".join(line for line in lines if not subscription_url(line))
         if not text.strip():
             return len(urls)
@@ -243,8 +255,7 @@ class Controller:
         self._submit(self._ops, self._sync)
 
     def _sync(self) -> None:
-        s = self.store.settings
-        listen = "0.0.0.0" if s.listen_lan else "127.0.0.1"
+        listen = self.store.settings.listen
         want: dict[int, Server] = {}
         for b in self.store.bindings:
             srv = self.store.resolve(b) if b.enabled else None

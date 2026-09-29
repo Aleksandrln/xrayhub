@@ -6,11 +6,11 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-from app import Controller
+from app.controller import Controller
+from app.store import Store
 from common import winapi
-from gui.texts import T
+from gui.kit.texts import T
 from gui.window import MainWindow
-from store import Store
 
 _ASSETS = Path(__file__).resolve().parent / "assets"
 

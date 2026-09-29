@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import tkinter as tk
 import uuid
+from dataclasses import replace
 from typing import Callable
 
+from app.models import Subscription
 from common import winapi
 from servers.links import subscription_url
-from servers.subscription import DEFAULT_UA, Subscription
-from .texts import T
-from .theme import PANEL, RED, px
-from .widgets import Form, TextBox, button, entry, frame
+from servers.subscription import DEFAULT_UA
+from .kit.texts import T
+from .kit.theme import PANEL, RED, px
+from .kit.widgets import Form, TextBox, button, entry, frame
 
 
 class _Modal(tk.Toplevel):
@@ -24,15 +26,18 @@ class _Modal(tk.Toplevel):
         self._body.pack(fill="both", expand=True, padx=px(18), pady=px(16))
         self.minsize(px(width), 1)
         self.geometry(f"+{master.winfo_rootx() + px(120)}+{master.winfo_rooty() + px(90)}")
-        self.after(60, self._grab)
-        self.bind("<Escape>", lambda _e: self.destroy())
+        self.after(60, self._on_shown)
+        self.bind("<Escape>", self._on_cancel)
 
-    def _grab(self) -> None:
+    def _on_shown(self) -> None:
         try:
             self.grab_set()
             self.focus_force()
         except Exception:  # noqa: BLE001 — окно ещё не отображено
-            self.after(60, self._grab)
+            self.after(60, self._on_shown)
+
+    def _on_cancel(self, _e=None) -> None:
+        self.destroy()
 
     def _field(self, text: str, value: str = "", hint: str = "") -> tk.Widget:
         return self._body.field(text, entry(self._body, value), hint)
@@ -40,33 +45,41 @@ class _Modal(tk.Toplevel):
     def _buttons(self, ok_text: str, on_ok: Callable[[], None]) -> None:
         self._error = self._body.put(self._body.note("", 9, RED), pady=px(4, 0))
         bar = self._body.put(frame(self._body), "e", pady=px(8, 0))
-        button(bar, T.dialog.cancel, self.destroy).pack(side="left", padx=px(0, 8))
+        button(bar, T.dialog.cancel, self._on_cancel).pack(side="left", padx=px(0, 8))
         button(bar, ok_text, on_ok, "accent").pack(side="left")
         self.bind("<Return>", lambda _e: on_ok())
 
 
 class SubscriptionDialog(_Modal):
-    """Добавление/редактирование подписки. on_save(name, url, ua, hwid)."""
+    """Добавление/редактирование подписки. on_save получает новую подписку или копию sub с тем же id."""
 
-    def __init__(self, master, on_save: Callable[[str, str, str, str], None], sub: Subscription | None = None) -> None:
+    def __init__(self, master, on_save: Callable[[Subscription], None], sub: Subscription | None = None) -> None:
         super().__init__(master, T.sub_dialog.title_edit if sub else T.sub_dialog.title_new)
-        self._on_save = on_save
+        self._on_save, self._sub = on_save, sub
         self._url = self._field(T.sub_dialog.url, sub.url if sub else "", T.sub_dialog.url_hint)
         self._sub_name = self._field(T.sub_dialog.name, sub.name if sub else "", T.sub_dialog.name_hint)
         self._ua = self._field(T.sub_dialog.ua, sub.user_agent if sub else DEFAULT_UA, T.sub_dialog.ua_hint)
         self._hwid = self._field(T.sub_dialog.hwid, sub.hwid if sub else "", T.sub_dialog.hwid_hint)
-        self._body.put(button(self._body, T.sub_dialog.hwid_generate, lambda: (
-            self._hwid.delete(0, "end"), self._hwid.insert(0, uuid.uuid4().hex[:16]))))
-        self._buttons(T.dialog.save if sub else T.dialog.add, self._ok)
+        self._body.put(button(self._body, T.sub_dialog.hwid_generate, self._on_generate_hwid))
+        self._buttons(T.dialog.save if sub else T.dialog.add, self._on_ok)
         self._url.focus_set()
 
-    def _ok(self) -> None:
+    def _on_generate_hwid(self) -> None:
+        self._hwid.delete(0, "end")
+        self._hwid.insert(0, uuid.uuid4().hex[:16])
+
+    def _on_ok(self) -> None:
         raw = self._url.get().strip()
         url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
         if not url:
             self._error.configure(text=T.sub_dialog.url_error)
             return
-        self._on_save(self._sub_name.get().strip(), url, self._ua.get().strip() or DEFAULT_UA, self._hwid.get().strip())
+        name, ua, hwid = self._sub_name.get().strip(), self._ua.get().strip() or DEFAULT_UA, self._hwid.get().strip()
+        if self._sub:
+            sub = replace(self._sub, name=name or self._sub.name, url=url, user_agent=ua, hwid=hwid)
+        else:
+            sub = Subscription(name, url, ua, hwid)
+        self._on_save(sub)
         self.destroy()
 
 
@@ -78,11 +91,11 @@ class LinksDialog(_Modal):
         self._on_add = on_add
         self._input = self._body.field(T.links_dialog.prompt, TextBox(self._body, width=1, height=12)).text
         self._input.insert("1.0", initial)
-        self._buttons(T.dialog.add, self._ok)
+        self._buttons(T.dialog.add, self._on_ok)
         self.unbind("<Return>")
         self._input.focus_set()
 
-    def _ok(self) -> None:
+    def _on_ok(self) -> None:
         n = self._on_add(self._input.get("1.0", "end"))
         if n:
             self.destroy()
@@ -91,21 +104,23 @@ class LinksDialog(_Modal):
 
 
 class PortDialog(_Modal):
-    def __init__(self, master, port: int, on_ok: Callable[[int], str]) -> None:
+    """on_apply(порт) → '' или текст ошибки, который показывается в диалоге."""
+
+    def __init__(self, master, port: int, on_apply: Callable[[int], str]) -> None:
         super().__init__(master, T.port_dialog.title, width=300)
-        self._on_ok = on_ok
+        self._on_apply = on_apply
         self._port = self._field(T.port_dialog.port, str(port))
-        self._buttons(T.port_dialog.apply, self._ok)
+        self._buttons(T.port_dialog.apply, self._on_ok)
         self._port.focus_set()
         self._port.select_range(0, "end")
 
-    def _ok(self) -> None:
+    def _on_ok(self) -> None:
         try:
             port = int(self._port.get())
         except ValueError:
             self._error.configure(text=T.port_dialog.error)
             return
-        if err := self._on_ok(port):
+        if err := self._on_apply(port):
             self._error.configure(text=err)
         else:
             self.destroy()

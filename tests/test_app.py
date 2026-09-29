@@ -1,9 +1,10 @@
 """Controller без ядра: добавление подписок из вставленного текста, набор портов для ядра."""
 from types import SimpleNamespace
 
-from app import Controller
+from app.controller import Controller
+from app.models import Binding, Subscription
+from app.store import MANUAL, Store
 from engine.core import State
-from store import MANUAL, Binding, Store
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:
@@ -27,8 +28,8 @@ def test_add_manual_subscriptions(tmp_path, monkeypatch):
 
 def test_collapsed_persists(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
-    c.add_subscription("a", "https://a.example.ru/1", "", "")
-    c.add_subscription("b", "https://a.example.ru/2", "", "")
+    c.add_subscription(Subscription("a", "https://a.example.ru/1"))
+    c.add_subscription(Subscription("b", "https://a.example.ru/2"))
     a, b = (s.id for s in c.store.subscriptions)
     c.set_collapsed(a, True)
     c.set_collapsed(b, True)

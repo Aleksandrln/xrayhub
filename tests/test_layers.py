@@ -5,30 +5,42 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-# Модули и пакеты проекта верхнего уровня: импорт из остального (stdlib, сторонние) не проверяется.
-_OWN = {p.stem for p in _ROOT.glob("*.py")} | {p.parent.name for p in _ROOT.glob("*/__init__.py")}
+# Пакеты проекта верхнего уровня: импорт из остального (stdlib, сторонние) не проверяется.
+_OWN = {p.parent.name for p in _ROOT.glob("*/__init__.py")}
+# Пакет (с подпакетами) → пакеты, из которых он импортирует.
 _ALLOWED = {
     "common": {"common"},
     "servers": {"servers"},
     "engine": {"engine", "common", "servers"},
+    "app": {"app", "engine", "common", "servers"},
+    "gui.kit": {"gui.kit"},
 }
 
 
-def _imported_packages(path: Path, package: str) -> set[str]:
-    """Модули и пакеты проекта верхнего уровня, из которых импортирует модуль (относительные — это свой пакет)."""
+def _module(path: Path) -> str:
+    return ".".join(path.relative_to(_ROOT).with_suffix("").parts)
+
+
+def _imported(path: Path) -> set[str]:
+    """Модули проекта, из которых импортирует файл; относительные разрешаются от его пакета."""
+    package = _module(path).rsplit(".", 1)[0]
     out = set()
     for n in ast.walk(ast.parse(path.read_text("utf-8"))):
         if isinstance(n, ast.ImportFrom) and n.level:
-            out.add(package)
+            out.add(package.rsplit(".", n.level - 1)[0] + (f".{n.module}" if n.module else ""))
         elif isinstance(n, ast.ImportFrom):
-            out.add(n.module.split(".")[0])
+            out.add(n.module)
         elif isinstance(n, ast.Import):
-            out.update(a.name.split(".")[0] for a in n.names)
-    return out & _OWN
+            out.update(a.name for a in n.names)
+    return {m for m in out if m.split(".")[0] in _OWN}
+
+
+def _inside(module: str, package: str) -> bool:
+    return module == package or module.startswith(package + ".")
 
 
 @pytest.mark.parametrize("package", sorted(_ALLOWED))
 def test_package_imports(package):
-    for path in (_ROOT / package).rglob("*.py"):
-        extra = _imported_packages(path, package) - _ALLOWED[package]
+    for path in _ROOT.joinpath(*package.split(".")).rglob("*.py"):
+        extra = {m for m in _imported(path) if not any(_inside(m, p) for p in _ALLOWED[package])}
         assert not extra, f"{path.relative_to(_ROOT)} импортирует из {sorted(extra)}"
