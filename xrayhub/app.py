@@ -14,9 +14,9 @@ from pathlib import Path
 
 from . import probe, xrayconf
 from .core import State, XrayCore, xray_version
-from .links import Server, parse_text
+from .links import Server, parse_text, subscription_url
 from .store import MANUAL, Binding, Store
-from .subscription import Subscription, fetch
+from .subscription import DEFAULT_UA, Subscription, fetch
 
 
 def _find_xray() -> str:
@@ -140,6 +140,16 @@ class Controller:
             self.refresh(s.id)
 
     def add_manual(self, text: str) -> int:
+        """Серверы из текста → «Ручные»; ссылки на подписки (https://…, happ://add/…) → подписки.
+        Возвращает число добавленных серверов и подписок."""
+        lines = text.splitlines()
+        known = {s.url for s in self.store.subscriptions}
+        urls = [u for u in dict.fromkeys(map(subscription_url, lines)) if u and u not in known]
+        for url in urls:
+            self.add_subscription("", url, DEFAULT_UA, "")
+        text = "\n".join(line for line in lines if not subscription_url(line))
+        if not text.strip():
+            return len(urls)
         servers, errors = parse_text(text)
         existing = {s.id for s in self.store.servers[MANUAL]}
         new = [s for s in servers if s.id not in existing]
@@ -148,7 +158,7 @@ class Controller:
         self.emit("groups")
         if errors:
             self.emit("error", "Не распознано: " + "; ".join(errors[:3]))
-        return len(new)
+        return len(new) + len(urls)
 
     def remove_manual_server(self, server_id: str) -> None:
         self.store.servers[MANUAL] = [s for s in self.store.servers[MANUAL] if s.id != server_id]

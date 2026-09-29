@@ -138,6 +138,17 @@ def _hostport(url) -> tuple[str, int]:
     return host, port
 
 
+def _name(fragment: str) -> str:
+    """Имя из #fragment. Happ-формат «имя?serverDescription=<base64>» → «имя · описание»."""
+    name, _, desc = unquote(fragment).partition("?serverDescription=")
+    if desc:
+        try:
+            desc = b64decode(desc).decode().strip()
+        except (LinkError, UnicodeDecodeError):
+            desc = ""
+    return f"{name} · {desc}" if desc else name
+
+
 def _vless_trojan(link: str, proto: str) -> Server:
     u = urlsplit(link)
     host, port = _hostport(u)
@@ -153,7 +164,7 @@ def _vless_trojan(link: str, proto: str) -> Server:
         settings = {"servers": [{"address": host, "port": port, "password": secret}]}
         q.setdefault("security", "tls")
     ob = {"protocol": proto, "settings": settings, "streamSettings": _stream(q, host)}
-    return Server(unquote(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+    return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
 
 
 def _vmess(link: str) -> Server:
@@ -174,7 +185,7 @@ def _vmess(link: str) -> Server:
     ob = {"protocol": "vmess", "settings": {"vnext": [{"address": host, "port": port, "users": [{
         "id": j["id"], "alterId": int(j.get("aid") or 0), "security": j.get("scy") or "auto",
     }]}]}, "streamSettings": _stream(q, host)}
-    return Server(j.get("ps") or f"{host}:{port}", "vmess", host, port, link, outbound=ob)
+    return Server(_name(j.get("ps") or "") or f"{host}:{port}", "vmess", host, port, link, outbound=ob)
 
 
 def _userinfo(raw: str) -> tuple[str, str]:
@@ -196,7 +207,7 @@ def _shadowsocks(link: str) -> Server:
     host, port = _hostport(u)
     ob = {"protocol": "shadowsocks", "settings": {"servers": [
         {"address": host, "port": port, "method": method, "password": password}]}}
-    return Server(unquote(frag) or f"{host}:{port}", "shadowsocks", host, port, link, outbound=ob)
+    return Server(_name(frag) or f"{host}:{port}", "shadowsocks", host, port, link, outbound=ob)
 
 
 def _socks_http(link: str, proto: str) -> Server:
@@ -209,7 +220,28 @@ def _socks_http(link: str, proto: str) -> Server:
     ob = {"protocol": proto, "settings": {"servers": [srv]}}
     if proto == "http" and link.startswith("https://"):
         ob["streamSettings"] = {"security": "tls", "tlsSettings": {"serverName": host}}
-    return Server(unquote(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+    return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+
+
+def subscription_url(line: str) -> str | None:
+    """URL подписки, если строка — ссылка на подписку, а не на сервер.
+
+    happ://add/<url> → <url>. http(s)://host/path без порта или с путём — подписка;
+    ссылка http-прокси всегда вида http(s)://[user:pass@]host:port.
+    """
+    line = line.strip()
+    if line.lower().startswith("happ://add/"):
+        line = line[len("happ://add/"):]
+    if not line.lower().startswith(("http://", "https://")):
+        return None
+    u = urlsplit(line)
+    try:
+        port = u.port
+    except ValueError:
+        return None
+    if u.hostname and not u.username and (port is None or u.path.strip("/")):
+        return line
+    return None
 
 
 def _parse_link(link: str) -> Server:
@@ -286,7 +318,8 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         if not line or line.startswith("#") or "://" not in line:
             continue
         if line.startswith("happ://"):
-            errors.append("happ://… (служебная или шифрованная ссылка Happ) пропущена")
+            kind = line[len("happ://"):].split("/", 1)[0] or "…"
+            errors.append(f"happ://{kind}/… пропущена: шифрованные и служебные ссылки Happ не поддерживаются")
             continue
         try:
             servers.append(_parse_link(line))

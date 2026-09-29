@@ -3,7 +3,7 @@ import base64
 import json
 
 from xrayhub import xrayconf
-from xrayhub.links import _parse_link, parse_text
+from xrayhub.links import _parse_link, parse_text, subscription_url
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
                  "&sni=example.com&fp=chrome&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=6ba8"
@@ -61,3 +61,19 @@ def test_full_config_default_is_block():
     c = xrayconf.full_config(xrayconf.base_config(1234), [xrayconf.fragment(_parse_link(VLESS_REALITY), 10808, 1)])
     assert c["outbounds"][0]["protocol"] == "blackhole"
     assert c["inbounds"][0]["protocol"] == "mixed"
+
+
+def test_happ_server_description():
+    desc = base64.b64encode("Для LTE".encode()).decode()
+    s = _parse_link(f"vless://u@h.com:443?type=tcp#DE%20Berlin?serverDescription={desc}")
+    assert s.name == "DE Berlin · Для LTE"
+
+
+def test_subscription_url():
+    assert subscription_url("happ://add/https://s.example.ru/aw_Bun") == "https://s.example.ru/aw_Bun"
+    assert subscription_url("https://s.example.com/sub/8Waj/") == "https://s.example.com/sub/8Waj/"
+    assert subscription_url("https://s.example.com:8443/sub/x") == "https://s.example.com:8443/sub/x"
+    assert subscription_url("http://user:pass@1.2.3.4:8080#proxy") is None
+    assert subscription_url("https://1.2.3.4:8443") is None
+    assert subscription_url("happ://crypt4/abc") is None
+    assert subscription_url(VLESS_REALITY) is None

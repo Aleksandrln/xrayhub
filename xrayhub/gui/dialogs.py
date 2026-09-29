@@ -6,6 +6,7 @@ from typing import Callable
 
 import customtkinter as ctk
 
+from ..links import subscription_url
 from ..subscription import DEFAULT_UA, Subscription
 from .theme import ACCENT, ACCENT_HOVER, MUTED, PANEL, RED, font
 
@@ -61,7 +62,7 @@ class SubscriptionDialog(_Modal):
         super().__init__(master, "Подписка" if sub else "Новая подписка")
         self._on_save = on_save
         self._url = self._field(0, "Ссылка на подписку", sub.url if sub else "",
-                                "https://… из панели (Remnawave, Marzban и т.п.)")
+                                "https://… или happ://add/https://… из панели (Remnawave, Marzban и т.п.)")
         self._sub_name = self._field(1, "Название", sub.name if sub else "", "Пусто — возьмётся домен")
         self._ua = self._field(2, "User-Agent", sub.user_agent if sub else DEFAULT_UA,
                                "От него зависит формат ответа панели. Happ/… — обычно xray-JSON "
@@ -76,9 +77,10 @@ class SubscriptionDialog(_Modal):
         self._url.focus_set()
 
     def _ok(self) -> None:
-        url = self._url.get().strip()
-        if not url.startswith(("http://", "https://")):
-            self._error.configure(text="Ссылка должна начинаться с http:// или https://")
+        raw = self._url.get().strip()
+        url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
+        if not url:
+            self._error.configure(text="Нужна ссылка вида https://… или happ://add/https://…")
             return
         self._on_save(self._sub_name.get().strip(), url, self._ua.get().strip() or DEFAULT_UA, self._hwid.get().strip())
         self.destroy()
@@ -90,7 +92,7 @@ class LinksDialog(_Modal):
     def __init__(self, master, on_add: Callable[[str], int], initial: str = "") -> None:
         super().__init__(master, "Добавить серверы", width=560)
         self._on_add = on_add
-        ctk.CTkLabel(self._body, text="Ссылки (по одной на строку), base64 подписки или xray-JSON",
+        ctk.CTkLabel(self._body, text="Ссылки (по одной на строку), base64 подписки, xray-JSON или URL подписок",
                      font=font(10), anchor="w").grid(row=0, column=0, sticky="w")
         self._input = ctk.CTkTextbox(self._body, height=220, font=("Consolas", 10))
         self._input.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
