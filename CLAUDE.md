@@ -14,6 +14,7 @@ python -m py_compile xrayhub/*.py xrayhub/gui/*.py
 
 ## Инварианты
 
+- Слои запуска: `process` (subprocess) ← `program.Program` (экземпляр и его вывод) ← `xray.Xray` ← `core.XrayCore` / `probe`. subprocess вызывается только в `process.py`.
 - Один процесс xray на все порты. Любое изменение порта идёт через `XrayCore.set_fragment` / `remove_fragment`. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
 - Схема тегов (`in-`, `px-`, `obs-`, `bl-`, `r-` + port + gen) описана в `xrayconf.py`. `burstObservatory` выбирает outbounds по префиксу `obs-`: в `assets/xray.toml` он задан переменной `${obs_prefix}`, значение — только `_OBS_PREFIX`. Литерал в шаблон не писать.

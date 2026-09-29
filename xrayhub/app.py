@@ -13,10 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import probe, xrayconf
-from .core import State, XrayCore, xray_version
+from .core import State, XrayCore
 from .links import Server, parse_text, subscription_url
 from .store import MANUAL, Binding, Store
 from .subscription import DEFAULT_UA, Subscription, fetch
+from .xray import Xray
 
 
 def _find_xray() -> str:
@@ -83,7 +84,7 @@ class Controller:
         if not path or not Path(path).is_file():
             return False, "Не найден xray.exe — укажите путь в настройках"
         try:
-            return True, xray_version(path)
+            return True, Xray(path).version()
         except RuntimeError as e:
             return False, str(e)
 

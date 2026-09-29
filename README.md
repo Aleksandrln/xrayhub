@@ -32,7 +32,10 @@ python -m xrayhub --minimized   # сразу в трей
 | `links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
 | `subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
 | `xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
-| `core.py` | `XrayCore`: процесс, watchdog, горячая перенастройка через API (`_XrayApi`) |
+| `process.py` | обвязка subprocess: `Process` (пайпы, завершение), `run` — разовая команда |
+| `program.py` | `Program`: исполняемый файл и его запущенный экземпляр, чтение вывода, хвост лога, остановка |
+| `xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
+| `core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
 | `probe.py` | задержка через порт в режиме HTTP-прокси |
 | `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
 | `store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, настройки, свёрнутые группы |
