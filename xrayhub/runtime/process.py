@@ -3,17 +3,10 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
-from dataclasses import dataclass
 from typing import Iterator
 
 from .. import winapi
-
-
-@dataclass
-class Result:
-    code: int
-    out: str
-    err: str
+from .models import Executable, Result
 
 
 class Process:
@@ -23,17 +16,17 @@ class Process:
     Долгоживущий процесс: stdout и stderr объединены, stdin получает данные один раз и закрывается.
     На Windows он привязан к жизни XrayHub (Job Object)."""
 
-    def __init__(self, exe: str, cwd: str | None = None, env: dict[str, str] | None = None) -> None:
-        self._exe, self._cwd, self._env = exe, cwd, env
+    def __init__(self, exe: Executable) -> None:
+        self._exe = exe
         self._p: subprocess.Popen | None = None
 
     def start(self, args: list[str], stdin: bytes | None = None) -> None:
         """Запустить процесс, предыдущий завершается."""
         self.stop()
         self._p = subprocess.Popen(
-            [self._exe, *args], stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+            [self._exe.path, *args], stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            cwd=self._cwd, env=self._env, creationflags=winapi.CREATE_NO_WINDOW,
+            cwd=self._exe.cwd, env=self._exe.env, creationflags=winapi.CREATE_NO_WINDOW,
         )
         winapi.bind_to_lifetime(self._p)
         if stdin is not None:
@@ -44,8 +37,8 @@ class Process:
     def run(self, args: list[str], stdin: bytes | None = None, timeout: float = 10) -> Result:
         """Разовая команда, независимая от процесса `start`. Таймаут — TimeoutError (команда убивается)."""
         try:
-            r = subprocess.run([self._exe, *args], input=stdin, capture_output=True, cwd=self._cwd,
-                               env=self._env, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
+            r = subprocess.run([self._exe.path, *args], input=stdin, capture_output=True, cwd=self._exe.cwd,
+                               env=self._exe.env, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired as e:
             raise TimeoutError(f"нет ответа за {timeout} с") from e
         return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))

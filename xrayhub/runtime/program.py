@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 from typing import Callable, Iterator, Self
 
-from .process import Process, Result
+from .models import Executable, Result
+from .process import Process
 
 
 class Program:
@@ -16,10 +17,9 @@ class Program:
     Вывод читает фоновый поток: строки идут в on_line (из этого потока) и в хвост `last_lines`.
     Пайп дочитывается всегда, иначе процесс встанет на заполненном буфере."""
 
-    def __init__(self, exe: str, cwd: str | None = None, env: dict[str, str] | None = None,
-                 on_line: Callable[[str], None] | None = None, tail: int = 300) -> None:
-        self._proc = Process(exe, cwd, env)
-        self._reader_name, self._on_line = f"{Path(exe).stem}-out", on_line
+    def __init__(self, exe: Executable, on_line: Callable[[str], None] | None = None, tail: int = 300) -> None:
+        self._proc = Process(exe)
+        self._reader_name, self._on_line = f"{Path(exe.path).stem}-out", on_line
         self._tail: collections.deque[str] = collections.deque(maxlen=tail)
         self._reader: threading.Thread | None = None
 

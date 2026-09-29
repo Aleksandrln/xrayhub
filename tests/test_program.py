@@ -4,7 +4,10 @@ import threading
 
 import pytest
 
+from xrayhub.runtime.models import Executable
 from xrayhub.runtime.program import Program
+
+_PY = Executable(sys.executable)
 
 _ECHO = "import sys\nfor line in sys.stdin: print(line.upper(), end='', flush=True)"
 _SLEEP = "import time; print('up', flush=True); time.sleep(60)"
@@ -12,7 +15,7 @@ _SLEEP = "import time; print('up', flush=True); time.sleep(60)"
 
 def test_stdin_output_and_exit():
     lines = []
-    p = Program(sys.executable, on_line=lines.append)
+    p = Program(_PY, on_line=lines.append)
     p.spawn(["-c", _ECHO + "\nsys.exit(3)"], b"a\n\nb\n")
     assert not p.wait_until(lambda: False, 10)
     assert p.last_lines(5) == "A\nB"
@@ -21,7 +24,7 @@ def test_stdin_output_and_exit():
 
 
 def test_stop_and_respawn_keeps_single_instance():
-    with Program(sys.executable) as p:
+    with Program(_PY) as p:
         p.spawn(["-c", _SLEEP])
         assert p.wait_until(lambda: p.last_lines(1) == "up", 10)
         p.spawn(["-c", _ECHO], b"x\n")
@@ -38,17 +41,17 @@ def test_failing_callback_does_not_stop_reader():
         seen.set()
         raise ValueError(line)
 
-    p = Program(sys.executable, on_line=cb)
+    p = Program(_PY, on_line=cb)
     p.spawn(["-c", "print('1'); print('2')"])
     assert not p.wait_until(lambda: False, 10)
     assert seen.is_set() and p.last_lines(5) == "1\n2"
 
 
 def test_call_and_spawn_errors():
-    p = Program(sys.executable)
+    p = Program(_PY)
     r = p.call(["-c", "import sys; print(sys.stdin.read()); sys.exit('err')"], b"in")
     assert (r.code, r.out.strip(), r.err.strip()) == (1, "in", "err")
     with pytest.raises(TimeoutError):
         p.call(["-c", "import time; time.sleep(5)"], timeout=0.3)
     with pytest.raises(OSError):
-        Program("/nonexistent/xray").spawn([])
+        Program(Executable("/nonexistent/xray")).spawn([])

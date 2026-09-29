@@ -7,6 +7,7 @@ import socket
 from pathlib import Path
 from typing import Callable
 
+from .models import Executable
 from .program import Program
 
 
@@ -84,7 +85,7 @@ class Xray(Program):
 
     def __init__(self, exe: str, on_line: Callable[[str], None] | None = None) -> None:
         folder = str(Path(exe).parent)  # geoip.dat / geosite.dat лежат рядом с xray
-        super().__init__(exe, folder, dict(os.environ, XRAY_LOCATION_ASSET=folder), on_line)
+        super().__init__(Executable(exe, folder, dict(os.environ, XRAY_LOCATION_ASSET=folder)), on_line)
         self.api: _XrayApi | None = None
 
     def start(self, config: dict, api_port: int | None = None) -> None:
