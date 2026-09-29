@@ -20,12 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .links import Server
+from xrayhub.servers.links import Server
 
 _OBS_PREFIX = "obs-"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
-DEFAULT_PROBE_URL = "https://www.gstatic.com/generate_204"
-_TEMPLATE_PATH = Path(__file__).parent / "assets" / "xray.toml"
+DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
+_TEMPLATE_PATH = Path(__file__).parents[1] / "assets" / "xray.toml"
 
 _VAR = re.compile(r"\$\{(\w+)\}")
 
@@ -189,11 +189,11 @@ def full_config(base: dict, fragments: list[Fragment]) -> dict:
     return c
 
 
-def batch_config(pairs: list[tuple[Server, int]]) -> dict:
+def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) -> dict:
     """Отдельный временный процесс для пинга: у каждого сервера свой порт."""
-    c = base_config(api_port=0)
+    c = base_config(api_port=0, probe_url=probe_url)
     c.pop("api")
     c.pop("stats")
     c.pop("policy")
     c["log"] = {"loglevel": "error", "access": "none"}
-    return full_config(c, [fragment(s, p, 0) for s, p in pairs])
+    return full_config(c, fragments)

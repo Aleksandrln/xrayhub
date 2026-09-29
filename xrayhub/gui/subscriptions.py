@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import customtkinter as ctk
 
-from xrayhub.links import Server
+from xrayhub.servers.links import Server
 from xrayhub.store import MANUAL, Binding
 from .theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, TEXT, font,
                     ping_text, split_flag)

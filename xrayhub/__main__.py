@@ -8,8 +8,8 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import winapi
 from .app import Controller
+from .common import winapi
 from .gui.window import MainWindow
 from .store import Store
 

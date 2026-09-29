@@ -27,20 +27,22 @@ python -m xrayhub --minimized   # сразу в трей
 
 ## Архитектура
 
+Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `servers` — ни от чего, `engine` — от `common` и `servers`, `app`/`store` — от всех трёх, `gui` — от всего.
+
 | Модуль | Назначение |
 |---|---|
-| `links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
-| `subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
-| `xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
-| `runtime/models.py` | `Executable` (путь, cwd, env), `Result` (код, stdout, stderr разовой команды) |
-| `runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
-| `runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
-| `runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
-| `core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
-| `probe.py` | задержка через порт в режиме HTTP-прокси |
-| `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
+| `common/runtime/models.py` | `Executable` (путь, cwd, env), `Result` (код, stdout, stderr разовой команды) |
+| `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
+| `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
+| `common/runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
+| `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок |
+| `servers/links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
+| `servers/subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
+| `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
+| `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
+| `engine/probe.py` | задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
 | `store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, настройки, свёрнутые группы |
-| `winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок |
+| `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
 | `gui/` | CustomTkinter/tkinter |
 
 ### Ядро
@@ -50,6 +52,7 @@ python -m xrayhub --minimized   # сразу в трей
 - Добавление порта или смена сервера на порту: `ado` → `rmrules` старых → `adrules -append` новых → `rmo` старых. Остальные порты и их соединения не затрагиваются. Если горячее изменение не прошло, ядро перезапускается с полным конфигом.
 - Маршрут по умолчанию — `block`. В момент смены сервера трафик порта отбрасывается, а не уходит напрямую.
 - Watchdog раз в 2 с опрашивает `statsquery` и `statssys` (трафик по портам, память, uptime). Если процесс упал или API трижды подряд не ответил, ядро перезапускается с паузой 1, 2, 4 … 30 с. После 60 с стабильной работы пауза снова начинается с 1 с.
+- URL пробы (настройки, по умолчанию `http://www.gstatic.com/generate_204`, константа `xrayconf.DEFAULT_PROBE_URL`) используется и для пинга в интерфейсе (`probe.delay_ms`), и в `burstObservatory` для выбора сервера балансировщиками — в основном процессе и во временном для ⚡.
 - `xray.exe` помещается в Job Object с `KILL_ON_JOB_CLOSE`: Windows завершит его при любом завершении приложения, включая аварийное.
 
 ### Теги в конфиге ядра

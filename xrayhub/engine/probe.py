@@ -8,11 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
+from xrayhub.common.runtime.xray import Xray, free_port
+from xrayhub.servers.links import Server
 from . import xrayconf
-from .links import Server
-from .runtime.xray import Xray, free_port
-
-DEFAULT_URL = "http://www.gstatic.com/generate_204"
 
 
 def _status(sock: socket.socket) -> int:
@@ -26,7 +24,7 @@ def _status(sock: socket.socket) -> int:
     return int(parts[1]) if len(parts) > 1 and parts[0].startswith(b"HTTP/") and parts[1].isdigit() else 0
 
 
-def delay_ms(port: int, url: str = DEFAULT_URL, timeout: float = 6.0) -> int | None:
+def delay_ms(port: int, url: str = xrayconf.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
     """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
     Свой клиент на сокетах: urllib учитывает NO_PROXY и исключения прокси Windows и может
     пойти мимо порта. None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
@@ -58,13 +56,12 @@ def delay_ms(port: int, url: str = DEFAULT_URL, timeout: float = 6.0) -> int | N
 
 
 def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str, int | None], None],
-                 url: str = DEFAULT_URL, parallel: int = 16) -> None:
+                 url: str = xrayconf.DEFAULT_PROBE_URL, parallel: int = 16) -> None:
     """Пинг любых серверов без привязки к портам: временный процесс xray, у каждого сервера свой порт."""
     pairs, bad = [], []
     for s in servers:
         try:
-            xrayconf.fragment(s, 0, 0)
-            pairs.append((s, free_port()))
+            pairs.append((s, xrayconf.fragment(s, free_port(), 0)))
         except (ValueError, KeyError, TypeError):
             bad.append(s)
     for s in bad:
@@ -72,14 +69,16 @@ def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str,
     if not pairs:
         return
     with Xray(xray) as x:
-        x.start(xrayconf.batch_config(pairs))
-        if not x.wait_until(lambda: _listening(pairs[-1][1]), 10, 0.1):
+        x.start(xrayconf.batch_config([f for _, f in pairs], url))
+        # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
+        if not x.wait_until(lambda: _listening(pairs[-1][1].port), 10, 0.1):
             for s, _ in pairs:
                 on_result(s.id, None)
             return
         with ThreadPoolExecutor(parallel) as pool:
-            for s, port in pairs:
-                pool.submit(lambda s=s, p=port: on_result(s.id, delay_ms(p, url)))
+            futures = [pool.submit(lambda s=s, p=f.port: on_result(s.id, delay_ms(p, url))) for s, f in pairs]
+    for fut in futures:
+        fut.result()  # исключение из on_result — вызывающему, а не в непрочитанный Future
 
 
 def _listening(port: int) -> bool:
