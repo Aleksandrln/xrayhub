@@ -1,0 +1,311 @@
+"""Логика приложения между хранилищем, ядром xray и GUI.
+
+Все долгие операции (сеть, API xray, пинг) выполняются в фоновых потоках; GUI получает
+события из self.events (queue) и сам вызывает методы контроллера из своего потока.
+"""
+from __future__ import annotations
+
+import itertools
+import queue
+import shutil
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import probe, xrayconf
+from .core import State, XrayCore, xray_version
+from .links import Server, parse_text
+from .store import MANUAL, Binding, Store
+from .subscription import Subscription, fetch
+
+
+def find_xray() -> str:
+    exe = "xray.exe" if sys.platform == "win32" else "xray"
+    here = Path(sys.argv[0]).resolve().parent
+    for p in (here / exe, here / "core" / exe, here.parent / "core" / exe):
+        if p.is_file():
+            return str(p)
+    return shutil.which(exe) or ""
+
+
+class Controller:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+        self.events: queue.Queue[tuple] = queue.Queue()
+        self.pings: dict[str, int | None] = {}        # server_id → мс (None — недоступен)
+        self.port_errors: dict[int, str] = {}
+        self.stats: dict[int, dict] = {}
+        self.core_state = State.STOPPED
+        self.core_detail = ""
+        self._ops = ThreadPoolExecutor(1, thread_name_prefix="ops")      # всё, что меняет ядро — строго по очереди
+        self._net = ThreadPoolExecutor(4, thread_name_prefix="net")      # подписки и пинг
+        self._gen = itertools.count(1)
+        self._applied: dict[int, tuple] = {}   # port → (server_id, raw, listen) — что сейчас в ядре
+        self._lock = threading.Lock()
+        if not store.settings.xray_path:
+            store.settings.xray_path = find_xray()
+        self.core = self._new_core()
+
+    # --- вспомогательное ---
+
+    def emit(self, *event) -> None:
+        self.events.put(event)
+
+    def _new_core(self) -> XrayCore:
+        s = self.store.settings
+        return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
+
+    def _on_core(self, kind: str, data: dict) -> None:
+        if kind == "state":
+            self.core_state, self.core_detail = data["state"], data["detail"]
+            self.emit("core")
+        elif kind == "log":
+            self.emit("log", data["line"])
+        elif kind == "stats":
+            self.stats = data["ports"]
+            self.emit("stats", data.get("sys", {}))
+        elif kind == "port":
+            if data["ok"]:
+                self.port_errors.pop(data["port"], None)
+            else:
+                self.port_errors[data["port"]] = data["error"]
+            self.emit("bindings")
+
+    def _submit(self, pool, fn, *args) -> None:
+        def run():
+            try:
+                fn(*args)
+            except Exception as e:  # noqa: BLE001 — ошибка показывается пользователю
+                self.emit("error", f"{type(e).__name__}: {e}")
+        pool.submit(run)
+
+    def xray_ok(self) -> tuple[bool, str]:
+        path = self.store.settings.xray_path
+        if not path or not Path(path).is_file():
+            return False, "Не найден xray.exe — укажите путь в настройках"
+        try:
+            return True, xray_version(path)
+        except RuntimeError as e:
+            return False, str(e)
+
+    # --- подписки ---
+
+    def add_subscription(self, name: str, url: str, user_agent: str, hwid: str) -> None:
+        if not name:
+            name = url.split("/")[2] if "://" in url else url
+        sub = Subscription(name=name, url=url, user_agent=user_agent, hwid=hwid)
+        self.store.subscriptions.append(sub)
+        self.store.servers[sub.id] = []
+        self.store.save()
+        self.emit("groups")
+        self.refresh(sub.id)
+
+    def update_subscription(self, sub: Subscription) -> None:
+        self.store.save()
+        self.emit("groups")
+        self.refresh(sub.id)
+
+    def remove_subscription(self, sub_id: str) -> None:
+        self.store.remove_subscription(sub_id)
+        self.store.save()
+        self.emit("groups")
+        self.emit("bindings")
+        self.sync()
+
+    def refresh(self, sub_id: str) -> None:
+        sub = self.store.subscription(sub_id)
+        if not sub:
+            return
+        self.emit("busy", sub_id, True)
+
+        def work():
+            try:
+                servers, errors = fetch(sub)
+            except OSError as e:
+                self.emit("busy", sub_id, False)
+                self.emit("error", f"{sub.name}: не удалось загрузить подписку: {e}")
+                return
+            self.store.set_servers(sub_id, servers)
+            self.store.save()
+            self.emit("busy", sub_id, False)
+            self.emit("group", sub_id)
+            if errors:
+                self.emit("log", f"[{sub.name}] пропущено: " + "; ".join(errors[:5]))
+            if not servers:
+                self.emit("error", f"{sub.name}: в подписке не найдено серверов")
+            self.sync()
+        self._submit(self._net, work)
+
+    def refresh_all(self) -> None:
+        for s in self.store.subscriptions:
+            self.refresh(s.id)
+
+    def add_manual(self, text: str) -> int:
+        servers, errors = parse_text(text)
+        existing = {s.id for s in self.store.servers[MANUAL]}
+        new = [s for s in servers if s.id not in existing]
+        self.store.set_servers(MANUAL, self.store.servers[MANUAL] + new)
+        self.store.save()
+        self.emit("groups")
+        if errors:
+            self.emit("error", "Не распознано: " + "; ".join(errors[:3]))
+        return len(new)
+
+    def remove_manual_server(self, server_id: str) -> None:
+        self.store.servers[MANUAL] = [s for s in self.store.servers[MANUAL] if s.id != server_id]
+        self.store.save()
+        self.emit("group", MANUAL)
+
+    # --- порты ---
+
+    def add_binding(self, sub_id: str, server: Server | None = None) -> Binding:
+        lst = self.store.servers.get(sub_id) or []
+        server = server or (lst[0] if lst else None)
+        b = Binding(port=self.store.next_port(), sub_id=sub_id,
+                    server_id=server.id if server else "", server_name=server.name if server else "",
+                    enabled=server is not None)
+        self.store.bindings.append(b)
+        self.store.save()
+        self.emit("bindings")
+        self.sync()
+        return b
+
+    def assign(self, binding_id: str, server: Server) -> None:
+        b = self.store.binding(binding_id)
+        if not b:
+            return
+        b.server_id, b.server_name, b.enabled = server.id, server.name, True
+        self.store.save()
+        self.emit("bindings")
+        self.sync()
+
+    def set_enabled(self, binding_id: str, on: bool) -> None:
+        b = self.store.binding(binding_id)
+        if b:
+            b.enabled = on
+            self.store.save()
+            self.emit("bindings")
+            self.sync()
+
+    def set_all(self, on: bool) -> None:
+        for b in self.store.bindings:
+            b.enabled = on and bool(b.server_id)
+        self.store.save()
+        self.emit("bindings")
+        self.sync()
+
+    def set_port(self, binding_id: str, port: int) -> str:
+        """'' или текст ошибки."""
+        if not 1 <= port <= 65535:
+            return "порт должен быть от 1 до 65535"
+        if any(x.port == port and x.id != binding_id for x in self.store.bindings):
+            return f"порт {port} уже используется другой привязкой"
+        b = self.store.binding(binding_id)
+        if b:
+            b.port = port
+            self.store.save()
+            self.emit("bindings")
+            self.sync()
+        return ""
+
+    def remove_binding(self, binding_id: str) -> None:
+        self.store.bindings = [b for b in self.store.bindings if b.id != binding_id]
+        self.store.save()
+        self.emit("bindings")
+        self.sync()
+
+    # --- ядро ---
+
+    def sync(self) -> None:
+        """Привести ядро к желаемому состоянию: включённые привязки → порты в xray."""
+        self._submit(self._ops, self._sync)
+
+    def _sync(self) -> None:
+        s = self.store.settings
+        listen = "0.0.0.0" if s.listen_lan else "127.0.0.1"
+        want: dict[int, Server] = {}
+        for b in self.store.bindings:
+            srv = self.store.resolve(b) if b.enabled else None
+            if srv:
+                want[b.port] = srv
+
+        if not want:
+            if self.core_state != State.STOPPED:
+                self.core.stop()
+            self._applied.clear()
+            self.core.fragments.clear()
+            self.port_errors.clear()
+            self.emit("bindings")
+            return
+
+        ok, msg = self.xray_ok()
+        if not ok:
+            self.emit("error", msg)
+            return
+
+        for port in list(self._applied):
+            if port not in want:
+                self.core.remove_fragment(port)
+                del self._applied[port]
+                self.port_errors.pop(port, None)
+        for port, srv in want.items():
+            key = (srv.id, srv.raw, listen)
+            if self._applied.get(port) == key:
+                continue
+            try:
+                frag = xrayconf.fragment(srv, port, next(self._gen), listen)
+            except (ValueError, KeyError, TypeError) as e:
+                self.port_errors[port] = f"конфиг сервера не поддерживается: {e}"
+                continue
+            self.core.set_fragment(frag)
+            self._applied[port] = key
+
+        if self.core_state in (State.STOPPED,):
+            self.core.start()
+        self.emit("bindings")
+
+    def restart_core(self) -> None:
+        """Пересоздать ядро (после смены пути к xray, loglevel, адреса прослушивания)."""
+        def work():
+            self.core.stop()
+            self._applied.clear()
+            self.core = self._new_core()
+            self._sync()
+        self._submit(self._ops, work)
+
+    # --- пинг ---
+
+    def ping(self, servers: list[Server]) -> None:
+        ok, msg = self.xray_ok()
+        if not ok:
+            self.emit("error", msg)
+            return
+        for s in servers:
+            self.pings[s.id] = -1  # идёт проверка
+            self.emit("ping", s.id)
+
+        def done(sid, ms):
+            self.pings[sid] = ms
+            self.emit("ping", sid)
+        self._submit(self._net, probe.ping_servers, self.store.settings.xray_path, servers, done,
+                     self.store.settings.probe_url)
+
+    def ping_binding(self, binding_id: str) -> None:
+        b = self.store.binding(binding_id)
+        srv = self.store.resolve(b) if b else None
+        if not (b and srv and b.port in self._applied):
+            return
+        self.pings[srv.id] = -1
+        self.emit("ping", srv.id)
+
+        def work():
+            self.pings[srv.id] = probe.delay_ms(b.port, self.store.settings.probe_url)
+            self.emit("ping", srv.id)
+        self._submit(self._net, work)
+
+    def shutdown(self) -> None:
+        self.store.save()
+        self.core.stop()
+        self._net.shutdown(wait=False, cancel_futures=True)
+        self._ops.shutdown(wait=False, cancel_futures=True)

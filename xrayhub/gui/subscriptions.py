@@ -1,0 +1,238 @@
+"""Экран «Подписки»: секция на каждую подписку, строки серверов, чипы портов в заголовке."""
+from __future__ import annotations
+
+import tkinter as tk
+from typing import TYPE_CHECKING
+
+import customtkinter as ctk
+
+from ..links import Server
+from ..store import MANUAL, Binding
+from .theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, TEXT, font,
+                    ping_text, split_flag)
+
+if TYPE_CHECKING:
+    from .window import MainWindow
+
+
+def _bind_tree(widget: tk.Misc, seq: str, fn) -> None:
+    widget.bind(seq, fn, add="+")
+    for child in widget.winfo_children():
+        _bind_tree(child, seq, fn)
+
+
+class ServerRow(tk.Frame):
+    def __init__(self, master, section: "GroupSection", server: Server) -> None:
+        super().__init__(master, bg=CARD, cursor="hand2")
+        self.section, self.server = section, server
+        self.active = False
+        self.hover = False
+
+        self.bar = tk.Frame(self, bg=CARD, width=3)
+        self.bar.pack(side="left", fill="y")
+        cc, name = split_flag(server.name)
+        self.badge = tk.Label(self, text=cc or "•", width=3, bg=BADGE, fg=TEXT, font=font(8, "bold"))
+        self.badge.pack(side="left", padx=(10, 10), pady=10)
+        self.ping = tk.Label(self, text="", width=8, anchor="e", bg=CARD, fg=MUTED, font=font(9))
+        self.ping.pack(side="right", padx=(4, 12))
+        self.ports = tk.Label(self, text="", bg=CARD, fg=ACCENT, font=font(8, "bold"))
+        self.ports.pack(side="right")
+        mid = tk.Frame(self, bg=CARD)
+        mid.pack(side="left", fill="x", expand=True, pady=6)
+        self.name = tk.Label(mid, text=name or server.name, anchor="w", bg=CARD, fg=TEXT, font=font(10))
+        self.name.pack(fill="x")
+        self.sub = tk.Label(mid, text=server.label, anchor="w", bg=CARD, fg=MUTED, font=font(8))
+        self.sub.pack(fill="x")
+        self._paintable = [self, mid, self.name, self.sub, self.ping, self.ports]
+
+        _bind_tree(self, "<Button-1>", lambda _e: section.on_row_click(server))
+        _bind_tree(self, "<Button-3>", lambda e: section.on_row_menu(server, e))
+        _bind_tree(self, "<Enter>", lambda _e: self._set_hover(True))
+        _bind_tree(self, "<Leave>", lambda _e: self._set_hover(False))
+
+    def _set_hover(self, on: bool) -> None:
+        self.hover = on
+        self._paint()
+
+    def _paint(self) -> None:
+        bg = ROW_ACTIVE if self.active else ROW_HOVER if self.hover else CARD
+        for w in self._paintable:
+            w.configure(bg=bg)
+        self.bar.configure(bg=ACCENT if self.active else bg)
+
+    def set_state(self, active: bool, ports: list[int], ping) -> None:
+        self.active = active
+        self.ports.configure(text="  ".join(f"⇄{p}" for p in ports))
+        txt, color = ping_text(ping)
+        self.ping.configure(text=txt, fg=color)
+        self._paint()
+
+
+class PortChip(tk.Frame):
+    """Порт в заголовке секции. Выбранный чип — цель, куда уходит клик по серверу."""
+
+    def __init__(self, master, section: "GroupSection", b: Binding) -> None:
+        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=2)
+        self.binding = b
+        self.dot = tk.Label(self, text="●", bg=BADGE, font=font(9))
+        self.dot.pack(side="left", padx=(8, 2), pady=2)
+        self.label = tk.Label(self, text=str(b.port), bg=BADGE, fg=TEXT, font=font(9, "bold"))
+        self.label.pack(side="left", padx=(0, 8))
+        _bind_tree(self, "<Button-1>", lambda _e: section.select_target(b.id))
+        _bind_tree(self, "<Double-Button-1>", lambda _e: section.win.ctrl.set_enabled(b.id, not b.enabled))
+        _bind_tree(self, "<Button-3>", lambda e: section.win.binding_menu(b, e))
+
+    def set_look(self, selected: bool, color: str) -> None:
+        self.configure(highlightbackground=ACCENT if selected else PANEL, highlightcolor=ACCENT if selected else PANEL)
+        self.dot.configure(fg=color)
+
+
+class GroupSection(tk.Frame):
+    def __init__(self, master, win: "MainWindow", sub_id: str, title: str) -> None:
+        super().__init__(master, bg=BG)
+        self.win, self.sub_id, self.title = win, sub_id, title
+        self.rows: dict[str, ServerRow] = {}
+        self.chips: dict[str, PortChip] = {}
+        self.target: str | None = None
+        self.collapsed = False
+
+        head = tk.Frame(self, bg=PANEL)
+        head.pack(fill="x")
+        self.arrow = tk.Label(head, text="▾", bg=PANEL, fg=MUTED, font=font(11), cursor="hand2")
+        self.arrow.pack(side="left", padx=(10, 4), pady=8)
+        self.title_lbl = tk.Label(head, text=title, bg=PANEL, fg=TEXT, font=font(11, "bold"), cursor="hand2")
+        self.title_lbl.pack(side="left")
+        self.count_lbl = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=font(9))
+        self.count_lbl.pack(side="left", padx=8)
+        for w in (self.arrow, self.title_lbl, self.count_lbl):
+            w.bind("<Button-1>", lambda _e: self.toggle())
+
+        btn = dict(width=30, height=26, fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT, font=font(11))
+        ctk.CTkButton(head, text="⋯", command=self._menu, **btn).pack(side="right", padx=(0, 6))
+        if sub_id != MANUAL:
+            ctk.CTkButton(head, text="↻", command=lambda: win.ctrl.refresh(sub_id), **btn).pack(side="right")
+        ctk.CTkButton(head, text="⚡", command=self.ping_all, **btn).pack(side="right")
+        ctk.CTkButton(head, text="+ порт", width=64, height=26, fg_color="transparent", hover_color=ROW_HOVER,
+                      border_width=1, border_color=BORDER, font=font(9),
+                      command=self.add_port).pack(side="right", padx=6)
+        self.chip_box = tk.Frame(head, bg=PANEL)
+        self.chip_box.pack(side="right", padx=4)
+
+        self.body = tk.Frame(self, bg=CARD)
+        self.body.pack(fill="x")
+        self.empty = tk.Label(self.body, text="", bg=CARD, fg=MUTED, font=font(9), pady=10)
+
+    # --- построение ---
+
+    def rebuild(self, query: str = "") -> None:
+        for w in self.body.winfo_children():
+            if w is not self.empty:
+                w.destroy()
+        self.rows.clear()
+        self.empty.pack_forget()
+        servers = self.win.ctrl.store.servers.get(self.sub_id, [])
+        q = query.lower()
+        shown = [s for s in servers if q in s.name.lower()] if q else servers
+        self.count_lbl.configure(text=f"{len(shown)}" if not q else f"{len(shown)} из {len(servers)}")
+        if not self.collapsed:
+            for s in shown:
+                row = ServerRow(self.body, self, s)
+                row.pack(fill="x")
+                tk.Frame(self.body, bg=BORDER, height=1).pack(fill="x")
+                self.rows[s.id] = row
+            if not shown:
+                self.empty.configure(text="Нет серверов — обновите подписку" if not q else "Ничего не найдено")
+                self.empty.pack(fill="x")
+        self.refresh_bindings()
+
+    def toggle(self) -> None:
+        self.collapsed = not self.collapsed
+        self.arrow.configure(text="▸" if self.collapsed else "▾")
+        self.rebuild(self.win.query)
+
+    def set_busy(self, busy: bool) -> None:
+        self.title_lbl.configure(text=self.title + ("  · обновление…" if busy else ""))
+
+    def refresh_bindings(self) -> None:
+        store = self.win.ctrl.store
+        bindings = store.bindings_of(self.sub_id)
+        ids = [b.id for b in bindings]
+        if self.target not in ids:
+            self.target = ids[0] if ids else None
+        if list(self.chips) != ids:
+            for c in self.chips.values():
+                c.destroy()
+            self.chips = {b.id: PortChip(self.chip_box, self, b) for b in bindings}
+            for c in self.chips.values():
+                c.pack(side="left", padx=2)
+        for b in bindings:
+            chip = self.chips[b.id]
+            chip.binding = b
+            chip.label.configure(text=str(b.port))
+            chip.set_look(b.id == self.target, self.win.binding_color(b))
+        self.refresh_rows()
+
+    def refresh_rows(self) -> None:
+        store, pings = self.win.ctrl.store, self.win.ctrl.pings
+        by_server: dict[str, list[int]] = {}
+        for b in store.bindings_of(self.sub_id):
+            if b.enabled and (srv := store.resolve(b)):
+                by_server.setdefault(srv.id, []).append(b.port)
+        target = store.binding(self.target) if self.target else None
+        for sid, row in self.rows.items():
+            row.set_state(bool(target and target.server_id == sid), by_server.get(sid, []), pings.get(sid, False))
+
+    def update_ping(self, server_id: str) -> None:
+        if row := self.rows.get(server_id):
+            txt, color = ping_text(self.win.ctrl.pings.get(server_id, False))
+            row.ping.configure(text=txt, fg=color)
+
+    # --- действия ---
+
+    def select_target(self, binding_id: str) -> None:
+        self.target = binding_id
+        self.refresh_bindings()
+
+    def on_row_click(self, server: Server) -> None:
+        if self.target:
+            self.win.ctrl.assign(self.target, server)
+        else:
+            self.target = self.win.ctrl.add_binding(self.sub_id, server).id
+
+    def add_port(self, server: Server | None = None) -> None:
+        self.target = self.win.ctrl.add_binding(self.sub_id, server).id
+
+    def ping_all(self) -> None:
+        servers = self.win.ctrl.store.servers.get(self.sub_id, [])
+        if self.win.query:
+            servers = [s for s in servers if self.win.query.lower() in s.name.lower()]
+        self.win.ctrl.ping(servers)
+
+    def on_row_menu(self, server: Server, event) -> None:
+        m = tk.Menu(self, tearoff=False)
+        target = self.win.ctrl.store.binding(self.target) if self.target else None
+        if target:
+            m.add_command(label=f"Подключить на порт {target.port}", command=lambda: self.on_row_click(server))
+        m.add_command(label="Открыть на новом порту", command=lambda: self.add_port(server))
+        m.add_command(label="Проверить пинг", command=lambda: self.win.ctrl.ping([server]))
+        if not server.is_json:
+            m.add_command(label="Копировать ссылку", command=lambda: self.win.copy(server.raw))
+        if self.sub_id == MANUAL:
+            m.add_separator()
+            m.add_command(label="Удалить", command=lambda: self.win.ctrl.remove_manual_server(server.id))
+        m.tk_popup(event.x_root, event.y_root)
+
+    def _menu(self) -> None:
+        m = tk.Menu(self, tearoff=False)
+        if self.sub_id == MANUAL:
+            m.add_command(label="Добавить ссылки…", command=self.win.add_links)
+        else:
+            sub = self.win.ctrl.store.subscription(self.sub_id)
+            m.add_command(label="Обновить", command=lambda: self.win.ctrl.refresh(self.sub_id))
+            m.add_command(label="Изменить…", command=lambda: self.win.edit_subscription(sub))
+            m.add_command(label="Копировать ссылку подписки", command=lambda: self.win.copy(sub.url))
+            m.add_separator()
+            m.add_command(label="Удалить подписку", command=lambda: self.win.delete_subscription(sub))
+        x, y = self.winfo_pointerxy()
+        m.tk_popup(x, y)
+
