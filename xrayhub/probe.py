@@ -8,8 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
-from . import core, xrayconf
+from . import xrayconf
 from .links import Server
+from .runtime.xray import Xray, free_port
 
 DEFAULT_URL = "http://www.gstatic.com/generate_204"
 
@@ -63,35 +64,27 @@ def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str,
     for s in servers:
         try:
             xrayconf.fragment(s, 0, 0)
-            pairs.append((s, core.free_port()))
+            pairs.append((s, free_port()))
         except (ValueError, KeyError, TypeError):
             bad.append(s)
     for s in bad:
         on_result(s.id, None)
     if not pairs:
         return
-    proc = core.run_with_config(xray, xrayconf.batch_config(pairs))
-    try:
-        if not _wait_listen(pairs[-1][1], proc):
+    with Xray(xray) as x:
+        x.start(xrayconf.batch_config(pairs))
+        if not x.wait_until(lambda: _listening(pairs[-1][1]), 10, 0.1):
             for s, _ in pairs:
                 on_result(s.id, None)
             return
         with ThreadPoolExecutor(parallel) as pool:
             for s, port in pairs:
                 pool.submit(lambda s=s, p=port: on_result(s.id, delay_ms(p, url)))
-    finally:
-        proc.kill()
-        proc.wait()
 
 
-def _wait_listen(port: int, proc, timeout: float = 10) -> bool:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if proc.poll() is not None:
-            return False
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-                return True
-        except OSError:
-            time.sleep(0.1)
-    return False
+def _listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False

@@ -1,0 +1,105 @@
+"""xray как программа: запуск с конфигом через stdin и клиент его API."""
+from __future__ import annotations
+
+import json
+import os
+import socket
+from pathlib import Path
+from typing import Callable
+
+from .models import Executable
+from .program import Program
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ApiError(RuntimeError):
+    pass
+
+
+class _XrayApi:
+    """Клиент gRPC API xray через `xray api …` (JSON → protobuf делает сам xray)."""
+
+    def __init__(self, program: Program, port: int) -> None:
+        self._program, self._addr = program, f"127.0.0.1:{port}"
+
+    def _call(self, cmd: str, *args: str, payload: dict | None = None) -> str:
+        argv = ["api", cmd, "-s", self._addr, *args]
+        if payload is not None:
+            argv.append("stdin:")
+        try:
+            r = self._program.call(argv, json.dumps(payload).encode() if payload is not None else None, timeout=5)
+        except OSError as e:
+            raise ApiError(f"{cmd}: {e}") from e
+        if r.code != 0:
+            raise ApiError(f"{cmd}: {(r.out + r.err).strip()}")
+        return r.out
+
+    def _json(self, cmd: str) -> dict:
+        try:
+            return json.loads(self._call(cmd) or "{}")
+        except json.JSONDecodeError as e:
+            raise ApiError(f"{cmd}: {e}") from e
+
+    def add_inbound(self, ib: dict) -> None:
+        self._call("adi", payload={"inbounds": [ib]})
+
+    def remove_inbound(self, tag: str) -> None:
+        self._call("rmi", tag)
+
+    def add_outbounds(self, obs: list[dict]) -> None:
+        if obs:
+            self._call("ado", payload={"outbounds": obs})
+
+    def remove_outbounds(self, tags: list[str]) -> None:
+        if tags:
+            self._call("rmo", *tags)
+
+    def add_routing(self, routing: dict) -> None:
+        self._call("adrules", "-append", payload=routing)
+
+    def remove_rules(self, tags: list[str]) -> None:
+        if tags:
+            self._call("rmrules", *tags)
+
+    def stats(self) -> dict[str, int]:
+        return {s["name"]: int(s.get("value", 0)) for s in self._json("statsquery").get("stat", [])}
+
+    def sys_stats(self) -> dict:
+        return self._json("statssys")
+
+    def ready(self) -> bool:
+        try:
+            self.sys_stats()
+            return True
+        except ApiError:
+            return False
+
+
+class Xray(Program):
+    """Исполняемый файл xray. Конфиг передаётся через stdin и на диск не пишется."""
+
+    def __init__(self, exe: str, on_line: Callable[[str], None] | None = None) -> None:
+        folder = str(Path(exe).parent)  # geoip.dat / geosite.dat лежат рядом с xray
+        super().__init__(Executable(exe, folder, dict(os.environ, XRAY_LOCATION_ASSET=folder)), on_line)
+        self.api: _XrayApi | None = None
+
+    def start(self, config: dict, api_port: int | None = None) -> None:
+        """api_port — порт API из config; без него `api` = None. OSError — не удалось запустить."""
+        self.api = _XrayApi(self, api_port) if api_port else None
+        self.spawn(["run", "-format", "json", "-c", "stdin:"], json.dumps(config).encode())
+
+    def wait_api(self, timeout: float) -> bool:
+        """False — API не ответил за timeout или xray завершился."""
+        return self.api is not None and self.wait_until(self.api.ready, timeout)
+
+    def version(self) -> str:
+        try:
+            r = self.call(["version"])
+        except OSError as e:
+            raise RuntimeError(f"xray не запускается: {e}") from e
+        return (r.out.splitlines() or [r.err.strip()])[0]
