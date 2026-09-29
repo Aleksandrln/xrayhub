@@ -4,6 +4,7 @@ from __future__ import annotations
 import queue
 import sys
 import tkinter as tk
+import traceback
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
@@ -282,10 +283,25 @@ class MainWindow(ctk.CTk):
     def _poll(self) -> None:
         try:
             for _ in range(500):
-                self._handle(*self.ctrl.events.get_nowait())
+                event = self.ctrl.events.get_nowait()
+                try:
+                    self._handle(*event)
+                except Exception:  # noqa: BLE001 — опрос не должен останавливаться
+                    self.report_callback_exception(*sys.exc_info())
         except queue.Empty:
             pass
         self.after(100, self._poll)
+
+    def report_callback_exception(self, exc, val, tb) -> None:
+        """Исключения в обработчиках Tk → лог и тост (под pythonw stderr нет)."""
+        text = "".join(traceback.format_exception(exc, val, tb))
+        if sys.stderr:
+            sys.stderr.write(text)
+        try:
+            self._log_append("[сбой] " + text.rstrip())
+            self._show_toast(f"Внутренняя ошибка: {exc.__name__}: {val} — подробности в логе")
+        except Exception:  # noqa: BLE001 — окно уже разрушено
+            pass
 
     def _handle(self, kind: str, *args) -> None:
         if kind == "groups":
@@ -336,8 +352,11 @@ class MainWindow(ctk.CTk):
         for sid, title in groups:
             sec = GroupSection(self._groups_box, self, sid, title)
             sec.pack(fill="x", pady=(0, 12), padx=(0, 10))
-            sec.rebuild(self.query)
             self._sections[sid] = sec
+            try:
+                sec.rebuild(self.query)
+            except Exception:  # noqa: BLE001 — сбой одной группы не скрывает остальные
+                self.report_callback_exception(*sys.exc_info())
         if not groups:
             self._groups_empty.pack(anchor="w", pady=20, padx=6)
 
