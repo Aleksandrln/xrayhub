@@ -5,9 +5,7 @@ import queue
 import sys
 import tkinter as tk
 import traceback
-from tkinter import filedialog, messagebox
-
-import customtkinter as ctk
+from tkinter import filedialog, messagebox, ttk
 
 from app import Controller
 from common import winapi
@@ -16,9 +14,9 @@ from servers.subscription import Subscription
 from store import MANUAL, Binding
 from .dialogs import LinksDialog, PortDialog, SubscriptionDialog
 from .subscriptions import GroupSection, bind_tree
-from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED,
-                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, plain,
-                    split_flag)
+from .theme import (ACCENT, BADGE, BG, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_bytes, fmt_speed,
+                    fmt_uptime, font, ping_text, plain, px, setup, split_flag, ttk_style)
+from .widgets import ScrollFrame
 
 _LOG_LIMIT = 3000
 
@@ -44,7 +42,7 @@ def _edit_bindings(root: tk.Misc) -> None:
             m.add_command(label=label, command=lambda ev=ev: e.widget.event_generate(ev))
         m.tk_popup(e.x_root, e.y_root)
 
-    for cls in ("Entry", "Text"):
+    for cls in ("TEntry", "Text"):
         root.bind_class(cls, "<Control-KeyPress>", on_key, add="+")
         root.bind_class(cls, "<Button-3>", on_menu, add="+")
 
@@ -59,42 +57,42 @@ class _PortCard(tk.Frame):
         host = "0.0.0.0" if ctrl.store.settings.listen_lan else "127.0.0.1"
 
         top = tk.Frame(self, bg=CARD)
-        top.pack(fill="x", padx=12, pady=(10, 0))
+        top.pack(fill="x", padx=px(12), pady=px(10, 0))
         self.dot = tk.Label(top, text="●", bg=CARD, fg=win.binding_color(b), font=font(10))
         self.dot.pack(side="left")
-        tk.Label(top, text=f"{host}:{b.port}", bg=CARD, fg=TEXT, font=font(11, "bold")).pack(side="left", padx=6)
-        self.switch = ctk.CTkSwitch(top, text="", width=40, progress_color=ACCENT,
-                                    command=lambda: ctrl.set_enabled(b.id, bool(self.switch.get())))
-        if b.enabled:
-            self.switch.select()
+        tk.Label(top, text=f"{host}:{b.port}", bg=CARD, fg=TEXT, font=font(11, "bold")).pack(side="left", padx=px(6))
+        self.on = tk.BooleanVar(value=b.enabled)
+        switch = ttk.Checkbutton(top, style=ttk_style(CARD, "Switch.TCheckbutton"), variable=self.on,
+                                 command=lambda: ctrl.set_enabled(b.id, self.on.get()))
         if not b.server_id:
-            self.switch.configure(state="disabled")
-        self.switch.pack(side="right")
+            switch.state(["disabled"])
+        switch.pack(side="right")
 
         cc, name = split_flag(srv.name) if srv else ("", b.server_name or "сервер не выбран")
         line = tk.Frame(self, bg=CARD)
-        line.pack(fill="x", padx=12, pady=(4, 0))
+        line.pack(fill="x", padx=px(12), pady=px(4, 0))
         if cc:
-            tk.Label(line, text=cc, bg=BADGE, fg=TEXT, font=font(7, "bold"), padx=3).pack(side="left", padx=(0, 6))
+            tk.Label(line, text=cc, bg=BADGE, fg=TEXT, font=font(7, "bold"), padx=px(3)).pack(side="left",
+                                                                                            padx=px(0, 6))
         tk.Label(line, text=name + ("" if srv or not b.server_name else "  (нет в подписке)"), bg=CARD,
                  fg=TEXT if srv else RED, font=font(9), anchor="w").pack(side="left", fill="x")
         tk.Label(self, text=sub.name if sub else "Добавленные вручную" if b.sub_id == MANUAL else "",
-                 bg=CARD, fg=MUTED, font=font(8), anchor="w").pack(fill="x", padx=12)
+                 bg=CARD, fg=MUTED, font=font(8), anchor="w").pack(fill="x", padx=px(12))
 
         self.status = tk.Label(self, text="", bg=CARD, fg=MUTED, font=font(8), anchor="w", justify="left",
-                               wraplength=280)
-        self.status.pack(fill="x", padx=12, pady=(4, 0))
+                               wraplength=px(280))
+        self.status.pack(fill="x", padx=px(12), pady=px(4, 0))
 
         bar = tk.Frame(self, bg=CARD)
-        bar.pack(fill="x", padx=8, pady=(4, 8))
-        small = dict(height=24, fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT, font=font(9))
-        ctk.CTkButton(bar, text="Копировать", width=84,
-                      command=lambda: win.copy(f"socks5://127.0.0.1:{b.port}"), **small).pack(side="left")
-        ctk.CTkButton(bar, text="Пинг", width=50, command=lambda: ctrl.ping_binding(b.id), **small).pack(side="left")
+        bar.pack(fill="x", padx=px(8), pady=px(4, 8))
+        tool = ttk_style(CARD, "Toolbutton")
+        ttk.Button(bar, text="Копировать", style=tool,
+                   command=lambda: win.copy(f"socks5://127.0.0.1:{b.port}")).pack(side="left")
+        ttk.Button(bar, text="Пинг", style=tool, command=lambda: ctrl.ping_binding(b.id)).pack(side="left")
         self.ping = tk.Label(bar, text="", bg=CARD, fg=MUTED, font=font(9))
-        self.ping.pack(side="left", padx=2)
-        ctk.CTkButton(bar, text="✕", width=28, command=lambda: ctrl.remove_binding(b.id), **small).pack(side="right")
-        ctk.CTkButton(bar, text="Порт…", width=56, command=lambda: win._change_port(b), **small).pack(side="right")
+        self.ping.pack(side="left", padx=px(2))
+        ttk.Button(bar, text="✕", style=tool, command=lambda: ctrl.remove_binding(b.id)).pack(side="right")
+        ttk.Button(bar, text="Порт…", style=tool, command=lambda: win._change_port(b)).pack(side="right")
         self._server_id = srv.id if srv else ""
         bind_tree(self, "<Button-3>", lambda e: win.binding_menu(b, e))
         self.refresh()
@@ -111,9 +109,11 @@ class _PortCard(tk.Frame):
         self.ping.configure(text=ptxt, fg=pcolor)
 
 
-class MainWindow(ctk.CTk):
+class MainWindow(tk.Tk):
     def __init__(self, ctrl: Controller) -> None:
-        super().__init__(fg_color=BG)
+        super().__init__()
+        setup(self)
+        self.configure(bg=BG)
         self.ctrl = ctrl
         self.query = ""
         self._sections: dict[str, GroupSection] = {}
@@ -125,8 +125,8 @@ class MainWindow(ctk.CTk):
         self._version = ""
 
         self.title("XrayHub")
-        self.geometry("1180x720")
-        self.minsize(900, 520)
+        self.geometry("%dx%d" % px(1180, 720))
+        self.minsize(*px(900, 520))
         winapi.dark_title_bar(self)
         _edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -143,140 +143,147 @@ class MainWindow(ctk.CTk):
     # --- каркас ---
 
     def _build_nav(self) -> None:
-        nav = tk.Frame(self, bg=PANEL, width=64)
+        nav = tk.Frame(self, bg=PANEL, width=px(64))
         nav.pack(side="left", fill="y")
         nav.pack_propagate(False)
-        tk.Label(nav, text="XH", bg=PANEL, fg=ACCENT, font=font(13, "bold")).pack(pady=(14, 18))
-        self._nav_buttons = {}
+        tk.Label(nav, text="XH", bg=PANEL, fg=ACCENT, font=font(13, "bold")).pack(pady=px(14, 18))
+        self._nav_items = {}
         for key, glyph, tip in (("subs", "☰", "Подписки"), ("log", "≣", "Лог"), ("settings", "⚙", "Настройки")):
-            b = ctk.CTkButton(nav, text=glyph, width=44, height=40, corner_radius=8, font=font(16),
-                              fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT,
-                              command=lambda k=key: self._show(k))
-            b.pack(pady=3)
-            self._nav_buttons[key] = b
-            tk.Label(nav, text=tip, bg=PANEL, fg=MUTED, font=font(7)).pack()
+            item = tk.Frame(nav, bg=PANEL, cursor="hand2")
+            item.pack(fill="x", padx=px(4), pady=px(3))
+            tk.Label(item, text=glyph, bg=PANEL, fg=TEXT, font=font(16)).pack(pady=px(4, 0))
+            tk.Label(item, text=tip, bg=PANEL, fg=MUTED, font=font(7)).pack(pady=px(0, 4))
+            bind_tree(item, "<Button-1>", lambda _e, k=key: self._show(k))
+            self._nav_items[key] = item
         self._content = tk.Frame(self, bg=BG)
         self._content.pack(side="left", fill="both", expand=True)
-        self._toast = tk.Label(self, text="", bg=RED, fg="white", font=font(9), padx=12, pady=6,
-                               wraplength=700, justify="left")
+        self._toast = tk.Label(self, text="", bg=RED, fg="white", font=font(9), padx=px(12), pady=px(6),
+                               wraplength=px(700), justify="left")
 
     def _show(self, key: str) -> None:
         for k, page in self._pages.items():
             page.pack_forget()
-            self._nav_buttons[k].configure(fg_color=BADGE if k == key else "transparent")
+            item = self._nav_items[k]
+            for w in (item, *item.winfo_children()):
+                w.configure(bg=BADGE if k == key else PANEL)
         self._pages[key].pack(fill="both", expand=True)
 
     def _build_subs_page(self) -> tk.Frame:
         page = tk.Frame(self._content, bg=BG)
 
-        right = tk.Frame(page, bg=PANEL, width=340)
+        right = tk.Frame(page, bg=PANEL, width=px(340))
         right.pack(side="right", fill="y")
         right.pack_propagate(False)
         head = tk.Frame(right, bg=PANEL)
-        head.pack(fill="x", padx=14, pady=(16, 8))
+        head.pack(fill="x", padx=px(14), pady=px(16, 8))
         tk.Label(head, text="Порты", bg=PANEL, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        btn = dict(height=28, fg_color="transparent", border_width=1, border_color=BORDER,
-                   hover_color=ROW_HOVER, font=font(9))
-        ctk.CTkButton(head, text="Стоп все", width=72, command=lambda: self.ctrl.set_all(False), **btn
-                      ).pack(side="right")
-        ctk.CTkButton(head, text="Старт все", width=72, command=lambda: self.ctrl.set_all(True), **btn
-                      ).pack(side="right", padx=6)
-        self._cards_box = ctk.CTkScrollableFrame(right, fg_color=PANEL, corner_radius=0)
-        self._cards_box.pack(fill="both", expand=True, padx=(8, 0))
-        self._cards_empty = tk.Label(self._cards_box, bg=PANEL, fg=MUTED, font=font(9), justify="left",
-                                     wraplength=280, text="Нет портов.\n\nКлик по серверу в подписке — поднять "
+        ttk.Button(head, text="Стоп все", style=ttk_style(PANEL),
+                   command=lambda: self.ctrl.set_all(False)).pack(side="right")
+        ttk.Button(head, text="Старт все", style=ttk_style(PANEL),
+                   command=lambda: self.ctrl.set_all(True)).pack(side="right", padx=px(6))
+        self._cards_box = ScrollFrame(right, PANEL)
+        self._cards_box.pack(fill="both", expand=True, padx=px(8, 0))
+        self._cards_empty = tk.Label(self._cards_box.body, bg=PANEL, fg=MUTED, font=font(9), justify="left",
+                                     wraplength=px(280), text="Нет портов.\n\nКлик по серверу в подписке — поднять "
                                      "порт с этим сервером. «+ порт» в заголовке подписки — ещё один порт на ту же "
                                      "подписку.")
         core_bar = tk.Frame(right, bg=CARD)
         core_bar.pack(fill="x", side="bottom")
         self._core_dot = tk.Label(core_bar, text="●", bg=CARD, fg=GREY, font=font(10))
-        self._core_dot.pack(side="left", padx=(12, 4), pady=10)
+        self._core_dot.pack(side="left", padx=px(12, 4), pady=px(10))
         self._core_lbl = tk.Label(core_bar, text="Ядро остановлено", bg=CARD, fg=MUTED, font=font(9),
-                                  anchor="w", justify="left", wraplength=250)
+                                  anchor="w", justify="left", wraplength=px(250))
         self._core_lbl.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(core_bar, text="⟳", width=30, height=26, fg_color="transparent", hover_color=ROW_HOVER,
-                      command=self.ctrl.restart_core).pack(side="right", padx=8)
+        ttk.Button(core_bar, text="⟳", style=ttk_style(CARD, "Toolbutton"),
+                   command=self.ctrl.restart_core).pack(side="right", padx=px(8))
 
         left = tk.Frame(page, bg=BG)
         left.pack(side="left", fill="both", expand=True)
         top = tk.Frame(left, bg=BG)
-        top.pack(fill="x", padx=18, pady=(16, 10))
+        top.pack(fill="x", padx=px(18), pady=px(16, 10))
         tk.Label(top, text="Подписки", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        ctk.CTkButton(top, text="⚡ Пинг", width=80, command=self._ping_all, **btn).pack(side="right")
-        ctk.CTkButton(top, text="↻ Обновить", width=96, command=self.ctrl.refresh_all, **btn).pack(side="right", padx=6)
-        ctk.CTkButton(top, text="+ Ссылки", width=84, command=self.add_links, **btn).pack(side="right")
-        ctk.CTkButton(top, text="+ Подписка", width=100, fg_color=ACCENT, hover_color=ACCENT_HOVER, height=28,
-                      font=font(9), command=self._add_subscription).pack(side="right", padx=6)
-        self._search = ctk.CTkEntry(left, placeholder_text="Поиск по серверам", height=34, font=font(10),
-                                    fg_color=CARD, border_color=BORDER)
-        self._search.pack(fill="x", padx=18, pady=(0, 10))
+        ttk.Button(top, text="⚡ Пинг", command=self._ping_all).pack(side="right")
+        ttk.Button(top, text="↻ Обновить", command=self.ctrl.refresh_all).pack(side="right", padx=px(6))
+        ttk.Button(top, text="+ Ссылки", command=self.add_links).pack(side="right")
+        ttk.Button(top, text="+ Подписка", style="Accent.TButton",
+                   command=self._add_subscription).pack(side="right", padx=px(6))
+        self._search = ttk.Entry(left, placeholder="Поиск по серверам", font=font(10))
+        self._search.pack(fill="x", padx=px(18), pady=px(0, 10))
         self._search.bind("<KeyRelease>", self._on_search)
-        self._groups_box = ctk.CTkScrollableFrame(left, fg_color=BG, corner_radius=0)
-        self._groups_box.pack(fill="both", expand=True, padx=(12, 0), pady=(0, 8))
-        self._groups_empty = tk.Label(self._groups_box, bg=BG, fg=MUTED, font=font(10), justify="left",
+        self._groups_box = ScrollFrame(left, BG)
+        self._groups_box.pack(fill="both", expand=True, padx=px(12, 0), pady=px(0, 8))
+        self._groups_empty = tk.Label(self._groups_box.body, bg=BG, fg=MUTED, font=font(10), justify="left",
                                       text="Подписок нет. Нажмите «+ Подписка» или «+ Ссылки».")
         return page
 
     def _build_log_page(self) -> tk.Frame:
         page = tk.Frame(self._content, bg=BG)
         top = tk.Frame(page, bg=BG)
-        top.pack(fill="x", padx=18, pady=(16, 10))
+        top.pack(fill="x", padx=px(18), pady=px(16, 10))
         tk.Label(top, text="Лог", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
-        ctk.CTkButton(top, text="Очистить", width=90, height=28, fg_color="transparent", border_width=1,
-                      border_color=BORDER, command=lambda: self._log_clear()).pack(side="right")
-        self._log = ctk.CTkTextbox(page, font=("Consolas", 10), fg_color=CARD, wrap="none")
-        self._log.pack(fill="both", expand=True, padx=18, pady=(0, 18))
-        self._log.configure(state="disabled")
+        ttk.Button(top, text="Очистить", command=lambda: self._log_clear()).pack(side="right")
+        box = tk.Frame(page, bg=CARD)
+        box.pack(fill="both", expand=True, padx=px(18), pady=px(0, 18))
+        self._log = tk.Text(box, font=("Consolas", 10), bg=CARD, fg=TEXT, insertbackground=TEXT, wrap="none",
+                            borderwidth=0, highlightthickness=0, padx=px(8), pady=px(6), state="disabled")
+        ys = ttk.Scrollbar(box, command=self._log.yview, style=ttk_style(CARD, "Vertical.TScrollbar"))
+        xs = ttk.Scrollbar(box, orient="horizontal", command=self._log.xview,
+                           style=ttk_style(CARD, "Horizontal.TScrollbar"))
+        self._log.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        ys.pack(side="right", fill="y")
+        xs.pack(side="bottom", fill="x")
+        self._log.pack(side="left", fill="both", expand=True)
         return page
 
     def _build_settings_page(self) -> tk.Frame:
         s = self.ctrl.store.settings
         page = tk.Frame(self._content, bg=BG)
-        tk.Label(page, text="Настройки", bg=BG, fg=TEXT, font=font(16, "bold")).pack(anchor="w", padx=18, pady=(16, 10))
+        tk.Label(page, text="Настройки", bg=BG, fg=TEXT, font=font(16, "bold")).pack(anchor="w", padx=px(18),
+                                                                                    pady=px(16, 10))
         box = tk.Frame(page, bg=CARD)
-        box.pack(fill="x", padx=18)
+        box.pack(fill="x", padx=px(18))
         box.grid_columnconfigure(1, weight=1)
 
         def row(r, label, widget_fn, hint="", stretch=True):
             tk.Label(box, text=label, bg=CARD, fg=TEXT, font=font(10), anchor="w").grid(
-                row=r * 2, column=0, sticky="w", padx=14, pady=(12, 0))
+                row=r * 2, column=0, sticky="w", padx=px(14), pady=px(12, 0))
             w = widget_fn(box)
-            w.grid(row=r * 2, column=1, sticky="ew" if stretch else "w", padx=14, pady=(12, 0))
+            w.grid(row=r * 2, column=1, sticky="ew" if stretch else "w", padx=px(14), pady=px(12, 0))
             tk.Label(box, text=hint, bg=CARD, fg=MUTED, font=font(8), anchor="w").grid(
-                row=r * 2 + 1, column=1, sticky="w", padx=14)
+                row=r * 2 + 1, column=1, sticky="w", padx=px(14))
             return w
 
         def path_widget(parent):
             f = tk.Frame(parent, bg=CARD)
-            self._xray_entry = ctk.CTkEntry(f, height=30, font=font(9))
+            self._xray_entry = ttk.Entry(f, style=ttk_style(CARD, "TEntry"), font=font(9))
             self._xray_entry.insert(0, s.xray_path)
             self._xray_entry.pack(side="left", fill="x", expand=True)
-            ctk.CTkButton(f, text="Обзор…", width=80, height=30, fg_color=BADGE, hover_color=ROW_HOVER,
-                          command=self._browse_xray).pack(side="left", padx=(6, 0))
+            ttk.Button(f, text="Обзор…", style=ttk_style(CARD),
+                       command=self._browse_xray).pack(side="left", padx=px(6, 0))
             return f
         row(0, "Путь к xray.exe", path_widget, "Рядом должны лежать geoip.dat и geosite.dat (есть в архиве Xray-core)")
 
+        switch = ttk_style(CARD, "Switch.TCheckbutton")
         self._lan_var = tk.BooleanVar(value=s.listen_lan)
-        row(1, "Доступ из локальной сети", lambda p: ctk.CTkSwitch(p, text="", variable=self._lan_var,
-                                                                     progress_color=ACCENT),
+        row(1, "Доступ из локальной сети", lambda p: ttk.Checkbutton(p, style=switch, variable=self._lan_var),
             "Порты слушают 0.0.0.0 — к ним смогут подключаться другие устройства в сети", stretch=False)
-        self._port_entry = row(2, "Первый порт", lambda p: ctk.CTkEntry(p, width=100, height=30),
+        self._port_entry = row(2, "Первый порт", lambda p: ttk.Entry(p, width=8, style=ttk_style(CARD, "TEntry")),
                                "С него начинается нумерация новых портов", stretch=False)
         self._port_entry.insert(0, str(s.first_port))
-        self._url_entry = row(3, "URL проверки задержки", lambda p: ctk.CTkEntry(p, height=30, font=font(9)),
+        self._url_entry = row(3, "URL проверки задержки",
+                              lambda p: ttk.Entry(p, style=ttk_style(CARD, "TEntry"), font=font(9)),
                               "Используется для пинга и для Auto-балансировщиков (leastPing)")
         self._url_entry.insert(0, s.probe_url)
         self._level_var = tk.StringVar(value=s.loglevel)
-        row(4, "Уровень лога ядра", lambda p: ctk.CTkOptionMenu(
-            p, values=["debug", "info", "warning", "error", "none"], variable=self._level_var, width=120,
-            fg_color=BADGE, button_color=BADGE, button_hover_color=ROW_HOVER), "", stretch=False)
+        row(4, "Уровень лога ядра", lambda p: ttk.Combobox(
+            p, values=["debug", "info", "warning", "error", "none"], textvariable=self._level_var, width=9,
+            state="readonly", style=ttk_style(CARD, "TCombobox")), "", stretch=False)
         self._tray_var = tk.BooleanVar(value=s.close_to_tray)
-        row(5, "Закрывать в трей", lambda p: ctk.CTkSwitch(p, text="", variable=self._tray_var,
-                                                            progress_color=ACCENT),
+        row(5, "Закрывать в трей", lambda p: ttk.Checkbutton(p, style=switch, variable=self._tray_var),
             "Крестик прячет окно, порты продолжают работать. Выход — из меню значка в трее", stretch=False)
-        tk.Frame(box, bg=CARD, height=12).grid(row=20, column=0)
-        ctk.CTkButton(page, text="Сохранить", width=130, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=self._save_settings).pack(anchor="e", padx=18, pady=12)
+        tk.Frame(box, bg=CARD, height=px(12)).grid(row=20, column=0)
+        ttk.Button(page, text="Сохранить", style="Accent.TButton",
+                   command=self._save_settings).pack(anchor="e", padx=px(18), pady=px(12))
         return page
 
     # --- события контроллера ---
@@ -354,15 +361,15 @@ class MainWindow(ctk.CTk):
             self._sections.pop(sid).destroy()
         self._groups_empty.pack_forget()
         for sid, title in groups:
-            sec = GroupSection(self._groups_box, self, sid, title)
-            sec.pack(fill="x", pady=(0, 12), padx=(0, 10))
+            sec = GroupSection(self._groups_box.body, self, sid, title)
+            sec.pack(fill="x", pady=px(0, 12), padx=px(0, 10))
             self._sections[sid] = sec
             try:
                 sec.rebuild(self.query)
             except Exception:  # noqa: BLE001 — сбой одной группы не скрывает остальные
                 self.report_callback_exception(*sys.exc_info())
         if not groups:
-            self._groups_empty.pack(anchor="w", pady=20, padx=6)
+            self._groups_empty.pack(anchor="w", pady=px(20), padx=px(6))
 
     def _rebuild_cards(self) -> None:
         for c in self._cards.values():
@@ -370,11 +377,11 @@ class MainWindow(ctk.CTk):
         self._cards.clear()
         self._cards_empty.pack_forget()
         for b in sorted(self.ctrl.store.bindings, key=lambda x: x.port):
-            card = _PortCard(self._cards_box, self, b)
-            card.pack(fill="x", pady=(0, 8), padx=(0, 8))
+            card = _PortCard(self._cards_box.body, self, b)
+            card.pack(fill="x", pady=px(0, 8), padx=px(0, 8))
             self._cards[b.id] = card
         if not self._cards:
-            self._cards_empty.pack(anchor="w", pady=10, padx=6)
+            self._cards_empty.pack(anchor="w", pady=px(10), padx=px(6))
 
     def _binding_status(self, b: Binding) -> tuple[str, str]:
         ctrl = self.ctrl
@@ -430,7 +437,7 @@ class MainWindow(ctk.CTk):
 
     def _show_toast(self, text: str, color: str = RED) -> None:
         self._toast.configure(text=text, bg=color)
-        self._toast.place(relx=0.5, rely=1.0, y=-16, anchor="s")
+        self._toast.place(relx=0.5, rely=1.0, y=-px(16), anchor="s")
         self._toast.lift()
         if self._toast_job:
             self.after_cancel(self._toast_job)

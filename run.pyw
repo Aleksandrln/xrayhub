@@ -6,8 +6,6 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-import customtkinter as ctk
-
 from app import Controller
 from common import winapi
 from gui.window import MainWindow
@@ -17,14 +15,14 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 
 
 def _main() -> None:
+    winapi.dpi_aware()
+    if tk.TkVersion < 9.0:
+        messagebox.showerror("XrayHub", f"Нужен Tk 9 (Python 3.14.7+ с python.org), сейчас Tk {tk.TkVersion}.")
+        sys.exit(1)
     if not winapi.acquire_single_instance("XrayHub"):
-        root = tk.Tk()
-        root.withdraw()
         messagebox.showinfo("XrayHub", "XrayHub уже запущен — значок в трее.")
         sys.exit(0)
 
-    ctk.set_appearance_mode("dark")
-    ctk.set_default_color_theme("blue")
     store = Store()
     try:
         store.load()

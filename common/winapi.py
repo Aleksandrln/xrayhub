@@ -73,6 +73,17 @@ def acquire_single_instance(name: str) -> bool:
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
+def dpi_aware() -> None:
+    """Вызывать до создания окон. Иначе Windows растягивает окно картинкой и текст получается мыльным.
+    Tk берёт DPI экрана при запуске и сам масштабирует шрифты в пунктах; смену DPI на лету не отслеживает."""
+    if not IS_WINDOWS:
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # PROCESS_SYSTEM_DPI_AWARE
+    except (OSError, AttributeError):
+        pass
+
+
 def dark_title_bar(tk_window) -> None:
     if not IS_WINDOWS:
         return

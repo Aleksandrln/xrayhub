@@ -24,9 +24,12 @@ python -m py_compile run.pyw *.py */*.py */*/*.py
 - Шаблоны `assets/xray.toml` проходят через `_render` только сами. Данные серверов и подписок через `_render` не пускать: `${…}` в них будет воспринято как переменная.
 - `Controller.core.active` — порты, реально поднятые в процессе. Удаление через API делается только для них.
 - События из фоновых потоков идут в GUI только через `Controller.events` (queue). Опрос — `MainWindow._poll`: исключение в `_handle` не должно его останавливать. Исключения Tk-обработчиков идут в `MainWindow.report_callback_exception` → лог «[сбой] traceback» и тост (под pythonw stderr нет). Tk-виджеты трогает только главный поток.
-- Строки списков — plain `tk.Frame`/`tk.Label` (CTk-виджет = canvas, сотни строк тормозят). CTk — только для контролов.
+- Tk 9 обязателен: `run.pyw` проверяет `tkinter.TkVersion`, используется `ttk.Entry(placeholder=…)`.
+- Строки списков и карточки — plain `tk.Frame`/`tk.Label`. Контролы (кнопки, поля, переключатели, Combobox) — ttk с темой sv-ttk. ttk-виджет заливает свой прямоугольник фоном стиля, поэтому на поверхности цвета, отличного от `BG`, ему нужен стиль `theme.ttk_style(bg, base)`. Новую поверхность добавлять в `theme._SURFACES`.
+- Процесс DPI-aware (`winapi.dpi_aware`), Tk масштабирует только шрифты в пунктах. Все размеры в пикселях (отступы, ширины, `wraplength`, геометрия) — через `theme.px`.
+- `theme.setup` снимает привязку sv-ttk `<<ThemeChanged>>` → `tk_setPalette`: в Tk 9 она перекрашивает все существующие виджеты, включая явно заданные цвета, а `<<ThemeChanged>>` шлёт и каждый `ttk::style configure`.
 - Не называть методы виджетов `update`: это перекрывает `tk.Misc.update`.
-- Tk привязывает Ctrl+V/C/X к латинским keysym, при русской раскладке они не срабатывают. `window._edit_bindings` дублирует их по коду клавиши и добавляет меню правой кнопки для всех Entry/Text. Отдельные биндинги копирования/вставки в полях не нужны.
+- Tk привязывает Ctrl+V/C/X к латинским keysym, при русской раскладке они не срабатывают. `window._edit_bindings` дублирует их по коду клавиши и добавляет меню правой кнопки для всех `ttk.Entry` (класс `TEntry`) и `Text`. Отдельные биндинги копирования/вставки в полях не нужны.
 - Tk на Windows не рисует символы вне BMP. Имена серверов идут через `theme.split_flag` (флаг → код страны, эмодзи удаляются).
 
 ## Проба задержки
@@ -38,8 +41,8 @@ python -m py_compile run.pyw *.py */*.py */*/*.py
 Схема: второй xray как «удалённые серверы» (inbound vless tcp/xhttp, shadowsocks на 127.0.0.1) + локальный HTTP-сервер, отвечающий 204 на `/generate_204` и отдающий подписки. GUI — через `xvfb-run` и скриншоты `import -window root`.
 
 - curl в песочнице — только с `--noproxy ""`: в окружении `NO_PROXY=127.0.0.1…`, без флага curl обходит прокси, и тест проходит ложно.
-- В песочнице у `/usr/local/bin/python3` нет tkinter: GUI запускать через `/usr/bin/python3.12` (нужны `pip install --break-system-packages customtkinter` и `apt-get install imagemagick`). xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
-- Раскладку в Xvfb песочницы сменить нельзя (setxkbmap/xmodmap молча игнорируются). Нелатинскую клавишу даёт `xdotool key ctrl+Cyrillic_em`: она приходит в Tk как keysym `??` с кодом 8.
+- GUI в песочнице — на Python 3.14.7 из python-build-standalone (в нём Tk 9.0.4): свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14`, venv с `sv-ttk`; `apt-get install imagemagick xdotool`. Эта сборка Tk без Xft: шрифты растровые, не масштабируются, символы вроде ☰ ⚙ ⟳ … не рисуются — это не баг проекта. HiDPI проверяется через `xvfb-run -s "-screen 0 1900x1200x24 -dpi 144"`. xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
+- Раскладку в Xvfb песочницы сменить нельзя (setxkbmap/xmodmap молча игнорируются). Нелатинскую клавишу даёт `xdotool key ctrl+Cyrillic_em`: она приходит в Tk как keysym `??` с кодом 8, а не с кодом физической V, поэтому `_edit_bindings` так не проверить. `event_generate` с `keysym` тоже не подходит: keysym подменяет keycode.
 - XHTTP без TLS (HTTP/1.1 packet-up) в песочнице не работает даже с ручным клиентским конфигом, это не баг проекта. XHTTP проверяется на реальном сервере.
 
 ## Windows-специфика

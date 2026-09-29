@@ -1,26 +1,30 @@
 """Модальные диалоги."""
 from __future__ import annotations
 
+import tkinter as tk
 import uuid
+from tkinter import ttk
 from typing import Callable
 
-import customtkinter as ctk
-
+from common import winapi
 from servers.links import subscription_url
 from servers.subscription import DEFAULT_UA, Subscription
-from .theme import ACCENT, ACCENT_HOVER, MUTED, PANEL, RED, font
+from .theme import CARD, MUTED, PANEL, RED, TEXT, font, px, ttk_style
 
 
-class _Modal(ctk.CTkToplevel):
+class _Modal(tk.Toplevel):
     def __init__(self, master, title: str, width: int = 460) -> None:
-        super().__init__(master, fg_color=PANEL)
+        super().__init__(master, bg=PANEL)
         self.title(title)
         self.resizable(False, False)
         self.transient(master)
-        self._body = ctk.CTkFrame(self, fg_color="transparent")
-        self._body.pack(fill="both", expand=True, padx=18, pady=16)
+        winapi.dark_title_bar(self)
+        self._wrap = px(width - 50)
+        self._body = tk.Frame(self, bg=PANEL)
+        self._body.pack(fill="both", expand=True, padx=px(18), pady=px(16))
         self._body.grid_columnconfigure(0, weight=1)
-        self.geometry(f"{width}x10+{master.winfo_rootx() + 120}+{master.winfo_rooty() + 90}")
+        self.minsize(px(width), 1)
+        self.geometry(f"+{master.winfo_rootx() + px(120)}+{master.winfo_rooty() + px(90)}")
         self.after(60, self._grab)
         self.bind("<Escape>", lambda _e: self.destroy())
 
@@ -31,28 +35,27 @@ class _Modal(ctk.CTkToplevel):
         except Exception:  # noqa: BLE001 — окно ещё не отображено
             self.after(60, self._grab)
 
-    def _field(self, row: int, label: str, value: str = "", hint: str = "") -> ctk.CTkEntry:
-        ctk.CTkLabel(self._body, text=label, font=font(10), anchor="w").grid(row=row * 3, column=0, sticky="w")
-        e = ctk.CTkEntry(self._body, height=32, font=font(10))
+    def _label(self, text: str, color: str = TEXT, size: int = 10) -> tk.Label:
+        return tk.Label(self._body, text=text, bg=PANEL, fg=color, font=font(size), anchor="w", justify="left",
+                        wraplength=self._wrap)
+
+    def _field(self, row: int, label: str, value: str = "", hint: str = "") -> ttk.Entry:
+        self._label(label).grid(row=row * 3, column=0, sticky="w")
+        e = ttk.Entry(self._body, style=ttk_style(PANEL, "TEntry"), font=font(10))
         e.insert(0, value)
-        e.grid(row=row * 3 + 1, column=0, sticky="ew", pady=(2, 0))
-        ctk.CTkLabel(self._body, text=hint, font=font(8), text_color=MUTED, anchor="w", justify="left",
-                     wraplength=410, height=14 if hint else 6).grid(row=row * 3 + 2, column=0, sticky="w", pady=(0, 6))
+        e.grid(row=row * 3 + 1, column=0, sticky="ew", pady=px(2, 0 if hint else 8))
+        if hint:
+            self._label(hint, MUTED, 8).grid(row=row * 3 + 2, column=0, sticky="w", pady=px(0, 8))
         return e
 
-    def _buttons(self, row: int, ok_text: str, on_ok: Callable[[], None]) -> ctk.CTkLabel:
-        self._error = ctk.CTkLabel(self._body, text="", text_color=RED, font=font(9), anchor="w")
-        self._error.grid(row=row, column=0, sticky="w", pady=(4, 0))
-        bar = ctk.CTkFrame(self._body, fg_color="transparent")
-        bar.grid(row=row + 1, column=0, sticky="e", pady=(8, 0))
-        ctk.CTkButton(bar, text="Отмена", width=96, fg_color="transparent", border_width=1,
-                      command=self.destroy).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(bar, text=ok_text, width=120, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=on_ok).pack(side="left")
+    def _buttons(self, row: int, ok_text: str, on_ok: Callable[[], None]) -> None:
+        self._error = self._label("", RED, 9)
+        self._error.grid(row=row, column=0, sticky="w", pady=px(4, 0))
+        bar = tk.Frame(self._body, bg=PANEL)
+        bar.grid(row=row + 1, column=0, sticky="e", pady=px(8, 0))
+        ttk.Button(bar, text="Отмена", style=ttk_style(PANEL), command=self.destroy).pack(side="left", padx=px(0, 8))
+        ttk.Button(bar, text=ok_text, style=ttk_style(PANEL, "Accent.TButton"), command=on_ok).pack(side="left")
         self.bind("<Return>", lambda _e: on_ok())
-        # подогнать высоту под содержимое (CTkToplevel.geometry не принимает пустую строку)
-        self.after(10, lambda: self.tk.call("wm", "geometry", self._w, ""))
-        return self._error
 
 
 class SubscriptionDialog(_Modal):
@@ -69,10 +72,9 @@ class SubscriptionDialog(_Modal):
                                "с Auto-балансировщиками; v2rayN/… — список ссылок.")
         self._hwid = self._field(3, "HWID (необязательно)", sub.hwid if sub else "",
                                  "Нужен, если в панели включён лимит устройств. Отправляется в заголовке x-hwid.")
-        ctk.CTkButton(self._body, text="Сгенерировать HWID", width=150, height=26, fg_color="transparent",
-                      border_width=1, font=font(9),
-                      command=lambda: (self._hwid.delete(0, "end"), self._hwid.insert(0, uuid.uuid4().hex[:16]))
-                      ).grid(row=12, column=0, sticky="w")
+        ttk.Button(self._body, text="Сгенерировать HWID", style=ttk_style(PANEL),
+                   command=lambda: (self._hwid.delete(0, "end"), self._hwid.insert(0, uuid.uuid4().hex[:16]))
+                   ).grid(row=12, column=0, sticky="w")
         self._buttons(13, "Сохранить" if sub else "Добавить", self._ok)
         self._url.focus_set()
 
@@ -92,10 +94,11 @@ class LinksDialog(_Modal):
     def __init__(self, master, on_add: Callable[[str], int], initial: str = "") -> None:
         super().__init__(master, "Добавить серверы", width=560)
         self._on_add = on_add
-        ctk.CTkLabel(self._body, text="Ссылки (по одной на строку), base64 подписки, xray-JSON или URL подписок",
-                     font=font(10), anchor="w").grid(row=0, column=0, sticky="w")
-        self._input = ctk.CTkTextbox(self._body, height=220, font=("Consolas", 10))
-        self._input.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
+        self._label("Ссылки (по одной на строку), base64 подписки, xray-JSON или URL подписок").grid(
+            row=0, column=0, sticky="w")
+        self._input = tk.Text(self._body, width=1, height=12, font=("Consolas", 10), bg=CARD, fg=TEXT,
+                              insertbackground=TEXT, borderwidth=0, highlightthickness=0, padx=px(6), pady=px(4))
+        self._input.grid(row=1, column=0, sticky="nsew", pady=px(4, 0))
         self._input.insert("1.0", initial)
         self._buttons(2, "Добавить", self._ok)
         self.unbind("<Return>")

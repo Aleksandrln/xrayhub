@@ -1,1 +1,1 @@
-customtkinter>=5.2
+sv-ttk>=2.6

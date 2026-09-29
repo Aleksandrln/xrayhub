@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import ttk
 from typing import TYPE_CHECKING
-
-import customtkinter as ctk
 
 from servers.links import Server
 from store import MANUAL, Binding
-from .theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, TEXT, font,
-                    ping_text, split_flag)
+from .theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, TEXT, font, ping_text,
+                    px, split_flag, ttk_style)
 
 if TYPE_CHECKING:
     from .window import MainWindow
@@ -28,17 +27,17 @@ class _ServerRow(tk.Frame):
         self.active = False
         self.hover = False
 
-        self.bar = tk.Frame(self, bg=CARD, width=3)
+        self.bar = tk.Frame(self, bg=CARD, width=px(3))
         self.bar.pack(side="left", fill="y")
         cc, name = split_flag(server.name)
         self.badge = tk.Label(self, text=cc or "•", width=3, bg=BADGE, fg=TEXT, font=font(8, "bold"))
-        self.badge.pack(side="left", padx=(10, 10), pady=10)
+        self.badge.pack(side="left", padx=px(10, 10), pady=px(10))
         self.ping = tk.Label(self, text="", width=8, anchor="e", bg=CARD, fg=MUTED, font=font(9))
-        self.ping.pack(side="right", padx=(4, 12))
+        self.ping.pack(side="right", padx=px(4, 12))
         self.ports = tk.Label(self, text="", bg=CARD, fg=ACCENT, font=font(8, "bold"))
         self.ports.pack(side="right")
         mid = tk.Frame(self, bg=CARD)
-        mid.pack(side="left", fill="x", expand=True, pady=6)
+        mid.pack(side="left", fill="x", expand=True, pady=px(6))
         self.name = tk.Label(mid, text=name or server.name, anchor="w", bg=CARD, fg=TEXT, font=font(10))
         self.name.pack(fill="x")
         self.sub = tk.Label(mid, text=server.label, anchor="w", bg=CARD, fg=MUTED, font=font(8))
@@ -72,12 +71,12 @@ class _PortChip(tk.Frame):
     """Порт в заголовке секции. Выбранный чип — цель, куда уходит клик по серверу."""
 
     def __init__(self, master, section: "GroupSection", b: Binding) -> None:
-        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=2)
+        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2))
         self.binding = b
         self.dot = tk.Label(self, text="●", bg=BADGE, font=font(9))
-        self.dot.pack(side="left", padx=(8, 2), pady=2)
+        self.dot.pack(side="left", padx=px(8, 2), pady=px(2))
         self.label = tk.Label(self, text=str(b.port), bg=BADGE, fg=TEXT, font=font(9, "bold"))
-        self.label.pack(side="left", padx=(0, 8))
+        self.label.pack(side="left", padx=px(0, 8))
         bind_tree(self, "<Button-1>", lambda _e: section._select_target(b.id))
         bind_tree(self, "<Double-Button-1>", lambda _e: section._win.ctrl.set_enabled(b.id, not b.enabled))
         bind_tree(self, "<Button-3>", lambda e: section._win.binding_menu(b, e))
@@ -99,28 +98,26 @@ class GroupSection(tk.Frame):
         head = tk.Frame(self, bg=PANEL)
         head.pack(fill="x")
         self._arrow = tk.Label(head, text="▸" if self._collapsed else "▾", bg=PANEL, fg=MUTED, font=font(11), cursor="hand2")
-        self._arrow.pack(side="left", padx=(10, 4), pady=8)
+        self._arrow.pack(side="left", padx=px(10, 4), pady=px(8))
         self._title_lbl = tk.Label(head, text=title, bg=PANEL, fg=TEXT, font=font(11, "bold"), cursor="hand2")
         self._title_lbl.pack(side="left")
         self._count_lbl = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=font(9))
-        self._count_lbl.pack(side="left", padx=8)
+        self._count_lbl.pack(side="left", padx=px(8))
         for w in (self._arrow, self._title_lbl, self._count_lbl):
             w.bind("<Button-1>", lambda _e: self._toggle())
 
-        btn = dict(width=30, height=26, fg_color="transparent", hover_color=ROW_HOVER, text_color=TEXT, font=font(11))
-        ctk.CTkButton(head, text="⋯", command=self._menu, **btn).pack(side="right", padx=(0, 6))
+        tool = ttk_style(PANEL, "Toolbutton")
+        ttk.Button(head, text="⋯", style=tool, command=self._menu).pack(side="right", padx=px(0, 6))
         if sub_id != MANUAL:
-            ctk.CTkButton(head, text="↻", command=lambda: win.ctrl.refresh(sub_id), **btn).pack(side="right")
-        ctk.CTkButton(head, text="⚡", command=self._ping_all, **btn).pack(side="right")
-        ctk.CTkButton(head, text="+ порт", width=64, height=26, fg_color="transparent", hover_color=ROW_HOVER,
-                      border_width=1, border_color=BORDER, font=font(9),
-                      command=self._add_port).pack(side="right", padx=6)
+            ttk.Button(head, text="↻", style=tool, command=lambda: win.ctrl.refresh(sub_id)).pack(side="right")
+        ttk.Button(head, text="⚡", style=tool, command=self._ping_all).pack(side="right")
+        ttk.Button(head, text="+ порт", style=ttk_style(PANEL), command=self._add_port).pack(side="right", padx=px(6))
         self._chip_box = tk.Frame(head, bg=PANEL)
-        self._chip_box.pack(side="right", padx=4)
+        self._chip_box.pack(side="right", padx=px(4))
 
         self._body = tk.Frame(self, bg=CARD)
         self._body.pack(fill="x")
-        self._empty = tk.Label(self._body, text="", bg=CARD, fg=MUTED, font=font(9), pady=10)
+        self._empty = tk.Label(self._body, text="", bg=CARD, fg=MUTED, font=font(9), pady=px(10))
 
     # --- построение ---
 
@@ -169,7 +166,7 @@ class GroupSection(tk.Frame):
                 c.destroy()
             self._chips = {b.id: _PortChip(self._chip_box, self, b) for b in bindings}
             for c in self._chips.values():
-                c.pack(side="left", padx=2)
+                c.pack(side="left", padx=px(2))
         for b in bindings:
             chip = self._chips[b.id]
             chip.binding = b

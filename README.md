@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Нужен Python 3.11+ с tkinter (в установщике python.org он есть по умолчанию).
+Нужен Python 3.14.7+ с python.org: его установщик для Windows ставит Tk 9 (в 3.14.0–3.14.6 — Tk 8.6, с ним приложение не запустится). Проверка: `python -c "import tkinter; print(tkinter.TkVersion)"` → `9.0`.
 
 ```
 pip install -r requirements.txt
@@ -43,7 +43,7 @@ pythonw run.pyw --minimized  # сразу в трей
 | `engine/probe.py` | задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
 | `store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, настройки, свёрнутые группы |
 | `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
-| `gui/` | CustomTkinter/tkinter |
+| `gui/` | tkinter/ttk (Tk 9), тема sv-ttk. `theme.py` — палитра, `px` (масштаб под DPI), стили ttk под цвет поверхности |
 
 ### Ядро
 
