@@ -1,0 +1,105 @@
+"""XrayCore.apply: дифф портов → вызовы API (xray не нужен)."""
+import pytest
+
+from engine import core, xrayconf
+from engine.core import State, XrayCore
+
+
+class _Api:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        return lambda arg: self.calls.append((name, arg))
+
+
+def _frag(port, gen, balancer=False):
+    ob = f"px-{port}-{gen}"
+    return xrayconf.Fragment(port, xrayconf._inbound(port, "127.0.0.1"), [{"tag": ob, "protocol": "freedom"}],
+                             [{"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [f"in-{port}"], "outboundTag": ob}],
+                             [{"tag": f"bl-{port}-{gen}", "selector": [ob]}] if balancer else [])
+
+
+@pytest.fixture
+def running(monkeypatch):
+    """Ядро в состоянии RUNNING с портами 1 и 2; порт 9 занят другой программой."""
+    monkeypatch.setattr(core, "_port_free", lambda port, host="127.0.0.1": port != 9)
+    c = XrayCore("xray", lambda kind, data: events.append((kind, data)))
+    events = []
+    c._live = {1: _frag(1, 1), 2: _frag(2, 2, balancer=True)}
+    c.fragments = dict(c._live)
+    c._state = State.RUNNING
+    c._xray.api = _Api()
+    return c, c._xray.api, events
+
+
+def _names(api):
+    return [name for name, arg in api.calls if arg]   # пустые вызовы API сам пропускает
+
+
+def test_same_fragments_no_calls(running):
+    c, api, events = running
+    c.apply(dict(c._live))
+    assert _names(api) == [] and events == []
+
+
+def test_switch_server(running):
+    c, api, events = running
+    new = _frag(1, 3)
+    c.apply({1: new, 2: c._live[2]})
+    assert _names(api) == ["add_outbounds", "set_routing", "remove_outbounds"]
+    calls = dict(api.calls)
+    assert [o["tag"] for o in calls["add_outbounds"]] == ["px-1-3"]
+    assert calls["remove_outbounds"] == ["px-1-1"]
+    routing = calls["set_routing"]["routing"]
+    assert [r["ruleTag"] for r in routing["rules"]] == ["r-1-3-0", "r-2-2-0"]
+    assert [b["tag"] for b in routing["balancers"]] == ["bl-2-2"]
+    assert c.active == {1, 2} and events == [("port", {"port": 1, "ok": True, "error": ""})]
+
+
+def test_remove_port_drops_balancer(running):
+    c, api, _ = running
+    c.apply({1: c._live[1]})
+    calls = dict(api.calls)
+    assert _names(api) == ["remove_inbounds", "set_routing", "remove_outbounds"]
+    assert calls["remove_inbounds"] == ["in-2"] and calls["remove_outbounds"] == ["px-2-2"]
+    assert calls["set_routing"]["routing"]["balancers"] == []
+    assert c.active == {1}
+
+
+def test_changed_inbound_readded(running):
+    c, api, _ = running
+    f = _frag(1, 3)
+    f.inbound["listen"] = "0.0.0.0"
+    c.apply({1: f, 2: c._live[2]})
+    assert _names(api)[:2] == ["remove_inbounds", "add_inbounds"]
+    assert dict(api.calls)["remove_inbounds"] == ["in-1"]
+
+
+def test_busy_port_skipped_and_retried(running):
+    c, api, events = running
+    c.apply({**c._live, 9: _frag(9, 3)})
+    assert "add_inbounds" not in _names(api) and "set_routing" not in _names(api)
+    assert c.active == {1, 2} and 9 in c.fragments
+    assert events == [("port", {"port": 9, "ok": False, "error": "порт занят другой программой"})]
+    c.apply(dict(c.fragments))
+    assert len(events) == 2
+
+
+def test_api_error_restarts(running, monkeypatch):
+    c, api, _ = running
+    restarts = []
+    monkeypatch.setattr(c, "_restart", restarts.append)
+
+    def fail(arg):
+        raise core.ApiError("adrules: boom")
+    api.set_routing = fail
+    c.apply({1: c._live[1]})
+    assert restarts == ["перенастройка"]
+
+
+def test_not_running_only_stores(running):
+    c, api, _ = running
+    c._state = State.STOPPED
+    c.apply({5: _frag(5, 1)})
+    assert api.calls == [] and list(c.fragments) == [5]

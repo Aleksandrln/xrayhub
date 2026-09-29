@@ -41,7 +41,8 @@ class Controller:
         self._ops = ThreadPoolExecutor(1, thread_name_prefix="ops")      # всё, что меняет ядро — строго по очереди
         self._net = ThreadPoolExecutor(4, thread_name_prefix="net")      # подписки и пинг
         self._gen = itertools.count(1)
-        self._applied: dict[int, tuple] = {}   # port → (server_id, raw, listen) — что сейчас в ядре
+        # port → ((server_id, raw, listen), фрагмент): неизменённый порт отдаётся ядру тем же фрагментом
+        self._applied: dict[int, tuple[tuple, xrayconf.Fragment]] = {}
         if not store.settings.xray_path:
             store.settings.xray_path = _find_xray()
         self.core = self._new_core()
@@ -254,7 +255,7 @@ class Controller:
             if self.core_state != State.STOPPED:
                 self.core.stop()
             self._applied.clear()
-            self.core.fragments.clear()
+            self.core.apply({})
             self.port_errors.clear()
             self.emit("bindings")
             return
@@ -264,22 +265,21 @@ class Controller:
             self.emit("error", msg)
             return
 
-        for port in list(self._applied):
+        for port in list(self.port_errors):
             if port not in want:
-                self.core.remove_fragment(port)
-                del self._applied[port]
-                self.port_errors.pop(port, None)
+                del self.port_errors[port]
+        applied = {}
         for port, srv in want.items():
             key = (srv.id, srv.raw, listen)
-            if self._applied.get(port) == key:
+            if (prev := self._applied.get(port)) and prev[0] == key:
+                applied[port] = prev
                 continue
             try:
-                frag = xrayconf.fragment(srv, port, next(self._gen), listen)
+                applied[port] = key, xrayconf.fragment(srv, port, next(self._gen), listen)
             except (ValueError, KeyError, TypeError) as e:
                 self.port_errors[port] = f"конфиг сервера не поддерживается: {e}"
-                continue
-            self.core.set_fragment(frag)
-            self._applied[port] = key
+        self._applied = applied
+        self.core.apply({port: frag for port, (_, frag) in applied.items()})
 
         if self.core_state in (State.STOPPED,):
             self.core.start()

@@ -45,11 +45,14 @@ class _XrayApi:
         except json.JSONDecodeError as e:
             raise ApiError(f"{cmd}: {e}") from e
 
-    def add_inbound(self, ib: dict) -> None:
-        self._call("adi", payload={"inbounds": [ib]})
+    def add_inbounds(self, ibs: list[dict]) -> None:
+        """При ошибке inbounds до сбойного уже добавлены, сбойный остаётся зарегистрированным."""
+        if ibs:
+            self._call("adi", payload={"inbounds": ibs})
 
-    def remove_inbound(self, tag: str) -> None:
-        self._call("rmi", tag)
+    def remove_inbounds(self, tags: list[str]) -> None:
+        if tags:
+            self._call("rmi", *tags)
 
     def add_outbounds(self, obs: list[dict]) -> None:
         if obs:
@@ -59,12 +62,9 @@ class _XrayApi:
         if tags:
             self._call("rmo", *tags)
 
-    def add_routing(self, routing: dict) -> None:
-        self._call("adrules", "-append", payload=routing)
-
-    def remove_rules(self, tags: list[str]) -> None:
-        if tags:
-            self._call("rmrules", *tags)
+    def set_routing(self, routing: dict) -> None:
+        """Заменить все правила и балансировщики одним вызовом (adrules без -append)."""
+        self._call("adrules", payload=routing)
 
     def stats(self) -> dict[str, int]:
         return {s["name"]: int(s.get("value", 0)) for s in self._json("statsquery").get("stat", [])}

@@ -41,3 +41,11 @@ def test_template_requires_block_first(tmp_path):
     p.write_text('[[base.outbounds]]\ntag = "direct"\nprotocol = "freedom"\n', "utf-8")
     with pytest.raises(ValueError):
         xrayconf._load_templates(p)
+
+
+def test_template_requires_empty_routing(tmp_path):
+    p = tmp_path / "xray.toml"
+    p.write_text('[[base.outbounds]]\ntag = "block"\nprotocol = "blackhole"\n'
+                 '[base.routing]\nrules = [{ outboundTag = "direct" }]\n', "utf-8")
+    with pytest.raises(ValueError):
+        xrayconf._load_templates(p)

@@ -1,6 +1,9 @@
-"""Controller без ядра: добавление подписок из вставленного текста."""
+"""Controller без ядра: добавление подписок из вставленного текста, набор портов для ядра."""
+from types import SimpleNamespace
+
 from app import Controller
-from store import Store
+from engine.core import State
+from store import MANUAL, Binding, Store
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:
@@ -35,3 +38,22 @@ def test_collapsed_persists(tmp_path, monkeypatch):
     assert s.collapsed == {a}
     c.remove_subscription(a)
     assert c.store.collapsed == set()
+
+
+def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_manual("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")
+    a, b = c.store.servers[MANUAL]
+    monkeypatch.setattr(c, "xray_ok", lambda: (True, ""))
+    applied = []
+    c.core, c.core_state = SimpleNamespace(apply=applied.append), State.RUNNING
+    c.store.bindings = [Binding(1080, MANUAL, a.id, a.name, True), Binding(1081, MANUAL, a.id, a.name, True)]
+    c._sync()
+    c.store.bindings[1].server_id = b.id
+    c._sync()
+    first, second = applied
+    assert second[1080] is first[1080]
+    assert second[1081] is not first[1081] and second[1081].outbounds != first[1081].outbounds
+    c.store.bindings[0].enabled = False
+    c._sync()
+    assert list(applied[-1]) == [1081] and applied[-1][1081] is second[1081]
