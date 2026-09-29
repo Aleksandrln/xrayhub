@@ -14,7 +14,7 @@ from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_AC
                            split_flag)
 from gui.kit.widgets import ScrollFrame, bind_tree, button, entry, frame, header, label, popup
 from gui.present import binding_status, group_title
-from servers.links import Server
+from common.parser.models import Server
 
 if TYPE_CHECKING:
     from gui.window import MainWindow

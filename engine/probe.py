@@ -9,7 +9,7 @@ from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
 from common.runtime.xray import Xray, free_port
-from servers.links import Server
+from common.parser.models import Server
 from . import xrayconf
 
 

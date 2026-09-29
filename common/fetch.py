@@ -3,7 +3,8 @@ from __future__ import annotations
 import platform
 import urllib.request
 
-from servers.links import Server, parse_text
+from common.parser.parse import parse_text
+from common.parser.models import Server
 
 
 def fetch(url: str, user_agent: str, hwid: str = "", timeout: float = 20) -> tuple[list[Server], list[str]]:
