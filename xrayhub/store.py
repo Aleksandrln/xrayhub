@@ -9,8 +9,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .links import Server
-from .probe import DEFAULT_URL
 from .subscription import Subscription
+from .xrayconf import DEFAULT_PROBE_URL
 
 MANUAL = "manual"
 
@@ -38,7 +38,7 @@ class Binding:
 class _Settings:
     xray_path: str = ""
     listen_lan: bool = False       # 0.0.0.0 вместо 127.0.0.1
-    probe_url: str = DEFAULT_URL
+    probe_url: str = DEFAULT_PROBE_URL
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True
