@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Callable, Self
 
-from .process import Process, Result, run
+from .process import Process, Result
 
 
 class Program:
@@ -34,7 +34,7 @@ class Program:
 
     def call(self, args: list[str], stdin: bytes | None = None, timeout: float = 10) -> Result:
         """Разовая команда той же программы, независимая от запущенного экземпляра."""
-        return run([self._exe, *args], stdin, self._cwd, self._env, timeout)
+        return Process.run([self._exe, *args], stdin, self._cwd, self._env, timeout)
 
     def stop(self) -> None:
         if self._proc:

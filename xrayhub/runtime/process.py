@@ -16,20 +16,22 @@ class Result:
     err: str
 
 
-def run(argv: list[str], stdin: bytes | None = None, cwd: str | None = None, env: dict[str, str] | None = None,
-        timeout: float = 10) -> Result:
-    """Разовая команда. Ошибка запуска — OSError, таймаут — TimeoutError (процесс убивается)."""
-    try:
-        r = subprocess.run(argv, input=stdin, capture_output=True, cwd=cwd, env=env, timeout=timeout,
-                           creationflags=winapi.CREATE_NO_WINDOW)
-    except subprocess.TimeoutExpired as e:
-        raise TimeoutError(f"нет ответа за {timeout} с") from e
-    return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))
-
-
 class Process:
-    """Долгоживущий процесс. stdout и stderr объединены; stdin получает данные один раз и закрывается.
-    На Windows процесс привязан к жизни XrayHub (Job Object). OSError — не удалось запустить."""
+    """Дочерний процесс без окна консоли. `run` — разовая команда с ожиданием результата.
+
+    Экземпляр — долгоживущий процесс: stdout и stderr объединены, stdin получает данные один раз и закрывается.
+    На Windows он привязан к жизни XrayHub (Job Object). OSError — не удалось запустить."""
+
+    @staticmethod
+    def run(argv: list[str], stdin: bytes | None = None, cwd: str | None = None, env: dict[str, str] | None = None,
+            timeout: float = 10) -> Result:
+        """Разовая команда. Ошибка запуска — OSError, таймаут — TimeoutError (процесс убивается)."""
+        try:
+            r = subprocess.run(argv, input=stdin, capture_output=True, cwd=cwd, env=env, timeout=timeout,
+                               creationflags=winapi.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired as e:
+            raise TimeoutError(f"нет ответа за {timeout} с") from e
+        return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))
 
     def __init__(self, argv: list[str], stdin: bytes | None = None, cwd: str | None = None,
                  env: dict[str, str] | None = None) -> None:
