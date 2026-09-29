@@ -6,8 +6,8 @@
   obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
   bl-{port}-{gen}-{orig}           — балансировщик
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
-gen растёт при каждой смене сервера на порту: теги старого и нового набора не пересекаются,
-поэтому горячая замена не упирается в «tag already exists».
+gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
+в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
 Статические части (базовый конфиг, inbound порта) — шаблоны в assets/xray.toml.
 """
@@ -35,6 +35,9 @@ def _load_templates(path: Path = _TEMPLATE_PATH) -> dict:
     obs = t["base"]["outbounds"]
     if not obs or obs[0].get("protocol") != "blackhole":
         raise ValueError(f"{path}: первый outbound base должен быть blackhole")
+    if t["base"]["routing"].get("rules") or t["base"]["routing"].get("balancers"):
+        raise ValueError(f"{path}: rules и balancers в base.routing должны быть пустыми — "
+                         "горячая перенастройка заменяет их целиком")
     return t
 
 
@@ -81,15 +84,6 @@ class Fragment:
     def outbound_tags(self) -> list[str]:
         return [o["tag"] for o in self.outbounds]
 
-    @property
-    def rule_tags(self) -> list[str]:
-        return [r["ruleTag"] for r in self.rules]
-
-    def routing(self) -> dict:
-        r: dict = {"rules": self.rules}
-        if self.balancers:
-            r["balancers"] = self.balancers
-        return {"routing": r}
 
 
 def fragment(server: Server, port: int, gen: int, listen: str = "127.0.0.1",
@@ -179,13 +173,18 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
                    obs_prefix=_OBS_PREFIX)
 
 
+def routing(fragments: list[Fragment]) -> dict:
+    """Все правила и балансировщики портов: горячая перенастройка заменяет ими routing процесса целиком."""
+    return {"rules": [r for f in fragments for r in f.rules],
+            "balancers": [b for f in fragments for b in f.balancers]}
+
+
 def full_config(base: dict, fragments: list[Fragment]) -> dict:
     c = copy.deepcopy(base)
     for f in fragments:
         c["inbounds"].append(f.inbound)
         c["outbounds"].extend(f.outbounds)
-        c["routing"]["rules"].extend(f.rules)
-        c["routing"]["balancers"].extend(f.balancers)
+    c["routing"].update(routing(fragments))
     return c
 
 

@@ -42,6 +42,8 @@ protocol = "blackhole"
 tag = "direct"
 protocol = "freedom"
 
+# Правила и балансировщики — только фрагменты портов: горячая перенастройка заменяет их
+# целиком (adrules без -append). Проверяется при загрузке.
 [base.routing]
 rules = []
 balancers = []
