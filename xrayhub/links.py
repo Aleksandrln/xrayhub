@@ -143,8 +143,8 @@ def _name(fragment: str) -> str:
     name, _, desc = unquote(fragment).partition("?serverDescription=")
     if desc:
         try:
-            desc = b64decode(desc).decode().strip()
-        except (LinkError, UnicodeDecodeError):
+            desc = _b64decode(desc).decode().strip()
+        except (_LinkError, UnicodeDecodeError):
             desc = ""
     return f"{name} · {desc}" if desc else name
 
