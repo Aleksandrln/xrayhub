@@ -1,0 +1,22 @@
+"""Controller без ядра: добавление подписок из вставленного текста."""
+from xrayhub.app import Controller
+from xrayhub.store import Store
+
+
+def _ctrl(tmp_path, monkeypatch) -> Controller:
+    monkeypatch.setattr(Controller, "refresh", lambda self, sub_id: None)
+    return Controller(Store(tmp_path / "state.json"))
+
+
+def test_add_manual_subscriptions(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    text = ("happ://add/https://a.example.ru/aw_Bun\n"
+            "https://a.example.ru/aw_Bun\n"                 # та же подписка без happ://add/
+            "https://a.example.ru/sub/8Waj/\n"
+            "trojan://pass@h.com:443#tr\n")
+    assert c.add_manual(text) == 3
+    assert [(s.name, s.url) for s in c.store.subscriptions] == [
+        ("a.example.ru", "https://a.example.ru/aw_Bun"),
+        ("a.example.ru (2)", "https://a.example.ru/sub/8Waj/")]
+    assert [s.name for s in c.store.servers["manual"]] == ["tr"]
+    assert c.add_manual(text) == 0

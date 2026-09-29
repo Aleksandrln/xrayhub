@@ -10,6 +10,8 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _FILES = sorted((_ROOT / "xrayhub").rglob("*.py")) + [_ROOT / "run.pyw"]
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
+# Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же.
+_OVERRIDES = {"report_callback_exception"}
 
 
 def _refs(tree: ast.AST) -> set[str]:
@@ -77,7 +79,7 @@ def test_module_only_names_are_private():
                 defs += [(f"{cls.name}.{m}", ln) for m, ln in _members(cls)]
         for name, ln in defs:
             short = name.rsplit(".", 1)[-1]
-            if not short.startswith("_") and short not in used:
+            if not short.startswith("_") and short not in used and short not in _OVERRIDES:
                 bad.add(f"{path}:{ln} {name}")
     assert not bad, "используются только внутри модуля, нужен «_»:\n" + "\n".join(sorted(bad))
 

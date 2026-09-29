@@ -42,6 +42,12 @@ def split_flag(name: str) -> tuple[str, str]:
     return cc, name
 
 
+def plain(text: str) -> str:
+    """Все флаги → коды стран, прочие символы вне BMP убираются (для сообщений с именами серверов)."""
+    text = _FLAG.sub(lambda m: "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups()), text)
+    return _ASTRAL.sub("", text)
+
+
 def fmt_speed(bps: float) -> str:
     return fmt_bytes(bps) + "/с"
 

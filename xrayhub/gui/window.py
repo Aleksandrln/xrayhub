@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import queue
+import sys
 import tkinter as tk
+import traceback
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
@@ -15,9 +17,36 @@ from ..subscription import Subscription
 from .dialogs import LinksDialog, PortDialog, SubscriptionDialog
 from .subscriptions import GroupSection, bind_tree
 from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED,
-                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, split_flag)
+                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, plain,
+                    split_flag)
 
 _LOG_LIMIT = 3000
+
+# Физические коды V/C/X/A (Windows VK / X11). Tk связывает <<Paste>> и др. с keysym латиницы,
+# поэтому при русской раскладке Ctrl+V приходит как Ctrl+«м» и ничего не делает.
+_EDIT_KEYS = ({86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"} if sys.platform == "win32"
+              else {55: "<<Paste>>", 54: "<<Copy>>", 53: "<<Cut>>", 38: "<<SelectAll>>"})
+
+
+def _edit_bindings(root: tk.Misc) -> None:
+    """Ctrl+V/C/X/A при любой раскладке и меню правой кнопки во всех полях ввода приложения."""
+    def on_key(e):
+        ev = _EDIT_KEYS.get(e.keycode)
+        if ev and e.keysym.lower() not in ("v", "c", "x", "a"):
+            e.widget.event_generate(ev)
+            return "break"
+
+    def on_menu(e):
+        e.widget.focus_set()
+        m = tk.Menu(e.widget, tearoff=False)
+        for label, ev in (("Вырезать", "<<Cut>>"), ("Копировать", "<<Copy>>"), ("Вставить", "<<Paste>>"),
+                          ("Выделить всё", "<<SelectAll>>")):
+            m.add_command(label=label, command=lambda ev=ev: e.widget.event_generate(ev))
+        m.tk_popup(e.x_root, e.y_root)
+
+    for cls in ("Entry", "Text"):
+        root.bind_class(cls, "<Control-KeyPress>", on_key, add="+")
+        root.bind_class(cls, "<Button-3>", on_menu, add="+")
 
 
 class _PortCard(tk.Frame):
@@ -99,6 +128,7 @@ class MainWindow(ctk.CTk):
         self.geometry("1180x720")
         self.minsize(900, 520)
         winapi.dark_title_bar(self)
+        _edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._build_nav()
@@ -191,7 +221,7 @@ class MainWindow(ctk.CTk):
         page = tk.Frame(self._content, bg=BG)
         top = tk.Frame(page, bg=BG)
         top.pack(fill="x", padx=18, pady=(16, 10))
-        tk.Label(top, text="Лог ядра", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
+        tk.Label(top, text="Лог", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
         ctk.CTkButton(top, text="Очистить", width=90, height=28, fg_color="transparent", border_width=1,
                       border_color=BORDER, command=lambda: self._log_clear()).pack(side="right")
         self._log = ctk.CTkTextbox(page, font=("Consolas", 10), fg_color=CARD, wrap="none")
@@ -254,10 +284,25 @@ class MainWindow(ctk.CTk):
     def _poll(self) -> None:
         try:
             for _ in range(500):
-                self._handle(*self.ctrl.events.get_nowait())
+                event = self.ctrl.events.get_nowait()
+                try:
+                    self._handle(*event)
+                except Exception:  # noqa: BLE001 — опрос не должен останавливаться
+                    self.report_callback_exception(*sys.exc_info())
         except queue.Empty:
             pass
         self.after(100, self._poll)
+
+    def report_callback_exception(self, exc, val, tb) -> None:
+        """Исключения в обработчиках Tk → лог и тост (под pythonw stderr нет)."""
+        text = "".join(traceback.format_exception(exc, val, tb))
+        if sys.stderr:
+            sys.stderr.write(text)
+        try:
+            self._log_append("[сбой] " + text.rstrip())
+            self._show_toast(f"Внутренняя ошибка: {exc.__name__}: {val} — подробности в логе")
+        except Exception:  # noqa: BLE001 — окно уже разрушено
+            pass
 
     def _handle(self, kind: str, *args) -> None:
         if kind == "groups":
@@ -290,8 +335,11 @@ class MainWindow(ctk.CTk):
         elif kind == "log":
             self._log_append(args[0])
         elif kind == "error":
-            self._show_toast(args[0])
-            self._log_append("[ошибка] " + args[0])
+            self._show_toast(plain(args[0]))
+            self._log_append("[ошибка] " + plain(args[0]))
+        elif kind == "info":
+            self._show_toast(plain(args[0]), color=GREEN)
+            self._log_append(plain(args[0]))
         elif kind == "busy":
             if sec := self._sections.get(args[0]):
                 sec.set_busy(args[1])
@@ -308,8 +356,11 @@ class MainWindow(ctk.CTk):
         for sid, title in groups:
             sec = GroupSection(self._groups_box, self, sid, title)
             sec.pack(fill="x", pady=(0, 12), padx=(0, 10))
-            sec.rebuild(self.query)
             self._sections[sid] = sec
+            try:
+                sec.rebuild(self.query)
+            except Exception:  # noqa: BLE001 — сбой одной группы не скрывает остальные
+                self.report_callback_exception(*sys.exc_info())
         if not groups:
             self._groups_empty.pack(anchor="w", pady=20, padx=6)
 
