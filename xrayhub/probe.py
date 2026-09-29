@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from . import xrayconf
 from .links import Server
-from .xray import Xray, free_port
+from .runtime.xray import Xray, free_port
 
 DEFAULT_URL = "http://www.gstatic.com/generate_204"
 

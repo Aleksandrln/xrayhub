@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Iterator
 
-from . import winapi
+from .. import winapi
 
 
 @dataclass

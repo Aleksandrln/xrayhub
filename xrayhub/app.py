@@ -17,7 +17,7 @@ from .core import State, XrayCore
 from .links import Server, parse_text, subscription_url
 from .store import MANUAL, Binding, Store
 from .subscription import DEFAULT_UA, Subscription, fetch
-from .xray import Xray
+from .runtime.xray import Xray
 
 
 def _find_xray() -> str:

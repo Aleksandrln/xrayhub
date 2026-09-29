@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Callable
 
 from . import winapi, xrayconf
-from .xray import ApiError, Xray, free_port
+from .runtime.xray import ApiError, Xray, free_port
 from .xrayconf import Fragment
 
 _WATCH_INTERVAL = 2.0

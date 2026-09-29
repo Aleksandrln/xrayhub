@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from xrayhub.program import Program
+from xrayhub.runtime.program import Program
 
 _ECHO = "import sys\nfor line in sys.stdin: print(line.upper(), end='', flush=True)"
 _SLEEP = "import time; print('up', flush=True); time.sleep(60)"
