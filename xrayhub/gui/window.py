@@ -9,11 +9,11 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from .. import winapi
-from ..app import Controller
-from ..core import State
-from ..store import MANUAL, Binding
-from ..subscription import Subscription
+from xrayhub import winapi
+from xrayhub.app import Controller
+from xrayhub.core import State
+from xrayhub.store import MANUAL, Binding
+from xrayhub.subscription import Subscription
 from .dialogs import LinksDialog, PortDialog, SubscriptionDialog
 from .subscriptions import GroupSection, bind_tree
 from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED,
