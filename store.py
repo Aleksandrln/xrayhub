@@ -79,11 +79,11 @@ class Store:
 
     # --- выборки ---
 
-    def groups(self) -> list[tuple[str, str]]:
-        """(sub_id, название) в порядке отображения; «Ручные» — в конце, если не пусто."""
-        out = [(s.id, s.name) for s in self.subscriptions]
+    def groups(self) -> list[str]:
+        """sub_id групп в порядке отображения; MANUAL — в конце, если не пусто."""
+        out = [s.id for s in self.subscriptions]
         if self.servers.get(MANUAL):
-            out.append((MANUAL, "Добавленные вручную"))
+            out.append(MANUAL)
         return out
 
     def subscription(self, sub_id: str) -> Subscription | None:

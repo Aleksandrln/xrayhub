@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import tkinter as tk
 import uuid
-from tkinter import ttk
 from typing import Callable
 
 from common import winapi
 from servers.links import subscription_url
 from servers.subscription import DEFAULT_UA, Subscription
-from .theme import CARD, MUTED, PANEL, RED, TEXT, font, px, ttk_style
+from .texts import T
+from .theme import PANEL, RED, px
+from .widgets import Form, TextBox, button, entry, frame
 
 
 class _Modal(tk.Toplevel):
@@ -19,10 +20,8 @@ class _Modal(tk.Toplevel):
         self.resizable(False, False)
         self.transient(master)
         winapi.dark_title_bar(self)
-        self._wrap = px(width - 50)
-        self._body = tk.Frame(self, bg=PANEL)
+        self._body = Form(self, wrap=px(width - 50))
         self._body.pack(fill="both", expand=True, padx=px(18), pady=px(16))
-        self._body.grid_columnconfigure(0, weight=1)
         self.minsize(px(width), 1)
         self.geometry(f"+{master.winfo_rootx() + px(120)}+{master.winfo_rooty() + px(90)}")
         self.after(60, self._grab)
@@ -35,26 +34,14 @@ class _Modal(tk.Toplevel):
         except Exception:  # noqa: BLE001 — окно ещё не отображено
             self.after(60, self._grab)
 
-    def _label(self, text: str, color: str = TEXT, size: int = 10) -> tk.Label:
-        return tk.Label(self._body, text=text, bg=PANEL, fg=color, font=font(size), anchor="w", justify="left",
-                        wraplength=self._wrap)
+    def _field(self, text: str, value: str = "", hint: str = "") -> tk.Widget:
+        return self._body.field(text, entry(self._body, value), hint)
 
-    def _field(self, row: int, label: str, value: str = "", hint: str = "") -> ttk.Entry:
-        self._label(label).grid(row=row * 3, column=0, sticky="w")
-        e = ttk.Entry(self._body, style=ttk_style(PANEL, "TEntry"), font=font(10))
-        e.insert(0, value)
-        e.grid(row=row * 3 + 1, column=0, sticky="ew", pady=px(2, 0 if hint else 8))
-        if hint:
-            self._label(hint, MUTED, 8).grid(row=row * 3 + 2, column=0, sticky="w", pady=px(0, 8))
-        return e
-
-    def _buttons(self, row: int, ok_text: str, on_ok: Callable[[], None]) -> None:
-        self._error = self._label("", RED, 9)
-        self._error.grid(row=row, column=0, sticky="w", pady=px(4, 0))
-        bar = tk.Frame(self._body, bg=PANEL)
-        bar.grid(row=row + 1, column=0, sticky="e", pady=px(8, 0))
-        ttk.Button(bar, text="Отмена", style=ttk_style(PANEL), command=self.destroy).pack(side="left", padx=px(0, 8))
-        ttk.Button(bar, text=ok_text, style=ttk_style(PANEL, "Accent.TButton"), command=on_ok).pack(side="left")
+    def _buttons(self, ok_text: str, on_ok: Callable[[], None]) -> None:
+        self._error = self._body.put(self._body.note("", 9, RED), pady=px(4, 0))
+        bar = self._body.put(frame(self._body), "e", pady=px(8, 0))
+        button(bar, T.dialog.cancel, self.destroy).pack(side="left", padx=px(0, 8))
+        button(bar, ok_text, on_ok, "accent").pack(side="left")
         self.bind("<Return>", lambda _e: on_ok())
 
 
@@ -62,27 +49,22 @@ class SubscriptionDialog(_Modal):
     """Добавление/редактирование подписки. on_save(name, url, ua, hwid)."""
 
     def __init__(self, master, on_save: Callable[[str, str, str, str], None], sub: Subscription | None = None) -> None:
-        super().__init__(master, "Подписка" if sub else "Новая подписка")
+        super().__init__(master, T.sub_dialog.title_edit if sub else T.sub_dialog.title_new)
         self._on_save = on_save
-        self._url = self._field(0, "Ссылка на подписку", sub.url if sub else "",
-                                "https://… или happ://add/https://… из панели (Remnawave, Marzban и т.п.)")
-        self._sub_name = self._field(1, "Название", sub.name if sub else "", "Пусто — возьмётся домен")
-        self._ua = self._field(2, "User-Agent", sub.user_agent if sub else DEFAULT_UA,
-                               "От него зависит формат ответа панели. Happ/… — обычно xray-JSON "
-                               "с Auto-балансировщиками; v2rayN/… — список ссылок.")
-        self._hwid = self._field(3, "HWID (необязательно)", sub.hwid if sub else "",
-                                 "Нужен, если в панели включён лимит устройств. Отправляется в заголовке x-hwid.")
-        ttk.Button(self._body, text="Сгенерировать HWID", style=ttk_style(PANEL),
-                   command=lambda: (self._hwid.delete(0, "end"), self._hwid.insert(0, uuid.uuid4().hex[:16]))
-                   ).grid(row=12, column=0, sticky="w")
-        self._buttons(13, "Сохранить" if sub else "Добавить", self._ok)
+        self._url = self._field(T.sub_dialog.url, sub.url if sub else "", T.sub_dialog.url_hint)
+        self._sub_name = self._field(T.sub_dialog.name, sub.name if sub else "", T.sub_dialog.name_hint)
+        self._ua = self._field(T.sub_dialog.ua, sub.user_agent if sub else DEFAULT_UA, T.sub_dialog.ua_hint)
+        self._hwid = self._field(T.sub_dialog.hwid, sub.hwid if sub else "", T.sub_dialog.hwid_hint)
+        self._body.put(button(self._body, T.sub_dialog.hwid_generate, lambda: (
+            self._hwid.delete(0, "end"), self._hwid.insert(0, uuid.uuid4().hex[:16]))))
+        self._buttons(T.dialog.save if sub else T.dialog.add, self._ok)
         self._url.focus_set()
 
     def _ok(self) -> None:
         raw = self._url.get().strip()
         url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
         if not url:
-            self._error.configure(text="Нужна ссылка вида https://… или happ://add/https://…")
+            self._error.configure(text=T.sub_dialog.url_error)
             return
         self._on_save(self._sub_name.get().strip(), url, self._ua.get().strip() or DEFAULT_UA, self._hwid.get().strip())
         self.destroy()
@@ -92,15 +74,11 @@ class LinksDialog(_Modal):
     """Вставка ссылок vless://, vmess://, ss://, trojan:// или xray-JSON."""
 
     def __init__(self, master, on_add: Callable[[str], int], initial: str = "") -> None:
-        super().__init__(master, "Добавить серверы", width=560)
+        super().__init__(master, T.links_dialog.title, width=560)
         self._on_add = on_add
-        self._label("Ссылки (по одной на строку), base64 подписки, xray-JSON или URL подписок").grid(
-            row=0, column=0, sticky="w")
-        self._input = tk.Text(self._body, width=1, height=12, font=("Consolas", 10), bg=CARD, fg=TEXT,
-                              insertbackground=TEXT, borderwidth=0, highlightthickness=0, padx=px(6), pady=px(4))
-        self._input.grid(row=1, column=0, sticky="nsew", pady=px(4, 0))
+        self._input = self._body.field(T.links_dialog.prompt, TextBox(self._body, width=1, height=12)).text
         self._input.insert("1.0", initial)
-        self._buttons(2, "Добавить", self._ok)
+        self._buttons(T.dialog.add, self._ok)
         self.unbind("<Return>")
         self._input.focus_set()
 
@@ -109,15 +87,15 @@ class LinksDialog(_Modal):
         if n:
             self.destroy()
         else:
-            self._error.configure(text="Новых серверов не найдено")
+            self._error.configure(text=T.links_dialog.nothing)
 
 
 class PortDialog(_Modal):
     def __init__(self, master, port: int, on_ok: Callable[[int], str]) -> None:
-        super().__init__(master, "Порт", width=300)
+        super().__init__(master, T.port_dialog.title, width=300)
         self._on_ok = on_ok
-        self._port = self._field(0, "Локальный порт (SOCKS5 + HTTP)", str(port))
-        self._buttons(1, "Применить", self._ok)
+        self._port = self._field(T.port_dialog.port, str(port))
+        self._buttons(T.port_dialog.apply, self._ok)
         self._port.focus_set()
         self._port.select_range(0, "end")
 
@@ -125,7 +103,7 @@ class PortDialog(_Modal):
         try:
             port = int(self._port.get())
         except ValueError:
-            self._error.configure(text="Нужно число")
+            self._error.configure(text=T.port_dialog.error)
             return
         if err := self._on_ok(port):
             self._error.configure(text=err)
