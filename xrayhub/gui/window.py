@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -18,6 +19,32 @@ from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, 
                     ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, split_flag)
 
 _LOG_LIMIT = 3000
+
+# Физические коды V/C/X/A (Windows VK / X11). Tk связывает <<Paste>> и др. с keysym латиницы,
+# поэтому при русской раскладке Ctrl+V приходит как Ctrl+«м» и ничего не делает.
+_EDIT_KEYS = ({86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"} if sys.platform == "win32"
+              else {55: "<<Paste>>", 54: "<<Copy>>", 53: "<<Cut>>", 38: "<<SelectAll>>"})
+
+
+def _edit_bindings(root: tk.Misc) -> None:
+    """Ctrl+V/C/X/A при любой раскладке и меню правой кнопки во всех полях ввода приложения."""
+    def on_key(e):
+        ev = _EDIT_KEYS.get(e.keycode)
+        if ev and e.keysym.lower() not in ("v", "c", "x", "a"):
+            e.widget.event_generate(ev)
+            return "break"
+
+    def on_menu(e):
+        e.widget.focus_set()
+        m = tk.Menu(e.widget, tearoff=False)
+        for label, ev in (("Вырезать", "<<Cut>>"), ("Копировать", "<<Copy>>"), ("Вставить", "<<Paste>>"),
+                          ("Выделить всё", "<<SelectAll>>")):
+            m.add_command(label=label, command=lambda ev=ev: e.widget.event_generate(ev))
+        m.tk_popup(e.x_root, e.y_root)
+
+    for cls in ("Entry", "Text"):
+        root.bind_class(cls, "<Control-KeyPress>", on_key, add="+")
+        root.bind_class(cls, "<Button-3>", on_menu, add="+")
 
 
 class _PortCard(tk.Frame):
@@ -99,6 +126,7 @@ class MainWindow(ctk.CTk):
         self.geometry("1180x720")
         self.minsize(900, 520)
         winapi.dark_title_bar(self)
+        _edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._build_nav()
