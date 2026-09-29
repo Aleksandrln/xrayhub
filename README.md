@@ -31,7 +31,7 @@ python -m xrayhub --minimized   # сразу в трей
 |---|---|
 | `links.py` | ссылки и тело подписки → `Server` (xray outbound или полный xray-JSON) |
 | `subscription.py` | загрузка подписки: User-Agent, заголовки `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model` |
-| `xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер» |
+| `xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
 | `core.py` | `XrayCore`: процесс, watchdog, горячая перенастройка через API; `XrayApi` |
 | `probe.py` | задержка через порт в режиме HTTP-прокси |
 | `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
@@ -59,6 +59,21 @@ r-{port}-{gen}-{i}         правило (ruleTag)
 ```
 
 `gen` растёт при каждом применении, поэтому старые и новые теги не пересекаются.
+
+### Шаблоны конфига
+
+Статические части конфига ядра лежат в `xrayhub/assets/xray.toml`:
+- `[base]` — базовый конфиг процесса: log, api, stats, policy, burstObservatory, outbounds `block` и `direct`;
+- `[inbound]` — локальный inbound порта.
+
+`${имя}` подставляет `xrayconf.render` после разбора TOML. Если значение целиком состоит из одной переменной, оно получает её тип (`port = "${port}"` → число). Неизвестная переменная — ошибка.
+
+| Шаблон | Переменные |
+|---|---|
+| `base` | `api_port`, `loglevel`, `probe_url`, `obs_prefix` |
+| `inbound` | `tag`, `listen`, `port` |
+
+В коде остаются логин и пароль порта, sniffing из JSON-конфига подписки и всё, что связано с тегами (`OBS_PREFIX`, фрагменты). При загрузке проверяется, что первый outbound `base` — `blackhole`.
 
 ### xray-JSON из подписки
 

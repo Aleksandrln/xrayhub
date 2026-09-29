@@ -1,0 +1,65 @@
+# Шаблоны конфига xray, загружает xrayconf.py.
+# ${имя} подставляет код после разбора TOML. Значение, целиком состоящее из одной
+# переменной, получает её тип (число, список); внутри строки — текстовая подстановка.
+
+# Базовый конфиг процесса. Порты добавляются фрагментами: inbound, outbounds сервера,
+# правила и балансировщики.
+[base]
+inbounds = []
+
+[base.log]
+loglevel = "${loglevel}"
+access = "none"
+
+[base.api]
+tag = "api"
+listen = "127.0.0.1:${api_port}"
+services = ["HandlerService", "RoutingService", "StatsService", "ObservatoryService"]
+
+[base.stats]
+
+[base.policy.system]
+statsInboundUplink = true
+statsInboundDownlink = true
+
+# Пингует outbounds балансировщиков (теги с префиксом obs_prefix).
+[base.burstObservatory]
+subjectSelector = ["${obs_prefix}"]
+
+[base.burstObservatory.pingConfig]
+destination = "${probe_url}"
+interval = "1m"
+sampling = 3
+timeout = "5s"
+
+# block — первый, то есть маршрут по умолчанию: трафик порта без правил (момент смены
+# сервера) отбрасывается, а не уходит напрямую в обход прокси. Проверяется при загрузке.
+[[base.outbounds]]
+tag = "block"
+protocol = "blackhole"
+
+[[base.outbounds]]
+tag = "direct"
+protocol = "freedom"
+
+[base.routing]
+rules = []
+balancers = []
+
+# Локальный inbound порта: SOCKS5 + HTTP. С логином и паролем код дописывает
+# auth и accounts в settings.
+[inbound]
+tag = "${tag}"
+listen = "${listen}"
+port = "${port}"
+protocol = "mixed"
+
+[inbound.settings]
+auth = "noauth"
+udp = true
+
+# Заменяется sniffing локального inbound из JSON-конфига подписки, если он там задан.
+[inbound.sniffing]
+enabled = true
+destOverride = ["http", "tls", "quic"]
+routeOnly = true

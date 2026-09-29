@@ -8,18 +8,49 @@
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
 gen растёт при каждой смене сервера на порту: теги старого и нового набора не пересекаются,
 поэтому горячая замена не упирается в «tag already exists».
+
+Статические части (базовый конфиг, inbound порта) — шаблоны в assets/xray.toml.
 """
 from __future__ import annotations
 
 import copy
+import re
+import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .links import PROXY_PROTOCOLS, Server
 
-API_SERVICES = ["HandlerService", "RoutingService", "StatsService", "ObservatoryService"]
 OBS_PREFIX = "obs-"
 LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "https://www.gstatic.com/generate_204"
+TEMPLATE_PATH = Path(__file__).parent / "assets" / "xray.toml"
+
+_VAR = re.compile(r"\$\{(\w+)\}")
+
+
+def load_templates(path: Path = TEMPLATE_PATH) -> dict:
+    t = tomllib.loads(path.read_text("utf-8"))
+    obs = t["base"]["outbounds"]
+    if not obs or obs[0].get("protocol") != "blackhole":
+        raise ValueError(f"{path}: первый outbound base должен быть blackhole")
+    return t
+
+
+TEMPLATES = load_templates()
+
+
+def render(node, **env):
+    """Копия шаблона с подставленными ${имя}. Неизвестная переменная — KeyError."""
+    if isinstance(node, dict):
+        return {k: render(v, **env) for k, v in node.items()}
+    if isinstance(node, list):
+        return [render(v, **env) for v in node]
+    if isinstance(node, str):
+        if m := _VAR.fullmatch(node):
+            return env[m[1]]
+        return _VAR.sub(lambda m: str(env[m[1]]), node)
+    return node
 
 
 def inbound_tag(port: int) -> str:
@@ -28,17 +59,12 @@ def inbound_tag(port: int) -> str:
 
 def inbound(port: int, listen: str, tag: str | None = None, auth: tuple[str, str] | None = None,
             sniffing: dict | None = None) -> dict:
-    settings: dict = {"auth": "noauth", "udp": True}
+    ib = render(TEMPLATES["inbound"], tag=tag or inbound_tag(port), listen=listen, port=port)
     if auth:
-        settings = {"auth": "password", "accounts": [{"user": auth[0], "pass": auth[1]}], "udp": True}
-    return {
-        "tag": tag or inbound_tag(port),
-        "listen": listen,
-        "port": port,
-        "protocol": "mixed",
-        "settings": settings,
-        "sniffing": sniffing or {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True},
-    }
+        ib["settings"].update(auth="password", accounts=[{"user": auth[0], "pass": auth[1]}])
+    if sniffing:
+        ib["sniffing"] = sniffing
+    return ib
 
 
 @dataclass
@@ -148,21 +174,8 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragmen
 
 
 def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:
-    return {
-        "log": {"loglevel": loglevel, "access": "none"},
-        "api": {"tag": "api", "listen": f"127.0.0.1:{api_port}", "services": API_SERVICES},
-        "stats": {},
-        "policy": {"system": {"statsInboundUplink": True, "statsInboundDownlink": True}},
-        "burstObservatory": {
-            "subjectSelector": [OBS_PREFIX],
-            "pingConfig": {"destination": probe_url, "interval": "1m", "sampling": 3, "timeout": "5s"},
-        },
-        "inbounds": [],
-        # block первым — маршрут по умолчанию: трафик порта без правил (момент смены сервера)
-        # отбрасывается, а не уходит напрямую в обход прокси.
-        "outbounds": [{"tag": "block", "protocol": "blackhole"}, {"tag": "direct", "protocol": "freedom"}],
-        "routing": {"rules": [], "balancers": []},
-    }
+    return render(TEMPLATES["base"], api_port=api_port, loglevel=loglevel, probe_url=probe_url,
+                  obs_prefix=OBS_PREFIX)
 
 
 def full_config(base: dict, fragments: list[Fragment]) -> dict:
