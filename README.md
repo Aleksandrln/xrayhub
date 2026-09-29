@@ -35,7 +35,7 @@ python -m xrayhub --minimized   # сразу в трей
 | `core.py` | `XrayCore`: процесс, watchdog, горячая перенастройка через API (`_XrayApi`) |
 | `probe.py` | задержка через порт в режиме HTTP-прокси |
 | `app.py` | `Controller`: состояние ↔ ядро, фоновые задачи, события для GUI |
-| `store.py` | состояние в `%APPDATA%\XrayHub\state.json` |
+| `store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, настройки, свёрнутые группы |
 | `winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок |
 | `gui/` | CustomTkinter/tkinter |
 
