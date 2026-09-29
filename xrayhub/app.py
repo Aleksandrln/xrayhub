@@ -134,7 +134,10 @@ class Controller:
             self.emit("group", sub_id)
             if errors:
                 self.emit("log", f"[{sub.name}] пропущено: " + "; ".join(errors[:5]))
-            if not servers:
+            if servers:
+                names = ", ".join(s.name for s in servers[:3]) + (" …" if len(servers) > 3 else "")
+                self.emit("info", f"{sub.name}: серверов {len(servers)} — {names}")
+            else:
                 self.emit("error", f"{sub.name}: в подписке не найдено серверов")
             self.sync()
         self._submit(self._net, work)

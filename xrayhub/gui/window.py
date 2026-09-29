@@ -17,7 +17,8 @@ from ..subscription import Subscription
 from .dialogs import LinksDialog, PortDialog, SubscriptionDialog
 from .subscriptions import GroupSection, bind_tree
 from .theme import (ACCENT, ACCENT_HOVER, BADGE, BG, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED,
-                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, split_flag)
+                    ROW_HOVER, TEXT, YELLOW, fmt_bytes, fmt_speed, fmt_uptime, font, ping_text, plain,
+                    split_flag)
 
 _LOG_LIMIT = 3000
 
@@ -220,7 +221,7 @@ class MainWindow(ctk.CTk):
         page = tk.Frame(self._content, bg=BG)
         top = tk.Frame(page, bg=BG)
         top.pack(fill="x", padx=18, pady=(16, 10))
-        tk.Label(top, text="Лог ядра", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
+        tk.Label(top, text="Лог", bg=BG, fg=TEXT, font=font(16, "bold")).pack(side="left")
         ctk.CTkButton(top, text="Очистить", width=90, height=28, fg_color="transparent", border_width=1,
                       border_color=BORDER, command=lambda: self._log_clear()).pack(side="right")
         self._log = ctk.CTkTextbox(page, font=("Consolas", 10), fg_color=CARD, wrap="none")
@@ -334,8 +335,11 @@ class MainWindow(ctk.CTk):
         elif kind == "log":
             self._log_append(args[0])
         elif kind == "error":
-            self._show_toast(args[0])
-            self._log_append("[ошибка] " + args[0])
+            self._show_toast(plain(args[0]))
+            self._log_append("[ошибка] " + plain(args[0]))
+        elif kind == "info":
+            self._show_toast(plain(args[0]), color=GREEN)
+            self._log_append(plain(args[0]))
         elif kind == "busy":
             if sec := self._sections.get(args[0]):
                 sec.set_busy(args[1])
