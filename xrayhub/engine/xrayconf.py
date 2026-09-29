@@ -20,12 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .links import Server
+from xrayhub.servers.links import Server
 
 _OBS_PREFIX = "obs-"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
-_TEMPLATE_PATH = Path(__file__).parent / "assets" / "xray.toml"
+_TEMPLATE_PATH = Path(__file__).parents[1] / "assets" / "xray.toml"
 
 _VAR = re.compile(r"\$\{(\w+)\}")
 

@@ -7,17 +7,18 @@
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)
 python -m xrayhub                         # запуск с консолью
-python -m py_compile xrayhub/*.py xrayhub/gui/*.py xrayhub/runtime/*.py
+python -m py_compile xrayhub/*.py xrayhub/*/*.py xrayhub/*/*/*.py
 ```
 
 Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin).
 
 ## Инварианты
 
-- Слои запуска (пакет `runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `core.XrayCore` / `probe`. subprocess вызывается только в `runtime/process.py`. `runtime` не импортирует ничего из пакета, кроме `winapi`.
+- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального пакета, `engine` — только из них. Проверяет `tests/test_layers.py`.
+- Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Любое изменение порта идёт через `XrayCore.set_fragment` / `remove_fragment`. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
-- Схема тегов (`in-`, `px-`, `obs-`, `bl-`, `r-` + port + gen) описана в `xrayconf.py`. `burstObservatory` выбирает outbounds по префиксу `obs-`: в `assets/xray.toml` он задан переменной `${obs_prefix}`, значение — только `_OBS_PREFIX`. Литерал в шаблон не писать.
+- Схема тегов (`in-`, `px-`, `obs-`, `bl-`, `r-` + port + gen) описана в `engine/xrayconf.py`. `burstObservatory` выбирает outbounds по префиксу `obs-`: в `assets/xray.toml` он задан переменной `${obs_prefix}`, значение — только `_OBS_PREFIX`. Литерал в шаблон не писать.
 - `gen` уникален на каждое применение. Повторное использование тегов ломает горячую замену: балансировщики через API не удаляются.
 - Первый outbound базового конфига (`[[base.outbounds]]` в `assets/xray.toml`) — `block`. Не менять: иначе в момент смены сервера трафик уйдёт напрямую. `_load_templates` падает, если это не так.
 - Шаблоны `assets/xray.toml` проходят через `_render` только сами. Данные серверов и подписок через `_render` не пускать: `${…}` в них будет воспринято как переменная.
@@ -43,4 +44,4 @@ python -m py_compile xrayhub/*.py xrayhub/gui/*.py xrayhub/runtime/*.py
 
 ## Windows-специфика
 
-`winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок) на Linux — заглушки, в песочнице не исполняется. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
+`common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок) на Linux — заглушки, в песочнице не исполняется. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.

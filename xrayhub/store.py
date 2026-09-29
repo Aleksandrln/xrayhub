@@ -8,9 +8,9 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .links import Server
-from .subscription import Subscription
-from .xrayconf import DEFAULT_PROBE_URL
+from .engine.xrayconf import DEFAULT_PROBE_URL
+from .servers.links import Server
+from .servers.subscription import Subscription
 
 MANUAL = "manual"
 

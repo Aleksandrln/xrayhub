@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
-from xrayhub import probe
-from xrayhub.links import Server
+from xrayhub.engine import probe
+from xrayhub.servers.links import Server
 
 
 class _FakeProxy:

@@ -12,12 +12,12 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import probe, xrayconf
-from .core import State, XrayCore
-from .links import Server, parse_text, subscription_url
+from .common.runtime.xray import Xray
+from .engine import probe, xrayconf
+from .engine.core import State, XrayCore
+from .servers.links import Server, parse_text, subscription_url
+from .servers.subscription import DEFAULT_UA, Subscription, fetch
 from .store import MANUAL, Binding, Store
-from .subscription import DEFAULT_UA, Subscription, fetch
-from .runtime.xray import Xray
 
 
 def _find_xray() -> str:

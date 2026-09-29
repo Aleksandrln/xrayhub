@@ -8,9 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
+from xrayhub.common.runtime.xray import Xray, free_port
+from xrayhub.servers.links import Server
 from . import xrayconf
-from .links import Server
-from .runtime.xray import Xray, free_port
 
 
 def _status(sock: socket.socket) -> int:
