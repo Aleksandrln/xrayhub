@@ -58,3 +58,9 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c.store.bindings[0].enabled = False
     c._sync()
     assert list(applied[-1]) == [1081] and applied[-1][1081] is second[1081]
+
+
+def test_subscription_headers():
+    assert Subscription("s", "https://x", "UA/1").headers == {"User-Agent": "UA/1", "Accept": "*/*"}
+    h = Subscription("s", "https://x", "UA/1", hwid="abc").headers
+    assert h["x-hwid"] == "abc" and {"x-device-os", "x-ver-os", "x-device-model"} <= h.keys()

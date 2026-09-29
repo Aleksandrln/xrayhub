@@ -1,3 +1,4 @@
+"""Share-ссылки (vless/vmess/trojan/ss/socks/http), тело подписки и xray-JSON → Server."""
 from __future__ import annotations
 
 import base64
@@ -5,8 +6,8 @@ import binascii
 import json
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from common.parser.errors import LinkError
-from common.parser.models import Server, PROXY_PROTOCOLS
+from .errors import LinkError
+from .models import Server, main_outbound
 
 
 def _b64decode(s: str) -> bytes:
@@ -195,13 +196,6 @@ def _parse_link(link: str) -> Server:
     raise LinkError(f"неподдерживаемая схема: {scheme}")
 
 
-def _main_outbound(cfg: dict) -> dict | None:
-    for ob in cfg.get("outbounds", []):
-        if ob.get("protocol") in PROXY_PROTOCOLS:
-            return ob
-    return None
-
-
 def _ob_address(ob: dict) -> tuple[str, int]:
     s = ob.get("settings") or {}
     node = (s.get("vnext") or s.get("servers") or [s])[0]
@@ -209,7 +203,7 @@ def _ob_address(ob: dict) -> tuple[str, int]:
 
 
 def _server_from_json(cfg: dict, index: int = 0) -> Server:
-    ob = _main_outbound(cfg)
+    ob = main_outbound(cfg)
     if not ob:
         raise LinkError("в JSON-конфиге нет proxy outbound")
     host, port = _ob_address(ob)
@@ -258,3 +252,24 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         except LinkError as e:
             errors.append(f"{line[:40]}…: {e}")
     return servers, errors
+
+
+def subscription_url(line: str) -> str | None:
+    """URL подписки, если строка — ссылка на подписку, а не на сервер.
+
+    happ://add/<url> → <url>. http(s)://host/path без порта или с путём — подписка;
+    ссылка http-прокси всегда вида http(s)://[user:pass@]host:port.
+    """
+    line = line.strip()
+    if line.lower().startswith("happ://add/"):
+        line = line[len("happ://add/"):]
+    if not line.lower().startswith(("http://", "https://")):
+        return None
+    u = urlsplit(line)
+    try:
+        port = u.port
+    except ValueError:
+        return None
+    if u.hostname and not u.username and (port is None or u.path.strip("/")):
+        return line
+    return None

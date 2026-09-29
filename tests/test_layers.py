@@ -10,9 +10,8 @@ _OWN = {p.parent.name for p in _ROOT.glob("*/__init__.py")}
 # Пакет (с подпакетами) → пакеты, из которых он импортирует.
 _ALLOWED = {
     "common": {"common"},
-    "servers": {"servers"},
-    "engine": {"engine", "common", "servers"},
-    "app": {"app", "engine", "common", "servers"},
+    "engine": {"engine", "common"},
+    "app": {"app", "engine", "common"},
     "gui.kit": {"gui.kit"},
 }
 

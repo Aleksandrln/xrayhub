@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
+from common.parser.models import Server
 from engine import probe
-from servers.links import Server
 
 
 class _FakeProxy:

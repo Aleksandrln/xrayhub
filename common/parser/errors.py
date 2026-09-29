@@ -1,3 +1,4 @@
+"""Ошибки разбора."""
 from __future__ import annotations
 
 

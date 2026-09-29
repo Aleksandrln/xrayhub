@@ -1,6 +1,7 @@
 """Данные состояния: настройки, подписки, привязки портов. Сериализуются в JSON как есть (asdict)."""
 from __future__ import annotations
 
+import platform
 import uuid
 from dataclasses import dataclass, field
 
@@ -38,6 +39,20 @@ class Subscription:
     user_agent: str = DEFAULT_UA
     hwid: str = ""  # пусто — заголовки x-hwid не отправляются
     id: str = field(default_factory=_new_id)
+
+    @property
+    def headers(self) -> dict[str, str]:
+        """Заголовки запроса подписки."""
+        headers = {"User-Agent": self.user_agent, "Accept": "*/*"}
+        if self.hwid:
+            # Заголовки, которые Remnawave использует для лимита устройств (HWID device limit).
+            headers.update({
+                "x-hwid": self.hwid,
+                "x-device-os": platform.system() or "Windows",
+                "x-ver-os": platform.release(),
+                "x-device-model": platform.node() or "PC",
+            })
+        return headers
 
 
 @dataclass

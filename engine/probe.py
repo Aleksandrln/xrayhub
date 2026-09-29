@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
-from common.runtime.xray import Xray, free_port
 from common.parser.models import Server
+from common.runtime.xray import Xray, free_port
 from . import xrayconf
 
 

@@ -14,7 +14,7 @@ python -m py_compile run.pyw */*.py */*/*.py
 
 ## Инварианты
 
-- Пакеты: `common` (`runtime/`, `winapi`) и `servers` не импортируют ничего из остального проекта, `engine` — только из них, `app` — из них и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
+- Пакеты: `common` (`runtime/`, `parser/`, `fetch`, `winapi`) не импортирует ничего из остального проекта, `engine` — только из `common`, `app` — из `common` и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
 - Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Порты меняются только через `XrayCore.apply` (полный набор «порт → фрагмент»): ядро само считает дифф с тем, что поднято в процессе. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
