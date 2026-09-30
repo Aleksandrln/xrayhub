@@ -1,4 +1,4 @@
-"""Главное окно: вкладки, строка состояния, события контроллера, трей."""
+"""Главное окно: боковая панель страниц, строка сообщений, события контроллера, трей."""
 from __future__ import annotations
 
 import queue
@@ -45,34 +45,33 @@ class MainWindow(tk.Tk):
         edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        status = ttk.Frame(self, relief="sunken")
-        status.pack(side="bottom", fill="x")
-        self._core_lbl = ttk.Label(status, text=T.core.stopped)
-        self._core_lbl.pack(side="right", padx=px(6), pady=px(2))
-        ttk.Separator(status, orient="vertical").pack(side="right", fill="y")
-        self._msg_lbl = ttk.Label(status)
-        self._msg_lbl.pack(side="left", fill="x", expand=True, padx=px(6), pady=px(2))
-
-        self._tabs = ttk.Notebook(self)
-        self._tabs.pack(fill="both", expand=True, padx=px(6), pady=px(6, 4))
-        main = ttk.PanedWindow(self._tabs, orient="horizontal")
+        self._msg_lbl = ttk.Label(self, padding=px(12, 0, 12, 6))
+        self._msg_lbl.pack(side="bottom", fill="x")
+        nav = ttk.Frame(self, padding=px(6, 12, 0, 0))
+        nav.pack(side="left", fill="y")
+        main = ttk.PanedWindow(self, orient="horizontal")
         self._subs = SubscriptionsView(main, self)
         self.ports = PortsPanel(main, self)
         main.add(self._subs, weight=3)
         main.add(self.ports, weight=2)
-        self._log = LogPage(self._tabs)
-        self._settings = SettingsPage(self._tabs, self)
+        self._log = LogPage(self)
+        self._settings = SettingsPage(self, self)
+        self._page = tk.StringVar()
+        self._pages = {}
         for page, text in ((main, T.nav.subs), (self._log, T.nav.log), (self._settings, T.nav.settings)):
-            self._tabs.add(page, text=text, padding=px(6))
+            self._pages[str(page)] = page
+            ttk.Radiobutton(nav, text=text, value=str(page), variable=self._page, style="Toolbutton",
+                            command=self._on_page).pack(fill="x", pady=px(0, 4))
+        self._show(main)
 
     # --- общее для страниц ---
 
     def message(self, text: str) -> None:
-        """Сообщение в строке состояния."""
+        """Сообщение в строке внизу окна."""
         self._msg_lbl.configure(text=text.replace("\n", " "))
 
     def check_xray(self) -> tuple[bool, str]:
-        """Проверка xray; версия идёт в строку состояния ядра."""
+        """Проверка xray; версия идёт в состояние ядра под списком портов."""
         ok, msg = self.ctrl.xray_ok()
         self._version = msg if ok else ""
         self._update_core()
@@ -80,7 +79,7 @@ class MainWindow(tk.Tk):
 
     def _update_core(self) -> None:
         text = core_status(self.ctrl, self._sys_stats, self._version)
-        self._core_lbl.configure(text=text)
+        self.ports.show_core(text)
         if self.tray:
             self.tray.title = T.app.tooltip.format(status=text)[:127]  # предел подсказки Windows
 
@@ -88,7 +87,7 @@ class MainWindow(tk.Tk):
         self.tray = tray
 
     def report_callback_exception(self, exc, val, tb) -> None:
-        """Исключения в обработчиках Tk → лог и строка состояния (под pythonw stderr нет)."""
+        """Исключения в обработчиках Tk → лог и строка сообщений (под pythonw stderr нет)."""
         text = "".join(traceback.format_exception(exc, val, tb))
         if sys.stderr:
             sys.stderr.write(text)
@@ -109,8 +108,18 @@ class MainWindow(tk.Tk):
         ok, msg = self.check_xray()
         if not ok:
             self.message(msg)
-            self._tabs.select(self._settings)
+            self._show(self._settings)
         self.ctrl.sync()
+
+    def _show(self, page: tk.Widget) -> None:
+        """Страница справа от боковой панели; кнопка панели — по значению self._page."""
+        for p in self._pages.values():
+            p.pack_forget()
+        page.pack(fill="both", expand=True, padx=px(12), pady=px(12, 6))
+        self._page.set(str(page))
+
+    def _on_page(self) -> None:
+        self._show(self._pages[self._page.get()])
 
     def _on_close(self) -> None:
         if self.tray and self.ctrl.store.settings.close_to_tray:

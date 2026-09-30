@@ -22,11 +22,12 @@ def px(*values: int) -> int | tuple[int, ...]:
 
 
 def setup(root: tk.Tk) -> None:
-    """Масштаб и высота строк Treeview (сама она под DPI не растёт). Вызывать до создания виджетов."""
+    """Масштаб и стиль списков «List.Treeview»: строки в две строки текста (высота строк Treeview
+    сама не растёт ни под DPI, ни под текст). Вызывать до создания виджетов."""
     global _scale
     _scale = root.winfo_fpixels("1i") / 96
     line = tkfont.nametofont("TkDefaultFont", root).metrics("linespace")
-    ttk.Style(root).configure("Treeview", rowheight=line + px(6))
+    ttk.Style(root).configure("List.Treeview", rowheight=2 * line + px(12))
 
 
 def popup(master, items: list) -> None:

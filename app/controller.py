@@ -95,7 +95,7 @@ class Controller:
         """Сохранить настройки; изменения конфига ядра перезапускают его."""
         old, self.store.settings = self.store.settings, new
         self.store.save()
-        self.emit("bindings")  # адрес прослушивания в таблице портов
+        self.emit("bindings")  # адрес прослушивания в списке портов
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
             self.restart_core()
 

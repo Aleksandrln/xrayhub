@@ -7,39 +7,36 @@ from typing import TYPE_CHECKING
 from app.models import Binding
 from gui.dialogs import PortDialog
 from gui.kit.texts import T
-from gui.kit.widgets import popup, px, scrolled, toolbar
-from gui.present import binding_status, group_title, ping_text, server_name
+from gui.kit.widgets import popup, px, scrolled
+from gui.present import binding_status, ping_text, server_name
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-# (колонка, заголовок, ширина, растягивается)
-_COLUMNS = (("port", T.ports.col_port, 110, False), ("server", T.ports.col_server, 150, True),
-            ("sub", T.ports.col_sub, 100, False), ("status", T.ports.col_status, 100, True),
-            ("ping", T.ports.col_ping, 60, False))
-
-
 class PortsPanel(ttk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master, padding=(px(6), 0, 0, 0))
+        super().__init__(master, padding=(px(12), 0, 0, 0))
         self._win = win
         self._build()
 
     # --- построение ---
 
     def _build(self) -> None:
-        head = ttk.Frame(self)
-        head.pack(fill="x", pady=px(0, 6))
-        ttk.Label(head, text=T.ports.title).pack(side="left", padx=px(0, 12))
-        toolbar(head, (T.ports.start_all, self._on_start_all), (T.ports.stop_all, self._on_stop_all),
-                (T.ports.restart_core, self._on_restart_core)).pack(side="left")
-        box, self._tree = scrolled(self, ttk.Treeview, columns=[c[0] for c in _COLUMNS], show="headings",
-                                   height=5)
+        ttk.Label(self, text=T.ports.title, font="TkCaptionFont").pack(anchor="w", pady=px(0, 8))
+        self._core = ttk.Label(self, justify="center", anchor="center")
+        self._core.pack(side="bottom", fill="x", pady=px(8, 0))
+        bar = ttk.Frame(self)
+        bar.pack(side="bottom", fill="x", pady=px(6, 0))
+        ttk.Button(bar, text=T.ports.ping_all, command=self._on_ping_all).pack(side="left", fill="x", expand=True)
+        ttk.Button(bar, text=T.ports.restart_core, command=self._on_restart_core).pack(
+            side="left", fill="x", expand=True, padx=px(6, 0))
+        self._power = ttk.Button(self, command=self._on_power, default="active")
+        self._power.pack(side="bottom", fill="x", ipady=px(8), pady=px(8, 0))
+        box, self._tree = scrolled(self, ttk.Treeview, columns=("ping",), show="tree", style="List.Treeview")
         box.pack(fill="both", expand=True)
         t = self._tree
-        for col, text, width, stretch in _COLUMNS:
-            t.heading(col, text=text, anchor="w")
-            t.column(col, width=px(width), stretch=stretch)
+        t.column("#0", width=px(260))
+        t.column("ping", width=px(70), stretch=False)
         t.bind("<Double-Button-1>", self._on_toggle_selected)
         t.bind("<Return>", self._on_toggle_selected)
         t.bind("<Button-3>", self._on_menu)
@@ -61,8 +58,12 @@ class PortsPanel(ttk.Frame):
             srv = ctrl.store.resolve(b)
             name = server_name(srv.name) if srv else b.server_name + T.ports.missing if b.server_name else ""
             ping = ping_text(ctrl.pings.get(srv.id, False)) if srv else ""
-            self._tree.item(b.id, values=(f"{listen}:{b.port}", name, group_title(ctrl, b.sub_id),
-                                          binding_status(ctrl, b), ping))
+            self._tree.item(b.id, text=f"{listen}:{b.port}  ·  {name}\n{binding_status(ctrl, b)}", values=(ping,))
+        on = any(b.enabled for b in ctrl.store.bindings)
+        self._power.configure(text=T.ports.stop_all if on else T.ports.start_all)
+
+    def show_core(self, text: str) -> None:
+        self._core.configure(text=text)
 
     def selected(self) -> Binding | None:
         sel = self._tree.selection()
@@ -70,11 +71,13 @@ class PortsPanel(ttk.Frame):
 
     # --- обработчики ---
 
-    def _on_start_all(self) -> None:
-        self._win.ctrl.set_all(True)
+    def _on_power(self) -> None:
+        ctrl = self._win.ctrl
+        ctrl.set_all(not any(b.enabled for b in ctrl.store.bindings))
 
-    def _on_stop_all(self) -> None:
-        self._win.ctrl.set_all(False)
+    def _on_ping_all(self) -> None:
+        for b in self._win.ctrl.store.bindings:
+            self._on_ping(b)
 
     def _on_restart_core(self) -> None:
         self._win.ctrl.restart_core()

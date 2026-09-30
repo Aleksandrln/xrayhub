@@ -11,7 +11,7 @@ from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
 from gui.kit.texts import T
 from gui.kit.widgets import popup, px, scrolled, toolbar
-from gui.present import group_title, ping_text, server_name
+from gui.present import group_title, ping_text, server_lines
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -40,24 +40,27 @@ class SubscriptionsView(ttk.Frame):
     # --- построение ---
 
     def _build(self) -> None:
-        bar = ttk.Frame(self)
-        bar.pack(fill="x", pady=px(0, 6))
-        toolbar(bar, (T.subs.add_sub, self._on_add_subscription), (T.subs.add_links, self._on_add_links),
-                (T.subs.refresh, self._on_refresh_all), (T.subs.ping, self._on_ping_all)).pack(side="left")
-        ttk.Label(bar, text=T.subs.search).pack(side="left", padx=px(6, 6))
-        self._search = ttk.Entry(bar, width=12)
-        self._search.pack(side="left", fill="x", expand=True)
+        head = ttk.Frame(self)
+        head.pack(fill="x", pady=px(0, 8))
+        ttk.Label(head, text=T.subs.title, font="TkCaptionFont").pack(side="left")
+        add = ttk.Menubutton(head, text=T.subs.add)
+        add["menu"] = menu = tk.Menu(add, tearoff=False)
+        menu.add_command(label=T.subs.add_sub, command=self._on_add_subscription)
+        menu.add_command(label=T.subs.add_links, command=self._on_add_links)
+        toolbar(head, (T.subs.refresh, self._on_refresh_all), (T.subs.ping, self._on_ping_all)).pack(side="right")
+        add.pack(side="right", padx=px(0, 6))
+        self._search = ttk.Entry(self, placeholder=T.subs.search)
+        self._search.pack(fill="x", pady=px(0, 8))
         self._search.bind("<KeyRelease>", self._on_search)
 
-        box, self._tree = scrolled(self, ttk.Treeview, columns=("address", "ports", "ping"))
+        box, self._tree = scrolled(self, ttk.Treeview, columns=("ports", "ping"), show="tree",
+                                   style="List.Treeview")
         box.pack(fill="both", expand=True)
         t = self._tree
-        for col, text, width, stretch in (("#0", T.subs.col_name, 300, True),
-                                          ("address", T.subs.col_address, 170, True),
-                                          ("ports", T.subs.col_ports, 80, False),
-                                          ("ping", T.subs.col_ping, 60, False)):
-            t.heading(col, text=text, anchor="w")
-            t.column(col, width=px(width), stretch=stretch)
+        t.column("#0", width=px(300))
+        t.column("ports", width=px(90), stretch=False)
+        t.column("ping", width=px(70), stretch=False)
+        t.tag_configure("group", font="TkHeadingFont")
         t.bind("<Double-Button-1>", self._on_activate)
         t.bind("<Return>", self._on_activate)
         t.bind("<Button-3>", self._on_menu)
@@ -68,7 +71,7 @@ class SubscriptionsView(ttk.Frame):
         self._tree.delete(*self._tree.get_children())
         self._rows.clear()
         for sid in self._ctrl.store.groups():
-            self._tree.insert("", "end", iid=_GROUP + sid, open=sid not in self._ctrl.store.collapsed)
+            self._tree.insert("", "end", iid=_GROUP + sid, open=sid not in self._ctrl.store.collapsed, tags="group")
             self.rebuild_group(sid)
 
     def rebuild_group(self, sub_id: str) -> None:
@@ -82,7 +85,7 @@ class SubscriptionsView(ttk.Frame):
         servers = self._ctrl.store.servers.get(sub_id, [])
         shown = _matches(servers, self._filter)
         for s in shown:
-            iid = self._tree.insert(gid, "end", text=server_name(s.name) or s.name, values=(s.label, "", ""))
+            iid = self._tree.insert(gid, "end", text=server_lines(s), values=("", ""))
             self._rows[iid] = (sub_id, s)
         count = T.subs.count.format(shown=len(shown), total=len(servers)) if self._filter else len(shown)
         busy = T.subs.busy if sub_id in self._busy else ""

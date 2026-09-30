@@ -6,6 +6,7 @@ import re
 from app.controller import Controller
 from app.models import Binding
 from app.store import MANUAL
+from common.parser.models import Server
 from engine.core import State
 from .kit.texts import T
 
@@ -64,6 +65,12 @@ def server_name(name: str) -> str:
         name = name[:m.start()] + name[m.end():]
     name = " ".join(_ASTRAL.sub("", name).split())
     return f"{cc}  {name}" if cc else name
+
+
+def server_lines(s: Server) -> str:
+    """Строка списка серверов: имя, под ним описание («имя · описание» из подписки) или протокол."""
+    name, _, desc = server_name(s.name).partition(" · ")
+    return f"{name or s.name}\n{desc or s.label}"
 
 
 def plain(text: str) -> str:
