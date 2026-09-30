@@ -40,7 +40,10 @@ class _PortCard(tk.Frame):
         head.grid(row=0, column=1, sticky="ew", padx=px(0, 6), pady=px(10, 0))
         top = frame(head)
         top.pack(fill="x")
-        label(top,f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left")
+        unbind = button(top, T.ports.unbind, self.on_remove, "tool")
+        unbind.configure(padding=px(10, 3, 10, 4))
+        unbind.pack(side="right")
+        label(top, f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left")
         copy = button(top, T.ports.copy, self.on_copy, hint=T.hint.copy)
         copy.configure(padding=px(10, 3, 10, 4))
         copy.pack(side="left", padx=px(8, 0))
@@ -73,8 +76,7 @@ class _PortCard(tk.Frame):
 
         bar = frame(self)
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(10), pady=px(8, 10))
-        actions = ((T.ports.ping, self.on_ping, "ping"), (T.ports.change, self.on_change_port, ""),
-                   (T.ports.unbind, self.on_remove, ""))
+        actions = ((T.ports.ping, self.on_ping, "ping"), (T.ports.change, self.on_change_port, ""))
         for i, (text, on_action, icon) in enumerate(actions):
             bar.columnconfigure(i, weight=1, uniform="actions")
             button(bar, text, on_action, "", icon).grid(row=0, column=i, sticky="ew", padx=px(3 if i else 0, 0))
@@ -126,7 +128,7 @@ class _PortCard(tk.Frame):
 
 class PortsPanel(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master, bg=PANEL, width=px(400))
+        super().__init__(master, bg=PANEL, width=px(420))
         self._win = win
         self._cards: dict[str, _PortCard] = {}
         self._since: dict[str, float] = {}  # id привязки → time.monotonic() перехода в «работает»
@@ -160,7 +162,7 @@ class PortsPanel(tk.Frame):
             w.pack(fill="x")
         self._box = ScrollFrame(self)
         self._box.pack(fill="both", expand=True, padx=px(8, 0))
-        self._empty = label(self._box.body, T.ports.empty, 10, MUTED, justify="left", wraplength=px(340))
+        self._empty = label(self._box.body, T.ports.empty, 10, MUTED, justify="left", wraplength=px(360))
 
     def rebuild(self) -> None:
         for c in self._cards.values():
