@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING
 
 from app.models import Binding
 from gui.dialogs import PortDialog
+from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.widgets import popup, px, scrolled
-from gui.present import binding_status, ping_text, server_name
+from gui.present import binding_status, ping_text, split_flag
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -56,9 +57,12 @@ class PortsPanel(ttk.Frame):
             if not self._tree.exists(b.id):
                 continue
             srv = ctrl.store.resolve(b)
-            name = server_name(srv.name) if srv else b.server_name + T.ports.missing if b.server_name else ""
+            cc, name = split_flag(srv.name if srv else b.server_name)
+            if not srv and name:
+                name += T.ports.missing
             ping = ping_text(ctrl.pings.get(srv.id, False)) if srv else ""
-            self._tree.item(b.id, text=f"{listen}:{b.port}  ·  {name}\n{binding_status(ctrl, b)}", values=(ping,))
+            self._tree.item(b.id, text=f"{listen}:{b.port}  ·  {name}\n{binding_status(ctrl, b)}",
+                            image=flag(cc), values=(ping,))
         on = any(b.enabled for b in ctrl.store.bindings)
         self._power.configure(text=T.ports.stop_all if on else T.ports.start_all)
 

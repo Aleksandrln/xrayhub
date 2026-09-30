@@ -57,20 +57,21 @@ def core_status(ctrl: Controller, sys_stats: dict, version: str) -> str:
     return text
 
 
-def server_name(name: str) -> str:
-    """'🇧🇷 Brazil 🚀' → 'BR  Brazil'. Tk на Windows не рисует цветные эмодзи и символы вне BMP."""
+def split_flag(name: str) -> tuple[str, str]:
+    """'🇧🇷 Brazil 🚀' → ('BR', 'Brazil'): код страны для картинки флага, прочие символы вне BMP убираются
+    (Tk на Windows их не рисует)."""
     cc = ""
     if m := _FLAG.search(name):
         cc = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups())
         name = name[:m.start()] + name[m.end():]
-    name = " ".join(_ASTRAL.sub("", name).split())
-    return f"{cc}  {name}" if cc else name
+    return cc, " ".join(_ASTRAL.sub("", name).split())
 
 
-def server_lines(s: Server) -> str:
-    """Строка списка серверов: имя, под ним описание («имя · описание» из подписки) или протокол."""
-    name, _, desc = server_name(s.name).partition(" · ")
-    return f"{name or s.name}\n{desc or s.label}"
+def server_lines(s: Server) -> tuple[str, str]:
+    """Код страны и текст строки списка серверов: имя, под ним описание («имя · описание» из подписки) или протокол."""
+    cc, name = split_flag(s.name)
+    name, _, desc = name.partition(" · ")
+    return cc, f"{name or s.name}\n{desc or s.label}"
 
 
 def plain(text: str) -> str:

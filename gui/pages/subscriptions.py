@@ -9,6 +9,7 @@ from app.models import Binding, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
+from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.widgets import popup, px, scrolled, toolbar
 from gui.present import group_title, ping_text, server_lines
@@ -85,7 +86,8 @@ class SubscriptionsView(ttk.Frame):
         servers = self._ctrl.store.servers.get(sub_id, [])
         shown = _matches(servers, self._filter)
         for s in shown:
-            iid = self._tree.insert(gid, "end", text=server_lines(s), values=("", ""))
+            cc, text = server_lines(s)
+            iid = self._tree.insert(gid, "end", text=text, image=flag(cc), values=("", ""))
             self._rows[iid] = (sub_id, s)
         count = T.subs.count.format(shown=len(shown), total=len(servers)) if self._filter else len(shown)
         busy = T.subs.busy if sub_id in self._busy else ""
