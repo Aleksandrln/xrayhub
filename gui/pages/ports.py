@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 from app.models import Binding
 from gui.dialogs import PortDialog
+from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import (BADGE, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_speed, ping_text, px,
+from gui.kit.theme import (CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_speed, ping_text, px,
                            split_flag)
 from gui.kit.widgets import ScrollFrame, bind_tree, button, frame, header, label, popup, switch
 from gui.present import binding_status, group_title
@@ -43,7 +44,7 @@ class _PortCard(tk.Frame):
         line = frame(self)
         line.pack(fill="x", padx=px(12), pady=px(4, 0))
         if cc:
-            label(line, cc, 7, bold=True, bg=BADGE, padx=px(3)).pack(side="left", padx=px(0, 6))
+            label(line, image=flag(cc)).pack(side="left", padx=px(0, 6))
         label(line, name + ("" if srv or not b.server_name else T.ports.missing), 9, TEXT if srv else RED,
               anchor="w").pack(side="left", fill="x")
         label(self, group_title(self.ctrl, b.sub_id), 8, MUTED, anchor="w").pack(fill="x", padx=px(12))
