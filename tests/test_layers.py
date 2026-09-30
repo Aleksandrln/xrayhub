@@ -43,3 +43,11 @@ def test_package_imports(package):
     for path in _ROOT.joinpath(*package.split(".")).rglob("*.py"):
         extra = {m for m in _imported(path) if not any(_inside(m, p) for p in _ALLOWED[package])}
         assert not extra, f"{path.relative_to(_ROOT)} импортирует из {sorted(extra)}"
+
+
+def test_no_parent_relative_imports():
+    """CODESTYLE: «..» в импортах не используется — вне своего пакета импорт абсолютный."""
+    bad = [f"{p.relative_to(_ROOT)}:{n.lineno}"
+           for p in [*_ROOT.glob("*/**/*.py"), _ROOT / "run.pyw"] if ".venv" not in p.parts
+           for n in ast.walk(ast.parse(p.read_text("utf-8"))) if isinstance(n, ast.ImportFrom) and n.level > 1]
+    assert not bad, "импорт через «..»: " + ", ".join(bad)

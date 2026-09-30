@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Callable
 
-from .. import loopback
+from common import loopback
 from .models import Executable
 from .program import Program
 
