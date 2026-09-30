@@ -1,4 +1,4 @@
-"""probe: свой клиент HTTP-прокси и пакетный пинг (xray подменён)."""
+"""probe: свой клиент HTTP-прокси и Pings (xray подменён)."""
 import socket
 import threading
 
@@ -48,18 +48,18 @@ def proxy():
 
 def test_delay_http_ok(proxy):
     p = proxy(b"HTTP/1.1 204 No Content\r\n\r\n")
-    assert isinstance(probe.delay_ms(p.port, "http://example.com/generate_204?a=1", timeout=2), int)
+    assert isinstance(probe.Pings._delay_ms(p.port, "http://example.com/generate_204?a=1", timeout=2), int)
     assert p.request.startswith(b"GET http://example.com/generate_204?a=1 HTTP/1.1\r\nHost: example.com\r\n")
 
 
 @pytest.mark.parametrize("reply", [b"HTTP/1.1 503 Service Unavailable\r\n\r\n", b"garbage\r\n", b"", None])
 def test_delay_unavailable(proxy, reply):
-    assert probe.delay_ms(proxy(reply).port, "http://example.com/", timeout=2) is None
+    assert probe.Pings._delay_ms(proxy(reply).port, "http://example.com/", timeout=2) is None
 
 
 def test_delay_https_connect_refused(proxy):
     p = proxy(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
-    assert probe.delay_ms(p.port, "https://example.com/generate_204", timeout=2) is None
+    assert probe.Pings._delay_ms(p.port, "https://example.com/generate_204", timeout=2) is None
     assert p.request == b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n"
 
 
@@ -67,7 +67,7 @@ def test_delay_port_closed():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    assert probe.delay_ms(port, "http://example.com/", timeout=1) is None
+    assert probe.Pings._delay_ms(port, "http://example.com/", timeout=1) is None
 
 
 def _server(name: str, ok: bool = True) -> Server:
@@ -98,22 +98,32 @@ class _FakeXray:
 def fake_xray(monkeypatch):
     _FakeXray.configs = []
     monkeypatch.setattr(probe, "Xray", _FakeXray)
-    monkeypatch.setattr(probe, "delay_ms", lambda port, url: port)
+    monkeypatch.setattr(probe.Pings, "_delay_ms", staticmethod(lambda port, url: port))
     return _FakeXray
 
 
-def test_ping_servers(fake_xray):
+def test_check(fake_xray, monkeypatch):
+    monkeypatch.setattr(probe.ThreadPool, "submit", lambda self, fn, *args: fn(*args))
+    events = []
+    pings = probe.Pings(lambda *e: events.append(e))
     good, bad = _server("a"), _server("b", ok=False)
-    results = {}
-    probe.ping_servers("xray", [good, bad], results.__setitem__, url="http://probe/204")
+    pings.check([good, bad], "xray", url="http://probe/204")
     (config,) = fake_xray.configs
     (ib,) = config["inbounds"]
-    assert results == {bad.id: None, good.id: ib["port"]}
+    assert pings.ms == {bad.id: None, good.id: ib["port"]}
+    assert events.count(("ping", good.id)) == 2   # «идёт проверка», затем результат
     assert config["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 
-def test_ping_servers_callback_error_propagates(fake_xray):
-    def on_result(sid, ms):
-        raise RuntimeError("gui bug")
-    with pytest.raises(RuntimeError, match="gui bug"):
-        probe.ping_servers("xray", [_server("a")], on_result)
+def test_check_error_is_event(fake_xray, monkeypatch):
+    def fail(port, url):
+        raise RuntimeError("bug")
+    monkeypatch.setattr(probe.Pings, "_delay_ms", staticmethod(fail))
+    done, events = threading.Event(), []
+
+    def emit(*e):
+        events.append(e)
+        if e[0] == "error":
+            done.set()
+    probe.Pings(emit).check([_server("a")], "xray")
+    assert done.wait(5) and events[-1] == ("error", "RuntimeError: bug")

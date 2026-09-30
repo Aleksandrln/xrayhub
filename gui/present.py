@@ -13,13 +13,13 @@ from .kit.theme import GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_bytes, fmt_upt
 def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
     if not b.enabled:
         return T.status.off, GREY
-    if b.port in ctrl.port_errors:
-        return ctrl.port_errors[b.port], RED
+    if b.port in ctrl.ports.errors:
+        return ctrl.ports.errors[b.port], RED
     if not ctrl.store.resolve(b):
         return T.status.server_missing, RED
-    st = ctrl.core_state
+    st = ctrl.ports.status.state
     if st == State.RUNNING:
-        return (T.status.running, GREEN) if b.port in ctrl.core.active else (T.status.applying, YELLOW)
+        return (T.status.running, GREEN) if b.port in ctrl.ports.core.active else (T.status.applying, YELLOW)
     if st in (State.STARTING, State.RESTARTING):
         return T.status.starting, YELLOW
     if st == State.FAILED:
@@ -36,7 +36,7 @@ def group_title(ctrl: Controller, sub_id: str) -> str:
 
 def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, str]:
     """Первая строка — состояние; ниже — версия или причина сбоя."""
-    st = ctrl.core_state
+    st, detail = ctrl.ports.status.state, ctrl.ports.status.detail
     color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
     text = {State.RUNNING: T.core.running, State.STARTING: T.core.starting, State.RESTARTING: T.core.restarting,
             State.FAILED: T.core.failed, State.STOPPED: T.core.stopped}[st]
@@ -45,18 +45,18 @@ def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, s
         text += f" · {fmt_bytes(mem)} · {fmt_uptime(int(sys_stats.get('Uptime', 0)))}"
     if version and st == State.RUNNING:
         text += "\n" + " ".join(version.split()[:2])  # «Xray 26.3.27»
-    if st == State.FAILED and ctrl.core_detail:
-        text += "\n" + ctrl.core_detail.splitlines()[0][:120]
+    if st == State.FAILED and detail:
+        text += "\n" + detail.splitlines()[0][:120]
     return text, color
 
 
 def tun_status(ctrl: Controller) -> tuple[str, str]:
     """Состояние sing-box; при ошибке — вторая строка с причиной."""
-    st = ctrl.tun_state
+    st = ctrl.tun.status.state
     color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
     text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
             State.FAILED: T.tun.failed, State.STOPPED: T.tun.stopped}[st]
-    if st == State.FAILED and (lines := ctrl.tun_detail.strip().splitlines()):
+    if st == State.FAILED and (lines := ctrl.tun.status.detail.strip().splitlines()):
         # первая строка — что случилось, последняя — вывод sing-box с причиной
         text += "".join("\n" + line[:120] for line in dict.fromkeys((lines[0], lines[-1])))
     return text, color

@@ -5,12 +5,13 @@ import socket
 import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Iterable
+from typing import Callable
 from urllib.parse import urlsplit
 
 from common import loopback
 from common.parser.models import Server
 from common.runtime.xray import Xray
+from common.threads import ThreadPool
 from . import xrayconf
 
 
@@ -25,57 +26,85 @@ def _status(sock: socket.socket) -> int:
     return int(parts[1]) if len(parts) > 1 and parts[0].startswith(b"HTTP/") and parts[1].isdigit() else 0
 
 
-def delay_ms(port: int, url: str = xrayconf.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
-    """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
-    Свой клиент на сокетах (см. common.loopback). None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
-    u = urlsplit(url)
-    host = u.hostname or ""
-    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
-    t0 = time.perf_counter()
-    try:
-        with loopback.connect(port, timeout) as raw:
-            raw.settimeout(timeout)
-            sock: socket.socket = raw
-            if u.scheme == "https":
-                target = f"{host}:{u.port or 443}"
-                raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
-                if _status(raw) != 200:
-                    return None
-                sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-                request = f"GET {path} HTTP/1.1\r\n"
-            else:
-                request = f"GET http://{u.netloc}{path} HTTP/1.1\r\n"
-            sock.sendall((request + f"Host: {u.netloc}\r\nUser-Agent: XrayHub\r\nConnection: close\r\n\r\n").encode())
-            code = _status(sock)
-            elapsed = time.perf_counter() - t0
-            if not 200 <= code < 400:
-                return None
-    except (OSError, ValueError):
-        return None
-    return round(elapsed * 1000)
+_CHECKING = -1   # theme.ping_text показывает «…»
 
 
-def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str, int | None], None],
-                 url: str = xrayconf.DEFAULT_PROBE_URL, parallel: int = 16) -> None:
-    """Пинг любых серверов без привязки к портам: временный процесс xray, у каждого сервера свой порт."""
-    pairs, bad = [], []
-    for s in servers:
+class Pings(ThreadPool):
+    """Задержка серверов в пуле потоков «ping». ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
+    Каждое изменение ms — emit("ping", server_id)."""
+
+    def __init__(self, emit: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
+        super().__init__("ping", workers, emit)
+        self.ms: dict[str, int | None] = {}
+        self._parallel = parallel   # проверок одновременно во временном xray
+
+    def check(self, servers: list[Server], xray: str, url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
+        """Любые серверы, без привязки к портам: временный процесс xray, у каждого сервера свой порт."""
+        for s in servers:
+            self._set(s.id, _CHECKING)
+        self.submit(self._check_servers, list(servers), xray, url)
+
+    def check_port(self, server_id: str, port: int, url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
+        """Сервер, поднятый на порту основного ядра."""
+        self._set(server_id, _CHECKING)
+        self.submit(self._check_port, server_id, port, url)
+
+    @staticmethod
+    def _delay_ms(port: int, url: str = xrayconf.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
+        """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
+        Свой клиент на сокетах (см. common.loopback).
+        None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
+        u = urlsplit(url)
+        host = u.hostname or ""
+        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        t0 = time.perf_counter()
         try:
-            pairs.append((s, xrayconf.fragment(s, loopback.free_port(), 0)))
-        except (ValueError, KeyError, TypeError):
-            bad.append(s)
-    for s in bad:
-        on_result(s.id, None)
-    if not pairs:
-        return
-    with Xray(xray) as x:
-        x.start(xrayconf.batch_config([f for _, f in pairs], url))
-        # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-        if not x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
-            for s, _ in pairs:
-                on_result(s.id, None)
+            with loopback.connect(port, timeout) as raw:
+                raw.settimeout(timeout)
+                sock: socket.socket = raw
+                if u.scheme == "https":
+                    target = f"{host}:{u.port or 443}"
+                    raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                    if _status(raw) != 200:
+                        return None
+                    sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+                    request = f"GET {path} HTTP/1.1\r\n"
+                else:
+                    request = f"GET http://{u.netloc}{path} HTTP/1.1\r\n"
+                request += f"Host: {u.netloc}\r\nUser-Agent: XrayHub\r\nConnection: close\r\n\r\n"
+                sock.sendall(request.encode())
+                code = _status(sock)
+                elapsed = time.perf_counter() - t0
+                if not 200 <= code < 400:
+                    return None
+        except (OSError, ValueError):
+            return None
+        return round(elapsed * 1000)
+
+    def _check_port(self, server_id: str, port: int, url: str) -> None:
+        self._set(server_id, self._delay_ms(port, url))
+
+    def _check_servers(self, servers: list[Server], xray: str, url: str) -> None:
+        pairs = []
+        for s in servers:
+            try:
+                pairs.append((s, xrayconf.fragment(s, loopback.free_port(), 0)))
+            except (ValueError, KeyError, TypeError):
+                self._set(s.id, None)
+        if not pairs:
             return
-        with ThreadPoolExecutor(parallel) as pool:
-            futures = [pool.submit(lambda s=s, p=f.port: on_result(s.id, delay_ms(p, url))) for s, f in pairs]
-    for fut in futures:
-        fut.result()  # исключение из on_result — вызывающему, а не в непрочитанный Future
+        with Xray(xray) as x:
+            x.start(xrayconf.batch_config([f for _, f in pairs], url))
+            # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
+            if not x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
+                for s, _ in pairs:
+                    self._set(s.id, None)
+                return
+            with ThreadPoolExecutor(self._parallel) as pool:
+                futures = [pool.submit(self._check_port, s.id, f.port, url) for s, f in pairs]
+        for fut in futures:
+            fut.result()  # исключение — в ThreadPool (событие error), а не в непрочитанный Future
+
+    def _set(self, server_id: str, ms: int | None) -> None:
+        self.ms[server_id] = ms
+        self._emit("ping", server_id)

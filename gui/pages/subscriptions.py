@@ -216,7 +216,7 @@ class _GroupSection(tk.Frame):
         self.refresh_rows()
 
     def refresh_rows(self) -> None:
-        store, pings = self.ctrl.store, self.ctrl.pings
+        store, pings = self.ctrl.store, self.ctrl.pings.ms
         by_server: dict[str, list[int]] = {}
         for b in store.bindings_of(self.sub_id):
             if b.enabled and (srv := store.resolve(b)):
@@ -227,7 +227,7 @@ class _GroupSection(tk.Frame):
 
     def update_ping(self, server_id: str) -> None:
         if row := self.rows.get(server_id):
-            row.show_ping(self.ctrl.pings.get(server_id, False))
+            row.show_ping(self.ctrl.pings.ms.get(server_id, False))
 
     # --- обработчики ---
 
