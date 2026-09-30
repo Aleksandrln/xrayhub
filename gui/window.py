@@ -82,7 +82,7 @@ class MainWindow(tk.Tk):
         text = core_status(self.ctrl, self._sys_stats, self._version)
         self._core_lbl.configure(text=text)
         if self.tray:
-            self.tray.set_tooltip(T.app.tooltip.format(status=text))
+            self.tray.title = T.app.tooltip.format(status=text)[:127]  # предел подсказки Windows
 
     def attach_tray(self, tray) -> None:
         self.tray = tray
@@ -121,7 +121,7 @@ class MainWindow(tk.Tk):
     def _quit(self) -> None:
         self.ctrl.shutdown()
         if self.tray:
-            self.tray.close()
+            self.tray.stop()
         self.destroy()
 
     # --- события контроллера ---

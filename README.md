@@ -4,9 +4,10 @@
 
 ## Запуск
 
-Нужен Python 3.14+ с python.org (с tkinter). Сторонних зависимостей нет.
+Нужен Python 3.14+ с python.org (с tkinter).
 
 ```
+pip install -r requirements.txt   # pystray — значок в трее
 pythonw run.pyw              # без консоли
 python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
@@ -37,7 +38,7 @@ pythonw run.pyw --minimized  # сразу в трей
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
 | `common/fetch.py` | HTTP GET: тело ответа → результат переданной фабрики (`parse_text` для подписок) |
-| `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, DPI |
+| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, DPI |
 | `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
 | `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
 | `engine/probe.py` | задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |

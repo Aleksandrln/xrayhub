@@ -4,7 +4,7 @@
 
 ## Команды
 
-Python — всегда 3.14+, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Сторонних зависимостей нет. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14` (python-build-standalone, с tkinter), venv с `pytest`.
+Python — всегда 3.14+, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Единственная зависимость — `pystray` (трей, только Windows; создаётся в `run.pyw`). Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14` (python-build-standalone, с tkinter), venv с `pytest`.
 
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)
@@ -50,4 +50,4 @@ python -m py_compile run.pyw */*.py */*/*.py
 
 ## Windows-специфика
 
-`common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, DPI) на Linux — заглушки, в песочнице не исполняется. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
+`common/winapi.py` (Job Object, mutex, DPI) на Linux — заглушки, в песочнице не исполняется. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HANDLE). Трей (`pystray`) создаётся только на Windows; его колбэки идут из потока трея, поэтому только `ctrl.emit("tray", …)`, а подсказка (`Icon.title`) обрезается до 127 символов.
