@@ -86,7 +86,7 @@ class _PortCard(tk.Frame):
     def refresh(self) -> None:
         text, color = binding_status(self.ctrl, self.binding)
         self.status.show(text, MUTED if color == GREY else color)
-        st = self.ctrl.stats.get(self.binding.port)
+        st = self.ctrl.ports.stats.get(self.binding.port)
         speed = T.ports.traffic.format(up=fmt_speed(st["up"]), down=fmt_speed(st["down"])) if st else ""
         self.traffic.configure(text=speed if color == GREEN else "")
         since = self.panel._since.get(self.binding.id)
@@ -94,7 +94,7 @@ class _PortCard(tk.Frame):
         self.power.show(ACCENT if since else color, bool(since))
         edge = ACCENT if self.binding.id in self.panel._win.subs.targets() else PANEL
         self.configure(highlightbackground=edge, highlightcolor=edge)
-        ptxt, pcolor = ping_text(self.ctrl.pings.get(self.server_id, False))
+        ptxt, pcolor = ping_text(self.ctrl.pings.ms.get(self.server_id, False))
         self.ping.configure(text=ptxt, fg=pcolor)
         if since or ptxt:
             self.info.pack(fill="x")

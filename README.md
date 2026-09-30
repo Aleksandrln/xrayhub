@@ -77,20 +77,26 @@ xray, sing-box ─────────────────────�
 | `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
 | `common/runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
 | `common/runtime/singbox.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
+| `common/runtime/exes.py` | поиск и проверка версии exe ядер, запуск посредника sing-box с правами администратора |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
 | `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
 | `common/fetch.py` | HTTP GET: тело и заголовки ответа → результат переданной фабрики |
+| `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `emit("error", текст)` |
 | `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок, список процессов, права администратора, запуск через UAC |
 | `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
 | `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
-| `engine/probe.py` | задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
+| `engine/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
 | `engine/singconf.py` | конфиг sing-box: TUN, правила по приложениям (`Route`) → `route.rules`, outbounds `socks` на порты |
 | `engine/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
 | `engine/tunhost.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
 | `app/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`), `Binding`, `Rule` (dataclass, в JSON через `asdict`) |
 | `app/store.py` | состояние в `%APPDATA%\XrayHub\state.json`: подписки, серверы, порты, правила, настройки, свёрнутые группы |
-| `app/controller.py` | `Controller`: состояние ↔ ядро и sing-box, фоновые задачи, события для GUI |
+| `app/controller.py` | `Controller` — оркестр: действия GUI → store и части ниже, события для GUI |
+| `app/ports.py` | `Ports`: привязки → фрагменты для `XrayCore`, состояние ядра и портов |
+| `app/tun.py` | `Tun`: правила → конфиг sing-box, `Router` или `RemoteRouter`, конфликтующие программы |
+| `app/subs.py` | `Loader`: загрузка подписок, отказ панели по HWID |
+| `app/conns.py` | соединения и скорость через Clash API |
 | `gui/` | tkinter/ttk (Tk 9), тема sv-ttk, подробнее ниже |
 
 ### GUI
@@ -123,7 +129,7 @@ xray, sing-box ─────────────────────�
 - Контроллер передаёт ядру полный набор портов (`XrayCore.apply`), ядро применяет дифф с процессом: `rmi` пропавших и изменённых inbound → `adi` новых → `ado` новых outbounds → `adrules` без `-append` (все правила и балансировщики одной заменой) → `rmo` старых outbounds. Каждая команда — одна на весь дифф. Неизменённые порты и их соединения не затрагиваются. Правила меняются внутри xray, окна между вызовами API, когда трафик порта уходит в `block`, нет. Запрос, который маршрутизируется в момент замены, изредка получает 503 (при непрерывных заменах ~0,3 % запросов, на любом порту), поэтому замена делается только при изменении правил. Если горячее изменение не прошло, ядро перезапускается с полным конфигом.
 - Маршрут по умолчанию — `block`: трафик порта без правил отбрасывается, а не уходит напрямую.
 - Watchdog раз в 2 с опрашивает `statsquery` и `statssys` (трафик по портам, память, uptime). Если процесс упал или API трижды подряд не ответил, ядро перезапускается с паузой 1, 2, 4 … 30 с. После 60 с стабильной работы пауза снова начинается с 1 с.
-- URL пробы (настройки, по умолчанию `http://www.gstatic.com/generate_204`, константа `xrayconf.DEFAULT_PROBE_URL`) используется и для пинга в интерфейсе (`probe.delay_ms`), и в `burstObservatory` для выбора сервера балансировщиками — в основном процессе и во временном для ⚡.
+- URL пробы (настройки, по умолчанию `http://www.gstatic.com/generate_204`, константа `xrayconf.DEFAULT_PROBE_URL`) используется и для пинга в интерфейсе (`probe.Pings`), и в `burstObservatory` для выбора сервера балансировщиками — в основном процессе и во временном для ⚡.
 - `xray.exe` помещается в Job Object с `KILL_ON_JOB_CLOSE`: Windows завершит его при любом завершении приложения, включая аварийное.
 
 ### Теги в конфиге ядра

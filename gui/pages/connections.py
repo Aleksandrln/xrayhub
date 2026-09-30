@@ -51,11 +51,11 @@ class ConnectionsPage(tk.Frame):
     def show(self) -> None:
         """Данные контроллера → таблица. Строки обновляются на месте, чтобы не сбрасывать выделение."""
         ctrl, tree = self._win.ctrl, self._table.tree
-        conns = ctrl.connections
-        if ctrl.router.api is None:
+        conns = ctrl.conns.items
+        if ctrl.tun.api is None:
             self._summary.configure(text=T.conns.off)
         else:
-            up, down = ctrl.traffic
+            up, down = ctrl.conns.traffic.up, ctrl.conns.traffic.down
             self._summary.configure(text=T.conns.summary.format(count=len(conns), up=fmt_speed(up),
                                                                 down=fmt_speed(down)))
         seen = set()

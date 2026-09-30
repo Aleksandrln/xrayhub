@@ -2,11 +2,17 @@
 from email.message import Message
 from types import SimpleNamespace
 
-from app import controller
-from app.controller import Controller, _parse_subscription
+import threading
+
+from app import ports, tun
+from app.conns import _Traffic, _Totals
+from app.controller import Controller
+from common.runtime import exes
+from common.threads import ThreadPool
 from app.models import PORT, Binding, Rule, Subscription
 from app.store import MANUAL, Store
-from engine.core import State
+from app.subs import _parse_answer
+from engine.core import State, Status
 from engine.singconf import BLOCK, DIRECT
 
 
@@ -48,9 +54,9 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.add_manual("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")
     a, b = c.store.servers[MANUAL]
-    monkeypatch.setattr(c, "xray_ok", lambda: (True, ""))
+    monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
     applied = []
-    c.core, c.core_state = SimpleNamespace(apply=applied.append), State.RUNNING
+    c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
     c.store.bindings = [Binding(1080, MANUAL, a.id, a.name, True), Binding(1081, MANUAL, a.id, a.name, True)]
     c._sync()
     c.store.bindings[1].server_id = b.id
@@ -72,12 +78,12 @@ def test_subscription_headers():
 def test_parse_subscription_refusal():
     stub = "vless://00000000-0000-0000-0000-000000000000@0.0.0.0:1?type=tcp#Stub\n"
     h = Message()
-    assert _parse_subscription(stub, h)[2] == ""
+    assert _parse_answer(stub, h).refusal == ""
     h["X-Hwid-Not-Supported"] = "true"                      # регистр заголовков не важен
-    servers, errors, refusal = _parse_subscription(stub, h)
-    assert refusal == "x-hwid-not-supported" and len(servers) == 1 and not errors
+    a = _parse_answer(stub, h)
+    assert a.refusal == "x-hwid-not-supported" and len(a.servers) == 1 and not a.errors
     h["x-hwid-max-devices-reached"] = "true"
-    assert _parse_subscription(stub, h)[2] == "x-hwid-max-devices-reached"
+    assert _parse_answer(stub, h).refusal == "x-hwid-max-devices-reached"
 
 
 def _routing_ctrl(tmp_path, monkeypatch):
@@ -88,12 +94,11 @@ def _routing_ctrl(tmp_path, monkeypatch):
     c.store.bindings = [b]
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
-    monkeypatch.setattr(controller.winapi, "is_admin", lambda: True)
-    monkeypatch.setattr(controller.winapi, "processes", lambda: [])
-    monkeypatch.setattr(c, "_singbox_ok", lambda: (True, "sing-box 1.14.2"))
+    monkeypatch.setattr(tun.winapi, "processes", lambda: [])
+    monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
+    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     applied = []
-    c._submit = lambda pool, fn, *args: fn(*args)
-    c.router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
+    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
     return c, b, applied
 
 
@@ -106,10 +111,10 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert [r.get("outbound", r["action"]) for r in rules[3:]] == [DIRECT, "reject"]   # порт не поднят
     assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
 
-    c._applied[10808] = ((), None)                                                     # порт передан ядру
+    c.ports._ports[10808] = ports._Port(("", "", ""), None)                            # порт передан ядру
     c._sync_routing()
     assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["port-10808", "reject"]
-    c.port_errors[10808] = "порт занят другой программой"
+    c.ports.errors[10808] = "порт занят другой программой"
     c._sync_routing()
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
@@ -121,9 +126,9 @@ def test_routing_off(tmp_path, monkeypatch):
     c, _, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.set_routing(False)
     assert applied[-1] is None
-    monkeypatch.setattr(c, "_singbox_ok", lambda: (False, "Не найден sing-box.exe"))
+    monkeypatch.setattr(exes, "check_singbox", lambda path: (False, "Не найден sing-box.exe"))
     c.set_routing(True)
-    assert applied[-1] is None and (c.tun_state, c.tun_detail) == (State.FAILED, "Не найден sing-box.exe")
+    assert applied[-1] is None and c.tun.status == Status(State.FAILED, "Не найден sing-box.exe")
 
 
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
@@ -148,3 +153,32 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     s = Store(tmp_path / "state.json")
     s.load()
     assert [r.name for r in s.rules] == ["b", "b", "c", "a"]
+
+
+def test_traffic_speed():
+    assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
+
+
+def test_store_save_concurrent(tmp_path):
+    """Загрузки подписок сохраняют store из нескольких потоков, GUI — из своего."""
+    s = Store(tmp_path / "state.json")
+    s.subscriptions = [Subscription(f"s{i}", f"https://a.example.ru/{i}") for i in range(200)]
+    errors = []
+
+    def work():
+        try:
+            for i in range(30):
+                s.servers[f"x{threading.get_ident()}-{i}"] = []
+                s.collapsed.add(f"{threading.get_ident()}-{i}")
+                s.save()
+        except Exception as e:  # noqa: BLE001 — ошибка потока проверяется ниже
+            errors.append(e)
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    loaded = Store(s.path)
+    loaded.load()
+    assert len(loaded.subscriptions) == 200

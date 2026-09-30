@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
 
@@ -23,6 +24,13 @@ class State(str, Enum):
     RUNNING = "running"
     RESTARTING = "restarting"
     FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Status:
+    """Состояние процесса (xray или sing-box) и причина сбоя — событие "state"."""
+    state: State = State.STOPPED
+    detail: str = ""
 
 
 # on_event(kind, data):

@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import asdict, fields
+import threading
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
@@ -30,6 +31,7 @@ class Store:
         self.bindings: list[Binding] = []
         self.rules: list[Rule] = []        # порядок значим: первое совпадение
         self.collapsed: set[str] = set()   # sub_id свёрнутых групп
+        self._save_lock = threading.Lock()
 
     def load(self) -> None:
         if not self.path.exists():
@@ -45,18 +47,22 @@ class Store:
         self.collapsed = set(d.get("collapsed", []))
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {
-            "settings": asdict(self.settings),
-            "subscriptions": [asdict(s) for s in self.subscriptions],
-            "servers": {k: [s.to_dict() for s in v] for k, v in self.servers.items()},
-            "bindings": [asdict(b) for b in self.bindings],
-            "rules": [asdict(r) for r in self.rules],
-            "collapsed": sorted(self.collapsed),
-        }
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
-        tmp.replace(self.path)
+        """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
+        подменялся бы посреди чужой записи. Коллекции сначала копируются целиком (list/dict/sorted — одна
+        операция под GIL): обход живого dict или set, который меняет другой поток, падает."""
+        with self._save_lock:
+            data = {
+                "settings": asdict(self.settings),
+                "subscriptions": [asdict(s) for s in list(self.subscriptions)],
+                "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
+                "bindings": [asdict(b) for b in list(self.bindings)],
+                "rules": [asdict(r) for r in list(self.rules)],
+                "collapsed": sorted(self.collapsed),
+            }
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+            tmp.replace(self.path)
 
     # --- выборки ---
 
@@ -104,3 +110,37 @@ class Store:
         self.servers.pop(sub_id, None)
         self.bindings = [b for b in self.bindings if b.sub_id != sub_id]
         self.collapsed.discard(sub_id)
+
+    # --- правила ---
+
+    def put_rule(self, rule: Rule) -> None:
+        """Новое правило — в конец списка, существующее (тот же id) заменяется на месте."""
+        i = next((i for i, r in enumerate(self.rules) if r.id == rule.id), None)
+        if i is None:
+            self.rules.append(rule)
+        else:
+            self.rules[i] = rule
+
+    def duplicate_rule(self, rule_id: str) -> Rule | None:
+        """Копия с новым id сразу после исходного; списки копируются, чтобы правка копии не меняла исходное."""
+        r = self.rule(rule_id)
+        if not r:
+            return None
+        copy = replace(r, id=Rule().id, processes=list(r.processes), domains=list(r.domains),
+                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
+        self.rules.insert(self.rules.index(r) + 1, copy)
+        return copy
+
+    def move_rule(self, rule_id: str, delta: int) -> bool:
+        """Сдвинуть правило на delta позиций в пределах списка. False — ничего не изменилось."""
+        r = self.rule(rule_id)
+        if not r:
+            return False
+        i = self.rules.index(r)
+        j = max(0, min(len(self.rules) - 1, i + delta))
+        if i != j:
+            self.rules.insert(j, self.rules.pop(i))
+        return i != j
+
+    def remove_rule(self, rule_id: str) -> None:
+        self.rules = [r for r in self.rules if r.id != rule_id]
