@@ -29,7 +29,7 @@ class SettingsPage(tk.Frame):
         form.pack(fill="x", padx=px(18))
 
         path = frame(form)
-        self._xray_entry = entry(path, s.xray_path, 9)
+        self._xray_entry = entry(path, s.xray_path)
         self._xray_entry.pack(side="left", fill="x", expand=True)
         button(path, T.settings.browse, self._on_browse).pack(side="left", padx=px(6, 0))
         form.field(T.settings.xray, path, T.settings.xray_hint)
@@ -46,7 +46,7 @@ class SettingsPage(tk.Frame):
         form.field(T.settings.lan, switch(form, self._lan_var), T.settings.lan_hint, stretch=False)
         self._port_entry = form.field(T.settings.first_port, entry(form, str(s.first_port), width=8),
                                       T.settings.first_port_hint, stretch=False)
-        self._url_entry = form.field(T.settings.probe_url, entry(form, s.probe_url, 9), T.settings.probe_url_hint)
+        self._url_entry = form.field(T.settings.probe_url, entry(form, s.probe_url), T.settings.probe_url_hint)
         self._level_var = tk.StringVar(value=s.loglevel)
         form.field(T.settings.loglevel, combo(form, _LOGLEVELS, self._level_var, width=9), stretch=False)
         self._tray_var = tk.BooleanVar(value=s.close_to_tray)

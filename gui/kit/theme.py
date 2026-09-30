@@ -16,13 +16,14 @@ ROW_HOVER = "#333333"
 ROW_ACTIVE = "#3a3a3a"
 BADGE = "#3d3d3d"
 BORDER = "#363636"
-TEXT = "#fafafa"
-MUTED = "#9d9d9d"
+# Контраст текста на CARD не ниже 4.5:1 (WCAG AA): у MUTED ~7.5, у GREY ~4.6.
+TEXT = "#ffffff"
+MUTED = "#bdbdbd"
 ACCENT = "#57c8ff"
-GREEN = "#3ec07d"
-YELLOW = "#e0b341"
-RED = "#e5534b"
-GREY = "#5f5f5f"
+GREEN = "#4cd68a"
+YELLOW = "#f2c14e"
+RED = "#ff6b63"
+GREY = "#949494"
 
 _FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 _scale = 1.0
@@ -34,6 +35,7 @@ _STYLED = ("TButton", "Accent.TButton", "Toolbutton", "Switch.TCheckbutton", "TE
            "Vertical.TScrollbar", "Horizontal.TScrollbar")
 
 
+# Кегли: 9 — вторичный текст, 10 — основной, 11 — заголовки секций и карточек, 16 — заголовок страницы.
 def font(size: int = 10, weight: str = "normal") -> tuple:
     return (_FAMILY, size, weight)
 
@@ -58,11 +60,16 @@ def setup(root: tk.Tk) -> None:
     # sv-ttk на каждое <<ThemeChanged>> (его шлёт и ttk::style configure) вызывает tk_setPalette, а в Tk 9
     # она перекрашивает все существующие виджеты, включая явно заданные цвета.
     root.bind_class(root.winfo_class(), "<<ThemeChanged>>", "")
-    for name, size, weight in (("SunValleyCaptionFont", 8, "normal"), ("SunValleyBodyFont", 10, "normal"),
+    for name, size, weight in (("SunValleyCaptionFont", 9, "normal"), ("SunValleyBodyFont", 10, "normal"),
                                ("SunValleyBodyStrongFont", 10, "bold")):
         tkfont.nametofont(name, root).configure(family=_FAMILY, size=size, weight=weight)
     style = ttk.Style(root)
-    style.configure("TEntry", placeholderforeground=MUTED)
+    # Отступы sv-ttk заданы в пикселях без учёта DPI.
+    style.configure("TEntry", placeholderforeground=MUTED, padding=px(8, 4, 6, 5))
+    style.configure("TCombobox", padding=px(8, 4, 0, 5))
+    for base in ("TButton", "Accent.TButton", "Toolbutton"):
+        style.configure(base, padding=px(14, 5, 14, 6))
+    style.configure("Toolbutton", foreground=TEXT)
     # sv-ttk задаёт высоту строки без учёта DPI, а цвет текста — через палитру, которую setup отключает.
     style.configure("Treeview", rowheight=px(26), foreground=TEXT)
     style.configure("Treeview.Heading", foreground=TEXT)
@@ -102,6 +109,11 @@ def fmt_bytes(n: float) -> str:
             return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
         n /= 1024
     return ""
+
+
+def fmt_clock(sec: float) -> str:
+    sec = int(sec)
+    return f"{sec // 3600:02}:{sec % 3600 // 60:02}:{sec % 60:02}"
 
 
 def fmt_uptime(sec: int) -> str:

@@ -1,16 +1,18 @@
 """Панель «Порты»: карточка на каждую привязку и строка состояния ядра."""
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from typing import TYPE_CHECKING
 
 from app.models import Binding
 from gui.dialogs import PortDialog
 from gui.kit.flags import flag
+from gui.kit.power import PowerButton
 from gui.kit.texts import T
-from gui.kit.theme import (CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_speed, ping_text, px,
-                           split_flag)
-from gui.kit.widgets import ScrollFrame, bind_tree, button, frame, header, label, popup, switch
+from gui.kit.theme import (ACCENT, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_clock, fmt_speed,
+                           ping_text, px, split_flag)
+from gui.kit.widgets import Line, ScrollFrame, bind_tree, button, frame, header, label, popup, switch
 from gui.present import binding_status, group_title
 
 if TYPE_CHECKING:
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
 
 class _PortCard(tk.Frame):
     def __init__(self, master, panel: "PortsPanel", b: Binding) -> None:
-        super().__init__(master, bg=CARD)
+        super().__init__(master, bg=CARD, highlightthickness=px(2), cursor="hand2")
         self.panel, self.binding = panel, b
         self.ctrl = panel._win.ctrl
         srv = self.ctrl.store.resolve(b)
@@ -29,53 +31,82 @@ class _PortCard(tk.Frame):
 
     def build(self, srv) -> None:
         b = self.binding
-        top = frame(self)
-        top.pack(fill="x", padx=px(12), pady=px(10, 0))
-        self.dot = label(top, "●")
-        self.dot.pack(side="left")
-        label(top, f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left", padx=px(6))
-        self.enabled = tk.BooleanVar(value=b.enabled)
-        sw = switch(top, self.enabled, self.on_toggle)
-        if not b.server_id:
-            sw.state(["disabled"])
-        sw.pack(side="right")
+        self.columnconfigure(1, weight=1)
+        self.power = PowerButton(self, 40, self.on_toggle, hint=T.hint.port_power)
+        self.power.grid(row=0, column=0, padx=px(12, 10), pady=px(10, 0))
 
+        # Адрес по центру кнопки питания; строка таймера появляется, когда в ней есть что показать.
+        head = frame(self)
+        head.grid(row=0, column=1, sticky="ew", padx=px(0, 6), pady=px(10, 0))
+        top = frame(head)
+        top.pack(fill="x")
+        button(top, T.ports.unbind, self.on_remove, "tool").pack(side="right")
+        label(top, f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left")
+        copy = button(top, T.ports.copy, self.on_copy, hint=T.hint.copy)
+        copy.configure(padding=px(10, 3, 10, 4))
+        copy.pack(side="left", padx=px(8, 0))
+
+        self.info = frame(head)
+        self.timer = label(self.info, "", 10, ACCENT)
+        self.timer.pack(side="left")
+        self.traffic = label(self.info, "", 9, MUTED)
+        self.traffic.pack(side="left", padx=px(10, 0))
+        self.ping = label(self.info, "", 10, MUTED)
+        self.ping.pack(side="right", padx=px(0, 6))
+
+        # Сервер слева, подписка по центру, статус справа.
         cc, name = split_flag(srv.name) if srv else ("", b.server_name or T.ports.no_server)
         line = frame(self)
-        line.pack(fill="x", padx=px(12), pady=px(4, 0))
-        if cc:
-            label(line, image=flag(cc)).pack(side="left", padx=px(0, 6))
-        label(line, name + ("" if srv or not b.server_name else T.ports.missing), 9, TEXT if srv else RED,
-              anchor="w").pack(side="left", fill="x")
-        label(self, group_title(self.ctrl, b.sub_id), 8, MUTED, anchor="w").pack(fill="x", padx=px(12))
-
-        self.status = label(self, "", 8, MUTED, anchor="w", justify="left", wraplength=px(280))
-        self.status.pack(fill="x", padx=px(12), pady=px(4, 0))
+        line.grid(row=1, column=0, columnspan=2, sticky="ew", padx=px(12), pady=px(8, 0))
+        for i, weight in enumerate((2, 1, 1)):
+            line.columnconfigure(i, weight=weight)
+        server = frame(line)
+        server.grid(row=0, column=0, sticky="ew")
+        label(server, image=flag(cc)).pack(side="left", padx=px(0, 6))  # без флага — заглушка: высота та же
+        Line(server, name + ("" if srv or not b.server_name else T.ports.missing),
+             color=TEXT if srv else RED).pack(side="left", fill="x", expand=True)
+        group = Line(line, group_title(self.ctrl, b.sub_id), 9, MUTED)
+        group.configure(anchor="center")
+        group.grid(row=0, column=1, sticky="ew", padx=px(6))
+        self.status = Line(line, "", 9)
+        self.status.configure(anchor="e")
+        self.status.grid(row=0, column=2, sticky="ew")
 
         bar = frame(self)
-        bar.pack(fill="x", padx=px(8), pady=px(4, 8))
-        button(bar, T.ports.copy, self.on_copy, "tool").pack(side="left")
-        button(bar, T.ports.ping, self.on_ping, "tool").pack(side="left")
-        self.ping = label(bar, "", 9, MUTED)
-        self.ping.pack(side="left", padx=px(2))
-        button(bar, T.ports.remove, self.on_remove, "tool").pack(side="right")
-        button(bar, T.ports.change, self.on_change_port, "tool").pack(side="right")
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(10), pady=px(8, 10))
+        actions = ((T.ports.ping, self.on_ping, "ping"), (T.ports.change, self.on_change_port, ""))
+        for i, (text, on_action, icon) in enumerate(actions):
+            bar.columnconfigure(i, weight=1, uniform="actions")
+            button(bar, text, on_action, "", icon).grid(row=0, column=i, sticky="ew", padx=px(3 if i else 0, 0))
+        bind_tree(self, "<Button-1>", self.on_click)
         bind_tree(self, "<Button-3>", self.on_menu)
 
     def refresh(self) -> None:
         text, color = binding_status(self.ctrl, self.binding)
-        self.dot.configure(fg=color)
+        self.status.show(text, MUTED if color == GREY else color)
         st = self.ctrl.stats.get(self.binding.port)
-        if st and color == GREEN:
-            text += T.ports.traffic.format(up=fmt_speed(st["up"]), down=fmt_speed(st["down"]))
-        self.status.configure(text=text, fg=color if color in (RED, YELLOW) else MUTED)
+        speed = T.ports.traffic.format(up=fmt_speed(st["up"]), down=fmt_speed(st["down"])) if st else ""
+        self.traffic.configure(text=speed if color == GREEN else "")
+        since = self.panel._since.get(self.binding.id)
+        self.timer.configure(text=fmt_clock(time.monotonic() - since) if since else "")
+        self.power.show(ACCENT if since else color, bool(since))
+        edge = ACCENT if self.binding.id in self.panel._win.subs.targets() else PANEL
+        self.configure(highlightbackground=edge, highlightcolor=edge)
         ptxt, pcolor = ping_text(self.ctrl.pings.get(self.server_id, False))
         self.ping.configure(text=ptxt, fg=pcolor)
+        if since or ptxt:
+            self.info.pack(fill="x")
+        else:
+            self.info.pack_forget()
 
     # --- обработчики ---
 
     def on_toggle(self) -> None:
-        self.ctrl.set_enabled(self.binding.id, self.enabled.get())
+        if self.binding.server_id:
+            self.ctrl.set_enabled(self.binding.id, not self.binding.enabled)
+
+    def on_click(self, _e=None) -> None:
+        self.panel._win.subs.select_target(self.binding)
 
     def on_copy(self) -> None:
         self.panel._win.on_copy(f"socks5://127.0.0.1:{self.binding.port}")
@@ -95,69 +126,103 @@ class _PortCard(tk.Frame):
 
 class PortsPanel(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master, bg=PANEL, width=px(340))
+        super().__init__(master, bg=PANEL, width=px(400))
         self._win = win
         self._cards: dict[str, _PortCard] = {}
+        self._since: dict[str, float] = {}  # id привязки → time.monotonic() перехода в «работает»
         self._build()
+        self.after(1000, self._on_tick)
 
     # --- построение ---
 
     def _build(self) -> None:
         self.pack_propagate(False)
-        header(self, T.ports.title, (T.ports.start_all, self._on_start_all),
-               (T.ports.stop_all, self._on_stop_all)).pack(fill="x", padx=px(14), pady=px(16, 8))
-        self._box = ScrollFrame(self)
-        self._box.pack(fill="both", expand=True, padx=px(8, 0))
-        self._empty = label(self._box.body, T.ports.empty, 9, MUTED, justify="left", wraplength=px(280))
+        header(self, T.ports.title).pack(fill="x", padx=px(18), pady=px(16, 4))
+        self._power = PowerButton(self, 120, self._on_power, big=True, hint=T.hint.power_all)
+        self._power.pack(pady=px(0, 10))
         core_bar = frame(self, CARD)
         core_bar.pack(fill="x", side="bottom")
         tun_bar = frame(self, CARD)
         tun_bar.pack(fill="x", side="bottom", pady=px(0, 1))
         self._tun_dot = label(tun_bar, "●", color=GREY)
-        self._tun_dot.pack(side="left", padx=px(12, 4), pady=px(8))
-        self._tun_lbl = label(tun_bar, "", 9, MUTED, anchor="w", justify="left", wraplength=px(230))
-        self._tun_lbl.pack(side="left", fill="x", expand=True)
+        self._tun_dot.pack(side="left", padx=px(12, 6), pady=px(8))
         self._routing = tk.BooleanVar()
         switch(tun_bar, self._routing, self._on_routing).pack(side="right", padx=px(8))
+        self._tun_line = Line(tun_bar, "", 9, MUTED)
+        self._tun_line.pack(side="left", fill="x", expand=True)
         self._core_dot = label(core_bar, "●", color=GREY)
-        self._core_dot.pack(side="left", padx=px(12, 4), pady=px(10))
-        self._core_lbl = label(core_bar, T.core.stopped, 9, MUTED, anchor="w", justify="left", wraplength=px(250))
-        self._core_lbl.pack(side="left", fill="x", expand=True)
-        button(core_bar, T.ports.restart_core, self._on_restart_core, "tool").pack(side="right", padx=px(8))
+        self._core_dot.pack(side="left", padx=px(12, 6), pady=px(8))
+        button(core_bar, "", self._on_restart_core, "tool", "refresh", T.hint.restart_core).pack(side="right", padx=px(6))
+        lines = frame(core_bar)
+        lines.pack(side="left", fill="x", expand=True)
+        self._core_lines = [Line(lines, "", 9), Line(lines, "", 9, MUTED)]
+        for w in self._core_lines:
+            w.pack(fill="x")
+        self._box = ScrollFrame(self)
+        self._box.pack(fill="both", expand=True, padx=px(8, 0))
+        self._empty = label(self._box.body, T.ports.empty, 10, MUTED, justify="left", wraplength=px(340))
 
     def rebuild(self) -> None:
         for c in self._cards.values():
             c.destroy()
         self._cards.clear()
         self._empty.pack_forget()
+        self._track()
         for b in sorted(self._win.ctrl.store.bindings, key=lambda x: x.port):
             card = _PortCard(self._box.body, self, b)
             card.pack(fill="x", pady=px(0, 8), padx=px(0, 8))
             self._cards[b.id] = card
         if not self._cards:
             self._empty.pack(anchor="w", pady=px(10), padx=px(6))
+        self._show_power()
 
     def refresh(self) -> None:
+        self._track()
         for c in self._cards.values():
             c.refresh()
+        self._show_power()
+
+    def _track(self) -> None:
+        ctrl, now = self._win.ctrl, time.monotonic()
+        running = {b.id for b in ctrl.store.bindings if binding_status(ctrl, b)[1] == GREEN}
+        self._since = {bid: self._since.get(bid, now) for bid in running}
+
+    def _show_power(self) -> None:
+        ctrl = self._win.ctrl
+        if self._since:
+            timer = fmt_clock(time.monotonic() - min(self._since.values()))
+            self._power.show(ACCENT, True, T.power.on, timer)
+            return
+        colors = {binding_status(ctrl, b)[1] for b in ctrl.store.bindings if b.enabled}
+        if not colors:
+            self._power.show(GREY, False, T.power.off, fmt_clock(0))
+        elif colors == {RED}:
+            self._power.show(RED, False, T.power.error, fmt_clock(0))
+        else:
+            self._power.show(YELLOW, False, T.power.wait, fmt_clock(0))
 
     def show_core(self, text: str, color: str) -> None:
+        """Первая строка text — состояние, вторая — версия или причина сбоя."""
         self._core_dot.configure(fg=color)
-        self._core_lbl.configure(text=text)
+        first, _, second = text.partition("\n")
+        self._core_lines[0].show(first)
+        self._core_lines[1].show(second)
 
     def show_tun(self, text: str, color: str) -> None:
         """Строка маршрутизации (sing-box) рядом со статусом ядра."""
         self._routing.set(self._win.ctrl.store.settings.routing_enabled)
         self._tun_dot.configure(fg=color)
-        self._tun_lbl.configure(text=f"{T.tun.routing}: {text}")
+        self._tun_line.show(f"{T.tun.routing}: {text}")
 
     # --- обработчики ---
 
-    def _on_start_all(self) -> None:
-        self._win.ctrl.set_all(True)
+    def _on_tick(self) -> None:
+        self.refresh()
+        self.after(1000, self._on_tick)
 
-    def _on_stop_all(self) -> None:
-        self._win.ctrl.set_all(False)
+    def _on_power(self) -> None:
+        ctrl = self._win.ctrl
+        ctrl.set_all(not any(b.enabled for b in ctrl.store.bindings))
 
     def _on_routing(self) -> None:
         self._win.on_set_routing(self._routing.get())

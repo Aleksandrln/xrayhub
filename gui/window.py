@@ -8,8 +8,9 @@ import traceback
 
 from app.controller import Controller
 from common import winapi
+from .kit.icons import icon
 from .kit.texts import T
-from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, plain, px, setup
+from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, TEXT, plain, px, setup
 from .kit.widgets import bind_tree, edit_bindings, frame, label
 from .pages.connections import ConnectionsPage
 from .pages.log import LogPage
@@ -38,7 +39,7 @@ class MainWindow(tk.Tk):
         }
         self._build()
         self._on_nav("subs")
-        self._subs.rebuild()
+        self.subs.rebuild()
         self.ports.rebuild()
         self._rules.rebuild()
         self._on_tun()
@@ -49,7 +50,7 @@ class MainWindow(tk.Tk):
 
     def _build(self) -> None:
         self.title(T.app.name)
-        self.geometry("%dx%d" % px(1180, 720))
+        self.geometry("%dx%d" % px(1220, 740))
         self.minsize(*px(900, 520))
         winapi.dark_title_bar(self)
         edit_bindings(self)
@@ -61,29 +62,28 @@ class MainWindow(tk.Tk):
         subs = frame(content)
         self.ports = PortsPanel(subs, self)
         self.ports.pack(side="right", fill="y")
-        self._subs = SubscriptionsView(subs, self)
-        self._subs.pack(side="left", fill="both", expand=True)
+        self.subs = SubscriptionsView(subs, self)
+        self.subs.pack(side="left", fill="both", expand=True)
         self._log = LogPage(content)
         self._rules = RulesPage(content, self)
         self._conns = ConnectionsPage(content, self)
         self._pages = {"subs": subs, "rules": self._rules, "conns": self._conns, "log": self._log,
                        "settings": SettingsPage(content, self)}
-        self._toast = label(self, "", 9, "white", bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
+        self._toast = label(self, "", 10, BG, bold=True, bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
                             justify="left")
 
     def _build_nav(self) -> None:
-        nav = frame(self, PANEL, width=px(64))
+        nav = frame(self, PANEL, width=px(76))
         nav.pack(side="left", fill="y")
         nav.pack_propagate(False)
-        label(nav, T.nav.logo, 13, ACCENT, bold=True).pack(pady=px(14, 18))
+        label(nav, T.nav.logo, 16, ACCENT, bold=True).pack(pady=px(16, 18))
         self._nav_items = {}
-        for key, glyph, caption in (("subs", "☰", T.nav.subs), ("rules", "⇆", T.nav.rules),
-                                    ("conns", "⇅", T.nav.conns), ("log", "≣", T.nav.log),
-                                    ("settings", "⚙", T.nav.settings)):
+        for key, caption in (("subs", T.nav.subs), ("rules", T.nav.rules), ("conns", T.nav.conns),
+                             ("log", T.nav.log), ("settings", T.nav.settings)):
             item = frame(nav, cursor="hand2")
-            item.pack(fill="x", padx=px(4), pady=px(3))
-            label(item, glyph, 16).pack(pady=px(4, 0))
-            label(item, caption, 7, MUTED).pack(pady=px(0, 4))
+            item.pack(fill="x", padx=px(6), pady=px(3))
+            label(item).pack(pady=px(8, 2))
+            label(item, caption, 9).pack(pady=px(0, 8))
             bind_tree(item, "<Button-1>", lambda _e, k=key: self._on_nav(k))
             self._nav_items[key] = item
 
@@ -132,9 +132,12 @@ class MainWindow(tk.Tk):
     def _on_nav(self, key: str) -> None:
         for k, page in self._pages.items():
             page.pack_forget()
-            item = self._nav_items[k]
-            for w in (item, *item.winfo_children()):
-                w.configure(bg=BADGE if k == key else PANEL)
+            item, on = self._nav_items[k], k == key
+            glyph, caption = item.winfo_children()
+            for w in (item, glyph, caption):
+                w.configure(bg=BADGE if on else PANEL)
+            glyph.configure(image=icon(k, 22, ACCENT if on else MUTED))
+            caption.configure(fg=TEXT if on else MUTED)
         self._pages[key].pack(fill="both", expand=True)
 
     def on_copy(self, text: str) -> None:
@@ -180,13 +183,13 @@ class MainWindow(tk.Tk):
         self.after(100, self._on_poll)
 
     def _on_groups(self) -> None:
-        self._subs.rebuild()
+        self.subs.rebuild()
 
     def _on_group(self, sub_id: str) -> None:
-        self._subs.rebuild_group(sub_id)
+        self.subs.rebuild_group(sub_id)
 
     def _on_bindings(self) -> None:
-        self._subs.refresh_bindings()
+        self.subs.refresh_bindings()
         self.ports.rebuild()
         self._rules.refresh()
 
@@ -202,7 +205,7 @@ class MainWindow(tk.Tk):
         self._rules.refresh()
 
     def _on_ping(self, server_id: str) -> None:
-        self._subs.update_ping(server_id)
+        self.subs.update_ping(server_id)
         self.ports.refresh()
 
     def _on_stats(self, sys_stats: dict) -> None:
@@ -212,7 +215,7 @@ class MainWindow(tk.Tk):
 
     def _on_core(self) -> None:
         self._update_core()
-        self._subs.refresh_bindings()
+        self.subs.refresh_bindings()
         self.ports.refresh()
 
     def _on_log(self, line: str) -> None:
@@ -227,7 +230,7 @@ class MainWindow(tk.Tk):
         self._log.append(plain(text))
 
     def _on_busy(self, sub_id: str, busy: bool) -> None:
-        self._subs.set_busy(sub_id, busy)
+        self.subs.set_busy(sub_id, busy)
 
     def _on_tray(self, action: str) -> None:
         if action == "show":
