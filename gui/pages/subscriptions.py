@@ -44,18 +44,18 @@ class SubscriptionsView(ttk.Frame):
         bar.pack(fill="x", pady=px(0, 6))
         toolbar(bar, (T.subs.add_sub, self._on_add_subscription), (T.subs.add_links, self._on_add_links),
                 (T.subs.refresh, self._on_refresh_all), (T.subs.ping, self._on_ping_all)).pack(side="left")
-        self._search = ttk.Entry(bar, width=28)
-        self._search.pack(side="right")
+        ttk.Label(bar, text=T.subs.search).pack(side="left", padx=px(6, 6))
+        self._search = ttk.Entry(bar, width=12)
+        self._search.pack(side="left", fill="x", expand=True)
         self._search.bind("<KeyRelease>", self._on_search)
-        ttk.Label(bar, text=T.subs.search).pack(side="right", padx=px(0, 6))
 
         box, self._tree = scrolled(self, ttk.Treeview, columns=("address", "ports", "ping"))
         box.pack(fill="both", expand=True)
         t = self._tree
-        for col, text, width, stretch in (("#0", T.subs.col_name, 340, True),
-                                          ("address", T.subs.col_address, 260, True),
-                                          ("ports", T.subs.col_ports, 110, False),
-                                          ("ping", T.subs.col_ping, 70, False)):
+        for col, text, width, stretch in (("#0", T.subs.col_name, 300, True),
+                                          ("address", T.subs.col_address, 170, True),
+                                          ("ports", T.subs.col_ports, 80, False),
+                                          ("ping", T.subs.col_ping, 60, False)):
             t.heading(col, text=text, anchor="w")
             t.column(col, width=px(width), stretch=stretch)
         t.bind("<Double-Button-1>", self._on_activate)

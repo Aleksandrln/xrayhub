@@ -14,14 +14,14 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 # (колонка, заголовок, ширина, растягивается)
-_COLUMNS = (("port", T.ports.col_port, 140, False), ("server", T.ports.col_server, 260, True),
-            ("sub", T.ports.col_sub, 160, False), ("status", T.ports.col_status, 220, True),
-            ("ping", T.ports.col_ping, 70, False))
+_COLUMNS = (("port", T.ports.col_port, 110, False), ("server", T.ports.col_server, 150, True),
+            ("sub", T.ports.col_sub, 100, False), ("status", T.ports.col_status, 100, True),
+            ("ping", T.ports.col_ping, 60, False))
 
 
 class PortsPanel(ttk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master)
+        super().__init__(master, padding=(px(6), 0, 0, 0))
         self._win = win
         self._build()
 
@@ -29,7 +29,7 @@ class PortsPanel(ttk.Frame):
 
     def _build(self) -> None:
         head = ttk.Frame(self)
-        head.pack(fill="x", pady=px(6, 4))
+        head.pack(fill="x", pady=px(0, 6))
         ttk.Label(head, text=T.ports.title).pack(side="left", padx=px(0, 12))
         toolbar(head, (T.ports.start_all, self._on_start_all), (T.ports.stop_all, self._on_stop_all),
                 (T.ports.restart_core, self._on_restart_core)).pack(side="left")

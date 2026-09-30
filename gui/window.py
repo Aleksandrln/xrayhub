@@ -40,8 +40,8 @@ class MainWindow(tk.Tk):
 
     def _build(self) -> None:
         self.title(T.app.name)
-        self.geometry("%dx%d" % px(1000, 700))
-        self.minsize(*px(760, 480))
+        self.geometry("%dx%d" % px(1280, 720))
+        self.minsize(*px(960, 480))
         edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -55,11 +55,11 @@ class MainWindow(tk.Tk):
 
         self._tabs = ttk.Notebook(self)
         self._tabs.pack(fill="both", expand=True, padx=px(6), pady=px(6, 4))
-        main = ttk.PanedWindow(self._tabs, orient="vertical")
+        main = ttk.PanedWindow(self._tabs, orient="horizontal")
         self._subs = SubscriptionsView(main, self)
         self.ports = PortsPanel(main, self)
         main.add(self._subs, weight=3)
-        main.add(self.ports, weight=1)
+        main.add(self.ports, weight=2)
         self._log = LogPage(self._tabs)
         self._settings = SettingsPage(self._tabs, self)
         for page, text in ((main, T.nav.subs), (self._log, T.nav.log), (self._settings, T.nav.settings)):
