@@ -219,6 +219,26 @@ class Line(tk.Label):
         self._fit(e.width)
 
 
+class Box(tk.Frame):
+    """Рамка с подписью на верхней линии (как fieldset). Содержимое — в body."""
+
+    def __init__(self, master, title: str) -> None:
+        super().__init__(master, bg=_bg(master))
+        self._title = label(self, title, 9, MUTED, bold=True, padx=px(6))
+        half = self._title.winfo_reqheight() // 2
+        self.body = frame(self, highlightthickness=px(1))
+        self.body.pack(fill="both", expand=True, pady=(half, 0))
+        frame(self.body, height=half).pack(fill="x")  # содержимое ниже подписи
+        self._title.place(x=px(10), y=0)
+        self._title.lift()  # поверх линии рамки
+        self.show(MUTED, BORDER)
+
+    def show(self, color: str, border: str) -> None:
+        """Цвет подписи и линии рамки."""
+        self._title.configure(fg=color)
+        self.body.configure(highlightbackground=border, highlightcolor=border)
+
+
 class TextBox(tk.Frame):
     """Многострочный текст с прокруткой по вертикали, при wrap="none" — и по горизонтали."""
 

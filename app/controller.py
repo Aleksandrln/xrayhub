@@ -151,7 +151,7 @@ class Controller:
         self.store.groups.append(g)
         server = server or next(iter(self.store.servers_of(g)), None)
         if server:
-            g.server_id, g.server_name = server.id, server.name
+            self.store.select(g, server)
         self.store.bindings.append(Binding(self.store.next_port(), g.id, enabled=server is not None))
         self._bindings_changed()
         return g
@@ -168,7 +168,9 @@ class Controller:
             return
         if name.strip() and name.strip() != g.name:
             g.name = self.store.unique_name(name.strip())
-        g.members = [Member(s) for s in subs] + [m for m in g.members if m.server_id and m.sub_id not in subs]
+        whole = {m.sub_id: m for m in g.members if not m.server_id}
+        g.members = [whole.get(s) or Member(s) for s in subs] \
+            + [m for m in g.members if m.server_id and m.sub_id not in subs]
         self._bindings_changed()
 
     def remove_group(self, group_id: str) -> None:
@@ -182,7 +184,7 @@ class Controller:
             return
         g.members.append(Member(server.source, server.id, server.name))
         if not g.server_id:
-            g.server_id, g.server_name = server.id, server.name
+            self.store.select(g, server)
         self._bindings_changed()
 
     def remove_from_group(self, group_id: str, server: Server) -> None:
@@ -199,7 +201,7 @@ class Controller:
             return
         if not any(s.id == server.id for s in self.store.servers_of(g)):
             g.members.append(Member(server.source, server.id, server.name))
-        g.server_id, g.server_name = server.id, server.name
+        self.store.select(g, server)
         for b in self.store.bindings_of(g.id):
             b.enabled = True
         self._bindings_changed()

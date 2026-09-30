@@ -70,6 +70,8 @@ class Member:
     sub_id: str
     server_id: str = ""
     server_name: str = ""
+    last_id: str = ""    # подписка целиком: её сервер, последним выбранный в группе
+    last_name: str = ""
 
 
 @dataclass

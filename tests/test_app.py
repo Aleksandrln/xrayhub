@@ -206,6 +206,8 @@ def test_groups(tmp_path, monkeypatch):
 
     c.choose(g.id, a)                                          # сервера нет в группе — добавляется
     assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"] and c.store.resolve(g) == a
+    assert c.store.member_of(g, a) == g.members[1] and c.store.pick(g, g.members[1]) == a
+    assert c.store.pick(g, g.members[0]) == y                  # подписка помнит свой последний выбранный
     c.add_to_group(g.id, x)                                    # уже есть через подписку
     c.add_to_group(g.id, b)
     assert len(g.members) == 3

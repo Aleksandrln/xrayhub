@@ -1,4 +1,4 @@
-"""Панель «Группы»: карточка на каждую группу (рабочий сервер, порты группы) и строки состояния ядра."""
+"""Панель «Группы»: рамка на каждую группу (порты, карточки участников) и строки состояния ядра."""
 from __future__ import annotations
 
 import time
@@ -6,125 +6,169 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
-from app.models import Binding, Group
+from app.models import Binding, Group, Member
 from gui.dialogs import GroupDialog, PortDialog
 from gui.kit.flags import flag
 from gui.kit.power import PowerButton
 from gui.kit.texts import T
-from gui.kit.theme import (ACCENT, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_clock, fmt_speed,
-                           ping_text, px, split_flag)
-from gui.kit.widgets import Line, ScrollFrame, bind_tree, button, frame, header, label, popup, switch
-from gui.present import binding_status, group_sources, group_status
+from gui.kit.theme import (ACCENT, BORDER, CARD, GREEN, GREY, MUTED, PANEL, RED, TEXT, YELLOW, fmt_clock,
+                           fmt_speed, ping_text, px, split_flag)
+from gui.kit.widgets import Box, Line, ScrollFrame, bind_tree, button, frame, header, label, popup, switch
+from gui.present import binding_status, group_status, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 
-class _GroupCard(tk.Frame):
-    def __init__(self, master, panel: "GroupsPanel", g: Group) -> None:
-        super().__init__(master, bg=CARD, highlightthickness=px(2), cursor="hand2")
-        self.panel, self.group = panel, g
-        self.ctrl = panel._win.ctrl
-        srv = self.ctrl.store.resolve(g)
+class _MemberCard(tk.Frame):
+    """Участник группы: подписка целиком или один сервер. Рабочий — тот, чей сервер выбран в группе."""
+
+    def __init__(self, master, box: "_GroupBox", m: Member) -> None:
+        super().__init__(master, bg=CARD)
+        self.box, self.member = box, m
+        srv = box.ctrl.store.pick(box.group, m)
         self.server_id = srv.id if srv else ""
-        self.dots: dict[str, tk.Label] = {}  # id порта → точка состояния
         self.build(srv)
-        self.refresh()
 
     def build(self, srv) -> None:
-        g = self.group
+        ctrl, m = self.box.ctrl, self.member
         self.columnconfigure(1, weight=1)
-        self.power = PowerButton(self, 40, self.on_toggle, hint=T.hint.group_power)
-        self.power.grid(row=0, column=0, padx=px(12, 10), pady=px(10, 0))
+        self.power = PowerButton(self, 38, self.on_power, hint=T.hint.member_power)
+        self.power.grid(row=0, column=0, rowspan=2, padx=px(12, 10), pady=px(12, 0))
 
-        # Имя по центру кнопки питания; строка таймера появляется, когда в ней есть что показать.
-        head = frame(self)
-        head.grid(row=0, column=1, sticky="ew", padx=px(0, 6), pady=px(10, 0))
-        top = frame(head)
-        top.pack(fill="x")
-        button(top, "", self.on_menu, "tool", "more", T.hint.group_menu).pack(side="right")
-        Line(top, g.name, 11, bold=True).pack(side="left", fill="x", expand=True)
+        # Подписка целиком: имя подписки, ниже её сервер. Один сервер: имя сервера, ниже подписка.
+        source = source_title(ctrl, m.sub_id)
+        cc, name = split_flag(srv.name if srv else m.server_name)
+        top = frame(self)
+        top.grid(row=0, column=1, sticky="ew", padx=px(0, 12), pady=px(12, 0))
+        if m.server_id:
+            label(top, image=flag(cc)).pack(side="left", padx=px(0, 6))
+        self.ping = label(top, "", 10, MUTED)
+        self.ping.pack(side="right")
+        self.traffic = label(top, "", 9, MUTED)
+        self.traffic.pack(side="right", padx=px(0, 8))
+        Line(top, name if m.server_id else source, 11, bold=True).pack(side="left", fill="x", expand=True)
 
-        self.info = frame(head)
-        self.timer = label(self.info, "", 10, ACCENT)
-        self.timer.pack(side="left")
-        self.traffic = label(self.info, "", 9, MUTED)
-        self.traffic.pack(side="left", padx=px(10, 0))
-        self.ping = label(self.info, "", 10, MUTED)
-        self.ping.pack(side="right", padx=px(0, 6))
-
-        # Сервер слева, подписки группы по центру, статус справа.
-        missing = g.server_name if not srv else ""
-        cc, name = split_flag(srv.name) if srv else ("", missing or T.groups.no_server)
         line = frame(self)
-        line.grid(row=1, column=0, columnspan=2, sticky="ew", padx=px(12), pady=px(8, 0))
-        for i, weight in enumerate((2, 1, 1)):
-            line.columnconfigure(i, weight=weight)
-        server = frame(line)
-        server.grid(row=0, column=0, sticky="ew")
-        label(server, image=flag(cc)).pack(side="left", padx=px(0, 6))  # без флага — заглушка: высота та же
-        Line(server, name + (T.groups.missing if missing else ""),
-             color=TEXT if srv else RED).pack(side="left", fill="x", expand=True)
-        sources = Line(line, group_sources(self.ctrl, g), 9, MUTED)
-        sources.configure(anchor="center")
-        sources.grid(row=0, column=1, sticky="ew", padx=px(6))
+        line.grid(row=1, column=1, sticky="ew", padx=px(0, 12), pady=px(4, 0))
+        line.columnconfigure(0, weight=2)
+        line.columnconfigure(1, weight=1)
+        what = frame(line)
+        what.grid(row=0, column=0, sticky="ew")
+        if m.server_id:
+            Line(what, source, 9, MUTED).pack(side="left", fill="x", expand=True)
+        else:
+            label(what, image=flag(cc)).pack(side="left", padx=px(0, 6))  # без флага — заглушка: высота та же
+            Line(what, name if srv else T.groups.no_servers, 9, TEXT if srv else MUTED).pack(
+                side="left", fill="x", expand=True)
         self.status = Line(line, "", 9)
         self.status.configure(anchor="e")
-        self.status.grid(row=0, column=2, sticky="ew")
+        self.status.grid(row=0, column=1, sticky="ew", padx=px(6, 0))
 
-        ports = frame(self)
-        ports.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(12, 6), pady=px(6, 0))
-        listen = self.ctrl.store.settings.listen
-        for b in self.ctrl.store.bindings_of(g.id):
-            row = frame(ports)
-            row.pack(fill="x", pady=px(1, 0))
-            self.dots[b.id] = label(row, "●", 10)
-            self.dots[b.id].pack(side="left", padx=px(0, 6))
-            label(row, f"{listen}:{b.port}", 10, bold=True).pack(side="left")
-            button(row, "", lambda b=b: self.on_port_menu(b), "tool", "more", T.hint.port_menu).pack(side="right")
-            copy = button(row, T.groups.copy, lambda b=b: self.on_copy(b), hint=T.hint.copy)
-            copy.configure(padding=px(10, 3, 10, 4))
-            copy.pack(side="right", padx=px(0, 4))
-        if not self.dots:
-            label(ports, T.groups.no_ports, 9, MUTED).pack(anchor="w")
+        button(self, T.groups.ping, self.on_ping, "", "ping").grid(
+            row=2, column=0, columnspan=2, sticky="ew", padx=px(12), pady=px(12))
 
-        bar = frame(self)
-        bar.grid(row=3, column=0, columnspan=2, sticky="ew", padx=px(10), pady=px(8, 10))
-        actions = ((T.groups.ping, self.on_ping, "ping"), (T.groups.add_port, self.on_add_port, ""))
-        for i, (text, on_action, icon) in enumerate(actions):
-            bar.columnconfigure(i, weight=1, uniform="actions")
-            button(bar, text, on_action, "", icon).grid(row=0, column=i, sticky="ew", padx=px(3 if i else 0, 0))
-        bind_tree(self, "<Button-1>", self.on_click)
-        bind_tree(self, "<Button-3>", self.on_menu)
-
-    def refresh(self) -> None:
-        ctrl, bindings = self.ctrl, self.ctrl.store.bindings_of(self.group.id)
-        text, color = group_status(ctrl, self.group)
-        self.status.show(text, MUTED if color == GREY else color)
-        for b in bindings:
-            if dot := self.dots.get(b.id):
-                dot.configure(fg=binding_status(ctrl, b)[1])
-        stats = [ctrl.ports.stats[b.port] for b in bindings if b.port in ctrl.ports.stats]
-        speed = T.groups.traffic.format(up=fmt_speed(sum(s["up"] for s in stats)),
-                                        down=fmt_speed(sum(s["down"] for s in stats))) if stats else ""
-        self.traffic.configure(text=speed if color == GREEN else "")
-        since = self.panel._since.get(self.group.id)
-        self.timer.configure(text=fmt_clock(time.monotonic() - since) if since else "")
-        self.power.show(ACCENT if since else color, bool(since))
-        edge = ACCENT if self.group.id in self.panel._win.subs.targets() else PANEL
-        self.configure(highlightbackground=edge, highlightcolor=edge)
+    def refresh(self, working: bool) -> None:
+        ctrl, g = self.box.ctrl, self.box.group
+        speed = ""
+        if working:
+            text, color = group_status(ctrl, g)
+            since = self.box.panel._since.get(g.id)
+            self.status.show(text, MUTED if color == GREY else color)
+            self.power.show(ACCENT if since else color, bool(since))
+            stats = [ctrl.ports.stats[b.port] for b in ctrl.store.bindings_of(g.id) if b.port in ctrl.ports.stats]
+            if stats and color == GREEN:
+                speed = T.groups.traffic.format(up=fmt_speed(sum(s["up"] for s in stats)),
+                                                down=fmt_speed(sum(s["down"] for s in stats)))
+        else:
+            self.status.show(T.groups.reserve, MUTED)
+            self.power.show(GREY, False)
+        self.traffic.configure(text=speed)
         ptxt, pcolor = ping_text(ctrl.pings.ms.get(self.server_id, False))
         self.ping.configure(text=ptxt, fg=pcolor)
-        if since or ptxt:
-            self.info.pack(fill="x")
-        else:
-            self.info.pack_forget()
 
     # --- обработчики ---
 
-    def on_toggle(self) -> None:
-        on = not any(b.enabled for b in self.ctrl.store.bindings_of(self.group.id))
-        self.ctrl.set_group_enabled(self.group.id, on)
+    def on_power(self) -> None:
+        """Рабочий участник с включёнными портами — выключить порты, иначе сделать рабочим и включить."""
+        ctrl, g = self.box.ctrl, self.box.group
+        if self.member is self.box.working() and any(b.enabled for b in ctrl.store.bindings_of(g.id)):
+            ctrl.set_group_enabled(g.id, False)
+        elif srv := ctrl.store.pick(g, self.member):
+            ctrl.choose(g.id, srv)
+
+    def on_ping(self) -> None:
+        """Рабочий — через поднятый порт группы, иначе временным xray."""
+        ctrl, g = self.box.ctrl, self.box.group
+        up = next((b for b in ctrl.store.bindings_of(g.id) if ctrl.port_up(b.id)), None)
+        if up and self.member is self.box.working():
+            ctrl.ping_binding(up.id)
+        elif srv := ctrl.store.pick(g, self.member):
+            ctrl.ping([srv])
+
+
+class _GroupBox(Box):
+    """Группа: порты сверху, ниже карточки участников."""
+
+    def __init__(self, master, panel: "GroupsPanel", g: Group) -> None:
+        super().__init__(master, g.name)
+        self.panel, self.group = panel, g
+        self.ctrl = panel._win.ctrl
+        self.dots: dict[str, tk.Label] = {}  # id порта → точка состояния
+        self.cards: list[_MemberCard] = []
+        self.build()
+        self.refresh()
+
+    def build(self) -> None:
+        g, store = self.group, self.ctrl.store
+        listen = store.settings.listen
+        bindings = store.bindings_of(g.id)
+        for i, b in enumerate(bindings or [None]):
+            row = frame(self.body)
+            row.pack(fill="x", padx=px(8, 4), pady=px(0, 2))
+            if b:
+                button(row, "", lambda b=b: self.on_port_menu(b), "tool", "more", T.hint.port_menu).pack(side="right")
+                button(row, T.groups.unbind, lambda b=b: self.on_unbind(b), "tool").pack(side="right")
+                self.dots[b.id] = label(row, "●", 10)
+                self.dots[b.id].pack(side="left", padx=px(4, 6))
+                label(row, f"{listen}:{b.port}", 10, bold=True).pack(side="left")
+                button(row, "", lambda b=b: self.on_copy(b), "tool", "copy", T.hint.copy).pack(side="left",
+                                                                                           padx=px(4, 0))
+            else:
+                label(row, T.groups.no_ports, 9, MUTED).pack(side="left", padx=px(4, 0))
+            if i == 0:
+                button(row, T.groups.add_port, self.on_add_port).pack(side="right", padx=px(0, 4))
+
+        if g.server_name and not store.resolve(g):
+            Line(self.body, split_flag(g.server_name)[1] + T.groups.missing, 9, RED).pack(fill="x", padx=px(12, 8))
+        for m in g.members:
+            card = _MemberCard(self.body, self, m)
+            card.pack(fill="x", padx=px(8), pady=px(6, 0))
+            self.cards.append(card)
+        if not self.cards:
+            label(self.body, T.groups.no_members, 9, MUTED, justify="left", wraplength=px(340)).pack(
+                anchor="w", padx=px(12, 8), pady=px(6, 0))
+        frame(self.body, height=px(8)).pack(fill="x")
+        bind_tree(self, "<Button-1>", self.on_click)
+        bind_tree(self, "<Button-3>", self.on_menu)
+
+    def working(self) -> Member | None:
+        store = self.ctrl.store
+        srv = store.resolve(self.group)
+        return store.member_of(self.group, srv) if srv else None
+
+    def refresh(self) -> None:
+        ctrl = self.ctrl
+        for b in ctrl.store.bindings_of(self.group.id):
+            if dot := self.dots.get(b.id):
+                dot.configure(fg=binding_status(ctrl, b)[1])
+        working = self.working()
+        for card in self.cards:
+            card.refresh(card.member is working)
+        target = self.group.id in self.panel._win.subs.targets()
+        self.show(ACCENT if target else MUTED, ACCENT if target else BORDER)
+
+    # --- обработчики ---
 
     def on_click(self, _e=None) -> None:
         self.panel._win.subs.select_target(self.group.id)
@@ -132,13 +176,8 @@ class _GroupCard(tk.Frame):
     def on_copy(self, b: Binding) -> None:
         self.panel._win.on_copy(f"socks5://127.0.0.1:{b.port}")
 
-    def on_ping(self) -> None:
-        """Через порт группы, если он поднят, иначе — временным xray."""
-        ctrl = self.ctrl
-        if up := next((b for b in ctrl.store.bindings_of(self.group.id) if ctrl.port_up(b.id)), None):
-            ctrl.ping_binding(up.id)
-        elif srv := ctrl.store.resolve(self.group):
-            ctrl.ping([srv])
+    def on_unbind(self, b: Binding) -> None:
+        self.ctrl.remove_binding(b.id)
 
     def on_add_port(self) -> None:
         self.ctrl.add_binding(self.group.id)
@@ -154,7 +193,7 @@ class GroupsPanel(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
         super().__init__(master, bg=PANEL, width=px(420))
         self._win = win
-        self._cards: dict[str, _GroupCard] = {}
+        self._boxes: dict[str, _GroupBox] = {}
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
         self._build()
         self.after(1000, self._on_tick)
@@ -166,7 +205,7 @@ class GroupsPanel(tk.Frame):
         header(self, T.groups.title).pack(fill="x", padx=px(18), pady=px(16, 4))
         self._power = PowerButton(self, 140, self._on_power, big=True, hint=T.hint.power_all)
         self._power.pack(pady=px(0, 8))
-        button(self, T.groups.add, self._on_add, "accent").pack(pady=px(0, 10))
+        button(self, T.groups.add, self._on_add, "accent").pack(anchor="w", padx=px(18), pady=px(0, 12))
         core_bar = frame(self, CARD)
         core_bar.pack(fill="x", side="bottom")
         tun_bar = frame(self, CARD)
@@ -185,28 +224,28 @@ class GroupsPanel(tk.Frame):
         self._core_lines = [Line(lines, "", 9), Line(lines, "", 9, MUTED)]
         for w in self._core_lines:
             w.pack(fill="x")
-        self._box = ScrollFrame(self)
-        self._box.pack(fill="both", expand=True, padx=px(8, 0))
-        self._empty = label(self._box.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(360))
+        self._scroll = ScrollFrame(self)
+        self._scroll.pack(fill="both", expand=True, padx=px(8, 0))
+        self._empty = label(self._scroll.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(360))
 
     def rebuild(self) -> None:
-        for c in self._cards.values():
-            c.destroy()
-        self._cards.clear()
+        for box in self._boxes.values():
+            box.destroy()
+        self._boxes.clear()
         self._empty.pack_forget()
         self._track()
         for g in self._win.ctrl.store.groups:
-            card = _GroupCard(self._box.body, self, g)
-            card.pack(fill="x", pady=px(0, 8), padx=px(0, 8))
-            self._cards[g.id] = card
-        if not self._cards:
+            box = _GroupBox(self._scroll.body, self, g)
+            box.pack(fill="x", pady=px(0, 12), padx=px(0, 8))
+            self._boxes[g.id] = box
+        if not self._boxes:
             self._empty.pack(anchor="w", pady=px(10), padx=px(6))
         self._show_power()
 
     def refresh(self) -> None:
         self._track()
-        for c in self._cards.values():
-            c.refresh()
+        for box in self._boxes.values():
+            box.refresh()
         self._show_power()
 
     def _track(self) -> None:

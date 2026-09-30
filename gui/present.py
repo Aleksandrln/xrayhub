@@ -36,11 +36,6 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     return min(statuses, key=lambda st: rank.get(st[1], 3))
 
 
-def group_sources(ctrl: Controller, g: Group) -> str:
-    """Подписки, из которых серверы группы."""
-    return ", ".join(source_title(ctrl, sid) for sid in dict.fromkeys(m.sub_id for m in g.members))
-
-
 def _group_name(ctrl: Controller, group_id: str) -> str:
     g = ctrl.store.group(group_id)
     return g.name if g else ""

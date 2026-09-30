@@ -131,6 +131,22 @@ class Store:
         return next((m for m in g.members if m.server_id and m.sub_id == server.source
                      and any(s.id == server.id for s in self._member_servers(m))), None)
 
+    def member_of(self, g: Group, server: Server) -> Member | None:
+        """Участник, через которого сервер входит в группу."""
+        return next((m for m in g.members if any(s.id == server.id for s in self._member_servers(m))), None)
+
+    def pick(self, g: Group, m: Member) -> Server | None:
+        """Сервер участника: выбранный в группе, иначе последний выбранный из него, иначе первый."""
+        servers, chosen = self._member_servers(m), self.resolve(g)
+        return next((s for s in servers if chosen and s.id == chosen.id), None) \
+            or self._find(m.sub_id, m.last_id, m.last_name) or next(iter(servers), None)
+
+    def select(self, g: Group, server: Server) -> None:
+        """Сервер становится выбранным в группе; участник-подписка его запоминает."""
+        g.server_id, g.server_name = server.id, server.name
+        if (m := self.member_of(g, server)) and not m.server_id:
+            m.last_id, m.last_name = server.id, server.name
+
     def resolve(self, g: Group) -> Server | None:
         """Выбранный сервер группы; None — не выбран или его больше нет в группе."""
         servers = self.servers_of(g)
