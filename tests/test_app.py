@@ -1,7 +1,8 @@
 """Controller без ядра: добавление подписок из вставленного текста, набор портов для ядра."""
+from email.message import Message
 from types import SimpleNamespace
 
-from app.controller import Controller
+from app.controller import Controller, _parse_subscription
 from app.models import Binding, Subscription
 from app.store import MANUAL, Store
 from engine.core import State
@@ -64,3 +65,14 @@ def test_subscription_headers():
     assert Subscription("s", "https://x", "UA/1").headers == {"User-Agent": "UA/1", "Accept": "*/*"}
     h = Subscription("s", "https://x", "UA/1", hwid="abc").headers
     assert h["x-hwid"] == "abc" and {"x-device-os", "x-ver-os", "x-device-model"} <= h.keys()
+
+
+def test_parse_subscription_refusal():
+    stub = "vless://00000000-0000-0000-0000-000000000000@0.0.0.0:1?type=tcp#Stub\n"
+    h = Message()
+    assert _parse_subscription(stub, h)[2] == ""
+    h["X-Hwid-Not-Supported"] = "true"                      # регистр заголовков не важен
+    servers, errors, refusal = _parse_subscription(stub, h)
+    assert refusal == "x-hwid-not-supported" and len(servers) == 1 and not errors
+    h["x-hwid-max-devices-reached"] = "true"
+    assert _parse_subscription(stub, h)[2] == "x-hwid-max-devices-reached"
