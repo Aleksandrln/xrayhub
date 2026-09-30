@@ -10,23 +10,24 @@ from tkinter import font as tkfont, ttk
 
 import sv_ttk
 
-# Тёплые нейтральные тона. Спрайты sv-ttk перекрашиваются под них в _tint.
-BG = "#1f1f1d"
-PANEL = "#262624"
-CARD = "#30302e"
-ROW_HOVER = "#353532"
-ROW_ACTIVE = "#183044"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
-BADGE = "#40403e"
-BORDER = "#3d3d3a"
-_SELECT = "#2a5aa8"  # выделенный текст
-# Контраст текста на CARD, ROW_HOVER и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~6.7, у GREY ~4.7, у RED ~5.
-TEXT = "#faf9f5"
-MUTED = "#c2c0b6"
+# Нейтральные — шкала Radix Colors slate (dark): 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи,
+# 6 границы, 11–12 текст. Картинки sv-ttk перекрашиваются под палитру в _tint.
+BG = "#111113"
+PANEL = "#18191b"
+CARD = "#212225"
+ROW_HOVER = "#272a2d"
+ROW_ACTIVE = "#0d2847"  # выбранная строка: Radix blue 3, отличается от ROW_HOVER
+BADGE = "#2e3135"
+BORDER = "#363a3f"
+_SELECT = "#205d9e"  # выделенный текст: Radix blue 7
+# Контраст текста на CARD, ROW_HOVER и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~6.9, у GREY ~4.7, у RED ~5.9.
+TEXT = "#edeef0"
+MUTED = "#b0b4ba"
 ACCENT = "#57c8ff"
 GREEN = "#5cc98a"
 YELLOW = "#e8b95a"
 RED = "#ff7f76"
-GREY = "#a3a198"
+GREY = "#8e939b"
 
 # Segoe UI Variable (Windows 11) рисуется на мелких кеглях ровнее, чем Segoe UI. Выбирается в setup.
 _FAMILIES = ("Segoe UI Variable Text", "Segoe UI") if sys.platform == "win32" else ("DejaVu Sans",)
@@ -96,9 +97,13 @@ def _rgb(color: str) -> tuple[float, ...]:
 
 
 def _tint(root: tk.Tk) -> None:
-    """Картинки sv-ttk (кнопки, поля, переключатели) — в палитру: серые теплее, синий акцент → ACCENT."""
+    """Картинки sv-ttk (кнопки, поля, переключатели) — в палитру. Они нарисованы для фона sv-ttk: серые
+    сдвигаются так, что этот фон становится CARD (кнопка на карточке светлее её, как в sv-ttk), к светлым
+    сдвиг сходит на нет. Синий акцент → ACCENT."""
     to_h, to_l, to_s = colorsys.rgb_to_hls(*_rgb(ACCENT))
     _, from_l, from_s = colorsys.rgb_to_hls(*_rgb(root.tk.call("set", f"{_SV}::colors(-accent)")))
+    sv_bg = _rgb(root.tk.call("set", f"{_SV}::colors(-bg)"))
+    lift = [(c - b) / (1 - b) for c, b in zip(_rgb(CARD), sv_bg)]
 
     @functools.cache
     def convert(color: str) -> str:  # "#rrggbbaa"
@@ -106,7 +111,7 @@ def _tint(root: tk.Tk) -> None:
         if s > .15 and .5 < h < .62:
             rgb = colorsys.hls_to_rgb(to_h, min(1, light * to_l / from_l), min(1, s * to_s / from_s))
         else:
-            rgb = tuple(v + d / 255 for v, d in zip(_rgb(color), (3, 3, 1)))
+            rgb = tuple(v + d * (1 - v) for v, d in zip(_rgb(color), lift))
         return "#" + "".join(f"{round(min(1, v) * 255):02x}" for v in rgb) + color[7:]
 
     for name in root.tk.splitlist(root.tk.call("array", "names", f"{_SV}::I")):
