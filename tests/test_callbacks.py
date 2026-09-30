@@ -28,11 +28,17 @@ def _is_handler(node: ast.expr) -> bool:
 
 
 def _items(node: ast.expr):
-    """Пункты `(текст, команда)` из списка popup/header; `cond and (…)` — последний операнд."""
+    """Пункты `(текст, команда)` из списка popup/header; `cond and (…)` — последний операнд;
+    `(текст, [пункты])` — подменю."""
     if isinstance(node, ast.BoolOp):
         node = node.values[-1]
     if isinstance(node, ast.Tuple) and len(node.elts) > 1:
-        yield node.elts[1]
+        sub = node.elts[1]
+        if isinstance(sub, (ast.List, ast.ListComp)):
+            for e in sub.elts if isinstance(sub, ast.List) else [sub.elt]:
+                yield from _items(e)
+        else:
+            yield sub
 
 
 def _callbacks(tree: ast.AST):

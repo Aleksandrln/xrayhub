@@ -13,8 +13,8 @@ from .kit.texts import T
 from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, TEXT, plain, px, setup
 from .kit.widgets import bind_tree, edit_bindings, frame, label
 from .pages.connections import ConnectionsPage
+from .pages.groups import GroupsPanel
 from .pages.log import LogPage
-from .pages.ports import PortsPanel
 from .pages.rules import RulesPage
 from .pages.settings import SettingsPage
 from .pages.subscriptions import SubscriptionsView
@@ -32,7 +32,7 @@ class MainWindow(tk.Tk):
         self._version = ""
         self._toast_job = None
         self._events = {
-            "groups": self._on_groups, "group": self._on_group, "bindings": self._on_bindings,
+            "subs": self._on_subs, "sub": self._on_sub, "bindings": self._on_bindings,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
@@ -40,7 +40,7 @@ class MainWindow(tk.Tk):
         self._build()
         self._on_nav("subs")
         self.subs.rebuild()
-        self.ports.rebuild()
+        self.groups.rebuild()
         self._rules.rebuild()
         self._on_tun()
         self.after(100, self._on_poll)
@@ -60,8 +60,8 @@ class MainWindow(tk.Tk):
         content = frame(self)
         content.pack(side="left", fill="both", expand=True)
         subs = frame(content)
-        self.ports = PortsPanel(subs, self)
-        self.ports.pack(side="right", fill="y")
+        self.groups = GroupsPanel(subs, self)
+        self.groups.pack(side="right", fill="y")
         self.subs = SubscriptionsView(subs, self)
         self.subs.pack(side="left", fill="both", expand=True)
         self._log = LogPage(content)
@@ -109,7 +109,7 @@ class MainWindow(tk.Tk):
 
     def _update_core(self) -> None:
         text, color = core_status(self.ctrl, self._sys_stats, self._version)
-        self.ports.show_core(text, color)
+        self.groups.show_core(text, color)
         if self.tray:
             self.tray.set_tooltip(T.app.tooltip.format(status=text.splitlines()[0]))
 
@@ -182,15 +182,16 @@ class MainWindow(tk.Tk):
             pass
         self.after(100, self._on_poll)
 
-    def _on_groups(self) -> None:
+    def _on_subs(self) -> None:
         self.subs.rebuild()
 
-    def _on_group(self, sub_id: str) -> None:
-        self.subs.rebuild_group(sub_id)
+    def _on_sub(self, sub_id: str) -> None:
+        self.subs.rebuild_section(sub_id)
 
     def _on_bindings(self) -> None:
         self.subs.refresh_bindings()
-        self.ports.rebuild()
+        self.groups.rebuild()
+        self._rules.refresh()
         self._rules.refresh()
 
     def _on_rules(self) -> None:
@@ -201,22 +202,22 @@ class MainWindow(tk.Tk):
 
     def _on_tun(self) -> None:
         text, color = tun_status(self.ctrl)
-        self.ports.show_tun(text.splitlines()[0], color)
+        self.groups.show_tun(text.splitlines()[0], color)
         self._rules.refresh()
 
     def _on_ping(self, server_id: str) -> None:
         self.subs.update_ping(server_id)
-        self.ports.refresh()
+        self.groups.refresh()
 
     def _on_stats(self, sys_stats: dict) -> None:
         self._sys_stats = sys_stats
-        self.ports.refresh()
+        self.groups.refresh()
         self._update_core()
 
     def _on_core(self) -> None:
         self._update_core()
         self.subs.refresh_bindings()
-        self.ports.refresh()
+        self.groups.refresh()
 
     def _on_log(self, line: str) -> None:
         self._log.append(line)

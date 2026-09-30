@@ -74,15 +74,21 @@ def header(master, title: str, *buttons: tuple) -> tk.Frame:
 
 
 def popup(master, items: list) -> None:
-    """Меню у курсора. Пункт — (текст, команда), "-" — разделитель, ложное значение пропускается
-    (`cond and (текст, команда)`)."""
+    """Меню у курсора. Пункт — (текст, команда) или (текст, [пункты]) — подменю, "-" — разделитель,
+    ложное значение пропускается (`cond and (текст, команда)`)."""
+    _build_menu(master, items).tk_popup(*master.winfo_pointerxy())
+
+
+def _build_menu(master, items: list) -> tk.Menu:
     m = tk.Menu(master, tearoff=False)
     for item in items:
         if item == "-":
             m.add_separator()
+        elif item and isinstance(item[1], list):
+            m.add_cascade(label=item[0], menu=_build_menu(m, item[1]))
         elif item:
             m.add_command(label=item[0], command=item[1])
-    m.tk_popup(*master.winfo_pointerxy())
+    return m
 
 
 def edit_bindings(root: tk.Misc) -> None:
