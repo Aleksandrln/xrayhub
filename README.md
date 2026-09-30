@@ -77,6 +77,7 @@ xray, sing-box ─────────────────────�
 | `common/runtime/singbox.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
+| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
 | `common/fetch.py` | HTTP GET: тело и заголовки ответа → результат переданной фабрики |
 | `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок, список процессов, права администратора, запуск через UAC |
 | `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |

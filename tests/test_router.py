@@ -9,7 +9,7 @@ import pytest
 
 from common.runtime.models import Executable
 from common.runtime.process import Process
-from common.runtime.xray import free_port
+from common.loopback import free_port
 from engine import singconf
 from engine.core import State
 from engine.router import Router

@@ -6,6 +6,7 @@ import secrets
 import uuid
 from dataclasses import dataclass, field
 
+from common import loopback
 from engine.singconf import BLOCK, DIRECT
 from engine.xrayconf import DEFAULT_PROBE_URL
 
@@ -32,7 +33,7 @@ class Settings:
 
     @property
     def listen(self) -> str:
-        return "0.0.0.0" if self.listen_lan else "127.0.0.1"
+        return "0.0.0.0" if self.listen_lan else loopback.HOST
 
 
 # Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.

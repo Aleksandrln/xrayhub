@@ -10,6 +10,8 @@ import ipaddress
 import re
 from dataclasses import dataclass, field
 
+from common import loopback
+
 DIRECT, BLOCK = "direct", "block"
 _TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
@@ -121,10 +123,10 @@ def config(routes: list[Route], default: str, protect: list[str], api_port: int,
             "auto_route": True, "strict_route": True, "stack": "mixed",
         }],
         "outbounds": [
-            *({"type": "socks", "tag": _outbound_tag(p), "server": "127.0.0.1", "server_port": p, "version": "5"}
+            *({"type": "socks", "tag": _outbound_tag(p), "server": loopback.HOST, "server_port": p, "version": "5"}
               for p in ports),
             {"type": "direct", "tag": DIRECT},
         ],
         "route": {"auto_detect_interface": True, "find_process": True, "rules": rules, "final": DIRECT},
-        "experimental": {"clash_api": {"external_controller": f"127.0.0.1:{api_port}", "secret": secret}},
+        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret}},
     }

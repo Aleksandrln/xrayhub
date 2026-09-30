@@ -16,7 +16,7 @@ python -m py_compile run.pyw */*.py */*/*.py
 
 ## Инварианты
 
-- Пакеты: `common` (`runtime/`, `parser/`, `fetch`, `winapi`) не импортирует ничего из остального проекта, `engine` — только из `common`, `app` — из `common` и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
+- Пакеты: `common` (`runtime/`, `parser/`, `fetch`, `loopback`, `winapi`) не импортирует ничего из остального проекта, `engine` — только из `common`, `app` — из `common` и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
 - Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`; `singbox.SingBox` ← `engine.router.Router` ← `engine.tunhost` (посредник). subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Порты меняются только через `XrayCore.apply` (полный набор «порт → фрагмент»): ядро само считает дифф с тем, что поднято в процессе. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
@@ -43,7 +43,7 @@ python -m py_compile run.pyw */*.py */*/*.py
 
 ## Проба задержки
 
-`probe.delay_ms` — свой клиент HTTP-прокси на сокетах. urllib не использовать: он учитывает `NO_PROXY` и исключения прокси Windows и может пойти мимо порта. Ответ 503 от xray = сервер недоступен.
+Сокеты и HTTP к 127.0.0.1 (порты, API ядер, посредник sing-box) — только через `common/loopback.py`. `probe.delay_ms` — свой клиент HTTP-прокси на сокетах поверх `loopback.connect`. urllib не использовать: он учитывает `NO_PROXY` и исключения прокси Windows и может пойти мимо порта. Ответ 503 от xray = сервер недоступен.
 
 ## Тестирование без интернета
 

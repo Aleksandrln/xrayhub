@@ -9,14 +9,14 @@ TUN требует прав администратора, а XrayHub работ�
 """
 from __future__ import annotations
 
-import contextlib
-import json
 import secrets
 import socket
 import threading
 from pathlib import Path
 from typing import Callable
 
+from common import loopback
+from common.loopback import JsonLines
 from common.runtime.singbox import ClashApi
 from .core import State
 from .router import Router
@@ -32,7 +32,7 @@ def _check_config(config: dict) -> None:
     api = config.get("experimental", {}).get("clash_api", {})
     if (set(config) - _ALLOWED or "output" in config.get("log", {}) or set(config.get("experimental", {})) != {
             "clash_api"} or set(api) != {"external_controller", "secret"}
-            or not str(api["external_controller"]).startswith("127.0.0.1:")):
+            or not str(api["external_controller"]).startswith(f"{loopback.HOST}:")):
         raise ValueError("конфиг отклонён посредником")
 
 
@@ -40,40 +40,34 @@ def main(argv: list[str]) -> None:
     """Точка входа посредника: argv — [HELPER_FLAG, порт, токен]."""
     i = argv.index(HELPER_FLAG)
     port, token = int(argv[i + 1]), argv[i + 2]
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
-        sock.settimeout(None)
-        f = sock.makefile("rwb")
-        lock = threading.Lock()
+    link = JsonLines(loopback.connect(port, timeout=10))
+    link.sock.settimeout(None)
 
-        def send(kind: str, data: dict) -> None:
-            if kind == "state":
-                data = {**data, "state": data["state"].value}
-            with lock:
-                f.write(json.dumps({"kind": kind, "data": data}, ensure_ascii=False).encode() + b"\n")
-                f.flush()
+    def send(kind: str, data: dict) -> None:
+        if kind == "state":
+            data = {**data, "state": data["state"].value}
+        link.send({"kind": kind, "data": data})
 
-        with lock:
-            f.write(json.dumps({"token": token}).encode() + b"\n")
-            f.flush()
-        router: Router | None = None
-        try:
-            for raw in f:
-                msg = json.loads(raw)
-                if "init" in msg:
-                    router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
-                elif "apply" in msg and router:
-                    try:
-                        if msg["apply"] is not None:
-                            _check_config(msg["apply"])
-                        router.apply(msg["apply"])
-                    except ValueError as e:
-                        router.stop()
-                        send("state", {"state": State.FAILED, "detail": str(e)})
-        except (OSError, ValueError):
-            pass  # приложение пропало — остановиться
-        finally:
-            if router:
-                router.stop()
+    router: Router | None = None
+    try:
+        link.send({"token": token})
+        for msg in link:
+            if "init" in msg:
+                router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
+            elif "apply" in msg and router:
+                try:
+                    if msg["apply"] is not None:
+                        _check_config(msg["apply"])
+                    router.apply(msg["apply"])
+                except ValueError as e:
+                    router.stop()
+                    send("state", {"state": State.FAILED, "detail": str(e)})
+    except (OSError, ValueError):
+        pass  # приложение пропало — остановиться
+    finally:
+        if router:
+            router.stop()
+        link.close()
 
 
 class RemoteRouter:
@@ -86,8 +80,7 @@ class RemoteRouter:
     def __init__(self, exe: str, config_path: Path, on_event: Callable[[str, dict], None],
                  spawn: Callable[[list[str]], bool]) -> None:
         self._exe, self._path, self._on_event, self._spawn = exe, config_path, on_event, spawn
-        self._conn: socket.socket | None = None
-        self._file = None
+        self._link: JsonLines | None = None
         self._lock = threading.RLock()
         self._config: dict | None = None
         self._state = State.STOPPED
@@ -102,12 +95,12 @@ class RemoteRouter:
 
     def apply(self, config: dict | None) -> None:
         with self._lock:
-            if config is None and self._conn is None:
+            if config is None and self._link is None:
                 self._config = None
                 if self._state != State.STOPPED:
                     self._set_state(State.STOPPED)
                 return
-            if self._conn is None and not self._connect():
+            if self._link is None and not self._connect():
                 return
             self._config = config
             self._send({"apply": config})
@@ -118,7 +111,7 @@ class RemoteRouter:
     def close(self) -> None:
         """Остановить sing-box и завершить посредник."""
         with self._lock:
-            if self._conn:
+            if self._link:
                 self._send({"apply": None})
                 self._drop()
 
@@ -139,7 +132,7 @@ class RemoteRouter:
             self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
             return False
         token = secrets.token_hex(16)
-        with socket.create_server(("127.0.0.1", 0)) as srv:
+        with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
             self._set_state(State.STARTING)
             if not self._spawn([HELPER_FLAG, str(srv.getsockname()[1]), token]):
@@ -147,47 +140,48 @@ class RemoteRouter:
                 self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
                 return False
             try:
-                while True:
-                    conn, _ = srv.accept()
-                    conn.settimeout(10)
-                    f = conn.makefile("rwb")
-                    try:
-                        ok = json.loads(f.readline() or b"{}").get("token") == token
-                    except (OSError, ValueError):
-                        ok = False
-                    if ok:
-                        break
-                    conn.close()   # чужое подключение: ждать своё
+                while not (link := self._accept(srv, token)):
+                    pass   # чужое подключение: ждать своё
             except OSError:
                 self.declined = True  # запрос UAC оставлен без ответа — не повторять его на каждое изменение
                 self._set_state(State.FAILED, "процесс с правами администратора не подключился")
                 return False
-        conn.settimeout(None)
-        self._conn, self._file = conn, f
+        self._link = link
         self._send({"init": {"exe": self._exe, "config_path": str(self._path)}})
-        threading.Thread(target=self._read, args=(conn, f), name="tun-helper", daemon=True).start()
+        threading.Thread(target=self._read, args=(link,), name="tun-helper", daemon=True).start()
         return True
+
+    @staticmethod
+    def _accept(srv: socket.socket, token: str) -> JsonLines | None:
+        """Подключение посредника с токеном или None — чужое. OSError — таймаут ожидания."""
+        conn, _ = srv.accept()
+        conn.settimeout(10)
+        link = JsonLines(conn)
+        try:
+            ok = (link.recv() or {}).get("token") == token
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            link.close()
+            return None
+        conn.settimeout(None)
+        return link
 
     def _send(self, msg: dict) -> None:
         try:
-            self._file.write(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
-            self._file.flush()
+            self._link.send(msg)
         except OSError as e:
             self._drop()
             self._set_state(State.FAILED, f"связь с процессом sing-box потеряна: {e}")
 
     def _drop(self) -> None:
-        if self._conn:
-            # shutdown, а не только close: makefile держит сокет открытым, посредник не увидел бы EOF
-            with contextlib.suppress(OSError):
-                self._conn.shutdown(socket.SHUT_RDWR)
-            self._conn.close()
-        self._conn = self._file = None
+        if self._link:
+            self._link.close()
+        self._link = None
 
-    def _read(self, conn: socket.socket, f) -> None:
+    def _read(self, link: JsonLines) -> None:
         try:
-            for raw in f:
-                msg = json.loads(raw)
+            for msg in link:
                 data = msg["data"]
                 if msg["kind"] == "state":
                     self._state = data["state"] = State(data["state"])
@@ -195,6 +189,6 @@ class RemoteRouter:
         except (OSError, ValueError, KeyError):
             pass
         with self._lock:
-            if self._conn is conn:   # посредник завершился сам, а не через close
+            if self._link is link:   # посредник завершился сам, а не через close
                 self._drop()
                 self._set_state(State.FAILED, "процесс с правами администратора завершился")

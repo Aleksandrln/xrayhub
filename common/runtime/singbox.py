@@ -1,11 +1,11 @@
 """sing-box как программа: проверка и запуск конфига, клиент Clash API."""
 from __future__ import annotations
 
-import http.client
 import json
 from pathlib import Path
 from typing import Callable
 
+from .. import loopback
 from .models import Executable
 from .program import Program
 
@@ -15,24 +15,18 @@ class ClashError(RuntimeError):
 
 
 class ClashApi:
-    """Clash API sing-box на 127.0.0.1 (Authorization: Bearer <secret>). http.client, а не urllib:
-    urllib учитывает системный прокси и может отправить запрос к localhost мимо sing-box."""
+    """Clash API sing-box на 127.0.0.1 (Authorization: Bearer <secret>)."""
 
     def __init__(self, port: int, secret: str) -> None:
         self._port, self._headers = port, {"Authorization": f"Bearer {secret}"}
 
     def _request(self, method: str, path: str) -> dict:
-        conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=3)
         try:
-            conn.request(method, path, headers=self._headers)
-            r = conn.getresponse()
-            body = r.read()
+            status, body = loopback.http_request(self._port, method, path, self._headers)
         except OSError as e:
             raise ClashError(f"{method} {path}: {e}") from e
-        finally:
-            conn.close()
-        if r.status >= 300:
-            raise ClashError(f"{method} {path}: HTTP {r.status} {body[:200].decode(errors='replace')}")
+        if status >= 300:
+            raise ClashError(f"{method} {path}: HTTP {status} {body[:200].decode(errors='replace')}")
         try:
             return json.loads(body) if body else {}
         except json.JSONDecodeError as e:

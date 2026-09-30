@@ -8,7 +8,6 @@ from __future__ import annotations
 import itertools
 import queue
 import shutil
-import socket
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +15,7 @@ from dataclasses import replace
 from email.message import Message
 from pathlib import Path
 
-from common import winapi
+from common import loopback, winapi
 from common.fetch import fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text, subscription_url
@@ -40,16 +39,6 @@ def _spawn_helper(args: list[str]) -> bool:
     if (pythonw := exe.with_name("pythonw.exe")).is_file():
         exe = pythonw
     return winapi.run_as_admin(str(exe), [str(Path(sys.argv[0]).resolve()), *args])
-
-
-def _ipv6() -> bool:
-    """IPv6 в системе работает (TUN получает и адрес IPv6)."""
-    try:
-        with socket.socket(socket.AF_INET6) as s:
-            s.bind(("::1", 0))
-        return True
-    except OSError:
-        return False
 
 
 def _exe_name(name: str) -> str:
@@ -471,7 +460,7 @@ class Controller:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, _exe_name("xray"),
                                                       _exe_name("sing-box")) if p})
             config = singconf.config(routes, s.default_action, protect, s.clash_api_port, s.clash_api_secret,
-                                     s.loglevel, _ipv6())
+                                     s.loglevel, loopback.ipv6())
             if self.tun_state == State.STOPPED:
                 self._warn_conflicts()
         self._submit(self._tun, self._apply_routing, config, problem)

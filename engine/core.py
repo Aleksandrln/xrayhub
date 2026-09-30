@@ -1,14 +1,13 @@
 """Ядро: один процесс xray на все порты — наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
-import socket
 import threading
 import time
 from enum import Enum
 from typing import Callable
 
-from common import winapi
-from common.runtime.xray import ApiError, Xray, free_port
+from common import loopback, winapi
+from common.runtime.xray import ApiError, Xray
 from . import xrayconf
 from .xrayconf import Fragment
 
@@ -16,20 +15,6 @@ _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
-
-
-def _port_free(port: int, host: str = "127.0.0.1") -> bool:
-    """Занят ли порт слушающим сокетом. На POSIX SO_REUSEADDR — как у Go/xray, иначе порт
-    в TIME_WAIT после недавних соединений ложно считается занятым. На Windows SO_REUSEADDR
-    разрешает перехват чужого порта, поэтому там обычный bind."""
-    with socket.socket() as s:
-        if not winapi.IS_WINDOWS:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind((host, port))
-            return True
-        except OSError:
-            return False
 
 
 class State(str, Enum):
@@ -132,7 +117,7 @@ class XrayCore:
         self._set_state(State.STARTING)
         frags = self._free_ports(self.fragments)
 
-        api_port = free_port()
+        api_port = loopback.free_port()
         config = xrayconf.full_config(xrayconf.base_config(api_port, self._loglevel, self._probe_url),
                                       list(frags.values()))
         self._live = {}
@@ -161,7 +146,7 @@ class XrayCore:
         """frags без портов, занятых другой программой (о них — событие с ошибкой)."""
         out = {}
         for p, f in frags.items():
-            if _port_free(p):
+            if loopback.port_free(p):
                 out[p] = f
             else:
                 self._emit("port", {"port": p, "ok": False, "error": "порт занят другой программой"})

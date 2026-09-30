@@ -3,18 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 from pathlib import Path
 from typing import Callable
 
+from .. import loopback
 from .models import Executable
 from .program import Program
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class ApiError(RuntimeError):
@@ -25,7 +19,7 @@ class _XrayApi:
     """Клиент gRPC API xray через `xray api …` (JSON → protobuf делает сам xray)."""
 
     def __init__(self, program: Program, port: int) -> None:
-        self._program, self._addr = program, f"127.0.0.1:{port}"
+        self._program, self._addr = program, loopback.addr(port)
 
     def _call(self, cmd: str, *args: str, payload: dict | None = None) -> str:
         argv = ["api", cmd, "-s", self._addr, *args]

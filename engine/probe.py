@@ -8,8 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
 
+from common import loopback
 from common.parser.models import Server
-from common.runtime.xray import Xray, free_port
+from common.runtime.xray import Xray
 from . import xrayconf
 
 
@@ -26,14 +27,13 @@ def _status(sock: socket.socket) -> int:
 
 def delay_ms(port: int, url: str = xrayconf.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
     """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
-    Свой клиент на сокетах: urllib учитывает NO_PROXY и исключения прокси Windows и может
-    пойти мимо порта. None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
+    Свой клиент на сокетах (см. common.loopback). None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
     u = urlsplit(url)
     host = u.hostname or ""
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
     t0 = time.perf_counter()
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as raw:
+        with loopback.connect(port, timeout) as raw:
             raw.settimeout(timeout)
             sock: socket.socket = raw
             if u.scheme == "https":
@@ -61,7 +61,7 @@ def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str,
     pairs, bad = [], []
     for s in servers:
         try:
-            pairs.append((s, xrayconf.fragment(s, free_port(), 0)))
+            pairs.append((s, xrayconf.fragment(s, loopback.free_port(), 0)))
         except (ValueError, KeyError, TypeError):
             bad.append(s)
     for s in bad:
@@ -71,7 +71,7 @@ def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str,
     with Xray(xray) as x:
         x.start(xrayconf.batch_config([f for _, f in pairs], url))
         # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-        if not x.wait_until(lambda: _listening(pairs[-1][1].port), 10, 0.1):
+        if not x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
             for s, _ in pairs:
                 on_result(s.id, None)
             return
@@ -79,11 +79,3 @@ def ping_servers(xray: str, servers: Iterable[Server], on_result: Callable[[str,
             futures = [pool.submit(lambda s=s, p=f.port: on_result(s.id, delay_ms(p, url))) for s, f in pairs]
     for fut in futures:
         fut.result()  # исключение из on_result — вызывающему, а не в непрочитанный Future
-
-
-def _listening(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return True
-    except OSError:
-        return False
