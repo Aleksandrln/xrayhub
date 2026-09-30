@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
-from app.models import Binding, Group, Member
+from app.models import Binding, Group
 from gui.dialogs import GroupDialog, PortDialog
 from gui.kit.flags import flag
 from gui.kit.power import PowerButton
@@ -163,10 +163,10 @@ class GroupsPanel(tk.Frame):
 
     def _build(self) -> None:
         self.pack_propagate(False)
-        header(self, T.groups.title, (T.groups.add, self._on_add, "accent")).pack(fill="x", padx=px(18),
-                                                                                 pady=px(16, 4))
+        header(self, T.groups.title).pack(fill="x", padx=px(18), pady=px(16, 4))
         self._power = PowerButton(self, 140, self._on_power, big=True, hint=T.hint.power_all)
-        self._power.pack(pady=px(0, 10))
+        self._power.pack(pady=px(0, 8))
+        button(self, T.groups.add, self._on_add, "accent").pack(pady=px(0, 10))
         core_bar = frame(self, CARD)
         core_bar.pack(fill="x", side="bottom")
         tun_bar = frame(self, CARD)
@@ -283,13 +283,10 @@ class GroupsPanel(tk.Frame):
         self._win.ctrl.restart_core()
 
     def _on_add(self) -> None:
-        GroupDialog(self._win, self._win.ctrl, self._on_save_new)
-
-    def _on_save_new(self, _group_id: str, name: str, subs: list[str]) -> None:
-        self._win.ctrl.add_group(name, [Member(s) for s in subs])
+        self._win.ctrl.add_group(T.groups.default_name, [])
 
     def _on_edit(self, g: Group) -> None:
-        GroupDialog(self._win, self._win.ctrl, self._on_save_edited, g)
+        GroupDialog(self._win, self._win.ctrl, g, self._on_save_edited)
 
     def _on_save_edited(self, group_id: str, name: str, subs: list[str]) -> None:
         self._win.ctrl.update_group(group_id, name, subs)

@@ -134,14 +134,14 @@ class PortDialog(_Modal):
 
 
 class GroupDialog(_Modal):
-    """Имя группы и подписки, входящие в неё целиком. on_save(id группы или "", имя, sub_id подписок)."""
+    """Имя группы и подписки, входящие в неё целиком. on_save(id группы, имя, sub_id подписок)."""
 
-    def __init__(self, master, ctrl: "Controller", on_save: Callable[[str, str, list[str]], None],
-                 group: Group | None = None) -> None:
-        super().__init__(master, T.group_dialog.title_edit if group else T.group_dialog.title_new)
+    def __init__(self, master, ctrl: "Controller", group: Group,
+                 on_save: Callable[[str, str, list[str]], None]) -> None:
+        super().__init__(master, T.group_dialog.title)
         self._on_save, self._group = on_save, group
-        self._name_entry = self._field(T.group_dialog.name, group.name if group else "", T.group_dialog.name_hint)
-        whole = {m.sub_id for m in group.members if not m.server_id} if group else set()
+        self._name_entry = self._field(T.group_dialog.name, group.name)
+        whole = {m.sub_id for m in group.members if not m.server_id}
         self._subs: dict[str, tk.BooleanVar] = {}
         self._body.put(self._body.note(T.group_dialog.subs))
         for sid in ctrl.store.sources():
@@ -150,12 +150,12 @@ class GroupDialog(_Modal):
             switch(row, var).pack(side="left")
             Line(row, source_title(ctrl, sid)).pack(side="left", fill="x", expand=True, padx=px(6, 0))
         self._body.put(self._body.note(T.group_dialog.subs_hint, 9, MUTED), pady=px(6, 0))
-        self._buttons(T.dialog.save if group else T.dialog.add, self._on_ok)
+        self._buttons(T.dialog.save, self._on_ok)
         self._name_entry.focus_set()
 
     def _on_ok(self) -> None:
         subs = [sid for sid, var in self._subs.items() if var.get()]
-        self._on_save(self._group.id if self._group else "", self._name_entry.get().strip(), subs)
+        self._on_save(self._group.id, self._name_entry.get().strip(), subs)
         self.destroy()
 
 
