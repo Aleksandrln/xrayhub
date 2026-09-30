@@ -5,17 +5,20 @@ import queue
 import sys
 import tkinter as tk
 import traceback
+from tkinter import messagebox
 
 from app.controller import Controller
 from common import winapi
 from .kit.texts import T
 from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, plain, px, setup
 from .kit.widgets import bind_tree, edit_bindings, frame, label
+from .pages.connections import ConnectionsPage
 from .pages.log import LogPage
 from .pages.ports import PortsPanel
+from .pages.rules import RulesPage
 from .pages.settings import SettingsPage
 from .pages.subscriptions import SubscriptionsView
-from .present import core_status
+from .present import core_status, tun_status
 
 
 class MainWindow(tk.Tk):
@@ -32,11 +35,14 @@ class MainWindow(tk.Tk):
             "groups": self._on_groups, "group": self._on_group, "bindings": self._on_bindings,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
+            "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
         }
         self._build()
         self._on_nav("subs")
         self._subs.rebuild()
         self.ports.rebuild()
+        self._rules.rebuild()
+        self._on_tun()
         self.after(100, self._on_poll)
         self.after(300, self._on_startup)
 
@@ -59,7 +65,10 @@ class MainWindow(tk.Tk):
         self._subs = SubscriptionsView(subs, self)
         self._subs.pack(side="left", fill="both", expand=True)
         self._log = LogPage(content)
-        self._pages = {"subs": subs, "log": self._log, "settings": SettingsPage(content, self)}
+        self._rules = RulesPage(content, self)
+        self._conns = ConnectionsPage(content, self)
+        self._pages = {"subs": subs, "rules": self._rules, "conns": self._conns, "log": self._log,
+                       "settings": SettingsPage(content, self)}
         self._toast = label(self, "", 9, "white", bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
                             justify="left")
 
@@ -69,7 +78,8 @@ class MainWindow(tk.Tk):
         nav.pack_propagate(False)
         label(nav, T.nav.logo, 13, ACCENT, bold=True).pack(pady=px(14, 18))
         self._nav_items = {}
-        for key, glyph, caption in (("subs", "☰", T.nav.subs), ("log", "≣", T.nav.log),
+        for key, glyph, caption in (("subs", "☰", T.nav.subs), ("rules", "⇆", T.nav.rules),
+                                    ("conns", "⇅", T.nav.conns), ("log", "≣", T.nav.log),
                                     ("settings", "⚙", T.nav.settings)):
             item = frame(nav, cursor="hand2")
             item.pack(fill="x", padx=px(4), pady=px(3))
@@ -133,11 +143,38 @@ class MainWindow(tk.Tk):
         self.clipboard_append(text)
         self.toast(T.app.copied, color=GREEN)
 
+    def on_set_routing(self, on: bool) -> None:
+        """Переключатель «Маршрутизация». TUN требует прав администратора — без них предлагается
+        перезапуск приложения через UAC."""
+        if on and not winapi.is_admin():
+            if not self._elevate():
+                self.toast(T.admin.declined)
+                self._on_tun()
+                return
+        self.ctrl.set_routing(on)
+
+    def _elevate(self) -> bool:
+        """Спросить и перезапуститься с правами администратора (маршрутизация включается в новом экземпляре).
+        False — пользователь отказался или UAC отклонён."""
+        if not messagebox.askyesno(T.admin.title, T.admin.ask, parent=self):
+            return False
+        routing = self.ctrl.store.settings.routing_enabled
+        self.ctrl.store.settings.routing_enabled = True
+        self.ctrl.store.save()
+        if not winapi.relaunch_as_admin([a for a in sys.argv if a != "--elevated"]):
+            self.ctrl.store.settings.routing_enabled = routing
+            self.ctrl.store.save()
+            return False
+        self._quit()
+        return True
+
     def _on_startup(self) -> None:
         ok, msg = self.check_xray()
         if not ok:
             self.toast(msg)
             self._on_nav("settings")
+        if self.ctrl.routing_needs_admin and self._elevate():
+            return
         self.ctrl.sync()
 
     def _on_close(self) -> None:
@@ -175,6 +212,18 @@ class MainWindow(tk.Tk):
     def _on_bindings(self) -> None:
         self._subs.refresh_bindings()
         self.ports.rebuild()
+        self._rules.refresh()
+
+    def _on_rules(self) -> None:
+        self._rules.rebuild()
+
+    def _on_conns(self) -> None:
+        self._conns.show()
+
+    def _on_tun(self) -> None:
+        text, color = tun_status(self.ctrl)
+        self.ports.show_tun(text.splitlines()[0], color)
+        self._rules.refresh()
 
     def _on_ping(self, server_id: str) -> None:
         self._subs.update_ping(server_id)

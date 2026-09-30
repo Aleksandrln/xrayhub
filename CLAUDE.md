@@ -12,12 +12,12 @@ python run.pyw                            # запуск с консолью
 python -m py_compile run.pyw */*.py */*/*.py
 ```
 
-Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin).
+Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin). sing-box: `sing-box check -c sing-box.json` (конфиг, который пишет приложение, — в каталоге состояния рядом с `state.json`).
 
 ## Инварианты
 
 - Пакеты: `common` (`runtime/`, `parser/`, `fetch`, `winapi`) не импортирует ничего из остального проекта, `engine` — только из `common`, `app` — из `common` и `engine`, `gui.kit` — только из себя. Проверяет `tests/test_layers.py`.
-- Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`. subprocess вызывается только в `common/runtime/process.py`.
+- Слои запуска (`common/runtime/`): `process.Process` (exe: процесс и разовые команды) ← `program.Program` (управление: вывод, ожидание) ← `xray.Xray` ← `engine.core.XrayCore` / `engine.probe`; `singbox.SingBox` ← `engine.router.Router`. subprocess вызывается только в `common/runtime/process.py`.
 - Один процесс xray на все порты. Порты меняются только через `XrayCore.apply` (полный набор «порт → фрагмент»): ядро само считает дифф с тем, что поднято в процессе. Прямые вызовы API из GUI или контроллера запрещены.
 - Методы `XrayCore` блокирующие (запуск ждёт API до 10 с). Из GUI их вызывают только через `Controller._ops`: однопоточный executor, изменения ядра строго по очереди.
 - Схема тегов (`in-`, `px-`, `obs-`, `bl-`, `r-` + port + gen) описана в `engine/xrayconf.py`. `burstObservatory` выбирает outbounds по префиксу `obs-`: в `assets/xray.toml` он задан переменной `${obs_prefix}`, значение — только `_OBS_PREFIX`. Литерал в шаблон не писать.
@@ -26,6 +26,9 @@ python -m py_compile run.pyw */*.py */*/*.py
 - Первый outbound базового конфига (`[[base.outbounds]]` в `assets/xray.toml`) — `block`. Не менять: иначе в момент смены сервера трафик уйдёт напрямую. `_load_templates` падает, если это не так.
 - Шаблоны `assets/xray.toml` проходят через `_render` только сами. Данные серверов и подписок через `_render` не пускать: `${…}` в них будет воспринято как переменная.
 - `XrayCore.active` — порты, реально поднятые в процессе (`_live`), от них считается дифф. Занятый другой программой порт остаётся в `fragments` и заново проверяется при следующем `apply`.
+- sing-box (маршрутизация по приложениям) — отдельный процесс, xray не заменяет. Конфиг — только из `engine/singconf.py`, синтаксис sing-box 1.14 (версия закреплена в README). Новый конфиг — перезапуск процесса (`Router.apply`, тот же конфиг процесс не трогает). Конфиг считается в `Controller._sync_routing` в потоке `_ops` (набор поднятых портов: `Controller._applied` без `port_errors`), применяется в однопоточном `Controller._tun`. `Controller._sync` после портов всегда пересчитывает маршрутизацию.
+- Порядок `route.rules` фиксирован (sniff → hijack-dns → свои процессы в direct → правила → reject при default block), `final` — всегда `direct`: block-outbound в 1.13 удалён. Процессы — `process_path_regex` с `(?i)`: `process_name` сравнивает имя с учётом регистра. В одном правиле sing-box `domain_suffix` и `ip_cidr` объединяются через OR, поэтому при обоих `ip_cidr` уходит во вложенное правило `logical and`.
+- Правило ссылается на порт по `Binding.id`. Порт выключен, удалён или не поднят — правило транслируется по `on_port_down`: socks на такой порт не отправляется (занятый порт слушает чужая программа).
 - События из фоновых потоков идут в GUI только через `Controller.events` (queue). Опрос — `MainWindow._on_poll`: событие `kind` уходит в обработчик из `MainWindow._events`, исключение в нём не должно останавливать опрос. Исключения Tk-обработчиков идут в `MainWindow.report_callback_exception` → лог «[сбой] traceback» и тост (под pythonw stderr нет). Tk-виджеты трогает только главный поток.
 - Tk 9 обязателен: `run.pyw` проверяет `tkinter.TkVersion`, используется `ttk.Entry(placeholder=…)`.
 - Виджеты создаются хелперами `gui/kit/widgets.py` (`frame`, `label`, `button`, `entry`, `switch`, `combo`, `header`, `Form`, `TextBox`, `ScrollFrame`, `popup`), а не `tk.*`/`ttk.*` напрямую. Хелпер берёт фон у родителя, контролам ttk (тема sv-ttk) подбирает стиль `theme.ttk_style(bg, base)`: ttk-виджет заливает свой прямоугольник фоном стиля, и на поверхности цвета, отличного от `BG`, без этого виден квадрат. Новую поверхность добавлять в `theme._SURFACES`.
@@ -46,10 +49,11 @@ python -m py_compile run.pyw */*.py */*/*.py
 Схема: второй xray как «удалённые серверы» (inbound vless tcp/xhttp, shadowsocks на 127.0.0.1) + локальный HTTP-сервер, отвечающий 204 на `/generate_204` и отдающий подписки. GUI — через `xvfb-run` и скриншоты `import -window root`.
 
 - curl в песочнице — только с `--noproxy ""`: в окружении `NO_PROXY=127.0.0.1…`, без флага curl обходит прокси, и тест проходит ложно.
-- GUI в песочнице — в том же venv на 3.14 (см. «Команды»); `apt-get install imagemagick xdotool`. Эта сборка Tk без Xft: шрифты растровые, не масштабируются, символы вроде ☰ ⚙ ⟳ … не рисуются — это не баг проекта. HiDPI проверяется через `xvfb-run -s "-screen 0 1900x1200x24 -dpi 144"`. xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
+- GUI в песочнице — в том же venv на 3.14 (см. «Команды»); `apt-get update && apt-get install imagemagick xdotool`. Эта сборка Tk без Xft: шрифты растровые, не масштабируются, символы вроде ☰ ⚙ ⟳ … не рисуются — это не баг проекта. HiDPI проверяется через `xvfb-run -s "-screen 0 1900x1200x24 -dpi 144"`. xray — `Xray-linux-64.zip` из релизов, в репозиторий не кладётся.
 - Раскладку в Xvfb песочницы сменить нельзя (setxkbmap/xmodmap молча игнорируются). Нелатинскую клавишу даёт `xdotool key ctrl+Cyrillic_em`: она приходит в Tk как keysym `??` с кодом 8, а не с кодом физической V, поэтому `edit_bindings` так не проверить. `event_generate` с `keysym` тоже не подходит: keysym подменяет keycode.
+- sing-box — `sing-box-<версия>-linux-amd64.tar.gz` из релизов, в репозиторий не кладётся. `tests/test_router.py` работает на имитации (скрипт python с shebang, только Linux). Для GUI без sing-box — такая же имитация с Clash API (`/version`, `/connections`); `kill` приложения в песочнице её не убивает (Job Object только на Windows), перед повторным запуском остановить её, иначе порт Clash API занят.
 - XHTTP без TLS (HTTP/1.1 packet-up) в песочнице не работает даже с ручным клиентским конфигом, это не баг проекта. XHTTP проверяется на реальном сервере.
 
 ## Windows-специфика
 
-`common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок) на Linux — заглушки, в песочнице не исполняется. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
+`common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок, UAC) на Linux — заглушки, в песочнице не исполняется; `processes` на Linux читает `/proc`, `is_admin` — `euid == 0`. Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.

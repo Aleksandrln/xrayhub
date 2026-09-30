@@ -1,4 +1,4 @@
-"""Состояние приложения: подписки, серверы, привязки портов, настройки. Хранится в JSON."""
+"""Состояние приложения: подписки, серверы, привязки портов, правила маршрутизации, настройки. Хранится в JSON."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 
 from common.parser.models import Server
-from .models import Binding, Settings, Subscription
+from .models import Binding, Rule, Settings, Subscription
 
 MANUAL = "manual"
 
@@ -28,6 +28,7 @@ class Store:
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.bindings: list[Binding] = []
+        self.rules: list[Rule] = []        # порядок значим: первое совпадение
         self.collapsed: set[str] = set()   # sub_id свёрнутых групп
 
     def load(self) -> None:
@@ -40,6 +41,7 @@ class Store:
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
         self.bindings = [Binding(**b) for b in d.get("bindings", [])]
+        self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
 
     def save(self) -> None:
@@ -49,6 +51,7 @@ class Store:
             "subscriptions": [asdict(s) for s in self.subscriptions],
             "servers": {k: [s.to_dict() for s in v] for k, v in self.servers.items()},
             "bindings": [asdict(b) for b in self.bindings],
+            "rules": [asdict(r) for r in self.rules],
             "collapsed": sorted(self.collapsed),
         }
         tmp = self.path.with_suffix(".tmp")
@@ -80,6 +83,9 @@ class Store:
 
     def binding(self, binding_id: str) -> Binding | None:
         return next((b for b in self.bindings if b.id == binding_id), None)
+
+    def rule(self, rule_id: str) -> Rule | None:
+        return next((r for r in self.rules if r.id == rule_id), None)
 
     def next_port(self) -> int:
         used = {b.port for b in self.bindings}

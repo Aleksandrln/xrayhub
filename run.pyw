@@ -20,7 +20,8 @@ def _main() -> None:
     if tk.TkVersion < 9.0:
         messagebox.showerror(T.app.name, T.app.need_tk.format(version=tk.TkVersion))
         sys.exit(1)
-    if not winapi.acquire_single_instance("XrayHub"):
+    # Копия, запущенная через UAC (--elevated), ждёт завершения прежнего экземпляра.
+    if not winapi.acquire_single_instance("XrayHub", wait=15 if "--elevated" in sys.argv else 0):
         messagebox.showinfo(T.app.name, T.app.running)
         sys.exit(0)
 

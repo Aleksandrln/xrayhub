@@ -1,17 +1,25 @@
 """Модальные диалоги."""
 from __future__ import annotations
 
+import re
 import tkinter as tk
 import uuid
 from dataclasses import replace
-from typing import Callable
+from pathlib import Path
+from tkinter import filedialog
+from typing import TYPE_CHECKING, Callable
 
-from app.models import DEFAULT_UA, Subscription
+from app.models import DEFAULT_UA, PORT, Rule, Subscription
 from common import winapi
 from common.parser.parse import subscription_url
+from engine.singconf import BLOCK, DIRECT
 from .kit.texts import T
-from .kit.theme import PANEL, RED, px
-from .kit.widgets import Form, TextBox, button, entry, frame
+from .kit.theme import CARD, MUTED, PANEL, RED, ROW_HOVER, px
+from .kit.widgets import Form, ScrollFrame, TextBox, bind_tree, button, combo, entry, frame, label
+from .present import action_name, port_choice
+
+if TYPE_CHECKING:
+    from app.controller import Controller
 
 
 class _Modal(tk.Toplevel):
@@ -123,3 +131,133 @@ class PortDialog(_Modal):
             self._error.configure(text=err)
         else:
             self.destroy()
+
+
+def _split(text: str) -> list[str]:
+    return [x for x in re.split(r"[\s,;]+", text) if x]
+
+
+class RuleDialog(_Modal):
+    """Правило маршрутизации. on_save получает новое правило или копию rule с тем же id."""
+
+    def __init__(self, master, ctrl: "Controller", on_save: Callable[[Rule], None], rule: Rule | None = None) -> None:
+        super().__init__(master, T.rule_dialog.title_edit if rule else T.rule_dialog.title_new, width=560)
+        self._ctrl, self._on_save, self._orig = ctrl, on_save, rule or Rule()
+        r = self._orig
+        self._rule_name = self._field(T.rule_dialog.name, r.name)
+        self._procs = self._body.field(T.rule_dialog.processes, TextBox(self._body, width=1, height=5),
+                                       T.rule_dialog.processes_hint).text
+        self._procs.insert("1.0", "\n".join(r.processes))
+        bar = self._body.put(frame(self._body), pady=px(0, 8))
+        button(bar, T.rule_dialog.browse, self._on_browse).pack(side="left", padx=px(0, 6))
+        button(bar, T.rule_dialog.running, self._on_running).pack(side="left")
+        self._domains = self._field(T.rule_dialog.domains, ", ".join(r.domains), T.rule_dialog.domains_hint)
+        self._ip = self._field(T.rule_dialog.ip, ", ".join(r.ip_cidr), T.rule_dialog.ip_hint)
+        self._ports = self._field(T.rule_dialog.ports, ", ".join(map(str, r.ports)), T.rule_dialog.ports_hint)
+
+        # (action, port_id) в порядке пунктов списка
+        self._choices = [(DIRECT, ""), (BLOCK, "")] + [(PORT, b.id) for b in sorted(ctrl.store.bindings,
+                                                                                   key=lambda b: b.port)]
+        self._names = [action_name(DIRECT), action_name(BLOCK)] + [
+            port_choice(ctrl, b) for b in sorted(ctrl.store.bindings, key=lambda b: b.port)]
+        current = (r.action, r.port_id if r.action == PORT else "")
+        self._action = tk.StringVar(value=self._names[self._choices.index(current)] if current in self._choices else "")
+        box = combo(self._body, self._names, self._action)
+        box.bind("<<ComboboxSelected>>", self._on_action)
+        self._body.field(T.rule_dialog.action, box)
+        self._down = tk.StringVar(value=action_name(r.on_port_down))
+        self._down_box = self._body.field(T.rule_dialog.on_port_down,
+                                          combo(self._body, [action_name(BLOCK), action_name(DIRECT)], self._down),
+                                          stretch=False)
+        self._buttons(T.dialog.save if rule else T.dialog.add, self._on_ok)
+        self.unbind("<Return>")  # Enter в списке приложений — новая строка
+        self._on_action()
+        self._rule_name.focus_set()
+
+    def _on_action(self, _e=None) -> None:
+        action, _ = self._selected()
+        self._down_box.state(["!disabled" if action == PORT else "disabled"])
+
+    def _selected(self) -> tuple[str, str]:
+        """(action, port_id); ("", "") — ничего не выбрано (порт правила удалён)."""
+        value = self._action.get()
+        return self._choices[self._names.index(value)] if value in self._names else ("", "")
+
+    def _on_browse(self) -> None:
+        path = filedialog.askopenfilename(parent=self, filetypes=[(T.rule_dialog.exe_files, "*.exe"),
+                                                                  (T.settings.all_files, "*")])
+        if path:
+            self._on_pick(Path(path).name)
+
+    def _on_running(self) -> None:
+        _ProcessDialog(self, self._on_pick)
+
+    def _on_pick(self, name: str) -> None:
+        lines = [x.strip() for x in self._procs.get("1.0", "end").splitlines() if x.strip()]
+        if name.lower() not in {x.lower() for x in lines}:
+            lines.append(name)
+        self._procs.delete("1.0", "end")
+        self._procs.insert("1.0", "\n".join(lines))
+
+    def _on_ok(self) -> None:
+        action, port_id = self._selected()
+        if not action:
+            self._error.configure(text=T.rule_dialog.no_action)
+            return
+        ports = [int(p) if p.isdigit() else p for p in _split(self._ports.get())]
+        domains = [d.lower().removeprefix("*") for d in _split(self._domains.get())]
+        rule = replace(self._orig, name=self._rule_name.get().strip(),
+                       processes=[x.strip().strip('"') for x in self._procs.get("1.0", "end").splitlines()
+                                  if x.strip().strip('"')],
+                       domains=domains, ip_cidr=_split(self._ip.get()), ports=ports, action=action, port_id=port_id,
+                       on_port_down=BLOCK if self._down.get() == action_name(BLOCK) else DIRECT)
+        if err := self._ctrl.check_rule(rule):
+            self._error.configure(text=err)
+            return
+        self._on_save(rule)
+        self.destroy()
+
+
+class _ProcessDialog(_Modal):
+    """Выбор приложения из запущенных: клик — on_pick(имя exe)."""
+
+    def __init__(self, master, on_pick: Callable[[str], None]) -> None:
+        super().__init__(master, T.proc_dialog.title, width=520)
+        self._on_pick_cb = on_pick
+        found: dict[str, tuple[str, str]] = {}  # имя в нижнем регистре → (имя, путь)
+        for name, path in winapi.processes():
+            if name and (name.lower() not in found or path and not found[name.lower()][1]):
+                found[name.lower()] = (name, path)
+        self._procs = sorted(found.values(), key=lambda x: x[0].lower())
+        self._search = self._body.put(entry(self._body, placeholder=T.proc_dialog.search), "ew", pady=px(0, 8))
+        self._search.bind("<KeyRelease>", self._on_search)
+        holder = self._body.put(frame(self._body, width=px(480), height=px(360)), "ew")
+        holder.pack_propagate(False)
+        self._list = ScrollFrame(holder, bg=CARD)
+        self._list.pack(fill="both", expand=True)
+        self._on_search()
+        self._search.focus_set()
+
+    def _on_search(self, _e=None) -> None:
+        for w in self._list.body.winfo_children():
+            w.destroy()
+        q = self._search.get().strip().lower()
+        shown = [p for p in self._procs if q in p[0].lower() or q in p[1].lower()]
+        for name, path in shown:
+            row = frame(self._list.body, cursor="hand2")
+            row.pack(fill="x")
+            label(row, name, anchor="w").pack(fill="x", padx=px(10), pady=px(4, 0))
+            label(row, path or "—", 8, MUTED, anchor="w").pack(fill="x", padx=px(10), pady=px(0, 4))
+            bind_tree(row, "<Button-1>", lambda _e, n=name: self._on_pick(n))
+            bind_tree(row, "<Enter>", lambda _e, r=row: self._on_hover(r, ROW_HOVER))
+            bind_tree(row, "<Leave>", lambda _e, r=row: self._on_hover(r, CARD))
+        if not shown:
+            label(self._list.body, T.proc_dialog.empty, 9, MUTED).pack(anchor="w", padx=px(10), pady=px(10))
+
+    def _on_hover(self, row: tk.Frame, bg: str) -> None:
+        for w in (row, *row.winfo_children()):
+            w.configure(bg=bg)
+
+    def _on_pick(self, name: str) -> None:
+        self._on_pick_cb(name)
+        self.destroy()

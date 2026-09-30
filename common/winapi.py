@@ -1,8 +1,11 @@
 """Системные функции Windows через ctypes. На других ОС — безопасные заглушки."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -18,6 +21,28 @@ if IS_WINDOWS:
     _k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
     _k32.CreateMutexW.restype = wintypes.HANDLE
     _k32.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    _k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    _INVALID_HANDLE = wintypes.HANDLE(-1).value
+    _k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _k32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    _k32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    _k32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    _k32.OpenProcess.restype = wintypes.HANDLE
+    _k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    _k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD))
+    _shell32 = ctypes.WinDLL("shell32")
+    _shell32.ShellExecuteW.restype = ctypes.c_ssize_t  # HINSTANCE: > 32 — успех
+    _shell32.ShellExecuteW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                       wintypes.LPCWSTR, ctypes.c_int)
 
     class _IO_COUNTERS(ctypes.Structure):
         _fields_ = [(n, ctypes.c_ulonglong) for n in (
@@ -64,13 +89,85 @@ def bind_to_lifetime(proc: subprocess.Popen) -> bool:
 _mutex = None
 
 
-def acquire_single_instance(name: str) -> bool:
-    """False — приложение уже запущено."""
+def acquire_single_instance(name: str, wait: float = 0) -> bool:
+    """False — приложение уже запущено (и не завершилось за wait секунд)."""
     global _mutex
     if not IS_WINDOWS:
         return True
-    _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
-    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+    deadline = time.monotonic() + wait
+    while True:
+        _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+            return True
+        _k32.CloseHandle(_mutex)
+        _mutex = None
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+
+
+def is_admin() -> bool:
+    if not IS_WINDOWS:
+        return os.geteuid() == 0
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (OSError, AttributeError):
+        return False
+
+
+def relaunch_as_admin(args: list[str]) -> bool:
+    """Запустить копию приложения с правами администратора (UAC). Копия с флагом `--elevated` ждёт,
+    пока текущий экземпляр завершится и освободит mutex. False — пользователь отказал или не Windows."""
+    if not IS_WINDOWS:
+        return False
+    params = subprocess.list2cmdline([*args, "--elevated"])
+    return _shell32.ShellExecuteW(None, "runas", sys.executable, params, os.getcwd(), 1) > 32
+
+
+def processes() -> list[tuple[str, str]]:
+    """Запущенные процессы: (имя exe, полный путь). Путь пустой, если к процессу нет доступа."""
+    if not IS_WINDOWS:
+        return _proc_linux()
+    out = []
+    snap = _k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, _INVALID_HANDLE):
+        return out
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = _k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            out.append((entry.szExeFile, _process_path(entry.th32ProcessID)))
+            ok = _k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        _k32.CloseHandle(snap)
+    return out
+
+
+def _process_path(pid: int) -> str:
+    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        return buf.value if _k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+    finally:
+        _k32.CloseHandle(h)
+
+
+def _proc_linux() -> list[tuple[str, str]]:
+    out = []
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            path = os.readlink(d / "exe")
+        except OSError:
+            path = ""
+        try:
+            name = Path(path).name if path else (d / "comm").read_text().strip()
+        except OSError:
+            continue
+        out.append((name, path))
+    return out
 
 
 def dpi_aware() -> None:

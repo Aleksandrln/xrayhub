@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import platform
+import secrets
 import uuid
 from dataclasses import dataclass, field
 
+from engine.singconf import BLOCK, DIRECT
 from engine.xrayconf import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"
@@ -22,6 +24,11 @@ class Settings:
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True
+    singbox_path: str = ""
+    routing_enabled: bool = False
+    default_action: str = DIRECT     # DIRECT / BLOCK: трафик, не попавший под правила
+    clash_api_port: int = 9090
+    clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
 
     @property
     def listen(self) -> str:
@@ -63,4 +70,25 @@ class Binding:
     server_id: str = ""
     server_name: str = ""
     enabled: bool = False
+    id: str = field(default_factory=_new_id)
+
+
+# Rule.action
+PORT = "port"
+
+
+@dataclass
+class Rule:
+    """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
+    action: PORT (порт по port_id = Binding.id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
+    если порт выключен, удалён или не поднят."""
+    name: str = ""
+    processes: list[str] = field(default_factory=list)  # имена exe или полные пути
+    domains: list[str] = field(default_factory=list)    # суффиксы доменов
+    ip_cidr: list[str] = field(default_factory=list)
+    ports: list[int | str] = field(default_factory=list)  # порты и диапазоны назначения
+    action: str = DIRECT
+    port_id: str = ""
+    on_port_down: str = BLOCK
+    enabled: bool = True
     id: str = field(default_factory=_new_id)

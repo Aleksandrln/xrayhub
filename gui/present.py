@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from app.controller import Controller
-from app.models import Binding
+from app.models import PORT, Binding, Rule
 from app.store import MANUAL
 from engine.core import State
+from engine.singconf import BLOCK
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime
+from .kit.theme import GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_bytes, fmt_uptime, plain
 
 
 def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
@@ -47,3 +48,37 @@ def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, s
     if st == State.FAILED and ctrl.core_detail:
         text += "\n" + ctrl.core_detail.splitlines()[0][:120]
     return text, color
+
+
+def tun_status(ctrl: Controller) -> tuple[str, str]:
+    """Состояние sing-box; при ошибке — вторая строка с причиной."""
+    st = ctrl.tun_state
+    color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
+    text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
+            State.FAILED: T.tun.failed, State.STOPPED: T.tun.stopped}[st]
+    if st == State.FAILED and (lines := ctrl.tun_detail.strip().splitlines()):
+        # первая строка — что случилось, последняя — вывод sing-box с причиной
+        text += "".join("\n" + line[:120] for line in dict.fromkeys((lines[0], lines[-1])))
+    return text, color
+
+
+def action_name(action: str) -> str:
+    return T.rules.block if action == BLOCK else T.rules.direct
+
+
+def port_choice(ctrl: Controller, b: Binding) -> str:
+    """Порт в списке действий правила."""
+    return T.rule_dialog.port_choice.format(port=b.port, server=plain(b.server_name) or group_title(ctrl, b.sub_id))
+
+
+def rule_action(ctrl: Controller, rule: Rule) -> tuple[str, str]:
+    """Действие правила и куда трафик идёт сейчас (порт остановлен — запасное действие)."""
+    if rule.action != PORT:
+        return action_name(rule.action), RED if rule.action == BLOCK else TEXT
+    fallback = action_name(rule.on_port_down)
+    b = ctrl.store.binding(rule.port_id)
+    if not b:
+        return T.rules.port_gone.format(fallback=fallback), RED
+    if not ctrl.port_up(b.id):
+        return T.rules.port_down.format(port=b.port, fallback=fallback), YELLOW
+    return T.rules.to_port.format(port=b.port), GREEN if rule.enabled else MUTED

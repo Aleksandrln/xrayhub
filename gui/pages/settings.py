@@ -34,6 +34,14 @@ class SettingsPage(tk.Frame):
         button(path, T.settings.browse, self._on_browse).pack(side="left", padx=px(6, 0))
         form.field(T.settings.xray, path, T.settings.xray_hint)
 
+        path = frame(form)
+        self._singbox_entry = entry(path, s.singbox_path, 9)
+        self._singbox_entry.pack(side="left", fill="x", expand=True)
+        button(path, T.settings.browse, self._on_browse_singbox).pack(side="left", padx=px(6, 0))
+        form.field(T.settings.singbox, path, T.settings.singbox_hint)
+        self._clash_entry = form.field(T.settings.clash_port, entry(form, str(s.clash_api_port), width=8),
+                                       T.settings.clash_port_hint, stretch=False)
+
         self._lan_var = tk.BooleanVar(value=s.listen_lan)
         form.field(T.settings.lan, switch(form, self._lan_var), T.settings.lan_hint, stretch=False)
         self._port_entry = form.field(T.settings.first_port, entry(form, str(s.first_port), width=8),
@@ -55,17 +63,29 @@ class SettingsPage(tk.Frame):
             self._xray_entry.delete(0, "end")
             self._xray_entry.insert(0, path)
 
+    def _on_browse_singbox(self) -> None:
+        path = filedialog.askopenfilename(parent=self, title="sing-box.exe", filetypes=[
+            ("sing-box", "sing-box.exe sing-box"), (T.settings.all_files, "*")])
+        if path:
+            self._singbox_entry.delete(0, "end")
+            self._singbox_entry.insert(0, path)
+
     def _on_save(self) -> None:
         try:
             first_port = int(self._port_entry.get())
         except ValueError:
             self._win.toast(T.settings.first_port_error)
             return
+        clash_port = self._clash_entry.get().strip()
+        if not clash_port.isdigit() or not 1 <= int(clash_port) <= 65535:
+            self._win.toast(T.settings.clash_port_error)
+            return
         ctrl = self._win.ctrl
         old = ctrl.store.settings
         ctrl.update_settings(replace(
             old, xray_path=self._xray_entry.get().strip(), listen_lan=self._lan_var.get(),
             loglevel=self._level_var.get(), probe_url=self._url_entry.get().strip() or old.probe_url,
-            first_port=first_port, close_to_tray=self._tray_var.get()))
+            first_port=first_port, close_to_tray=self._tray_var.get(),
+            singbox_path=self._singbox_entry.get().strip(), clash_api_port=int(clash_port)))
         ok, msg = self._win.check_xray()
         self._win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)

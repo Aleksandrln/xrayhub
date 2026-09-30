@@ -1,0 +1,77 @@
+"""Конфиг sing-box: порядок правил, условия AND/OR, порты, действия."""
+import re
+
+import pytest
+
+from engine import singconf
+from engine.singconf import BLOCK, DIRECT, Route
+
+
+def _cfg(routes, default=DIRECT):
+    return singconf.config(routes, default, ["xray.exe", "sing-box.exe"], 9090, "s3cr3t")
+
+
+def test_fixed_rule_order_and_outbounds():
+    c = _cfg([Route(10808, ["claude.exe"]), Route(BLOCK, ["a.exe"]), Route(10808, ["b.exe"]), Route(DIRECT, ["c.exe"])])
+    rules = c["route"]["rules"]
+    assert rules[0] == {"action": "sniff"}
+    assert rules[1] == {"protocol": "dns", "action": "hijack-dns"}
+    assert rules[2]["outbound"] == DIRECT and len(rules[2]["process_path_regex"]) == 2
+    assert [r.get("outbound", r["action"]) for r in rules[3:]] == ["port-10808", "reject", "port-10808", DIRECT]
+    assert c["outbounds"] == [
+        {"type": "socks", "tag": "port-10808", "server": "127.0.0.1", "server_port": 10808, "version": "5"},
+        {"type": "direct", "tag": DIRECT}]
+    assert c["route"]["final"] == DIRECT
+    assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
+    assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
+
+
+def test_default_block_is_last_reject():
+    rules = _cfg([Route(DIRECT, ["a.exe"])], default=BLOCK)["route"]["rules"]
+    assert rules[-1] == {"action": "reject"} and rules[-2]["outbound"] == DIRECT
+
+
+def test_domains_and_ip_are_and():
+    """В одном правиле sing-box domain_suffix и ip_cidr — OR; правило пользователя требует AND."""
+    r = singconf._sb_rule(Route(DIRECT, ["a.exe"], ["example.com"], ["1.2.3.0/24"], [443]))
+    assert r["type"] == "logical" and r["mode"] == "and"
+    main, extra = r["rules"]
+    assert main["domain_suffix"] == ["example.com"] and main["port"] == [443] and "ip_cidr" not in main
+    assert extra == {"ip_cidr": ["1.2.3.0/24"]}
+    assert "type" not in singconf._sb_rule(Route(DIRECT, ip_cidr=["1.2.3.4"]))
+
+
+def test_empty_rule_matches_everything():
+    assert singconf._sb_rule(Route(BLOCK)) == {"action": "reject"}
+
+
+@pytest.mark.parametrize("proc, path, match", [
+    ("claude.exe", r"C:\Users\u\AppData\Local\AnthropicClaude\app-1.2\claude.exe", True),
+    ("claude.exe", r"C:\Apps\Claude.EXE", True),
+    ("claude.exe", r"C:\Apps\myclaude.exe", False),
+    ("xray", "/usr/local/bin/xray", True),
+    (r"C:\Program Files\App (x86)\a+b.exe", r"c:\program files\app (x86)\a+b.exe", True),
+    (r"C:\Program Files\App (x86)\a+b.exe", r"D:\Program Files\App (x86)\a+b.exe", False),
+])
+def test_process_regex(proc, path, match):
+    # синтаксис Python re здесь совпадает с RE2 (Go): экранирование пунктуации, (?i), классы
+    assert bool(re.search(singconf._process_regex(proc), path)) == match
+
+
+def test_port_items():
+    assert singconf.port_items([443, "80", "8000-9000", "1000:2000", ":1024", "60000:"]) == (
+        [443, 80], ["8000:9000", "1000:2000", ":1024", "60000:"])
+    for bad in ("0", "70000", "9000-8000", "x", "-", "1-2-3"):
+        with pytest.raises(ValueError):
+            singconf.port_items([bad])
+
+
+def test_check_cidr():
+    singconf.check_cidr(["1.2.3.4", "10.0.0.0/8", "fd00::/8", "10.0.0.1/8"])
+    with pytest.raises(ValueError):
+        singconf.check_cidr(["example.com"])
+
+
+def test_loglevel():
+    assert _cfg([])["log"] == {"level": "warn"}
+    assert singconf.config([], DIRECT, [], 1, "", "none")["log"] == {"disabled": True}
