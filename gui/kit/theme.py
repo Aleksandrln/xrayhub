@@ -15,20 +15,22 @@ BG = "#1f1f1d"
 PANEL = "#262624"
 CARD = "#30302e"
 ROW_HOVER = "#353532"
-ROW_ACTIVE = "#3b2d26"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
+ROW_ACTIVE = "#183044"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
 BADGE = "#40403e"
 BORDER = "#3d3d3a"
-_SELECT = "#7a4230"  # выделенный текст
-# Контраст текста на CARD, ROW_HOVER и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~6.5, у GREY ~4.7.
+_SELECT = "#2a5aa8"  # выделенный текст
+# Контраст текста на CARD, ROW_HOVER и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~6.7, у GREY ~4.7, у RED ~5.
 TEXT = "#faf9f5"
 MUTED = "#c2c0b6"
-ACCENT = "#e0896b"
+ACCENT = "#57c8ff"
 GREEN = "#5cc98a"
 YELLOW = "#e8b95a"
-RED = "#ff7b89"
+RED = "#ff7f76"
 GREY = "#a3a198"
 
-_FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
+# Segoe UI Variable (Windows 11) рисуется на мелких кеглях ровнее, чем Segoe UI. Выбирается в setup.
+_FAMILIES = ("Segoe UI Variable Text", "Segoe UI") if sys.platform == "win32" else ("DejaVu Sans",)
+_FAMILY = _FAMILIES[-1]
 _scale = 1.0
 _SV = "ttk::theme::sv_dark"
 
@@ -57,8 +59,9 @@ def ttk_style(bg: str, base: str = "TButton") -> str:
 
 def setup(root: tk.Tk) -> None:
     """Тема sv-ttk, шрифты и стили поверхностей. Вызывать до создания виджетов."""
-    global _scale
+    global _scale, _FAMILY
     _scale = root.winfo_fpixels("1i") / 96
+    _FAMILY = next((f for f in _FAMILIES if f in tkfont.families(root)), _FAMILIES[-1])
     sv_ttk.set_theme("dark", root)
     _tint(root)
     for key, value in (("-bg", BG), ("-fg", TEXT), ("-disfg", GREY), ("-selbg", _SELECT), ("-selfg", TEXT)):
