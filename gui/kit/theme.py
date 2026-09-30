@@ -1,6 +1,8 @@
 """Цвета, шрифты, масштаб, стили ttk (тема sv-ttk) и форматирование для GUI."""
 from __future__ import annotations
 
+import colorsys
+import functools
 import re
 import sys
 import tkinter as tk
@@ -8,25 +10,27 @@ from tkinter import font as tkfont, ttk
 
 import sv_ttk
 
-# BG и ACCENT совпадают с фоном и акцентом тёмной темы sv-ttk.
-BG = "#1c1c1c"
-PANEL = "#232323"
-CARD = "#2b2b2b"
-ROW_HOVER = "#333333"
-ROW_ACTIVE = "#153043"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
-BADGE = "#3d3d3d"
-BORDER = "#363636"
-# Контраст текста на CARD и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~7.3, у GREY ~4.5.
-TEXT = "#ffffff"
-MUTED = "#bdbdbd"
-ACCENT = "#57c8ff"
-GREEN = "#4cd68a"
-YELLOW = "#f2c14e"
-RED = "#ff6b63"
-GREY = "#949494"
+# Тёплые нейтральные тона. Спрайты sv-ttk перекрашиваются под них в _tint.
+BG = "#1f1f1d"
+PANEL = "#262624"
+CARD = "#30302e"
+ROW_HOVER = "#353532"
+ROW_ACTIVE = "#3b2d26"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
+BADGE = "#40403e"
+BORDER = "#3d3d3a"
+_SELECT = "#7a4230"  # выделенный текст
+# Контраст текста на CARD, ROW_HOVER и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~6.5, у GREY ~4.7.
+TEXT = "#faf9f5"
+MUTED = "#c2c0b6"
+ACCENT = "#e0896b"
+GREEN = "#5cc98a"
+YELLOW = "#e8b95a"
+RED = "#ff7b89"
+GREY = "#a3a198"
 
 _FAMILY = "Segoe UI" if sys.platform == "win32" else "DejaVu Sans"
 _scale = 1.0
+_SV = "ttk::theme::sv_dark"
 
 # ttk-виджет заливает свой прямоугольник фоном стиля. На поверхностях цвета, отличного от BG, нужен
 # производный стиль с их фоном («Card.TButton» наследует раскладку и картинки «TButton»).
@@ -56,6 +60,9 @@ def setup(root: tk.Tk) -> None:
     global _scale
     _scale = root.winfo_fpixels("1i") / 96
     sv_ttk.set_theme("dark", root)
+    _tint(root)
+    for key, value in (("-bg", BG), ("-fg", TEXT), ("-disfg", GREY), ("-selbg", _SELECT), ("-selfg", TEXT)):
+        root.tk.call("set", f"{_SV}::colors({key})", value)
     # Палитру (выделение текста, курсор, шрифт ttk) sv-ttk применяет в обработчике <<ThemeChanged>>. Его шлёт
     # и каждый ttk::style configure, а tk_setPalette в Tk 9 перекрашивает все существующие виджеты, включая
     # явно заданные цвета. Поэтому палитра применяется один раз, пока виджетов нет, и обработчик снимается.
@@ -68,6 +75,8 @@ def setup(root: tk.Tk) -> None:
     # Отступы sv-ttk заданы в пикселях без учёта DPI.
     style.configure("TEntry", placeholderforeground=MUTED, padding=px(8, 4, 6, 5))
     style.configure("TCombobox", padding=px(8, 4, 0, 5))
+    for base in ("TEntry", "TCombobox"):  # у sv-ttk неактивный текст #757575 — контраст ~3
+        style.map(base, foreground=[("disabled", GREY)])
     for base in ("TButton", "Accent.TButton", "Toolbutton"):
         style.configure(base, padding=px(14, 5, 14, 6))
     style.configure("Toolbutton", foreground=TEXT)
@@ -77,6 +86,31 @@ def setup(root: tk.Tk) -> None:
     for bg, surface in _SURFACES.items():
         for base in _STYLED:
             style.configure(f"{surface}.{base}", background=bg)
+
+
+def _rgb(color: str) -> tuple[float, ...]:
+    return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _tint(root: tk.Tk) -> None:
+    """Картинки sv-ttk (кнопки, поля, переключатели) — в палитру: серые теплее, синий акцент → ACCENT."""
+    to_h, to_l, to_s = colorsys.rgb_to_hls(*_rgb(ACCENT))
+    _, from_l, from_s = colorsys.rgb_to_hls(*_rgb(root.tk.call("set", f"{_SV}::colors(-accent)")))
+
+    @functools.cache
+    def convert(color: str) -> str:  # "#rrggbbaa"
+        h, light, s = colorsys.rgb_to_hls(*_rgb(color))
+        if s > .15 and .5 < h < .62:
+            rgb = colorsys.hls_to_rgb(to_h, min(1, light * to_l / from_l), min(1, s * to_s / from_s))
+        else:
+            rgb = tuple(v + d / 255 for v, d in zip(_rgb(color), (3, 3, 1)))
+        return "#" + "".join(f"{round(min(1, v) * 255):02x}" for v in rgb) + color[7:]
+
+    for name in root.tk.splitlist(root.tk.call("array", "names", f"{_SV}::I")):
+        image = root.tk.call("set", f"{_SV}::I({name})")
+        rows = root.tk.call(image, "data", "-format", ("default", "-colorformat", "rgba"))
+        data = [[convert(c) for c in root.tk.splitlist(row)] for row in root.tk.splitlist(rows)]
+        root.tk.call(image, "put", data)
 
 
 _FLAG = re.compile("([\U0001F1E6-\U0001F1FF])([\U0001F1E6-\U0001F1FF])")
