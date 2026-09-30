@@ -16,6 +16,8 @@ _PATHS = {
     "refresh": '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 3v5h-5"/>',
     "more": '<g fill="{color}"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/>'
             '<circle cx="19" cy="12" r="1.5"/></g>',
+    "up": '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
     "open": '<path d="M5 12h14M13 6l6 6-6 6"/>',
     "power": '<path d="M12 3v8M7.5 6.3a8 8 0 1 0 9 0"/>',
 }

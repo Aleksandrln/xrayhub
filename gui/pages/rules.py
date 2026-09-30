@@ -96,7 +96,8 @@ class RulesPage(tk.Frame):
     def _build(self) -> None:
         header(self, T.rules.title, (T.rules.add, self._on_add, "accent"), (T.rules.edit, self._on_edit),
                (T.rules.duplicate, self._on_duplicate), (T.rules.delete, self._on_delete),
-               (T.rules.up, self._on_up), (T.rules.down, self._on_down)).pack(fill="x", padx=px(18), pady=px(16, 10))
+               ("", self._on_up, "", "up", T.rules.up), ("", self._on_down, "", "down", T.rules.down)
+               ).pack(fill="x", padx=px(18), pady=px(16, 10))
 
         bar = frame(self, CARD)
         bar.pack(fill="x", padx=px(18), pady=px(0, 10))

@@ -40,8 +40,7 @@ class _PortCard(tk.Frame):
         head.grid(row=0, column=1, sticky="ew", padx=px(0, 6), pady=px(10, 0))
         top = frame(head)
         top.pack(fill="x")
-        button(top, T.ports.unbind, self.on_remove, "tool").pack(side="right")
-        label(top, f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left")
+        label(top,f"{self.ctrl.store.settings.listen}:{b.port}", 11, bold=True).pack(side="left")
         copy = button(top, T.ports.copy, self.on_copy, hint=T.hint.copy)
         copy.configure(padding=px(10, 3, 10, 4))
         copy.pack(side="left", padx=px(8, 0))
@@ -74,7 +73,8 @@ class _PortCard(tk.Frame):
 
         bar = frame(self)
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(10), pady=px(8, 10))
-        actions = ((T.ports.ping, self.on_ping, "ping"), (T.ports.change, self.on_change_port, ""))
+        actions = ((T.ports.ping, self.on_ping, "ping"), (T.ports.change, self.on_change_port, ""),
+                   (T.ports.unbind, self.on_remove, ""))
         for i, (text, on_action, icon) in enumerate(actions):
             bar.columnconfigure(i, weight=1, uniform="actions")
             button(bar, text, on_action, "", icon).grid(row=0, column=i, sticky="ew", padx=px(3 if i else 0, 0))
@@ -138,7 +138,7 @@ class PortsPanel(tk.Frame):
     def _build(self) -> None:
         self.pack_propagate(False)
         header(self, T.ports.title).pack(fill="x", padx=px(18), pady=px(16, 4))
-        self._power = PowerButton(self, 120, self._on_power, big=True, hint=T.hint.power_all)
+        self._power = PowerButton(self, 140, self._on_power, big=True, hint=T.hint.power_all)
         self._power.pack(pady=px(0, 10))
         core_bar = frame(self, CARD)
         core_bar.pack(fill="x", side="bottom")

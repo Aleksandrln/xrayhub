@@ -13,10 +13,10 @@ BG = "#1c1c1c"
 PANEL = "#232323"
 CARD = "#2b2b2b"
 ROW_HOVER = "#333333"
-ROW_ACTIVE = "#3a3a3a"
+ROW_ACTIVE = "#153043"  # выбранная строка: оттенок ACCENT, отличается от ROW_HOVER
 BADGE = "#3d3d3d"
 BORDER = "#363636"
-# Контраст текста на CARD не ниже 4.5:1 (WCAG AA): у MUTED ~7.5, у GREY ~4.6.
+# Контраст текста на CARD и ROW_ACTIVE не ниже 4.5:1 (WCAG AA): у MUTED ~7.3, у GREY ~4.5.
 TEXT = "#ffffff"
 MUTED = "#bdbdbd"
 ACCENT = "#57c8ff"
@@ -56,9 +56,10 @@ def setup(root: tk.Tk) -> None:
     global _scale
     _scale = root.winfo_fpixels("1i") / 96
     sv_ttk.set_theme("dark", root)
-    root.update_idletasks()  # палитра sv-ttk применяется в обработчике <<ThemeChanged>>
-    # sv-ttk на каждое <<ThemeChanged>> (его шлёт и ttk::style configure) вызывает tk_setPalette, а в Tk 9
-    # она перекрашивает все существующие виджеты, включая явно заданные цвета.
+    # Палитру (выделение текста, курсор, шрифт ttk) sv-ttk применяет в обработчике <<ThemeChanged>>. Его шлёт
+    # и каждый ttk::style configure, а tk_setPalette в Tk 9 перекрашивает все существующие виджеты, включая
+    # явно заданные цвета. Поэтому палитра применяется один раз, пока виджетов нет, и обработчик снимается.
+    root.tk.call("configure_colors")
     root.bind_class(root.winfo_class(), "<<ThemeChanged>>", "")
     for name, size, weight in (("SunValleyCaptionFont", 9, "normal"), ("SunValleyBodyFont", 10, "normal"),
                                ("SunValleyBodyStrongFont", 10, "bold")):
@@ -70,9 +71,9 @@ def setup(root: tk.Tk) -> None:
     for base in ("TButton", "Accent.TButton", "Toolbutton"):
         style.configure(base, padding=px(14, 5, 14, 6))
     style.configure("Toolbutton", foreground=TEXT)
-    # sv-ttk задаёт высоту строки без учёта DPI, а цвет текста — через палитру, которую setup отключает.
-    style.configure("Treeview", rowheight=px(26), foreground=TEXT)
-    style.configure("Treeview.Heading", foreground=TEXT)
+    # sv-ttk задаёт высоту строки без учёта DPI, а выделенную строку — почти цветом фона.
+    style.configure("Treeview", rowheight=px(26))
+    style.map("Treeview", background=[("selected", ROW_ACTIVE)])
     for bg, surface in _SURFACES.items():
         for base in _STYLED:
             style.configure(f"{surface}.{base}", background=bg)
