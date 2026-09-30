@@ -10,6 +10,7 @@ from app.models import Binding, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
+from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
                            split_flag)
@@ -37,7 +38,8 @@ class _ServerRow(tk.Frame):
         self.bar = frame(self, width=px(3))
         self.bar.pack(side="left", fill="y")
         cc, name = split_flag(self.server.name)
-        label(self, cc or "•", 8, bold=True, width=3, bg=BADGE).pack(side="left", padx=px(10), pady=px(10))
+        self.flag = label(self, image=flag(cc))
+        self.flag.pack(side="left", padx=px(10), pady=px(10))
         self.ping = label(self, "", 9, MUTED, width=8, anchor="e")
         self.ping.pack(side="right", padx=px(4, 12))
         self.ports = label(self, "", 8, ACCENT, bold=True)
@@ -48,7 +50,7 @@ class _ServerRow(tk.Frame):
         self.title_lbl.pack(fill="x")
         self.detail = label(mid, self.server.label, 8, MUTED, anchor="w")
         self.detail.pack(fill="x")
-        self.paintable = [self, mid, self.title_lbl, self.detail, self.ping, self.ports]
+        self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports]
 
         bind_tree(self, "<Button-1>", self.on_click)
         bind_tree(self, "<Button-3>", self.on_menu)

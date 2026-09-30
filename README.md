@@ -61,6 +61,7 @@ pythonw run.pyw --minimized  # сразу в трей
 | `pages/settings.py`, `pages/log.py` | страницы «Настройки» и «Лог» |
 | `kit/widgets.py` | базовые блоки (кнопки, поля, формы, прокрутка, меню), Ctrl+V/C/X при любой раскладке |
 | `kit/theme.py` | палитра, `px` (масштаб под DPI), стили ttk под цвет поверхности, форматирование |
+| `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
 | `kit/texts.toml` | все тексты интерфейса |
 
 В классах виджетов построение (`_build`) отделено от обработчиков (`on_*`).
