@@ -100,7 +100,7 @@ class _ServerRow(tk.Frame):
 
 
 class _GroupChip(tk.Frame):
-    """Группа в заголовке секции. Выбранный чип — группа, в которой клик по серверу делает его рабочим."""
+    """Группа в заголовке секции. Выбранный чип — выбранная группа: в ней клик по серверу делает его рабочим."""
 
     def __init__(self, master, section: "_SubSection", g: Group) -> None:
         super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2), width=px(130), height=px(28))
@@ -127,7 +127,7 @@ class _GroupChip(tk.Frame):
     # --- обработчики ---
 
     def on_click(self, _e=None) -> None:
-        self.section.on_select_target(self.group.id)
+        self.section.view.select(self.group.id)
 
     def on_double_click(self, _e=None) -> None:
         ctrl = self.section.ctrl
@@ -138,8 +138,8 @@ class _GroupChip(tk.Frame):
 
 
 class _SubSection(tk.Frame):
-    """Подписка: серверы и чипы групп, в которые она входит. Выбранный чип — группа, в которой клик по серверу
-    делает его рабочим."""
+    """Подписка: серверы и чипы групп, в которые она входит. Клик по серверу делает его рабочим в выбранной
+    группе (Store.selected_group)."""
 
     def __init__(self, master, view: "SubscriptionsView", sub_id: str) -> None:
         super().__init__(master, bg=BG)
@@ -147,7 +147,6 @@ class _SubSection(tk.Frame):
         self.caption = source_title(self.ctrl, sub_id)
         self.rows: dict[str, _ServerRow] = {}
         self.chips: dict[str, _GroupChip] = {}
-        self.target: str | None = None      # id группы, в которой клик по серверу выбирает его
         self.collapsed = sub_id in self.ctrl.store.collapsed
         self.build()
 
@@ -209,8 +208,7 @@ class _SubSection(tk.Frame):
     def refresh_bindings(self) -> None:
         groups = self.ctrl.store.groups_of(self.sub_id)
         ids = [g.id for g in groups]
-        if self.target not in ids:
-            self.target = ids[0] if ids else None
+        selected = self.ctrl.store.selected_group()
         if list(self.chips) != ids:
             for c in self.chips.values():
                 c.destroy()
@@ -218,7 +216,7 @@ class _SubSection(tk.Frame):
             for c in self.chips.values():
                 c.pack(side="left", padx=px(2))
         for g in groups:
-            self.chips[g.id].set_look(g, g.id == self.target, group_status(self.ctrl, g)[1])
+            self.chips[g.id].set_look(g, g is selected, group_status(self.ctrl, g)[1])
         self.refresh_rows()
 
     def refresh_rows(self) -> None:
@@ -227,8 +225,8 @@ class _SubSection(tk.Frame):
         for b in sorted(store.bindings, key=lambda b: b.port):
             if b.enabled and (srv := self.ctrl.server_of(b)):
                 by_server.setdefault(srv.id, []).append(b.port)
-        target = store.group(self.target) if self.target else None
-        chosen = store.resolve(target) if target else None
+        selected = store.selected_group()
+        chosen = store.resolve(selected) if selected else None
         for sid, row in self.rows.items():
             row.set_state(bool(chosen and chosen.id == sid), by_server.get(sid, []), pings.get(sid, False))
 
@@ -244,20 +242,15 @@ class _SubSection(tk.Frame):
         self.ctrl.set_collapsed(self.sub_id, self.collapsed)
         self.rebuild()
 
-    def on_select_target(self, group_id: str) -> None:
-        self.target = group_id
-        self.refresh_bindings()
-        self.view._win.groups.refresh()
-
     def on_connect(self, server: Server) -> None:
-        """Сервер → рабочий в выбранной группе; групп нет — новая группа из подписки."""
-        if self.target:
-            self.ctrl.choose(self.target, server)
+        """Сервер → рабочий в выбранной группе (добавляется, если его в ней нет); групп нет — новая группа."""
+        if g := self.ctrl.store.selected_group():
+            self.ctrl.choose(g.id, server)
         else:
             self.on_open(server)
 
     def on_open(self, server: Server | None = None) -> None:
-        self.target = self.ctrl.group_from(self.sub_id, server).id
+        self.ctrl.group_from(self.sub_id, server)
 
     def on_new_group(self) -> None:
         self.on_open()
@@ -282,7 +275,7 @@ class _SubSection(tk.Frame):
 
     def on_server_menu(self, server: Server) -> None:
         store = self.ctrl.store
-        target = store.group(self.target) if self.target else None
+        target = store.selected_group()
         others = [g for g in store.groups if all(s.id != server.id for s in store.servers_of(g))]
         single = target and store.member(target, server)   # сервер в группе отдельно, а не всей подпиской
         manual = self.sub_id == MANUAL
@@ -363,14 +356,11 @@ class SubscriptionsView(tk.Frame):
         for sec in self._sections.values():
             sec.refresh_bindings()
 
-    def targets(self) -> set[str]:
-        """Выбранные группы секций, где групп несколько: в них уходит клик по серверу."""
-        return {sec.target for sec in self._sections.values() if len(sec.chips) > 1}
-
-    def select_target(self, group_id: str) -> None:
-        for sec in self._sections.values():
-            if group_id in sec.chips:
-                sec.on_select_target(group_id)
+    def select(self, group_id: str) -> None:
+        """Выбрать группу: клик по серверу делает его рабочим в ней."""
+        self._win.ctrl.select_group(group_id)
+        self.refresh_bindings()
+        self._win.groups.refresh()
 
     def update_ping(self, server_id: str) -> None:
         for sec in self._sections.values():

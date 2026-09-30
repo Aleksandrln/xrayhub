@@ -20,7 +20,8 @@ _PATHS = {
     "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
     "open": '<path d="M5 12h14M13 6l6 6-6 6"/>',
     "power": '<path d="M12 3v8M7.5 6.3a8 8 0 1 0 9 0"/>',
-    "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+    "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/>'
+            '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
 }
 _cache: dict[tuple, tk.PhotoImage] = {}
 

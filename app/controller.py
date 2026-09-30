@@ -146,9 +146,10 @@ class Controller:
     # --- группы ---
 
     def add_group(self, name: str, members: list[Member], server: Server | None = None) -> Group:
-        """Новая группа с одним портом. Выбранный сервер — server или первый сервер группы."""
+        """Новая группа с одним портом; она становится выбранной. Рабочий сервер — server или первый сервер группы."""
         g = Group(self.store.unique_name(name.strip() or "Группа"), members)
         self.store.groups.append(g)
+        self.store.selected = g.id
         server = server or next(iter(self.store.servers_of(g)), None)
         if server:
             self.store.select(g, server)
@@ -172,6 +173,11 @@ class Controller:
         g.members = [whole.get(s) or Member(s) for s in subs] \
             + [m for m in g.members if m.server_id and m.sub_id not in subs]
         self._bindings_changed()
+
+    def select_group(self, group_id: str) -> None:
+        """Группа, в которой клик по серверу делает его рабочим."""
+        self.store.selected = group_id
+        self.store.save()
 
     def remove_group(self, group_id: str) -> None:
         self.store.remove_group(group_id)

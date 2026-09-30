@@ -33,6 +33,7 @@ class Store:
         self.bindings: list[Binding] = []
         self.rules: list[Rule] = []        # порядок значим: первое совпадение
         self.collapsed: set[str] = set()   # id свёрнутых секций: подписок и групп
+        self.selected = ""                 # id выбранной группы: клик по серверу выбирает его в ней
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
@@ -49,6 +50,7 @@ class Store:
         self.bindings = [self._binding(b) for b in d.get("bindings", [])]
         self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
+        self.selected = d.get("selected", "")
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
@@ -63,6 +65,7 @@ class Store:
                 "bindings": [asdict(b) for b in list(self.bindings)],
                 "rules": [asdict(r) for r in list(self.rules)],
                 "collapsed": sorted(self.collapsed),
+                "selected": self.selected,
             }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
@@ -93,6 +96,10 @@ class Store:
 
     def group(self, group_id: str) -> Group | None:
         return next((g for g in self.groups if g.id == group_id), None)
+
+    def selected_group(self) -> Group | None:
+        """Выбранная группа; если её нет — первая."""
+        return self.group(self.selected) or next(iter(self.groups), None)
 
     def groups_of(self, sub_id: str) -> list[Group]:
         """Группы, в которых есть серверы подписки."""

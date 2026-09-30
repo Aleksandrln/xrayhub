@@ -203,6 +203,9 @@ def test_groups(tmp_path, monkeypatch):
     (port,) = c.store.bindings_of(g.id)
     assert port.enabled and c.server_of(port) == y
     assert c.group_from(sub.id).name == "s (2)"
+    assert c.store.selected_group().name == "s (2)"            # новая группа становится выбранной
+    c.select_group(g.id)
+    assert c.store.selected_group() == g
 
     c.choose(g.id, a)                                          # сервера нет в группе — добавляется
     assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"] and c.store.resolve(g) == a
@@ -224,7 +227,7 @@ def test_groups(tmp_path, monkeypatch):
     c.remove_subscription(sub.id)                              # вторая группа — только из подписки
     assert [x.name for x in c.store.groups] == ["новое"] and [b.group_id for b in c.store.bindings] == [g.id]
     c.remove_group(g.id)
-    assert not c.store.groups and not c.store.bindings
+    assert not c.store.groups and not c.store.bindings and c.store.selected_group() is None
 
 
 def test_old_bindings_become_groups(tmp_path):

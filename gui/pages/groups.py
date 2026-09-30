@@ -165,13 +165,13 @@ class _GroupBox(Box):
         working = self.working()
         for card in self.cards:
             card.refresh(card.member is working)
-        target = self.group.id in self.panel._win.subs.targets()
-        self.show(ACCENT if target else MUTED, ACCENT if target else BORDER)
+        selected = self.ctrl.store.selected_group() is self.group
+        self.show(ACCENT if selected else MUTED, ACCENT if selected else BORDER)
 
     # --- обработчики ---
 
     def on_click(self, _e=None) -> None:
-        self.panel._win.subs.select_target(self.group.id)
+        self.panel._win.subs.select(self.group.id)
 
     def on_copy(self, b: Binding) -> None:
         self.panel._win.on_copy(f"socks5://127.0.0.1:{b.port}")
