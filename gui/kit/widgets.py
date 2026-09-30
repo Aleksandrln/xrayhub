@@ -5,8 +5,9 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
+from . import icons
 from .texts import T
-from .theme import CARD, MUTED, TEXT, font, px, ttk_style
+from .theme import BADGE, BORDER, CARD, MUTED, TEXT, font, px, ttk_style
 
 _BUTTONS = {"": "TButton", "accent": "Accent.TButton", "tool": "Toolbutton"}
 
@@ -29,9 +30,22 @@ def label(master, text: str = "", size: int = 10, color: str = TEXT, bold: bool 
     return tk.Label(master, text=text, fg=color, font=font(size, "bold" if bold else "normal"), **kw)
 
 
-def button(master, text: str, command, kind: str = "") -> ttk.Button:
-    """kind: "" — обычная, "accent" — основное действие, "tool" — без рамки."""
-    return ttk.Button(master, text=text, command=command, style=ttk_style(_bg(master), _BUTTONS[kind]))
+def button(master, text: str, command, kind: str = "", icon: str = "", hint: str = "") -> ttk.Button:
+    """kind: "" — обычная, "accent" — основное действие, "tool" — без рамки. icon — имя из icons, слева от текста;
+    кнопка без текста квадратная. hint — всплывающая подсказка."""
+    b = ttk.Button(master, text=text, command=command, style=ttk_style(_bg(master), _BUTTONS[kind]))
+    if icon:
+        b.configure(image=icons.icon(icon), compound="left" if text else "image")
+    if icon and not text:
+        b.configure(padding=px(7, 5, 7, 6))
+    if hint:
+        tip(b, hint)
+    return b
+
+
+def tip(widget: tk.Widget, text: str) -> None:
+    """Подсказка под виджетом при наведении."""
+    _Tip(widget, text)
 
 
 def entry(master, value: str = "", size: int = 10, **kw) -> ttk.Entry:
@@ -98,6 +112,35 @@ def bind_tree(widget: tk.Misc, seq: str, on_event) -> None:
         bind_tree(child, seq, on_event)
 
 
+class _Tip:
+    def __init__(self, widget: tk.Widget, text: str) -> None:
+        self._widget, self._text = widget, text
+        self._win: tk.Toplevel | None = None
+        self._job = None
+        widget.bind("<Enter>", self.on_enter, add="+")
+        widget.bind("<Leave>", self.on_leave, add="+")
+        widget.bind("<ButtonPress>", self.on_leave, add="+")
+
+    def on_enter(self, _e=None) -> None:
+        self._job = self._widget.after(500, self.on_show)
+
+    def on_show(self) -> None:
+        w = self._widget
+        self._job = None
+        self._win = tk.Toplevel(w, bg=BORDER)
+        self._win.overrideredirect(True)
+        label(self._win, self._text, 9, bg=BADGE, padx=px(8), pady=px(4)).pack(padx=1, pady=1)
+        self._win.geometry(f"+{w.winfo_rootx()}+{w.winfo_rooty() + w.winfo_height() + px(4)}")
+
+    def on_leave(self, _e=None) -> None:
+        if self._job:
+            self._widget.after_cancel(self._job)
+            self._job = None
+        if self._win:
+            self._win.destroy()
+            self._win = None
+
+
 def _scrollbar(master, orient: str, command) -> ttk.Scrollbar:
     return ttk.Scrollbar(master, orient=orient, command=command,
                          style=ttk_style(_bg(master), f"{orient.title()}.TScrollbar"))
@@ -119,13 +162,13 @@ class Form(tk.Frame):
         if self._inline:
             label(self, text).grid(row=self._row, column=0, sticky="w", padx=(0, px(20)), pady=px(6, 0))
             widget.grid(row=self._row, column=1, sticky=sticky, pady=px(6, 0))
-            label(self, hint, 8, MUTED).grid(row=self._row + 1, column=1, sticky="w", pady=px(0, 6))
+            label(self, hint, 9, MUTED).grid(row=self._row + 1, column=1, sticky="w", pady=px(0, 6))
             self._row += 2
         else:
             self.put(self.note(text))
             self.put(widget, sticky, pady=px(2, 0 if hint else 8))
             if hint:
-                self.put(self.note(hint, 8, MUTED), pady=px(0, 8))
+                self.put(self.note(hint, 9, MUTED), pady=px(0, 8))
         return widget
 
     def note(self, text: str = "", size: int = 10, color: str = TEXT) -> tk.Label:
@@ -136,6 +179,38 @@ class Form(tk.Frame):
         widget.grid(row=self._row, column=0, columnspan=2, sticky=sticky, **grid)
         self._row += 1
         return widget
+
+
+class Line(tk.Label):
+    """Однострочная подпись на всю отведённую ширину (pack fill="x" / grid sticky="ew"): не влезающий текст
+    обрезается с «…». Размер не зависит от текста, поэтому соседние виджеты не сдвигаются."""
+
+    def __init__(self, master, text: str = "", size: int = 10, color: str = TEXT, bold: bool = False) -> None:
+        super().__init__(master, fg=color, bg=_bg(master), font=font(size, "bold" if bold else "normal"),
+                         anchor="w", width=1, borderwidth=0, padx=0)
+        self._full = ""
+        self.bind("<Configure>", self._on_resize)
+        self.show(text)
+
+    def show(self, text: str, color: str | None = None) -> None:
+        self._full = text
+        if color:
+            self.configure(fg=color)
+        self._fit(self.winfo_width())
+
+    def _fit(self, width: int) -> None:
+        text = self._full
+        if width > 1 and self._measure(text) > width:
+            while text and self._measure(text + "…") > width:
+                text = text[:-1]
+            text = text.rstrip() + "…"
+        self.configure(text=text)
+
+    def _measure(self, text: str) -> int:
+        return int(self.tk.call("font", "measure", self["font"], text))
+
+    def _on_resize(self, e) -> None:
+        self._fit(e.width)
 
 
 class TextBox(tk.Frame):

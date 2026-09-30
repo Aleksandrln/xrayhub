@@ -11,10 +11,11 @@ from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
 from gui.kit.flags import flag
+from gui.kit.icons import icon
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
                            split_flag)
-from gui.kit.widgets import ScrollFrame, bind_tree, button, entry, frame, header, label, popup
+from gui.kit.widgets import Line, ScrollFrame, bind_tree, button, entry, frame, header, label, popup, tip
 from gui.present import binding_status, group_title
 
 if TYPE_CHECKING:
@@ -40,17 +41,21 @@ class _ServerRow(tk.Frame):
         cc, name = split_flag(self.server.name)
         self.flag = label(self, image=flag(cc))
         self.flag.pack(side="left", padx=px(10), pady=px(10))
-        self.ping = label(self, "", 9, MUTED, width=8, anchor="e")
-        self.ping.pack(side="right", padx=px(4, 12))
-        self.ports = label(self, "", 8, ACCENT, bold=True)
-        self.ports.pack(side="right")
+        self.open = label(self, image=icon("open", 18, MUTED), cursor="hand2", padx=px(10), pady=px(8))
+        self.open.pack(side="right", padx=px(0, 6))
+        tip(self.open, T.group.open_new)
+        self.open.bind("<Button-1>", self.on_open)  # раньше bind_tree: "break" не пускает клик в on_click
+        self.ping = label(self, "", 10, MUTED, width=7, anchor="e")
+        self.ping.pack(side="right")
+        self.ports = label(self, "", 9, ACCENT, bold=True)
+        self.ports.pack(side="right", padx=px(8, 0))
         mid = frame(self)
-        mid.pack(side="left", fill="x", expand=True, pady=px(6))
-        self.title_lbl = label(mid, name or self.server.name, anchor="w")
+        mid.pack(side="left", fill="x", expand=True, pady=px(7))
+        self.title_lbl = Line(mid, name or self.server.name)
         self.title_lbl.pack(fill="x")
-        self.detail = label(mid, self.server.label, 8, MUTED, anchor="w")
+        self.detail = Line(mid, self.server.label, 9, MUTED)
         self.detail.pack(fill="x")
-        self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports]
+        self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports, self.open]
 
         bind_tree(self, "<Button-1>", self.on_click)
         bind_tree(self, "<Button-3>", self.on_menu)
@@ -78,6 +83,10 @@ class _ServerRow(tk.Frame):
     def on_click(self, _e=None) -> None:
         self.section.on_connect(self.server)
 
+    def on_open(self, _e=None) -> str:
+        self.section.on_add_port(self.server)
+        return "break"
+
     def on_menu(self, _e=None) -> None:
         self.section.on_server_menu(self.server)
 
@@ -99,9 +108,9 @@ class _PortChip(tk.Frame):
         self.build()
 
     def build(self) -> None:
-        self.dot = label(self, "●", 9)
+        self.dot = label(self, "●", 10)
         self.dot.pack(side="left", padx=px(8, 2), pady=px(2))
-        self.port = label(self, str(self.binding.port), 9, bold=True)
+        self.port = label(self, str(self.binding.port), 10, bold=True)
         self.port.pack(side="left", padx=px(0, 8))
         bind_tree(self, "<Button-1>", self.on_click)
         bind_tree(self, "<Double-Button-1>", self.on_double_click)
@@ -145,22 +154,22 @@ class _GroupSection(tk.Frame):
         self.arrow.pack(side="left", padx=px(10, 4), pady=px(8))
         self.title_lbl = label(head, self.caption, 11, bold=True, cursor="hand2")
         self.title_lbl.pack(side="left")
-        self.count_lbl = label(head, "", 9, MUTED)
+        self.count_lbl = label(head, "", 10, MUTED)
         self.count_lbl.pack(side="left", padx=px(8))
         for w in (self.arrow, self.title_lbl, self.count_lbl):
             w.bind("<Button-1>", self.on_toggle)
 
-        button(head, T.group.menu, self.on_menu, "tool").pack(side="right", padx=px(0, 6))
+        button(head, "", self.on_menu, "tool", "more", T.hint.group_menu).pack(side="right", padx=px(0, 6))
         if self.sub_id != MANUAL:
-            button(head, T.group.refresh, self.on_refresh, "tool").pack(side="right")
-        button(head, T.group.ping, self.on_ping_all, "tool").pack(side="right")
+            button(head, "", self.on_refresh, "tool", "refresh", T.hint.group_refresh).pack(side="right")
+        button(head, "", self.on_ping_all, "tool", "ping", T.hint.group_ping).pack(side="right")
         button(head, T.group.add_port, self.on_add_port).pack(side="right", padx=px(6))
         self.chip_box = frame(head)
         self.chip_box.pack(side="right", padx=px(4))
 
         self.body = frame(self, CARD)
         self.body.pack(fill="x")
-        self.empty = label(self.body, "", 9, MUTED, pady=px(10))
+        self.empty = label(self.body, "", 10, MUTED, pady=px(10))
 
     def rebuild(self) -> None:
         for w in self.body.winfo_children():
@@ -231,6 +240,7 @@ class _GroupSection(tk.Frame):
     def on_select_target(self, binding_id: str) -> None:
         self.target = binding_id
         self.refresh_bindings()
+        self.view._win.ports.refresh()
 
     def on_connect(self, server: Server) -> None:
         """Сервер → выбранный порт; портов нет — новый порт."""
@@ -296,11 +306,12 @@ class SubscriptionsView(tk.Frame):
 
     def _build(self) -> None:
         header(self, T.subs.title, (T.subs.add_sub, self._on_add_subscription, "accent"),
-               (T.subs.add_links, self._on_add_links), (T.subs.refresh, self._on_refresh_all),
-               (T.subs.ping, self._on_ping_all)).pack(fill="x", padx=px(18), pady=px(16, 10))
+               (T.subs.add_links, self._on_add_links), (T.subs.refresh, self._on_refresh_all, "", "refresh"),
+               (T.subs.ping, self._on_ping_all, "", "ping")).pack(fill="x", padx=px(18), pady=px(16, 10))
         self._search = entry(self, placeholder=T.subs.search)
         self._search.pack(fill="x", padx=px(18), pady=px(0, 10))
         self._search.bind("<KeyRelease>", self._on_search)
+        self._search.bind("<Escape>", self._on_search_clear)
         self._box = ScrollFrame(self)
         self._box.pack(fill="both", expand=True, padx=px(12, 0), pady=px(0, 8))
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
@@ -331,6 +342,14 @@ class SubscriptionsView(tk.Frame):
         for sec in self._sections.values():
             sec.refresh_bindings()
 
+    def targets(self) -> set[str]:
+        """Выбранные порты секций, где портов несколько: на них уходит клик по серверу."""
+        return {sec.target for sec in self._sections.values() if len(sec.chips) > 1}
+
+    def select_target(self, b: Binding) -> None:
+        if sec := self._sections.get(b.sub_id):
+            sec.on_select_target(b.id)
+
     def update_ping(self, server_id: str) -> None:
         for sec in self._sections.values():
             sec.update_ping(server_id)
@@ -345,6 +364,10 @@ class SubscriptionsView(tk.Frame):
         if self._search_job:
             self.after_cancel(self._search_job)
         self._search_job = self.after(250, self._on_search_pause)
+
+    def _on_search_clear(self, _e=None) -> None:
+        self._search.delete(0, "end")
+        self._on_search()
 
     def _on_search_pause(self) -> None:
         self._filter = self._search.get().strip()

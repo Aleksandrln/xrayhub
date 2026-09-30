@@ -247,7 +247,7 @@ class _ProcessDialog(_Modal):
             row = frame(self._list.body, cursor="hand2")
             row.pack(fill="x")
             label(row, name, anchor="w").pack(fill="x", padx=px(10), pady=px(4, 0))
-            label(row, path or "—", 8, MUTED, anchor="w").pack(fill="x", padx=px(10), pady=px(0, 4))
+            label(row, path or "—", 9, MUTED, anchor="w").pack(fill="x", padx=px(10), pady=px(0, 4))
             bind_tree(row, "<Button-1>", lambda _e, n=name: self._on_pick(n))
             bind_tree(row, "<Enter>", lambda _e, r=row: self._on_hover(r, ROW_HOVER))
             bind_tree(row, "<Leave>", lambda _e, r=row: self._on_hover(r, CARD))
