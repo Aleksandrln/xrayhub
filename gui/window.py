@@ -1,40 +1,36 @@
-"""Главное окно: навигация, страницы, события контроллера, тосты, трей."""
+"""Главное окно: вкладки, строка состояния, события контроллера, трей."""
 from __future__ import annotations
 
 import queue
 import sys
 import tkinter as tk
 import traceback
+from tkinter import ttk
 
 from app.controller import Controller
-from common import winapi
 from .kit.texts import T
-from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, plain, px, setup
-from .kit.widgets import bind_tree, edit_bindings, frame, label
+from .kit.widgets import edit_bindings, px, setup
 from .pages.log import LogPage
 from .pages.ports import PortsPanel
 from .pages.settings import SettingsPage
 from .pages.subscriptions import SubscriptionsView
-from .present import core_status
+from .present import core_status, plain
 
 
 class MainWindow(tk.Tk):
     def __init__(self, ctrl: Controller) -> None:
         super().__init__()
         setup(self)
-        self.configure(bg=BG)
         self.ctrl = ctrl
         self.tray = None
         self._sys_stats: dict = {}
         self._version = ""
-        self._toast_job = None
         self._events = {
             "groups": self._on_groups, "group": self._on_group, "bindings": self._on_bindings,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
         }
         self._build()
-        self._on_nav("subs")
         self._subs.rebuild()
         self.ports.rebuild()
         self.after(100, self._on_poll)
@@ -44,52 +40,36 @@ class MainWindow(tk.Tk):
 
     def _build(self) -> None:
         self.title(T.app.name)
-        self.geometry("%dx%d" % px(1180, 720))
-        self.minsize(*px(900, 520))
-        winapi.dark_title_bar(self)
+        self.geometry("%dx%d" % px(1000, 700))
+        self.minsize(*px(760, 480))
         edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        self._build_nav()
-        content = frame(self)
-        content.pack(side="left", fill="both", expand=True)
-        subs = frame(content)
-        self.ports = PortsPanel(subs, self)
-        self.ports.pack(side="right", fill="y")
-        self._subs = SubscriptionsView(subs, self)
-        self._subs.pack(side="left", fill="both", expand=True)
-        self._log = LogPage(content)
-        self._pages = {"subs": subs, "log": self._log, "settings": SettingsPage(content, self)}
-        self._toast = label(self, "", 9, "white", bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
-                            justify="left")
+        status = ttk.Frame(self, relief="sunken")
+        status.pack(side="bottom", fill="x")
+        self._core_lbl = ttk.Label(status, text=T.core.stopped)
+        self._core_lbl.pack(side="right", padx=px(6), pady=px(2))
+        ttk.Separator(status, orient="vertical").pack(side="right", fill="y")
+        self._msg_lbl = ttk.Label(status)
+        self._msg_lbl.pack(side="left", fill="x", expand=True, padx=px(6), pady=px(2))
 
-    def _build_nav(self) -> None:
-        nav = frame(self, PANEL, width=px(64))
-        nav.pack(side="left", fill="y")
-        nav.pack_propagate(False)
-        label(nav, T.nav.logo, 13, ACCENT, bold=True).pack(pady=px(14, 18))
-        self._nav_items = {}
-        for key, glyph, caption in (("subs", "☰", T.nav.subs), ("log", "≣", T.nav.log),
-                                    ("settings", "⚙", T.nav.settings)):
-            item = frame(nav, cursor="hand2")
-            item.pack(fill="x", padx=px(4), pady=px(3))
-            label(item, glyph, 16).pack(pady=px(4, 0))
-            label(item, caption, 7, MUTED).pack(pady=px(0, 4))
-            bind_tree(item, "<Button-1>", lambda _e, k=key: self._on_nav(k))
-            self._nav_items[key] = item
+        self._tabs = ttk.Notebook(self)
+        self._tabs.pack(fill="both", expand=True, padx=px(6), pady=px(6, 4))
+        main = ttk.PanedWindow(self._tabs, orient="vertical")
+        self._subs = SubscriptionsView(main, self)
+        self.ports = PortsPanel(main, self)
+        main.add(self._subs, weight=3)
+        main.add(self.ports, weight=1)
+        self._log = LogPage(self._tabs)
+        self._settings = SettingsPage(self._tabs, self)
+        for page, text in ((main, T.nav.subs), (self._log, T.nav.log), (self._settings, T.nav.settings)):
+            self._tabs.add(page, text=text, padding=px(6))
 
     # --- общее для страниц ---
 
-    def toast(self, text: str, color: str = RED) -> None:
-        self._toast.configure(text=text, bg=color)
-        self._toast.place(relx=0.5, rely=1.0, y=-px(16), anchor="s")
-        self._toast.lift()
-        if self._toast_job:
-            self.after_cancel(self._toast_job)
-        self._toast_job = self.after(6000, self._on_toast_timeout)
-
-    def _on_toast_timeout(self) -> None:
-        self._toast.place_forget()
+    def message(self, text: str) -> None:
+        """Сообщение в строке состояния."""
+        self._msg_lbl.configure(text=text.replace("\n", " "))
 
     def check_xray(self) -> tuple[bool, str]:
         """Проверка xray; версия идёт в строку состояния ядра."""
@@ -99,45 +79,37 @@ class MainWindow(tk.Tk):
         return ok, msg
 
     def _update_core(self) -> None:
-        text, color = core_status(self.ctrl, self._sys_stats, self._version)
-        self.ports.show_core(text, color)
+        text = core_status(self.ctrl, self._sys_stats, self._version)
+        self._core_lbl.configure(text=text)
         if self.tray:
-            self.tray.set_tooltip(T.app.tooltip.format(status=text.splitlines()[0]))
+            self.tray.set_tooltip(T.app.tooltip.format(status=text))
 
     def attach_tray(self, tray) -> None:
         self.tray = tray
 
     def report_callback_exception(self, exc, val, tb) -> None:
-        """Исключения в обработчиках Tk → лог и тост (под pythonw stderr нет)."""
+        """Исключения в обработчиках Tk → лог и строка состояния (под pythonw stderr нет)."""
         text = "".join(traceback.format_exception(exc, val, tb))
         if sys.stderr:
             sys.stderr.write(text)
         try:
             self._log.append(T.app.log_crash + text.rstrip())
-            self.toast(T.app.crash.format(error=f"{exc.__name__}: {val}"))
+            self.message(T.app.crash.format(error=f"{exc.__name__}: {val}"))
         except Exception:  # noqa: BLE001 — окно уже разрушено
             pass
-
-    # --- обработчики интерфейса ---
-
-    def _on_nav(self, key: str) -> None:
-        for k, page in self._pages.items():
-            page.pack_forget()
-            item = self._nav_items[k]
-            for w in (item, *item.winfo_children()):
-                w.configure(bg=BADGE if k == key else PANEL)
-        self._pages[key].pack(fill="both", expand=True)
 
     def on_copy(self, text: str) -> None:
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.toast(T.app.copied, color=GREEN)
+        self.message(T.app.copied.format(text=text))
+
+    # --- обработчики интерфейса ---
 
     def _on_startup(self) -> None:
         ok, msg = self.check_xray()
         if not ok:
-            self.toast(msg)
-            self._on_nav("settings")
+            self.message(msg)
+            self._tabs.select(self._settings)
         self.ctrl.sync()
 
     def _on_close(self) -> None:
@@ -173,7 +145,7 @@ class MainWindow(tk.Tk):
         self._subs.rebuild_group(sub_id)
 
     def _on_bindings(self) -> None:
-        self._subs.refresh_bindings()
+        self._subs.refresh_ports()
         self.ports.rebuild()
 
     def _on_ping(self, server_id: str) -> None:
@@ -187,18 +159,17 @@ class MainWindow(tk.Tk):
 
     def _on_core(self) -> None:
         self._update_core()
-        self._subs.refresh_bindings()
         self.ports.refresh()
 
     def _on_log(self, line: str) -> None:
         self._log.append(line)
 
     def _on_error(self, text: str) -> None:
-        self.toast(plain(text))
+        self.message(plain(text))
         self._log.append(T.app.log_error + plain(text))
 
     def _on_info(self, text: str) -> None:
-        self.toast(plain(text), color=GREEN)
+        self.message(plain(text))
         self._log.append(plain(text))
 
     def _on_busy(self, sub_id: str, busy: bool) -> None:

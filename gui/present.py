@@ -1,29 +1,37 @@
-"""Состояние контроллера → текст и цвет для виджетов."""
+"""Состояние контроллера и данные → текст для виджетов."""
 from __future__ import annotations
+
+import re
 
 from app.controller import Controller
 from app.models import Binding
 from app.store import MANUAL
 from engine.core import State
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime
+
+_FLAG = re.compile("([\U0001F1E6-\U0001F1FF])([\U0001F1E6-\U0001F1FF])")
+_ASTRAL = re.compile("[\U00010000-\U0010FFFF️‍]")
 
 
-def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
+def binding_status(ctrl: Controller, b: Binding) -> str:
     if not b.enabled:
-        return T.status.off, GREY
+        return T.status.off
     if b.port in ctrl.port_errors:
-        return ctrl.port_errors[b.port], RED
+        return ctrl.port_errors[b.port]
     if not ctrl.store.resolve(b):
-        return T.status.server_missing, RED
+        return T.status.server_missing
     st = ctrl.core_state
     if st == State.RUNNING:
-        return (T.status.running, GREEN) if b.port in ctrl.core.active else (T.status.applying, YELLOW)
+        if b.port not in ctrl.core.active:
+            return T.status.applying
+        if s := ctrl.stats.get(b.port):
+            return T.status.traffic.format(up=_fmt_speed(s["up"]), down=_fmt_speed(s["down"]))
+        return T.status.running
     if st in (State.STARTING, State.RESTARTING):
-        return T.status.starting, YELLOW
+        return T.status.starting
     if st == State.FAILED:
-        return T.status.failed, RED
-    return T.status.waiting, YELLOW
+        return T.status.failed
+    return T.status.waiting
 
 
 def group_title(ctrl: Controller, sub_id: str) -> str:
@@ -33,17 +41,63 @@ def group_title(ctrl: Controller, sub_id: str) -> str:
     return sub.name if sub else ""
 
 
-def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, str]:
-    """Первая строка — состояние; ниже — версия или причина сбоя."""
+def core_status(ctrl: Controller, sys_stats: dict, version: str) -> str:
     st = ctrl.core_state
-    color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
     text = {State.RUNNING: T.core.running, State.STARTING: T.core.starting, State.RESTARTING: T.core.restarting,
             State.FAILED: T.core.failed, State.STOPPED: T.core.stopped}[st]
-    if st == State.RUNNING and sys_stats:
-        mem = sys_stats.get("Sys") or sys_stats.get("Alloc") or 0
-        text += f" · {fmt_bytes(mem)} · {fmt_uptime(int(sys_stats.get('Uptime', 0)))}"
-    if version and st == State.RUNNING:
-        text += "\n" + " ".join(version.split()[:2])  # «Xray 26.3.27»
+    if st == State.RUNNING:
+        if version:
+            text += " · " + " ".join(version.split()[:2])  # «Xray 26.3.27»
+        if sys_stats:
+            mem = sys_stats.get("Sys") or sys_stats.get("Alloc") or 0
+            text += f" · {_fmt_bytes(mem)} · {_fmt_uptime(int(sys_stats.get('Uptime', 0)))}"
     if st == State.FAILED and ctrl.core_detail:
-        text += "\n" + ctrl.core_detail.splitlines()[0][:120]
-    return text, color
+        text += ": " + ctrl.core_detail.splitlines()[0][:120]
+    return text
+
+
+def server_name(name: str) -> str:
+    """'🇧🇷 Brazil 🚀' → 'BR  Brazil'. Tk на Windows не рисует цветные эмодзи и символы вне BMP."""
+    cc = ""
+    if m := _FLAG.search(name):
+        cc = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups())
+        name = name[:m.start()] + name[m.end():]
+    name = " ".join(_ASTRAL.sub("", name).split())
+    return f"{cc}  {name}" if cc else name
+
+
+def plain(text: str) -> str:
+    """Все флаги → коды стран, прочие символы вне BMP убираются (для сообщений с именами серверов)."""
+    text = _FLAG.sub(lambda m: "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups()), text)
+    return _ASTRAL.sub("", text)
+
+
+def ping_text(ms: int | None | bool) -> str:
+    """-1 — идёт проверка, None — недоступен, False (нет ключа) — не проверялся."""
+    if ms is False:
+        return ""
+    if ms == -1:
+        return "…"
+    if ms is None:
+        return "n/a"
+    return f"{ms} мс"
+
+
+def _fmt_speed(bps: float) -> str:
+    return _fmt_bytes(bps) + "/с"
+
+
+def _fmt_bytes(n: float) -> str:
+    for unit in ("Б", "КБ", "МБ", "ГБ"):
+        if n < 1024 or unit == "ГБ":
+            return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def _fmt_uptime(sec: int) -> str:
+    if sec < 60:
+        return f"{sec} с"
+    if sec < 3600:
+        return f"{sec // 60} мин"
+    return f"{sec // 3600} ч {sec % 3600 // 60} мин"

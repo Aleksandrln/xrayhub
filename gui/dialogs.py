@@ -4,25 +4,25 @@ from __future__ import annotations
 import tkinter as tk
 import uuid
 from dataclasses import replace
+from tkinter import ttk
 from typing import Callable
 
 from app.models import DEFAULT_UA, Subscription
-from common import winapi
 from common.parser.parse import subscription_url
 from .kit.texts import T
-from .kit.theme import PANEL, RED, px
-from .kit.widgets import Form, TextBox, button, entry, frame
+from .kit.widgets import Form, px, scrolled
 
 
 class _Modal(tk.Toplevel):
     def __init__(self, master, title: str, width: int = 460) -> None:
-        super().__init__(master, bg=PANEL)
+        super().__init__(master)
         self.title(title)
         self.resizable(False, False)
         self.transient(master)
-        winapi.dark_title_bar(self)
-        self._body = Form(self, wrap=px(width - 50))
-        self._body.pack(fill="both", expand=True, padx=px(18), pady=px(16))
+        frame = ttk.Frame(self, padding=px(12))
+        frame.pack(fill="both", expand=True)
+        self._body = Form(frame, wrap=px(width - 160))
+        self._body.pack(fill="both", expand=True)
         self.minsize(px(width), 1)
         self.geometry(f"+{master.winfo_rootx() + px(120)}+{master.winfo_rooty() + px(90)}")
         self.after(60, self._on_shown)
@@ -38,14 +38,16 @@ class _Modal(tk.Toplevel):
     def _on_cancel(self, _e=None) -> None:
         self.destroy()
 
-    def _field(self, text: str, value: str = "", hint: str = "") -> tk.Widget:
-        return self._body.field(text, entry(self._body, value), hint)
+    def _field(self, text: str, value: str = "", hint: str = "") -> ttk.Entry:
+        e = self._body.field(text, ttk.Entry(self._body), hint)
+        e.insert(0, value)
+        return e
 
     def _buttons(self, ok_text: str, on_ok: Callable[[], None]) -> None:
-        self._error = self._body.put(self._body.note("", 9, RED), pady=px(4, 0))
-        bar = self._body.put(frame(self._body), "e", pady=px(8, 0))
-        button(bar, T.dialog.cancel, self._on_cancel).pack(side="left", padx=px(0, 8))
-        button(bar, ok_text, on_ok, "accent").pack(side="left")
+        self._error = self._body.put(ttk.Label(self._body), pady=px(6, 0))
+        bar = self._body.put(ttk.Frame(self._body), "e", pady=px(8, 0))
+        ttk.Button(bar, text=ok_text, command=on_ok, default="active").pack(side="left", padx=px(0, 6))
+        ttk.Button(bar, text=T.dialog.cancel, command=self._on_cancel).pack(side="left")
         self.bind("<Return>", lambda _e: on_ok())
 
 
@@ -59,7 +61,8 @@ class SubscriptionDialog(_Modal):
         self._sub_name = self._field(T.sub_dialog.name, sub.name if sub else "", T.sub_dialog.name_hint)
         self._ua = self._field(T.sub_dialog.ua, sub.user_agent if sub else DEFAULT_UA, T.sub_dialog.ua_hint)
         self._hwid = self._field(T.sub_dialog.hwid, sub.hwid if sub else "", T.sub_dialog.hwid_hint)
-        self._body.put(button(self._body, T.sub_dialog.hwid_generate, self._on_generate_hwid))
+        self._body.put(ttk.Button(self._body, text=T.sub_dialog.hwid_generate, command=self._on_generate_hwid),
+                       pady=px(4, 0))
         self._buttons(T.dialog.save if sub else T.dialog.add, self._on_ok)
         self._url.focus_set()
 
@@ -88,7 +91,9 @@ class LinksDialog(_Modal):
     def __init__(self, master, on_add: Callable[[str], int], initial: str = "") -> None:
         super().__init__(master, T.links_dialog.title, width=560)
         self._on_add = on_add
-        self._input = self._body.field(T.links_dialog.prompt, TextBox(self._body, width=1, height=12)).text
+        self._body.put(ttk.Label(self._body, text=T.links_dialog.prompt))
+        box, self._input = scrolled(self._body, tk.Text, width=70, height=12, font="TkFixedFont")
+        self._body.put(box, "ew")
         self._input.insert("1.0", initial)
         self._buttons(T.dialog.add, self._on_ok)
         self.unbind("<Return>")

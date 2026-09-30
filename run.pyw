@@ -17,9 +17,6 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 
 def _main() -> None:
     winapi.dpi_aware()
-    if tk.TkVersion < 9.0:
-        messagebox.showerror(T.app.name, T.app.need_tk.format(version=tk.TkVersion))
-        sys.exit(1)
     if not winapi.acquire_single_instance("XrayHub"):
         messagebox.showinfo(T.app.name, T.app.running)
         sys.exit(0)

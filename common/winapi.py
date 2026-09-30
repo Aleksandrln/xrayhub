@@ -84,18 +84,6 @@ def dpi_aware() -> None:
         pass
 
 
-def dark_title_bar(tk_window) -> None:
-    if not IS_WINDOWS:
-        return
-    try:
-        tk_window.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(tk_window.winfo_id())
-        value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
-    except (OSError, AttributeError):
-        pass
-
-
 class Tray:
     """Значок в области уведомлений (Shell_NotifyIconW) со своим окном и циклом сообщений
     в отдельном потоке. menu — пункты (текст, действие), None — разделитель. on_action(действие)

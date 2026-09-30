@@ -2,24 +2,23 @@
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import ttk
 
 from gui.kit.texts import T
-from gui.kit.theme import BG, px
-from gui.kit.widgets import TextBox, header
+from gui.kit.widgets import px, scrolled, toolbar
 
 _LOG_LIMIT = 3000
 
 
-class LogPage(tk.Frame):
+class LogPage(ttk.Frame):
     def __init__(self, master) -> None:
-        super().__init__(master, bg=BG)
+        super().__init__(master)
         self._build()
 
     def _build(self) -> None:
-        header(self, T.log.title, (T.log.clear, self._on_clear)).pack(fill="x", padx=px(18), pady=px(16, 10))
-        box = TextBox(self, wrap="none", state="disabled")
-        box.pack(fill="both", expand=True, padx=px(18), pady=px(0, 18))
-        self._lines = box.text
+        toolbar(self, (T.log.clear, self._on_clear)).pack(fill="x", pady=px(0, 6))
+        box, self._lines = scrolled(self, tk.Text, wrap="none", state="disabled", font="TkFixedFont")
+        box.pack(fill="both", expand=True)
 
     def append(self, line: str) -> None:
         self._lines.configure(state="normal")

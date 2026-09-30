@@ -2,9 +2,9 @@
 
 ## Общее
 
-- Python 3.14.7+ (Tk 9). Модули с кодом (кроме `__init__.py`) начинаются с `from __future__ import annotations`.
+- Python 3.14+. Модули с кодом (кроме `__init__.py`) начинаются с `from __future__ import annotations`.
 - Строка — до 120 символов. Перенос внутри скобок, продолжение выравнивается по открывающей скобке.
-- Импорты: `__future__`, стандартная библиотека, сторонние, свои. Модули своего пакета и его подпакетов — относительно (`from . import core`, `from .kit.theme import px`), остальные — абсолютно (`from common import winapi`, `from gui.present import group_title`). `..` в импортах не используется.
+- Импорты: `__future__`, стандартная библиотека, сторонние, свои. Модули своего пакета и его подпакетов — относительно (`from . import core`, `from .kit.widgets import px`), остальные — абсолютно (`from common import winapi`, `from gui.present import group_title`). `..` в импортах не используется.
 - Имена по PEP 8: `snake_case` — функции и переменные, `CamelCase` — классы, `UPPER_CASE` — константы.
 - У функций и методов (кроме вложенных) аннотирован возвращаемый тип и параметры. Без аннотации можно оставить объекты Tk (`master`, `event`), колбэки и объекты сторонних библиотек (`Popen`, результат `urlsplit`).
 - `except Exception` — только с `# noqa: BLE001 — причина`.
