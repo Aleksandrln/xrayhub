@@ -1,4 +1,4 @@
-"""Данные состояния: настройки, подписки, привязки портов. Сериализуются в JSON как есть (asdict)."""
+"""Данные состояния: настройки, подписки, группы, привязки портов. Сериализуются в JSON как есть (asdict)."""
 from __future__ import annotations
 
 import platform
@@ -64,12 +64,31 @@ class Subscription:
 
 
 @dataclass
-class Binding:
-    """Локальный порт → сервер. Сервер ищется по id, после обновления подписки — по имени."""
-    port: int
+class Member:
+    """Серверы группы из одной подписки: вся подписка (server_id пуст) или один её сервер.
+    Сервер ищется по id, после обновления подписки — по имени."""
     sub_id: str
     server_id: str = ""
     server_name: str = ""
+    last_id: str = ""    # подписка целиком: её сервер, последним выбранный в группе
+    last_name: str = ""
+
+
+@dataclass
+class Group:
+    """Набор серверов, из которых работает один — выбранный. Порты (Binding) ссылаются на группу."""
+    name: str
+    members: list[Member] = field(default_factory=list)
+    server_id: str = ""
+    server_name: str = ""
+    id: str = field(default_factory=_new_id)
+
+
+@dataclass
+class Binding:
+    """Локальный порт → группа."""
+    port: int
+    group_id: str
     enabled: bool = False
     id: str = field(default_factory=_new_id)
 

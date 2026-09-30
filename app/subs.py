@@ -70,7 +70,8 @@ class Loader:
             return  # подписку удалили, пока шла загрузка
         self._store.set_servers(sub.id, answer.servers)
         self._store.save()
-        self._emit("group", sub.id)
+        self._emit("sub", sub.id)
+        self._emit("bindings")
         if answer.errors:
             self._emit("log", f"[{sub.name}] пропущено: " + "; ".join(answer.errors[:5]))
         if answer.servers:

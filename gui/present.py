@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.controller import Controller
-from app.models import PORT, Binding, Rule
+from app.models import PORT, Binding, Group, Rule
 from app.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
@@ -15,7 +15,7 @@ def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
         return T.status.off, GREY
     if b.port in ctrl.ports.errors:
         return ctrl.ports.errors[b.port], RED
-    if not ctrl.store.resolve(b):
+    if not ctrl.server_of(b):
         return T.status.server_missing, RED
     st = ctrl.ports.status.state
     if st == State.RUNNING:
@@ -27,7 +27,22 @@ def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
     return T.status.waiting, YELLOW
 
 
-def group_title(ctrl: Controller, sub_id: str) -> str:
+def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
+    """Состояние группы — лучшее из состояний её портов: работает > запуск > ошибка > выключен."""
+    statuses = [binding_status(ctrl, b) for b in ctrl.store.bindings_of(g.id)]
+    if not statuses:
+        return T.status.no_ports, GREY
+    rank = {GREEN: 0, YELLOW: 1, RED: 2}
+    return min(statuses, key=lambda st: rank.get(st[1], 3))
+
+
+def _group_name(ctrl: Controller, group_id: str) -> str:
+    g = ctrl.store.group(group_id)
+    return g.name if g else ""
+
+
+def source_title(ctrl: Controller, sub_id: str) -> str:
+    """Название подписки или «Добавленные вручную»."""
     if sub_id == MANUAL:
         return T.subs.manual
     sub = ctrl.store.subscription(sub_id)
@@ -68,7 +83,7 @@ def action_name(action: str) -> str:
 
 def port_choice(ctrl: Controller, b: Binding) -> str:
     """Порт в списке действий правила."""
-    return T.rule_dialog.port_choice.format(port=b.port, server=plain(b.server_name) or group_title(ctrl, b.sub_id))
+    return T.rule_dialog.port_choice.format(port=b.port, group=plain(_group_name(ctrl, b.group_id)))
 
 
 def rule_action(ctrl: Controller, rule: Rule) -> tuple[str, str]:

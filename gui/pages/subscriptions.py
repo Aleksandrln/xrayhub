@@ -1,4 +1,4 @@
-"""Экран «Подписки»: поиск, секция на каждую подписку, строки серверов, чипы портов в заголовке секции."""
+"""Экран «Подписки»: поиск, секция на каждую подписку, строки серверов, чипы групп в заголовке секции."""
 from __future__ import annotations
 
 import sys
@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
-from app.models import Binding, Subscription
+from app.models import Group, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
@@ -16,7 +16,7 @@ from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
                            split_flag)
 from gui.kit.widgets import Line, ScrollFrame, bind_tree, button, entry, frame, header, label, popup, tip
-from gui.present import binding_status, group_title
+from gui.present import group_status, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -28,7 +28,7 @@ def _matches(servers: list[Server], query: str) -> list[Server]:
 
 
 class _ServerRow(tk.Frame):
-    def __init__(self, master, section: "_GroupSection", server: Server) -> None:
+    def __init__(self, master, section: "_SubSection", server: Server) -> None:
         super().__init__(master, bg=CARD, cursor="hand2")
         self.section, self.server = section, server
         self.active = False
@@ -43,7 +43,7 @@ class _ServerRow(tk.Frame):
         self.flag.pack(side="left", padx=px(10), pady=px(10))
         self.open = label(self, image=icon("open", 18, MUTED), cursor="hand2", padx=px(10), pady=px(8))
         self.open.pack(side="right", padx=px(0, 6))
-        tip(self.open, T.group.open_new)
+        tip(self.open, T.section.open_new)
         self.open.bind("<Button-1>", self.on_open)  # раньше bind_tree: "break" не пускает клик в on_click
         self.ping = label(self, "", 10, MUTED, width=7, anchor="e")
         self.ping.pack(side="right")
@@ -84,7 +84,7 @@ class _ServerRow(tk.Frame):
         self.section.on_connect(self.server)
 
     def on_open(self, _e=None) -> str:
-        self.section.on_add_port(self.server)
+        self.section.on_open(self.server)
         return "break"
 
     def on_menu(self, _e=None) -> None:
@@ -99,49 +99,54 @@ class _ServerRow(tk.Frame):
         self.paint()
 
 
-class _PortChip(tk.Frame):
-    """Порт в заголовке секции. Выбранный чип — цель, куда уходит клик по серверу."""
+class _GroupChip(tk.Frame):
+    """Группа в заголовке секции. Выбранный чип — выбранная группа: в ней клик по серверу делает его рабочим."""
 
-    def __init__(self, master, section: "_GroupSection", b: Binding) -> None:
-        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2))
-        self.section, self.binding = section, b
+    def __init__(self, master, section: "_SubSection", g: Group) -> None:
+        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2), width=px(130), height=px(28))
+        self.section, self.group = section, g
         self.build()
 
     def build(self) -> None:
+        self.pack_propagate(False)
         self.dot = label(self, "●", 10)
-        self.dot.pack(side="left", padx=px(8, 2), pady=px(2))
-        self.port = label(self, str(self.binding.port), 10, bold=True)
-        self.port.pack(side="left", padx=px(0, 8))
+        self.dot.pack(side="left", padx=px(8, 2))
+        self.caption = Line(self, "", 10, bold=True)
+        self.caption.pack(side="left", fill="x", expand=True, padx=px(0, 6))
         bind_tree(self, "<Button-1>", self.on_click)
         bind_tree(self, "<Double-Button-1>", self.on_double_click)
         bind_tree(self, "<Button-3>", self.on_menu)
 
-    def set_look(self, b: Binding, selected: bool, color: str) -> None:
-        self.binding = b
-        self.port.configure(text=str(b.port))
-        self.configure(highlightbackground=ACCENT if selected else PANEL, highlightcolor=ACCENT if selected else PANEL)
+    def set_look(self, g: Group, selected: bool, color: str) -> None:
+        self.group = g
+        self.caption.show(g.name)
+        edge = ACCENT if selected else PANEL
+        self.configure(highlightbackground=edge, highlightcolor=edge)
         self.dot.configure(fg=color)
 
     # --- обработчики ---
 
     def on_click(self, _e=None) -> None:
-        self.section.on_select_target(self.binding.id)
+        self.section.view.select(self.group.id)
 
     def on_double_click(self, _e=None) -> None:
-        self.section.ctrl.set_enabled(self.binding.id, not self.binding.enabled)
+        ctrl = self.section.ctrl
+        ctrl.set_group_enabled(self.group.id, not any(b.enabled for b in ctrl.store.bindings_of(self.group.id)))
 
     def on_menu(self, _e=None) -> None:
-        self.section.view._win.ports.on_binding_menu(self.binding)
+        self.section.view._win.groups.on_group_menu(self.group)
 
 
-class _GroupSection(tk.Frame):
+class _SubSection(tk.Frame):
+    """Подписка: серверы и чипы групп, в которые она входит. Клик по серверу делает его рабочим в выбранной
+    группе (Store.selected_group)."""
+
     def __init__(self, master, view: "SubscriptionsView", sub_id: str) -> None:
         super().__init__(master, bg=BG)
         self.view, self.ctrl, self.sub_id = view, view._win.ctrl, sub_id
-        self.caption = group_title(self.ctrl, sub_id)
+        self.caption = source_title(self.ctrl, sub_id)
         self.rows: dict[str, _ServerRow] = {}
-        self.chips: dict[str, _PortChip] = {}
-        self.target: str | None = None      # id привязки, на которую уходит клик по серверу
+        self.chips: dict[str, _GroupChip] = {}
         self.collapsed = sub_id in self.ctrl.store.collapsed
         self.build()
 
@@ -159,11 +164,11 @@ class _GroupSection(tk.Frame):
         for w in (self.arrow, self.title_lbl, self.count_lbl):
             w.bind("<Button-1>", self.on_toggle)
 
-        button(head, "", self.on_menu, "tool", "more", T.hint.group_menu).pack(side="right", padx=px(0, 6))
+        button(head, "", self.on_menu, "tool", "more", T.hint.sub_menu).pack(side="right", padx=px(0, 6))
         if self.sub_id != MANUAL:
-            button(head, "", self.on_refresh, "tool", "refresh", T.hint.group_refresh).pack(side="right")
-        button(head, "", self.on_ping_all, "tool", "ping", T.hint.group_ping).pack(side="right")
-        button(head, T.group.add_port, self.on_add_port).pack(side="right", padx=px(6))
+            button(head, "", self.on_refresh, "tool", "refresh", T.hint.sub_refresh).pack(side="right")
+        button(head, "", self.on_ping_all, "tool", "ping", T.hint.sub_ping).pack(side="right")
+        button(head, T.section.add_group, self.on_new_group, hint=T.hint.sub_group).pack(side="right", padx=px(6))
         self.chip_box = frame(head)
         self.chip_box.pack(side="right", padx=px(4))
 
@@ -180,7 +185,7 @@ class _GroupSection(tk.Frame):
         servers = self.ctrl.store.servers.get(self.sub_id, [])
         q = self.view._filter
         shown = _matches(servers, q)
-        self.count_lbl.configure(text=T.group.count.format(shown=len(shown), total=len(servers)) if q
+        self.count_lbl.configure(text=T.section.count.format(shown=len(shown), total=len(servers)) if q
                                  else str(len(shown)))
         # Frame, из которого удалили все дочерние виджеты, сохраняет прежнюю высоту — прячем его целиком.
         if self.collapsed:
@@ -193,37 +198,37 @@ class _GroupSection(tk.Frame):
                 frame(self.body, BORDER, height=1).pack(fill="x")
                 self.rows[s.id] = row
             if not shown:
-                self.empty.configure(text=T.group.not_found if q else T.group.no_servers)
+                self.empty.configure(text=T.section.not_found if q else T.section.no_servers)
                 self.empty.pack(fill="x")
         self.refresh_bindings()
 
     def set_busy(self, busy: bool) -> None:
-        self.title_lbl.configure(text=self.caption + (T.group.busy if busy else ""))
+        self.title_lbl.configure(text=self.caption + (T.section.busy if busy else ""))
 
     def refresh_bindings(self) -> None:
-        bindings = self.ctrl.store.bindings_of(self.sub_id)
-        ids = [b.id for b in bindings]
-        if self.target not in ids:
-            self.target = ids[0] if ids else None
+        groups = self.ctrl.store.groups_of(self.sub_id)
+        ids = [g.id for g in groups]
+        selected = self.ctrl.store.selected_group()
         if list(self.chips) != ids:
             for c in self.chips.values():
                 c.destroy()
-            self.chips = {b.id: _PortChip(self.chip_box, self, b) for b in bindings}
+            self.chips = {g.id: _GroupChip(self.chip_box, self, g) for g in groups}
             for c in self.chips.values():
                 c.pack(side="left", padx=px(2))
-        for b in bindings:
-            self.chips[b.id].set_look(b, b.id == self.target, binding_status(self.ctrl, b)[1])
+        for g in groups:
+            self.chips[g.id].set_look(g, g is selected, group_status(self.ctrl, g)[1])
         self.refresh_rows()
 
     def refresh_rows(self) -> None:
         store, pings = self.ctrl.store, self.ctrl.pings.ms
         by_server: dict[str, list[int]] = {}
-        for b in store.bindings_of(self.sub_id):
-            if b.enabled and (srv := store.resolve(b)):
+        for b in sorted(store.bindings, key=lambda b: b.port):
+            if b.enabled and (srv := self.ctrl.server_of(b)):
                 by_server.setdefault(srv.id, []).append(b.port)
-        target = store.binding(self.target) if self.target else None
+        selected = store.selected_group()
+        chosen = store.resolve(selected) if selected else None
         for sid, row in self.rows.items():
-            row.set_state(bool(target and target.server_id == sid), by_server.get(sid, []), pings.get(sid, False))
+            row.set_state(bool(chosen and chosen.id == sid), by_server.get(sid, []), pings.get(sid, False))
 
     def update_ping(self, server_id: str) -> None:
         if row := self.rows.get(server_id):
@@ -237,20 +242,24 @@ class _GroupSection(tk.Frame):
         self.ctrl.set_collapsed(self.sub_id, self.collapsed)
         self.rebuild()
 
-    def on_select_target(self, binding_id: str) -> None:
-        self.target = binding_id
-        self.refresh_bindings()
-        self.view._win.ports.refresh()
-
     def on_connect(self, server: Server) -> None:
-        """Сервер → выбранный порт; портов нет — новый порт."""
-        if self.target:
-            self.ctrl.assign(self.target, server)
+        """Сервер → рабочий в выбранной группе (добавляется, если его в ней нет); групп нет — новая группа."""
+        if g := self.ctrl.store.selected_group():
+            self.ctrl.choose(g.id, server)
         else:
-            self.on_add_port(server)
+            self.on_open(server)
 
-    def on_add_port(self, server: Server | None = None) -> None:
-        self.target = self.ctrl.add_binding(self.sub_id, server).id
+    def on_open(self, server: Server | None = None) -> None:
+        self.ctrl.group_from(self.sub_id, server)
+
+    def on_new_group(self) -> None:
+        self.on_open()
+
+    def on_add_to(self, g: Group, server: Server) -> None:
+        self.ctrl.add_to_group(g.id, server)
+
+    def on_remove_from(self, g: Group, server: Server) -> None:
+        self.ctrl.remove_from_group(g.id, server)
 
     def on_refresh(self) -> None:
         self.ctrl.refresh(self.sub_id)
@@ -265,29 +274,34 @@ class _GroupSection(tk.Frame):
         self.ctrl.remove_manual_server(server.id)
 
     def on_server_menu(self, server: Server) -> None:
-        target = self.ctrl.store.binding(self.target) if self.target else None
+        store = self.ctrl.store
+        target = store.selected_group()
+        others = [g for g in store.groups if all(s.id != server.id for s in store.servers_of(g))]
+        single = target and store.member(target, server)   # сервер в группе отдельно, а не всей подпиской
         manual = self.sub_id == MANUAL
         popup(self, [
-            target and (T.group.connect.format(port=target.port), lambda: self.on_connect(server)),
-            (T.group.open_new, lambda: self.on_add_port(server)),
-            (T.group.check_ping, lambda: self.on_ping(server)),
-            not server.is_json and (T.group.copy_link, lambda: self.view._win.on_copy(server.raw)),
+            target and (T.section.connect.format(group=target.name), lambda: self.on_connect(server)),
+            (T.section.open_new, lambda: self.on_open(server)),
+            others and (T.section.add_to, [(g.name, lambda g=g: self.on_add_to(g, server)) for g in others]),
+            single and (T.section.remove_from.format(group=target.name), lambda: self.on_remove_from(target, server)),
+            (T.section.check_ping, lambda: self.on_ping(server)),
+            not server.is_json and (T.section.copy_link, lambda: self.view._win.on_copy(server.raw)),
             manual and "-",
-            manual and (T.group.delete, lambda: self.on_delete_server(server)),
+            manual and (T.section.delete, lambda: self.on_delete_server(server)),
         ])
 
     def on_menu(self) -> None:
         view = self.view
         if self.sub_id == MANUAL:
-            popup(self, [(T.group.menu_add_links, view._on_add_links)])
+            popup(self, [(T.section.menu_add_links, view._on_add_links)])
             return
         sub = self.ctrl.store.subscription(self.sub_id)
         popup(self, [
-            (T.group.menu_refresh, self.on_refresh),
-            (T.group.menu_edit, lambda: view._on_edit(sub)),
-            (T.group.menu_copy_url, lambda: view._win.on_copy(sub.url)),
+            (T.section.menu_refresh, self.on_refresh),
+            (T.section.menu_edit, lambda: view._on_edit(sub)),
+            (T.section.menu_copy_url, lambda: view._win.on_copy(sub.url)),
             "-",
-            (T.group.menu_delete, lambda: view._on_delete(sub)),
+            (T.section.menu_delete, lambda: view._on_delete(sub)),
         ])
 
 
@@ -299,7 +313,7 @@ class SubscriptionsView(tk.Frame):
         self._win = win
         self._filter = ""
         self._search_job = None
-        self._sections: dict[str, _GroupSection] = {}
+        self._sections: dict[str, _SubSection] = {}
         self._build()
 
     # --- построение ---
@@ -317,22 +331,22 @@ class SubscriptionsView(tk.Frame):
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
 
     def rebuild(self) -> None:
-        groups = self._win.ctrl.store.groups()
+        sources = self._win.ctrl.store.sources()
         for sid in list(self._sections):
             self._sections.pop(sid).destroy()
         self._empty.pack_forget()
-        for sid in groups:
-            sec = _GroupSection(self._box.body, self, sid)
+        for sid in sources:
+            sec = _SubSection(self._box.body, self, sid)
             sec.pack(fill="x", pady=px(0, 12), padx=px(0, 10))
             self._sections[sid] = sec
             try:
                 sec.rebuild()
-            except Exception:  # noqa: BLE001 — сбой одной группы не скрывает остальные
+            except Exception:  # noqa: BLE001 — сбой одной подписки не скрывает остальные
                 self._win.report_callback_exception(*sys.exc_info())
-        if not groups:
+        if not sources:
             self._empty.pack(anchor="w", pady=px(20), padx=px(6))
 
-    def rebuild_group(self, sub_id: str) -> None:
+    def rebuild_section(self, sub_id: str) -> None:
         if sec := self._sections.get(sub_id):
             sec.rebuild()
         else:
@@ -342,13 +356,11 @@ class SubscriptionsView(tk.Frame):
         for sec in self._sections.values():
             sec.refresh_bindings()
 
-    def targets(self) -> set[str]:
-        """Выбранные порты секций, где портов несколько: на них уходит клик по серверу."""
-        return {sec.target for sec in self._sections.values() if len(sec.chips) > 1}
-
-    def select_target(self, b: Binding) -> None:
-        if sec := self._sections.get(b.sub_id):
-            sec.on_select_target(b.id)
+    def select(self, group_id: str) -> None:
+        """Выбрать группу: клик по серверу делает его рабочим в ней."""
+        self._win.ctrl.select_group(group_id)
+        self.refresh_bindings()
+        self._win.groups.refresh()
 
     def update_ping(self, server_id: str) -> None:
         for sec in self._sections.values():

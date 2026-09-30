@@ -16,9 +16,9 @@ from common.threads import ThreadPool
 from engine import singconf
 from engine.probe import Pings
 from .conns import Connections
-from .models import CORE_SETTINGS, PORT, Binding, Rule, Settings, Subscription
+from .models import CORE_SETTINGS, PORT, Binding, Group, Member, Rule, Settings, Subscription
 from .ports import Ports
-from .store import MANUAL, Store
+from .store import MANUAL, MANUAL_NAME, Store
 from .subs import Loader
 from .tun import Tun
 
@@ -67,7 +67,7 @@ class Controller:
         """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self.store.save()
-        self.emit("bindings")  # адрес прослушивания в карточках портов
+        self.emit("bindings")  # адрес прослушивания в карточках групп
         if old.singbox_path != new.singbox_path:
             self.tun.replace(new.singbox_path)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
@@ -84,24 +84,26 @@ class Controller:
         self.store.subscriptions.append(sub)
         self.store.servers[sub.id] = []
         self.store.save()
-        self.emit("groups")
+        self.emit("subs")
         self.refresh(sub.id)
 
     def update_subscription(self, sub: Subscription) -> None:
         """Заменить подписку с тем же id."""
         self.store.subscriptions = [sub if s.id == sub.id else s for s in self.store.subscriptions]
         self.store.save()
-        self.emit("groups")
+        self.emit("subs")
+        self.emit("bindings")
         self.refresh(sub.id)
 
     def remove_subscription(self, sub_id: str) -> None:
         self.store.remove_subscription(sub_id)
         self.store.save()
-        self.emit("groups")
+        self.emit("subs")
         self._bindings_changed()
 
-    def set_collapsed(self, sub_id: str, on: bool) -> None:
-        (self.store.collapsed.add if on else self.store.collapsed.discard)(sub_id)
+    def set_collapsed(self, section_id: str, on: bool) -> None:
+        """section_id — id подписки или группы."""
+        (self.store.collapsed.add if on else self.store.collapsed.discard)(section_id)
         self.store.save()
 
     def refresh(self, sub_id: str) -> None:
@@ -128,7 +130,8 @@ class Controller:
         new = [s for s in servers if s.id not in existing]
         self.store.set_servers(MANUAL, self.store.servers[MANUAL] + new)
         self.store.save()
-        self.emit("groups")
+        self.emit("subs")
+        self.emit("bindings")
         if errors:
             self.emit("error", "Не распознано: " + "; ".join(errors[:3]))
         return len(new) + len(urls)
@@ -136,23 +139,107 @@ class Controller:
     def remove_manual_server(self, server_id: str) -> None:
         self.store.servers[MANUAL] = [s for s in self.store.servers[MANUAL] if s.id != server_id]
         self.store.save()
-        self.emit("group", MANUAL)
+        self.emit("sub", MANUAL)
+        self.emit("bindings")
+        self.sync()
+
+    # --- группы ---
+
+    def add_group(self, name: str, members: list[Member], server: Server | None = None) -> Group:
+        """Новая группа с одним портом; она становится выбранной. Рабочий сервер — server или первый сервер группы."""
+        g = Group(self.store.unique_name(name.strip() or "Группа"), members)
+        self.store.groups.append(g)
+        self.store.selected = g.id
+        server = server or next(iter(self.store.servers_of(g)), None)
+        if server:
+            self.store.select(g, server)
+        self.store.bindings.append(Binding(self.store.next_port(), g.id, enabled=server is not None))
+        self._bindings_changed()
+        return g
+
+    def group_from(self, sub_id: str, server: Server | None = None) -> Group:
+        """Группа из всей подписки (имя — имя подписки) с портом; server — выбранный сервер."""
+        sub = self.store.subscription(sub_id)
+        return self.add_group(sub.name if sub else MANUAL_NAME, [Member(sub_id)], server)
+
+    def update_group(self, group_id: str, name: str, subs: list[str]) -> None:
+        """Имя и подписки, входящие целиком; отдельные серверы подписок, вошедших целиком, не нужны."""
+        g = self.store.group(group_id)
+        if not g:
+            return
+        if name.strip() and name.strip() != g.name:
+            g.name = self.store.unique_name(name.strip())
+        whole = {m.sub_id: m for m in g.members if not m.server_id}
+        g.members = [whole.get(s) or Member(s) for s in subs] \
+            + [m for m in g.members if m.server_id and m.sub_id not in subs]
+        self._bindings_changed()
+
+    def select_group(self, group_id: str) -> None:
+        """Группа, в которой клик по серверу делает его рабочим."""
+        self.store.selected = group_id
+        self.store.save()
+
+    def remove_group(self, group_id: str) -> None:
+        self.store.remove_group(group_id)
+        self._bindings_changed()
+
+    def add_to_group(self, group_id: str, server: Server) -> None:
+        """Добавить в группу один сервер (если его подписка не входит в неё целиком)."""
+        g = self.store.group(group_id)
+        if not g or any(s.id == server.id for s in self.store.servers_of(g)):
+            return
+        g.members.append(Member(server.source, server.id, server.name))
+        if not g.server_id:
+            self.store.select(g, server)
+        self._bindings_changed()
+
+    def remove_from_group(self, group_id: str, server: Server) -> None:
+        """Убрать сервер, добавленный в группу отдельно."""
+        g = self.store.group(group_id)
+        if g and (m := self.store.member(g, server)):
+            g.members.remove(m)
+            self._bindings_changed()
+
+    def choose(self, group_id: str, server: Server) -> None:
+        """Сервер становится рабочим в группе (добавляется, если его в ней нет); порты группы включаются."""
+        g = self.store.group(group_id)
+        if not g:
+            return
+        if not any(s.id == server.id for s in self.store.servers_of(g)):
+            g.members.append(Member(server.source, server.id, server.name))
+        self.store.select(g, server)
+        for b in self.store.bindings_of(g.id):
+            b.enabled = True
+        self._bindings_changed()
+
+    def set_group_enabled(self, group_id: str, on: bool) -> None:
+        g = self.store.group(group_id)
+        for b in self.store.bindings_of(group_id):
+            b.enabled = on and bool(g and self.store.resolve(g))
+        self._bindings_changed()
+
+    def _bindings_changed(self) -> None:
+        self.store.save()
+        self.emit("bindings")
+        self.sync()
 
     # --- порты ---
 
-    def add_binding(self, sub_id: str, server: Server | None = None) -> Binding:
-        lst = self.store.servers.get(sub_id) or []
-        server = server or (lst[0] if lst else None)
-        b = Binding(port=self.store.next_port(), sub_id=sub_id,
-                    server_id=server.id if server else "", server_name=server.name if server else "",
-                    enabled=server is not None)
+    def server_of(self, b: Binding) -> Server | None:
+        """Сервер, который работает на порту: выбранный сервер его группы."""
+        g = self.store.group(b.group_id)
+        return self.store.resolve(g) if g else None
+
+    def add_binding(self, group_id: str) -> Binding:
+        g = self.store.group(group_id)
+        b = Binding(self.store.next_port(), group_id, enabled=bool(g and self.store.resolve(g)))
         self.store.bindings.append(b)
         self._bindings_changed()
         return b
 
-    def assign(self, binding_id: str, server: Server) -> None:
-        if b := self.store.binding(binding_id):
-            b.server_id, b.server_name, b.enabled = server.id, server.name, True
+    def move_binding(self, binding_id: str, group_id: str) -> None:
+        if (b := self.store.binding(binding_id)) and self.store.group(group_id):
+            b.group_id = group_id
             self._bindings_changed()
 
     def set_enabled(self, binding_id: str, on: bool) -> None:
@@ -162,7 +249,7 @@ class Controller:
 
     def set_all(self, on: bool) -> None:
         for b in self.store.bindings:
-            b.enabled = on and bool(b.server_id)
+            b.enabled = on and self.server_of(b) is not None
         self._bindings_changed()
 
     def set_port(self, binding_id: str, port: int) -> str:
@@ -185,11 +272,6 @@ class Controller:
         b = self.store.binding(binding_id)
         return bool(b and self.ports.up(b.port))
 
-    def _bindings_changed(self) -> None:
-        self.store.save()
-        self.emit("bindings")
-        self.sync()
-
     # --- ядро ---
 
     def sync(self) -> None:
@@ -197,7 +279,7 @@ class Controller:
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
-        want = {b.port: srv for b in self.store.bindings if b.enabled and (srv := self.store.resolve(b))}
+        want = {b.port: srv for b in self.store.bindings if b.enabled and (srv := self.server_of(b))}
         try:
             self.ports.apply(want, self.store.settings.listen)
         finally:
@@ -222,7 +304,7 @@ class Controller:
 
     def ping_binding(self, binding_id: str) -> None:
         b = self.store.binding(binding_id)
-        srv = self.store.resolve(b) if b else None
+        srv = self.server_of(b) if b else None
         if b and srv and self.ports.up(b.port):
             self.pings.check_port(srv.id, b.port, self.store.settings.probe_url)
 
