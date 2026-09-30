@@ -10,6 +10,7 @@ import queue
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
 from pathlib import Path
 
 from common.fetch import fetch
@@ -29,6 +30,18 @@ def _find_xray() -> str:
         if p.is_file():
             return str(p)
     return shutil.which(exe) or ""
+
+
+def _parse_subscription(body: str, headers: Message) -> tuple[list[Server], list[str], str]:
+    """Ответ панели → (серверы, ошибки разбора, отказ).
+
+    Отказ — заголовок Remnawave, с которым панель вместо серверов отдаёт заглушки
+    («Приложение не поддерживается»): x-hwid-not-supported (нет или не принят HWID),
+    x-hwid-max-devices-reached (лимит устройств). Пусто — ответ настоящий.
+    """
+    refusal = next((h for h in ("x-hwid-max-devices-reached", "x-hwid-not-supported")
+                    if headers.get(h, "").lower() == "true"), "")
+    return *parse_text(body), refusal
 
 
 class Controller:
@@ -142,10 +155,22 @@ class Controller:
 
         def work():
             try:
-                servers, errors = fetch(sub.url, parse_text, sub.headers)
+                servers, errors, refusal = fetch(sub.url, _parse_subscription, sub.headers)
             except OSError as e:
                 self.emit("busy", sub_id, False)
                 self.emit("error", f"{sub.name}: не удалось загрузить подписку: {e}")
+                return
+            if refusal:
+                # Список серверов не трогаем: заглушки заменили бы рабочие серверы и привязки портов.
+                self.emit("busy", sub_id, False)
+                if refusal == "x-hwid-max-devices-reached":
+                    why = "достигнут лимит устройств — удалите лишнее устройство в панели провайдера"
+                elif sub.hwid:
+                    # Панель может кэшировать ответ, полученный без HWID, на десятки секунд.
+                    why = "панель не приняла HWID — повторите обновление через минуту"
+                else:
+                    why = "панель требует HWID — задайте его в настройках подписки"
+                self.emit("error", f"{sub.name}: {why} (серверы не обновлены)")
                 return
             self.store.set_servers(sub_id, servers)
             self.store.save()
