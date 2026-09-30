@@ -68,6 +68,10 @@ class Router:
             if self._state != State.STOPPED:
                 self._set_state(State.STOPPED)
 
+    def close(self) -> None:
+        """Выход из приложения (общий интерфейс с tunhost.RemoteRouter)."""
+        self.stop()
+
     # --- внутреннее ---
 
     def _emit(self, kind: str, data: dict) -> None:

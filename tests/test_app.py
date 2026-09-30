@@ -93,7 +93,7 @@ def _routing_ctrl(tmp_path, monkeypatch):
     monkeypatch.setattr(c, "_singbox_ok", lambda: (True, "sing-box 1.14.2"))
     applied = []
     c._submit = lambda pool, fn, *args: fn(*args)
-    c.router = SimpleNamespace(apply=applied.append, stop=lambda: None, api=None)
+    c.router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
     return c, b, applied
 
 
@@ -117,14 +117,13 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
 
-def test_routing_off_and_no_admin(tmp_path, monkeypatch):
+def test_routing_off(tmp_path, monkeypatch):
     c, _, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.set_routing(False)
     assert applied[-1] is None
-    monkeypatch.setattr(controller.winapi, "is_admin", lambda: False)
+    monkeypatch.setattr(c, "_singbox_ok", lambda: (False, "Не найден sing-box.exe"))
     c.set_routing(True)
-    assert applied[-1] is None and c.routing_needs_admin
-    assert (c.tun_state, c.tun_detail) == (State.FAILED, "нужны права администратора")
+    assert applied[-1] is None and (c.tun_state, c.tun_detail) == (State.FAILED, "Не найден sing-box.exe")
 
 
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):

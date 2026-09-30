@@ -8,6 +8,7 @@ from __future__ import annotations
 import itertools
 import queue
 import shutil
+import socket
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,12 +25,31 @@ from common.runtime.xray import Xray
 from engine import probe, singconf, xrayconf
 from engine.core import State, XrayCore
 from engine.router import Router
+from engine.tunhost import RemoteRouter
 from .models import CORE_SETTINGS, PORT, Binding, Rule, Settings, Subscription
 from .store import MANUAL, Store
 
 # Программы, которые сами перехватывают трафик (TUN, WFP) и конфликтуют с маршрутизацией.
 _CONFLICTS = {"proxifier.exe": "Proxifier", "happ.exe": "Happ", "hiddify.exe": "Hiddify",
               "hiddifycli.exe": "Hiddify"}
+
+
+def _spawn_helper(args: list[str]) -> bool:
+    """Посредник sing-box — этот же run.pyw под pythonw (без консоли) с правами администратора."""
+    exe = Path(sys.executable)
+    if (pythonw := exe.with_name("pythonw.exe")).is_file():
+        exe = pythonw
+    return winapi.run_as_admin(str(exe), [str(Path(sys.argv[0]).resolve()), *args])
+
+
+def _ipv6() -> bool:
+    """IPv6 в системе работает (TUN получает и адрес IPv6)."""
+    try:
+        with socket.socket(socket.AF_INET6) as s:
+            s.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
 
 
 def _exe_name(name: str) -> str:
@@ -95,8 +115,11 @@ class Controller:
         s = self.store.settings
         return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
 
-    def _new_router(self) -> Router:
-        return Router(self.store.settings.singbox_path, self.store.path.parent / "sing-box.json", self._on_router)
+    def _new_router(self) -> Router | RemoteRouter:
+        """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
+        само приложение не перезапускается."""
+        args = self.store.settings.singbox_path, self.store.path.parent / "sing-box.json", self._on_router
+        return Router(*args) if winapi.is_admin() else RemoteRouter(*args, spawn=_spawn_helper)
 
     def _on_router(self, kind: str, data: dict) -> None:
         if kind == "state":
@@ -160,7 +183,7 @@ class Controller:
             self._resync_routing()
 
     def _replace_router(self) -> None:
-        self.router.stop()
+        self.router.close()
         self.router = self._new_router()
 
     # --- подписки ---
@@ -420,11 +443,6 @@ class Controller:
 
     # --- маршрутизация по приложениям ---
 
-    @property
-    def routing_needs_admin(self) -> bool:
-        """Маршрутизация включена, но TUN без прав администратора не создать."""
-        return self.store.settings.routing_enabled and not winapi.is_admin()
-
     def port_up(self, binding_id: str) -> bool:
         """Порт передан ядру и не занят другой программой: на него можно слать трафик."""
         b = self.store.binding(binding_id)
@@ -445,7 +463,7 @@ class Controller:
         s = self.store.settings
         config, problem = None, ""
         if s.routing_enabled:
-            ok, msg = (False, "нужны права администратора") if not winapi.is_admin() else self._singbox_ok()
+            ok, msg = self._singbox_ok()
             problem = "" if ok else msg
         if s.routing_enabled and not problem:
             routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports)
@@ -453,7 +471,7 @@ class Controller:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, _exe_name("xray"),
                                                       _exe_name("sing-box")) if p})
             config = singconf.config(routes, s.default_action, protect, s.clash_api_port, s.clash_api_secret,
-                                     s.loglevel)
+                                     s.loglevel, _ipv6())
             if self.tun_state == State.STOPPED:
                 self._warn_conflicts()
         self._submit(self._tun, self._apply_routing, config, problem)
@@ -471,13 +489,16 @@ class Controller:
         for name, path in winapi.processes():
             if name.lower() in _CONFLICTS:
                 found.add(_CONFLICTS[name.lower()])
-            elif name.lower() in ("sing-box.exe", "sing-box") and path and Path(path).resolve() != own:
-                found.add(path)
+            elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
+                found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         if found:
             self.emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(sorted(found))
                       + ". Их TUN-режим или Proxifier конфликтует с маршрутизацией — выключите их.")
 
     def set_routing(self, on: bool) -> None:
+        """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""
+        if on and isinstance(self.router, RemoteRouter):
+            self.router.declined = False
         self.store.settings.routing_enabled = on
         self.store.save()
         self.emit("tun")
@@ -589,7 +610,7 @@ class Controller:
     def shutdown(self) -> None:
         """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""
         self.store.save()
-        self.router.stop()
+        self.router.close()
         self.core.stop()
         self._net.shutdown(wait=False, cancel_futures=True)
         self._ops.shutdown(wait=False, cancel_futures=True)

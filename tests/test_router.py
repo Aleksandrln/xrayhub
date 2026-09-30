@@ -1,14 +1,19 @@
-"""Router и SingBox на имитации sing-box (скрипт python): проверка конфига, запуск, Clash API, остановка."""
+"""Router, SingBox и RemoteRouter (посредник) на имитации sing-box (скрипт python): проверка конфига,
+запуск, Clash API, остановка."""
 import json
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
+from common.runtime.models import Executable
+from common.runtime.process import Process
 from common.runtime.xray import free_port
 from engine import singconf
 from engine.core import State
 from engine.router import Router
+from engine.tunhost import RemoteRouter
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="имитация — скрипт с shebang")
 
@@ -105,3 +110,68 @@ def test_crash_restarts(router):
         time.sleep(0.2)
     assert _states(events)[:3] == [State.STARTING, State.RUNNING, State.FAILED]
     assert _states(events)[-1] == State.RUNNING
+
+
+@pytest.fixture
+def remote(router):
+    """RemoteRouter с посредником — дочерний python (в Windows его запускает UAC)."""
+    _, _, tmp = router
+    helpers = []
+
+    def spawn(args):
+        p = Process(Executable(sys.executable, str(Path(__file__).resolve().parents[1])))
+        p.start(["-c", "import sys; from engine import tunhost; tunhost.main(sys.argv)", *args])
+        helpers.append(p)
+        return True
+    events = []
+    r = RemoteRouter(str(tmp / "sing-box"), tmp / "cfg" / "sing-box.json",
+                     lambda kind, data: events.append((kind, data)), spawn)
+    yield r, events, helpers
+    r.close()
+    for p in helpers:
+        p.stop()
+
+
+def _wait(events, state, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and _states(events)[-1:] != [state]:
+        time.sleep(0.1)
+    return _states(events)[-1:] == [state]
+
+
+def test_remote_router(remote):
+    r, events, helpers = remote
+    r.apply(_config())
+    assert _wait(events, State.RUNNING) and r.api.ready()
+    assert ("log", {"line": "[sing-box] started"}) in events
+    r.stop()                                         # sing-box остановлен, посредник остаётся
+    assert _wait(events, State.STOPPED) and r.api is None and helpers[0].alive
+    r.apply(_config())
+    assert _wait(events, State.RUNNING) and len(helpers) == 1
+    r.close()                                        # приложение завершается — посредник тоже
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and helpers[0].alive:
+        time.sleep(0.1)
+    assert not helpers[0].alive
+
+
+def test_remote_rejects_foreign_config(remote):
+    r, events, _ = remote
+    c = _config()
+    c["log"]["output"] = "C:/Windows/System32/x.dll"
+    r.apply(c)
+    assert _wait(events, State.FAILED)
+    assert "отклонён" in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
+
+
+def test_remote_declined(router):
+    _, _, tmp = router
+    events, calls = [], []
+    r = RemoteRouter("sing-box", tmp / "sb.json", lambda kind, data: events.append((kind, data)),
+                     lambda args: calls.append(args) or False)
+    r.apply(_config())
+    r.apply(_config())                               # после отказа UAC больше не спрашивается
+    assert len(calls) == 1 and _states(events)[-1] == State.FAILED
+    r.declined = False
+    r.apply(_config())
+    assert len(calls) == 2

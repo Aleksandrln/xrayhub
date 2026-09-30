@@ -9,6 +9,7 @@ from tkinter import messagebox
 from app.controller import Controller
 from app.store import Store
 from common import winapi
+from engine import tunhost
 from gui.kit.texts import T
 from gui.window import MainWindow
 
@@ -16,12 +17,14 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 
 
 def _main() -> None:
+    if tunhost.HELPER_FLAG in sys.argv:  # посредник sing-box с правами администратора, без окна
+        tunhost.main(sys.argv)
+        return
     winapi.dpi_aware()
     if tk.TkVersion < 9.0:
         messagebox.showerror(T.app.name, T.app.need_tk.format(version=tk.TkVersion))
         sys.exit(1)
-    # Копия, запущенная через UAC (--elevated), ждёт завершения прежнего экземпляра.
-    if not winapi.acquire_single_instance("XrayHub", wait=15 if "--elevated" in sys.argv else 0):
+    if not winapi.acquire_single_instance("XrayHub"):
         messagebox.showinfo(T.app.name, T.app.running)
         sys.exit(0)
 

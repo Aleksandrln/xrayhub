@@ -5,7 +5,6 @@ import queue
 import sys
 import tkinter as tk
 import traceback
-from tkinter import messagebox
 
 from app.controller import Controller
 from common import winapi
@@ -144,37 +143,14 @@ class MainWindow(tk.Tk):
         self.toast(T.app.copied, color=GREEN)
 
     def on_set_routing(self, on: bool) -> None:
-        """Переключатель «Маршрутизация». TUN требует прав администратора — без них предлагается
-        перезапуск приложения через UAC."""
-        if on and not winapi.is_admin():
-            if not self._elevate():
-                self.toast(T.admin.declined)
-                self._on_tun()
-                return
+        """Переключатель «Маршрутизация». Без прав администратора sing-box запросит их через UAC."""
         self.ctrl.set_routing(on)
-
-    def _elevate(self) -> bool:
-        """Спросить и перезапуститься с правами администратора (маршрутизация включается в новом экземпляре).
-        False — пользователь отказался или UAC отклонён."""
-        if not messagebox.askyesno(T.admin.title, T.admin.ask, parent=self):
-            return False
-        routing = self.ctrl.store.settings.routing_enabled
-        self.ctrl.store.settings.routing_enabled = True
-        self.ctrl.store.save()
-        if not winapi.relaunch_as_admin([a for a in sys.argv if a != "--elevated"]):
-            self.ctrl.store.settings.routing_enabled = routing
-            self.ctrl.store.save()
-            return False
-        self._quit()
-        return True
 
     def _on_startup(self) -> None:
         ok, msg = self.check_xray()
         if not ok:
             self.toast(msg)
             self._on_nav("settings")
-        if self.ctrl.routing_needs_admin and self._elevate():
-            return
         self.ctrl.sync()
 
     def _on_close(self) -> None:

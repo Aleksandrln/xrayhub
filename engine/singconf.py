@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 DIRECT, BLOCK = "direct", "block"
-_TUN_ADDRESS = ["172.19.0.1/30", "fdfe:dcba:9876::1/126"]
+_TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
 
@@ -99,9 +99,10 @@ def _sb_rule(r: Route) -> dict:
 
 
 def config(routes: list[Route], default: str, protect: list[str], api_port: int, secret: str,
-           loglevel: str = "warning") -> dict:
+           loglevel: str = "warning", ipv6: bool = True) -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
-    default — DIRECT или BLOCK для трафика без правил."""
+    default — DIRECT или BLOCK для трафика без правил. ipv6 — адрес IPv6 у TUN: при выключенном в системе
+    IPv6 sing-box с ним не запускается (add address: operation not supported)."""
     ports = sorted({r.target for r in routes if isinstance(r.target, int)})
     rules = [
         {"action": "sniff"},
@@ -116,7 +117,7 @@ def config(routes: list[Route], default: str, protect: list[str], api_port: int,
         "log": {"level": level} if level else {"disabled": True},
         "dns": {"servers": [{"type": "local", "tag": "local"}]},
         "inbounds": [{
-            "type": "tun", "tag": "tun-in", "address": _TUN_ADDRESS,
+            "type": "tun", "tag": "tun-in", "address": [_TUN4, _TUN6] if ipv6 else [_TUN4],
             "auto_route": True, "strict_route": True, "stack": "mixed",
         }],
         "outbounds": [

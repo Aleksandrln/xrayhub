@@ -24,6 +24,8 @@ def test_fixed_rule_order_and_outbounds():
     assert c["route"]["final"] == DIRECT
     assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
     assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
+    assert len(c["inbounds"][0]["address"]) == 2
+    assert singconf.config([], DIRECT, [], 1, "", ipv6=False)["inbounds"][0]["address"] == ["172.19.0.1/30"]
 
 
 def test_default_block_is_last_reject():

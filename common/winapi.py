@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
@@ -89,21 +88,13 @@ def bind_to_lifetime(proc: subprocess.Popen) -> bool:
 _mutex = None
 
 
-def acquire_single_instance(name: str, wait: float = 0) -> bool:
-    """False — приложение уже запущено (и не завершилось за wait секунд)."""
+def acquire_single_instance(name: str) -> bool:
+    """False — приложение уже запущено."""
     global _mutex
     if not IS_WINDOWS:
         return True
-    deadline = time.monotonic() + wait
-    while True:
-        _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
-        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-            return True
-        _k32.CloseHandle(_mutex)
-        _mutex = None
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.2)
+    _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
 def is_admin() -> bool:
@@ -115,13 +106,13 @@ def is_admin() -> bool:
         return False
 
 
-def relaunch_as_admin(args: list[str]) -> bool:
-    """Запустить копию приложения с правами администратора (UAC). Копия с флагом `--elevated` ждёт,
-    пока текущий экземпляр завершится и освободит mutex. False — пользователь отказал или не Windows."""
+def run_as_admin(exe: str, args: list[str]) -> bool:
+    """Запустить программу с правами администратора (запрос UAC), без окна. False — пользователь
+    отказал или не Windows. Процесс не привязывается к Job Object: чужой токен не позволяет."""
     if not IS_WINDOWS:
         return False
-    params = subprocess.list2cmdline([*args, "--elevated"])
-    return _shell32.ShellExecuteW(None, "runas", sys.executable, params, os.getcwd(), 1) > 32
+    params = subprocess.list2cmdline(args)
+    return _shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 0) > 32  # SW_HIDE
 
 
 def processes() -> list[tuple[str, str]]:
