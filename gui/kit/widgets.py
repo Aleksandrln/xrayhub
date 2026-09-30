@@ -156,6 +156,23 @@ class TextBox(tk.Frame):
         self.text.pack(side="left", fill="both", expand=True)
 
 
+class Table(tk.Frame):
+    """Таблица (ttk.Treeview без колонки дерева) с вертикальной прокруткой: self.tree.
+    columns — (ключ, заголовок, ширина в px при 96 dpi); последняя колонка растягивается."""
+
+    def __init__(self, master, columns: list[tuple[str, str, int]], **kw) -> None:
+        super().__init__(master, bg=_bg(master))
+        self.tree = ttk.Treeview(self, columns=[c[0] for c in columns], show="headings", **kw)
+        for i, (key, caption, width) in enumerate(columns):
+            last = i == len(columns) - 1
+            self.tree.heading(key, text=caption, anchor="w")
+            self.tree.column(key, width=px(width), minwidth=px(40), stretch=last, anchor="w")
+        ys = _scrollbar(self, "vertical", self.tree.yview)
+        ys.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+
+
 class ScrollFrame(tk.Frame):
     """Вертикальная прокрутка: содержимое кладётся в self.body. Колесо мыши прокручивает ближайшую
     ScrollFrame под курсором."""

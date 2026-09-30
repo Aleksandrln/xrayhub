@@ -2,10 +2,12 @@
 from email.message import Message
 from types import SimpleNamespace
 
+from app import controller
 from app.controller import Controller, _parse_subscription
-from app.models import Binding, Subscription
+from app.models import PORT, Binding, Rule, Subscription
 from app.store import MANUAL, Store
 from engine.core import State
+from engine.singconf import BLOCK, DIRECT
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:
@@ -76,3 +78,73 @@ def test_parse_subscription_refusal():
     assert refusal == "x-hwid-not-supported" and len(servers) == 1 and not errors
     h["x-hwid-max-devices-reached"] = "true"
     assert _parse_subscription(stub, h)[2] == "x-hwid-max-devices-reached"
+
+
+def _routing_ctrl(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_manual("trojan://pass@h.com:443#a\n")
+    (srv,) = c.store.servers[MANUAL]
+    b = Binding(10808, MANUAL, srv.id, srv.name, True)
+    c.store.bindings = [b]
+    c.store.settings.routing_enabled = True
+    c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
+    monkeypatch.setattr(controller.winapi, "is_admin", lambda: True)
+    monkeypatch.setattr(controller.winapi, "processes", lambda: [])
+    monkeypatch.setattr(c, "_singbox_ok", lambda: (True, "sing-box 1.14.2"))
+    applied = []
+    c._submit = lambda pool, fn, *args: fn(*args)
+    c.router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
+    return c, b, applied
+
+
+def test_rule_target_follows_port_state(tmp_path, monkeypatch):
+    c, b, applied = _routing_ctrl(tmp_path, monkeypatch)
+    c.save_rule(Rule("claude", ["claude.exe"], action=PORT, port_id=b.id, on_port_down=DIRECT))
+    c.save_rule(Rule("torrent", ["qbittorrent.exe"], action=BLOCK))
+    c.save_rule(Rule("off", ["x.exe"], enabled=False))
+    rules = applied[-1]["route"]["rules"]
+    assert [r.get("outbound", r["action"]) for r in rules[3:]] == [DIRECT, "reject"]   # порт не поднят
+    assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
+
+    c._applied[10808] = ((), None)                                                     # порт передан ядру
+    c._sync_routing()
+    assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["port-10808", "reject"]
+    c.port_errors[10808] = "порт занят другой программой"
+    c._sync_routing()
+    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+
+    c.remove_binding(b.id)
+    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+
+
+def test_routing_off(tmp_path, monkeypatch):
+    c, _, applied = _routing_ctrl(tmp_path, monkeypatch)
+    c.set_routing(False)
+    assert applied[-1] is None
+    monkeypatch.setattr(c, "_singbox_ok", lambda: (False, "Не найден sing-box.exe"))
+    c.set_routing(True)
+    assert applied[-1] is None and (c.tun_state, c.tun_detail) == (State.FAILED, "Не найден sing-box.exe")
+
+
+def test_rules_order_duplicate_check(tmp_path, monkeypatch):
+    c, b, _ = _routing_ctrl(tmp_path, monkeypatch)
+    for name in "abc":
+        c.save_rule(Rule(name, [f"{name}.exe"]))
+    a = c.store.rules[0]
+    c.move_rule(a.id, 1)
+    c.move_rule(a.id, 5)
+    assert [r.name for r in c.store.rules] == ["b", "c", "a"]
+    dup = c.duplicate_rule(c.store.rules[0].id)
+    assert [r.name for r in c.store.rules] == ["b", "b", "c", "a"] and dup.id != c.store.rules[0].id
+    dup.processes.append("z.exe")
+    assert c.store.rules[0].processes == ["b.exe"]
+
+    assert c.check_rule(Rule(ports=[443, "8000-9000"], ip_cidr=["10.0.0.0/8"])) == ""
+    assert "порт" in c.check_rule(Rule(ports=["99999"]))
+    assert "IP" in c.check_rule(Rule(ip_cidr=["example.com"]))
+    assert c.check_rule(Rule(action=PORT, port_id="nope")) == "выберите порт"
+    assert c.check_rule(Rule(action=PORT, port_id=b.id)) == ""
+
+    s = Store(tmp_path / "state.json")
+    s.load()
+    assert [r.name for r in s.rules] == ["b", "b", "c", "a"]

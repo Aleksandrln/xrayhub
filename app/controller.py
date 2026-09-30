@@ -9,26 +9,50 @@ import itertools
 import queue
 import shutil
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from email.message import Message
 from pathlib import Path
 
+from common import loopback, winapi
 from common.fetch import fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text, subscription_url
+from common.runtime.singbox import ClashError, SingBox
 from common.runtime.xray import Xray
-from engine import probe, xrayconf
+from engine import probe, singconf, xrayconf
 from engine.core import State, XrayCore
-from .models import CORE_SETTINGS, Binding, Settings, Subscription
+from engine.router import Router
+from engine.tunhost import RemoteRouter
+from .models import CORE_SETTINGS, PORT, Binding, Rule, Settings, Subscription
 from .store import MANUAL, Store
 
+# Программы, которые сами перехватывают трафик (TUN, WFP) и конфликтуют с маршрутизацией.
+_CONFLICTS = {"proxifier.exe": "Proxifier", "happ.exe": "Happ", "hiddify.exe": "Hiddify",
+              "hiddifycli.exe": "Hiddify"}
 
-def _find_xray() -> str:
-    exe = "xray.exe" if sys.platform == "win32" else "xray"
+
+def _spawn_helper(args: list[str]) -> bool:
+    """Посредник sing-box — этот же run.pyw под pythonw (без консоли) с правами администратора."""
+    exe = Path(sys.executable)
+    if (pythonw := exe.with_name("pythonw.exe")).is_file():
+        exe = pythonw
+    return winapi.run_as_admin(str(exe), [str(Path(sys.argv[0]).resolve()), *args])
+
+
+def _exe_name(name: str) -> str:
+    return f"{name}.exe" if sys.platform == "win32" else name
+
+
+def _find_exe(name: str, near: str = "") -> str:
+    """name без .exe: рядом с near (путь к другому exe), рядом с run.pyw, в core\\, в PATH."""
+    exe = _exe_name(name)
     here = Path(sys.argv[0]).resolve().parent
-    for p in (here / exe, here / "core" / exe):
-        if p.is_file():
-            return str(p)
+    dirs = ([Path(near).parent] if near else []) + [here, here / "core"]
+    for d in dirs:
+        if (d / exe).is_file():
+            return str(d / exe)
     return shutil.which(exe) or ""
 
 
@@ -53,14 +77,23 @@ class Controller:
         self.stats: dict[int, dict] = {}
         self.core_state = State.STOPPED
         self.core_detail = ""
+        self.tun_state = State.STOPPED
+        self.tun_detail = ""
+        self.connections: list[dict] = []    # Clash API sing-box: GET /connections
+        self.traffic = (0.0, 0.0)             # суммарно ↑ ↓, Б/с
+        self._conn_prev: tuple[float, int, int] | None = None
         self._ops = ThreadPoolExecutor(1, thread_name_prefix="ops")      # всё, что меняет ядро — строго по очереди
         self._net = ThreadPoolExecutor(4, thread_name_prefix="net")      # подписки и пинг
+        self._tun = ThreadPoolExecutor(1, thread_name_prefix="tun")      # запуск и перезапуск sing-box
         self._gen = itertools.count(1)
         # port → ((server_id, raw, listen), фрагмент): неизменённый порт отдаётся ядру тем же фрагментом
         self._applied: dict[int, tuple[tuple, xrayconf.Fragment]] = {}
         if not store.settings.xray_path:
-            store.settings.xray_path = _find_xray()
+            store.settings.xray_path = _find_exe("xray")
+        if not store.settings.singbox_path:
+            store.settings.singbox_path = _find_exe("sing-box", store.settings.xray_path)
         self.core = self._new_core()
+        self.router = self._new_router()
 
     # --- вспомогательное ---
 
@@ -70,6 +103,19 @@ class Controller:
     def _new_core(self) -> XrayCore:
         s = self.store.settings
         return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
+
+    def _new_router(self) -> Router | RemoteRouter:
+        """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
+        само приложение не перезапускается."""
+        args = self.store.settings.singbox_path, self.store.path.parent / "sing-box.json", self._on_router
+        return Router(*args) if winapi.is_admin() else RemoteRouter(*args, spawn=_spawn_helper)
+
+    def _on_router(self, kind: str, data: dict) -> None:
+        if kind == "state":
+            self.tun_state, self.tun_detail = data["state"], data["detail"]
+            self.emit("tun")
+        elif kind == "log":
+            self.emit("log", data["line"])
 
     def _on_core(self, kind: str, data: dict) -> None:
         if kind == "state":
@@ -104,13 +150,30 @@ class Controller:
         except RuntimeError as e:
             return False, str(e)
 
+    def _singbox_ok(self) -> tuple[bool, str]:
+        path = self.store.settings.singbox_path
+        if not path or not Path(path).is_file():
+            return False, "Не найден sing-box.exe — укажите путь в настройках"
+        try:
+            return True, SingBox(path).version()
+        except RuntimeError as e:
+            return False, str(e)
+
     def update_settings(self, new: Settings) -> None:
-        """Сохранить настройки; изменения конфига ядра перезапускают его."""
+        """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self.store.save()
         self.emit("bindings")  # адрес прослушивания в карточках портов
+        if old.singbox_path != new.singbox_path:
+            self._submit(self._tun, self._replace_router)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
             self.restart_core()
+        else:
+            self._resync_routing()
+
+    def _replace_router(self) -> None:
+        self.router.close()
+        self.router = self._new_router()
 
     # --- подписки ---
 
@@ -277,10 +340,16 @@ class Controller:
     # --- ядро ---
 
     def sync(self) -> None:
-        """Привести ядро к желаемому состоянию: включённые привязки → порты в xray."""
+        """Привести ядро к желаемому состоянию: включённые привязки → порты в xray, затем правила → sing-box."""
         self._submit(self._ops, self._sync)
 
     def _sync(self) -> None:
+        try:
+            self._sync_ports()
+        finally:
+            self._sync_routing()
+
+    def _sync_ports(self) -> None:
         listen = self.store.settings.listen
         want: dict[int, Server] = {}
         for b in self.store.bindings:
@@ -361,8 +430,177 @@ class Controller:
             self.emit("ping", srv.id)
         self._submit(self._net, work)
 
-    def shutdown(self) -> None:
+    # --- маршрутизация по приложениям ---
+
+    def port_up(self, binding_id: str) -> bool:
+        """Порт передан ядру и не занят другой программой: на него можно слать трафик."""
+        b = self.store.binding(binding_id)
+        return bool(b and b.port in self._applied and b.port not in self.port_errors)
+
+    def _rule_target(self, rule: Rule) -> int | str:
+        """Куда правило отправляет трафик сейчас: локальный порт, DIRECT или BLOCK."""
+        if rule.action != PORT:
+            return rule.action
+        b = self.store.binding(rule.port_id)
+        return b.port if b and self.port_up(b.id) else rule.on_port_down
+
+    def _resync_routing(self) -> None:
+        self._submit(self._ops, self._sync_routing)
+
+    def _sync_routing(self) -> None:
+        """Правила → конфиг sing-box. Считается в потоке ядра (набор поднятых портов), применяется в своём."""
+        s = self.store.settings
+        config, problem = None, ""
+        if s.routing_enabled:
+            ok, msg = self._singbox_ok()
+            problem = "" if ok else msg
+        if s.routing_enabled and not problem:
+            routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports)
+                      for r in self.store.rules if r.enabled]
+            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, _exe_name("xray"),
+                                                      _exe_name("sing-box")) if p})
+            config = singconf.config(routes, s.default_action, protect, s.clash_api_port, s.clash_api_secret,
+                                     s.loglevel, loopback.ipv6())
+            if self.tun_state == State.STOPPED:
+                self._warn_conflicts()
+        self._submit(self._tun, self._apply_routing, config, problem)
+
+    def _apply_routing(self, config: dict | None, problem: str) -> None:
+        """problem — почему sing-box не запускается при включённой маршрутизации."""
+        self.router.apply(config)
+        if problem:
+            self.tun_state, self.tun_detail = State.FAILED, problem
+            self.emit("tun")
+
+    def _warn_conflicts(self) -> None:
+        own = Path(self.store.settings.singbox_path).resolve()
+        found = set()
+        for name, path in winapi.processes():
+            if name.lower() in _CONFLICTS:
+                found.add(_CONFLICTS[name.lower()])
+            elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
+                found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
+        if found:
+            self.emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(sorted(found))
+                      + ". Их TUN-режим или Proxifier конфликтует с маршрутизацией — выключите их.")
+
+    def set_routing(self, on: bool) -> None:
+        """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""
+        if on and isinstance(self.router, RemoteRouter):
+            self.router.declined = False
+        self.store.settings.routing_enabled = on
         self.store.save()
+        self.emit("tun")
+        self._resync_routing()
+
+    def set_default_action(self, action: str) -> None:
+        self.store.settings.default_action = action
+        self.store.save()
+        self._resync_routing()
+
+    def check_rule(self, rule: Rule) -> str:
+        """'' или текст ошибки."""
+        try:
+            singconf.port_items(rule.ports)
+            singconf.check_cidr(rule.ip_cidr)
+        except ValueError as e:
+            return str(e)
+        if rule.action == PORT and not self.store.binding(rule.port_id):
+            return "выберите порт"
+        return ""
+
+    def save_rule(self, rule: Rule) -> None:
+        """Новое правило — в конец списка, существующее (тот же id) заменяется на месте."""
+        rules = self.store.rules
+        i = next((i for i, r in enumerate(rules) if r.id == rule.id), None)
+        if i is None:
+            rules.append(rule)
+        else:
+            rules[i] = rule
+        self._rules_changed()
+
+    def duplicate_rule(self, rule_id: str) -> Rule | None:
+        r = self.store.rule(rule_id)
+        if not r:
+            return None
+        copy = replace(r, id=Rule().id, processes=list(r.processes), domains=list(r.domains),
+                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
+        self.store.rules.insert(self.store.rules.index(r) + 1, copy)
+        self._rules_changed()
+        return copy
+
+    def remove_rule(self, rule_id: str) -> None:
+        self.store.rules = [r for r in self.store.rules if r.id != rule_id]
+        self._rules_changed()
+
+    def move_rule(self, rule_id: str, delta: int) -> None:
+        rules = self.store.rules
+        r = self.store.rule(rule_id)
+        if not r:
+            return
+        i = rules.index(r)
+        j = max(0, min(len(rules) - 1, i + delta))
+        if i != j:
+            rules.insert(j, rules.pop(i))
+            self._rules_changed()
+
+    def set_rule_enabled(self, rule_id: str, on: bool) -> None:
+        if r := self.store.rule(rule_id):
+            r.enabled = on
+            self._rules_changed()
+
+    def _rules_changed(self) -> None:
+        self.store.save()
+        self.emit("rules")
+        self._resync_routing()
+
+    # --- соединения (Clash API) ---
+
+    def poll_connections(self) -> None:
+        """Обновить self.connections и self.traffic в фоне, затем событие "conns".
+        Скорость — по приросту uploadTotal/downloadTotal: /traffic — поток, одним запросом его не прочитать."""
+        api = self.router.api
+        if not api:
+            self.connections, self.traffic, self._conn_prev = [], (0.0, 0.0), None
+            self.emit("conns")
+            return
+
+        def work():
+            try:
+                data = api.connections()
+            except ClashError as e:
+                self.connections, self._conn_prev = [], None
+                self.emit("log", f"[xrayhub] Clash API: {e}")
+            else:
+                now, up, down = time.monotonic(), data.get("uploadTotal", 0), data.get("downloadTotal", 0)
+                if prev := self._conn_prev:
+                    dt = max(now - prev[0], 1e-6)
+                    self.traffic = (max(up - prev[1], 0) / dt, max(down - prev[2], 0) / dt)
+                self._conn_prev = (now, up, down)
+                self.connections = data.get("connections") or []
+            self.emit("conns")
+        self._submit(self._net, work)
+
+    def close_connections(self, ids: list[str] | None = None) -> None:
+        """Разорвать соединения по id; None — все."""
+        api = self.router.api
+        if not api:
+            return
+
+        def work():
+            try:
+                for cid in ids if ids is not None else [""]:
+                    api.close(cid)
+            except ClashError as e:
+                self.emit("error", f"Не удалось разорвать соединение: {e}")
+            self.poll_connections()
+        self._submit(self._net, work)
+
+    def shutdown(self) -> None:
+        """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""
+        self.store.save()
+        self.router.close()
         self.core.stop()
         self._net.shutdown(wait=False, cancel_futures=True)
         self._ops.shutdown(wait=False, cancel_futures=True)
+        self._tun.shutdown(wait=False, cancel_futures=True)

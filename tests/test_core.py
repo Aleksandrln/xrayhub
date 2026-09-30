@@ -23,7 +23,7 @@ def _frag(port, gen, balancer=False):
 @pytest.fixture
 def running(monkeypatch):
     """Ядро в состоянии RUNNING с портами 1 и 2; порт 9 занят другой программой."""
-    monkeypatch.setattr(core, "_port_free", lambda port, host="127.0.0.1": port != 9)
+    monkeypatch.setattr(core.loopback, "port_free", lambda port: port != 9)
     c = XrayCore("xray", lambda kind, data: events.append((kind, data)))
     events = []
     c._live = {1: _frag(1, 1), 2: _frag(2, 2, balancer=True)}

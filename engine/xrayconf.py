@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from common import loopback
 from common.parser.models import Server
 
 _OBS_PREFIX = "obs-"
@@ -86,7 +87,7 @@ class Fragment:
 
 
 
-def fragment(server: Server, port: int, gen: int, listen: str = "127.0.0.1",
+def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
              auth: tuple[str, str] | None = None) -> Fragment:
     if server.is_json:
         return _json_fragment(server.config, port, gen, listen, auth)

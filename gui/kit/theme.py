@@ -29,7 +29,7 @@ _scale = 1.0
 
 # ttk-виджет заливает свой прямоугольник фоном стиля. На поверхностях цвета, отличного от BG, нужен
 # производный стиль с их фоном («Card.TButton» наследует раскладку и картинки «TButton»).
-_SURFACES = {PANEL: "Panel", CARD: "Card"}
+_SURFACES = {PANEL: "Panel", CARD: "Card", ROW_ACTIVE: "Active"}
 _STYLED = ("TButton", "Accent.TButton", "Toolbutton", "Switch.TCheckbutton", "TEntry", "TCombobox",
            "Vertical.TScrollbar", "Horizontal.TScrollbar")
 
@@ -63,6 +63,9 @@ def setup(root: tk.Tk) -> None:
         tkfont.nametofont(name, root).configure(family=_FAMILY, size=size, weight=weight)
     style = ttk.Style(root)
     style.configure("TEntry", placeholderforeground=MUTED)
+    # sv-ttk задаёт высоту строки без учёта DPI, а цвет текста — через палитру, которую setup отключает.
+    style.configure("Treeview", rowheight=px(26), foreground=TEXT)
+    style.configure("Treeview.Heading", foreground=TEXT)
     for bg, surface in _SURFACES.items():
         for base in _STYLED:
             style.configure(f"{surface}.{base}", background=bg)

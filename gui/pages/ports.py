@@ -111,6 +111,14 @@ class PortsPanel(tk.Frame):
         self._empty = label(self._box.body, T.ports.empty, 9, MUTED, justify="left", wraplength=px(280))
         core_bar = frame(self, CARD)
         core_bar.pack(fill="x", side="bottom")
+        tun_bar = frame(self, CARD)
+        tun_bar.pack(fill="x", side="bottom", pady=px(0, 1))
+        self._tun_dot = label(tun_bar, "●", color=GREY)
+        self._tun_dot.pack(side="left", padx=px(12, 4), pady=px(8))
+        self._tun_lbl = label(tun_bar, "", 9, MUTED, anchor="w", justify="left", wraplength=px(230))
+        self._tun_lbl.pack(side="left", fill="x", expand=True)
+        self._routing = tk.BooleanVar()
+        switch(tun_bar, self._routing, self._on_routing).pack(side="right", padx=px(8))
         self._core_dot = label(core_bar, "●", color=GREY)
         self._core_dot.pack(side="left", padx=px(12, 4), pady=px(10))
         self._core_lbl = label(core_bar, T.core.stopped, 9, MUTED, anchor="w", justify="left", wraplength=px(250))
@@ -137,6 +145,12 @@ class PortsPanel(tk.Frame):
         self._core_dot.configure(fg=color)
         self._core_lbl.configure(text=text)
 
+    def show_tun(self, text: str, color: str) -> None:
+        """Строка маршрутизации (sing-box) рядом со статусом ядра."""
+        self._routing.set(self._win.ctrl.store.settings.routing_enabled)
+        self._tun_dot.configure(fg=color)
+        self._tun_lbl.configure(text=f"{T.tun.routing}: {text}")
+
     # --- обработчики ---
 
     def _on_start_all(self) -> None:
@@ -144,6 +158,9 @@ class PortsPanel(tk.Frame):
 
     def _on_stop_all(self) -> None:
         self._win.ctrl.set_all(False)
+
+    def _on_routing(self) -> None:
+        self._win.on_set_routing(self._routing.get())
 
     def _on_restart_core(self) -> None:
         self._win.ctrl.restart_core()
