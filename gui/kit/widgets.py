@@ -257,6 +257,18 @@ class Form(tk.Frame):
         return widget
 
 
+def fit(widget: tk.Widget, text: str, width: int) -> str:
+    """text, обрезанный с «…» до width пикселей шрифтом виджета; width ≤ 1 — размер ещё не известен."""
+    def measure(s: str) -> int:
+        return int(widget.tk.call("font", "measure", widget["font"], s))
+
+    if width <= 1 or measure(text) <= width:
+        return text
+    while text and measure(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
 class Line(tk.Label):
     """Однострочная подпись на всю отведённую ширину (pack fill="x" / grid sticky="ew"): не влезающий текст
     обрезается с «…». Размер не зависит от текста, поэтому соседние виджеты не сдвигаются."""
@@ -278,15 +290,7 @@ class Line(tk.Label):
             self._fit(self.winfo_width())
 
     def _fit(self, width: int) -> None:
-        text = self._full
-        if width > 1 and self._measure(text) > width:
-            while text and self._measure(text + "…") > width:
-                text = text[:-1]
-            text = text.rstrip() + "…"
-        self.configure(text=text)
-
-    def _measure(self, text: str) -> int:
-        return int(self.tk.call("font", "measure", self["font"], text))
+        self.configure(text=fit(self, self._full, width))
 
     def _on_resize(self, e) -> None:
         self._fit(e.width)
