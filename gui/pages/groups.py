@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from app.models import Binding, Group, Member
 from app.store import Store
 from gui.dialogs import GroupDialog, PortDialog
-from gui.kit.cache import Cache, Keyed
+from gui.kit.cache import Cache, KeyedPack
 from gui.kit.flags import flag
 from gui.kit.power import PowerButton
 from gui.kit.texts import T
@@ -256,7 +256,7 @@ class GroupsPanel(tk.Frame):
         self._scroll = ScrollFrame(self)
         self._scroll.pack(fill="both", expand=True, padx=px(8, 0))
         self._empty = label(self._scroll.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(360))
-        self._boxes = Keyed(self._scroll.body, self._box_key, self._new_box, _GroupBox.set_group,
+        self._boxes = KeyedPack(self._scroll.body, self._box_key, self._new_box, _GroupBox.set_group,
                             fill="x", pady=px(0, 12), padx=px(0, 8))
 
     def _box_key(self, g: Group) -> tuple:

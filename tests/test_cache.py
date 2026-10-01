@@ -1,9 +1,9 @@
-"""gui/kit/cache.py. Keyed нужен дисплей (в песочнице — xvfb-run), без него пропускается."""
+"""gui/kit/cache.py. KeyedPack нужен дисплей (в песочнице — xvfb-run), без него пропускается."""
 import tkinter as tk
 
 import pytest
 
-from gui.kit.cache import Batch, Cache, Keyed
+from gui.kit.cache import Batch, Cache, KeyedPack, _Keyed
 
 
 class _Widget:
@@ -35,6 +35,22 @@ def test_batch_merges_same_calls():
     assert done == [1, 2, 3] and errors == [1]
 
 
+class _Node:
+    def __init__(self, item: str) -> None:
+        self.item, self.alive = item, True
+
+    def destroy(self) -> None:
+        self.alive = False
+
+
+def test_keyed_reconciles_without_layout():
+    keyed = _Keyed(str, _Node, lambda n, item: None)
+    a, b, c = keyed.sync("abc")
+    assert [n.item for n in keyed.sync("ca", keep=["b"])] == ["c", "a"] and b.alive
+    assert keyed.sync("ab", limit=1) == [a] and keyed.pending == 1 and not c.alive
+    assert set(keyed.widgets) == {"a", "b"}
+
+
 @pytest.fixture
 def root():
     try:
@@ -55,7 +71,7 @@ def test_keyed_reuses_hides_and_orders(root):
     def update(w: tk.Label, item: str) -> None:
         w.configure(text=item)
 
-    keyed = Keyed(root, str, create, update, side="top")
+    keyed = KeyedPack(root, str, create, update, side="top")
     other = tk.Label(root)
     other.pack()
 
@@ -76,7 +92,7 @@ def test_keyed_reuses_hides_and_orders(root):
 
 
 def test_keyed_limit_creates_head_only(root):
-    keyed = Keyed(root, str, lambda item: tk.Label(root, text=item), lambda w, item: None, side="top")
+    keyed = KeyedPack(root, str, lambda item: tk.Label(root, text=item), lambda w, item: None, side="top")
     keyed.sync("abcde", limit=2)
     assert list(keyed.widgets) == ["a", "b"] and keyed.pending == 3
     keyed.sync("abcde", limit=4)

@@ -10,7 +10,7 @@ from magic_filter import MagicFilter
 from .cache import Cache
 from .elements import Button, Col, Fmt, Font, Pad, Row, Text, View
 from .theme import TEXT, font, px
-from .widgets import button, button_style, frame, label
+from .widgets import button, button_look, button_style, frame, label
 
 
 class _Fields:
@@ -122,17 +122,18 @@ class _TextNode(_Node):
 
 
 class _ButtonNode(_Node):
-    """ttk: цвета нет, фон поверхности — стиль по bg (theme.ttk_style). Значок и подсказка — при построении;
-    текст — в refresh, " " здесь только отличает кнопку с текстом от квадратной кнопки-значка."""
+    """ttk: цвета нет, фон поверхности — стиль по bg (theme.ttk_style). Значок и подсказка — при построении,
+    вид кнопки со значком (button_look) — по тексту в refresh."""
 
     def create(self, r: Renderer, master) -> tk.Widget:
         cfg = self.section.config
-        return button(master, " " if self.section.value else "", lambda: r._on_callback(self.section.callback),
-                      icon=cfg.get("icon", ""), hint=cfg.get("hint", ""))
+        return button(master, "", lambda: r._on_callback(self.section.callback), icon=cfg.get("icon", ""),
+                      hint=cfg.get("hint", ""))
 
     def props(self, style: dict[str, object], data: object) -> dict[str, object]:
         text = str(resolve(self.section.value[0], data)) if self.section.value else ""
-        return {"text": text, "style": button_style(style["bg"], style.get("kind", ""))}
+        look = button_look(text) if self.section.config.get("icon") else {}
+        return {"text": text, "style": button_style(style["bg"], style.get("kind", "")), **look}
 
 
 _NODES = {View: _ColNode, Col: _ColNode, Row: _RowNode, Text: _TextNode, Button: _ButtonNode}

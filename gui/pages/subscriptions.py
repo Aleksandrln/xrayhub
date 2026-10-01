@@ -11,7 +11,7 @@ from app.models import Group, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
-from gui.kit.cache import Cache, Keyed
+from gui.kit.cache import Cache, KeyedPack
 from gui.kit.flags import flag
 from gui.kit.icons import icon
 from gui.kit.texts import T
@@ -201,13 +201,13 @@ class _SubSection(tk.Frame):
         button(head, T.section.add_group, self.on_new_group, hint=T.hint.sub_group).pack(side="right", padx=px(6))
         self.chip_box = frame(head)
         self.chip_box.pack(side="right", padx=px(4))
-        self.chips = Keyed(self.chip_box, _by_id, self._new_chip, _GroupChip.set_group, side="left", padx=px(2))
+        self.chips = KeyedPack(self.chip_box, _by_id, self._new_chip, _GroupChip.set_group, side="left", padx=px(2))
 
         # Разделители строк — фон body в зазорах между ними. filler — место строк, ещё не созданных.
         self.body = frame(self, BORDER)
         self.filler = frame(self, CARD)
         self.empty = label(self, "", 10, MUTED, bg=CARD, pady=px(10))
-        self.rows = Keyed(self.body, _by_id, self._new_row, _ServerRow.set_server, fill="x", pady=(0, 1))
+        self.rows = KeyedPack(self.body, _by_id, self._new_row, _ServerRow.set_server, fill="x", pady=(0, 1))
 
     def _new_chip(self, g: Group) -> _GroupChip:
         return _GroupChip(self.chip_box, self, g)
@@ -393,7 +393,7 @@ class SubscriptionsView(tk.Frame):
         self.bind_class(_ROW, "<Enter>", lambda e: self._on_row(e, _ServerRow.on_enter))
         self.bind_class(_ROW, "<Leave>", lambda e: self._on_row(e, _ServerRow.on_leave))
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
-        self._sections = Keyed(self._box.body, str, self._new_section, self._show_section,
+        self._sections = KeyedPack(self._box.body, str, self._new_section, self._show_section,
                                fill="x", pady=px(0, 12), padx=px(0, 10))
 
     def _new_section(self, sub_id: str) -> _SubSection:

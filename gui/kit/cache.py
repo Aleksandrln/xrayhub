@@ -2,8 +2,8 @@
 
 - `Cache` — последние применённые опции виджетов: `configure` получает только изменённые. Tk перерисовывает
   виджет на каждый `configure`, даже с тем же значением, поэтому частые обновления без кеша видны как мигание.
-- `Keyed` — список виджетов по ключу: новые создаются, пропавшие удаляются или прячутся, остальные
-  переставляются без пересоздания. С `limit` — ленивый: виджеты только у первых элементов.
+- `_Keyed` — сверка списка по ключу без раскладки: новые создаются, пропавшие удаляются, остальные живут.
+  С `limit` — ленивый: элементы только у первых. Раскладку делает вызывающий; `KeyedPack` — pack для gui/pages/.
 - `Batch` — вызовы за такт опроса событий: одинаковые схлопываются, выполняются одним `flush`.
 """
 from __future__ import annotations
@@ -44,40 +44,53 @@ class Cache:
         return bool(changed)
 
 
-class Keyed[K: Hashable, T, W: tk.Widget]:
-    """Виджеты элементов items в master, по pack в порядке items. Виджет ключа, пропавшего из показанных,
-    прячется (pack_forget), если ключ в keep, иначе удаляется: поиск и сворачивание не строят виджеты заново.
-    Другие виджеты master Keyed не трогает, но при перестановке его виджеты встают после них.
+class _Item(Protocol):
+    def destroy(self) -> object: ...
 
-    key(item) → ключ; create(item) → виджет, update(widget, item) — после создания и при каждом sync."""
 
-    def __init__(self, master: tk.Misc, key: Callable[[T], K], create: Callable[[T], W],
-                 update: Callable[[W, T], object], **pack: object) -> None:
-        self._master, self._key, self._create, self._update, self._pack = master, key, create, update, pack
+class _Keyed[K: Hashable, T, W: _Item]:
+    """Сверка списка по ключу, без раскладки: элемент ключа живёт, пока ключ есть в items или keep, остальные
+    удаляются (destroy). Показанные — результат sync в порядке items; раскладывает и прячет остальные из widgets
+    вызывающий: рендерер — в ячейках grid контейнера, страницы gui/pages/ — KeyedPack.
+
+    key(item) → ключ; create(item) → элемент (виджет, узел рендерера), update(элемент, item) — после создания
+    и при каждом sync."""
+
+    def __init__(self, key: Callable[[T], K], create: Callable[[T], W], update: Callable[[W, T], object]) -> None:
+        self._key, self._create, self._update = key, create, update
         self.widgets: dict[K, W] = {}
-        self.pending = 0  # элементов после limit: виджетов для них нет
+        self.pending = 0  # элементов после limit: для них ничего не создано
 
     def sync(self, items: Iterable[T], keep: Iterable[K] = (), limit: int | None = None) -> list[W]:
-        """Показанные виджеты в порядке items. limit — показать только первые limit элементов: виджеты
-        остальных не создаются (ленивый список, место под них держит владелец по pending)."""
+        """limit — только первые limit элементов: остальные не создаются (ленивый список, место под них держит
+        вызывающий по pending), созданные раньше живут."""
         items = list(items)
         head = items if limit is None else items[:limit]
         self.pending = len(items) - len(head)
         shown: list[W] = []
-        keys: set[K] = set()
         for item in head:
             k = self._key(item)
             if (w := self.widgets.get(k)) is None:
                 w = self.widgets[k] = self._create(item)
             self._update(w, item)
             shown.append(w)
-            keys.add(k)
-        keep = {*keep, *(self._key(item) for item in items[len(head):])}
-        for k in [k for k in self.widgets if k not in keys]:
-            if k in keep:
-                self.widgets[k].pack_forget()
-            else:
-                self.widgets.pop(k).destroy()
+        alive = {*keep, *map(self._key, items)}
+        for k in [k for k in self.widgets if k not in alive]:
+            self.widgets.pop(k).destroy()
+        return shown
+
+
+class KeyedPack[K: Hashable, T, W: tk.Widget](_Keyed[K, T, W]):
+    """_Keyed для страниц gui/pages/: виджеты в master по pack в порядке items, не показанные — pack_forget.
+    Другие виджеты master не трогает, но при перестановке его виджеты встают после них."""
+
+    def __init__(self, master: tk.Misc, key: Callable[[T], K], create: Callable[[T], W],
+                 update: Callable[[W, T], object], **pack: object) -> None:
+        super().__init__(key, create, update)
+        self._master, self._pack = master, pack
+
+    def sync(self, items: Iterable[T], keep: Iterable[K] = (), limit: int | None = None) -> list[W]:
+        shown = super().sync(items, keep, limit)
         self._order(shown)
         return shown
 

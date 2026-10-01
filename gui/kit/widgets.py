@@ -36,12 +36,15 @@ def button(master, text: str, command, kind: str = "", icon: str = "", hint: str
     кнопка без текста квадратная. hint — всплывающая подсказка."""
     b = ttk.Button(master, text=text, command=command, style=button_style(_bg(master), kind))
     if icon:
-        b.configure(image=icons.icon(icon), compound="left" if text else "image")
-    if icon and not text:
-        b.configure(padding=px(7, 5, 7, 6))
+        b.configure(image=icons.icon(icon), **button_look(text))
     if hint:
         tip(b, hint)
     return b
+
+
+def button_look(text: str) -> dict[str, object]:
+    """Опции кнопки со значком под текст: с текстом — значок слева, без — квадратная кнопка-значок."""
+    return {"compound": "left", "padding": ""} if text else {"compound": "image", "padding": px(7, 5, 7, 6)}
 
 
 def button_style(bg: str, kind: str = "") -> str:

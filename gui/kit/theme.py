@@ -36,8 +36,10 @@ _scale = 1.0
 _SV = "ttk::theme::sv_dark"
 
 # ttk-виджет заливает свой прямоугольник фоном стиля. На поверхностях цвета, отличного от BG, нужен
-# производный стиль с их фоном («Card.TButton» наследует раскладку и картинки «TButton»).
+# производный стиль с их фоном («Card.TButton» наследует раскладку и картинки «TButton»). Имена стилей
+# основных поверхностей; у остальных цветов — «S<rgb>.TButton» (ttk_style).
 _SURFACES = {PANEL: "Panel", CARD: "Card", ROW_ACTIVE: "Active"}
+_made: set[str] = set()  # созданные ttk_style стили
 _STYLED = ("TButton", "Accent.TButton", "Toolbutton", "Switch.TCheckbutton", "TEntry", "TCombobox",
            "Vertical.TScrollbar", "Horizontal.TScrollbar")
 
@@ -54,8 +56,15 @@ def px(*values: int) -> int | tuple[int, ...]:
 
 
 def ttk_style(bg: str, base: str = "TButton") -> str:
-    """Стиль ttk `base` для виджета на поверхности цвета bg."""
-    return f"{_SURFACES[bg]}.{base}" if bg in _SURFACES else base
+    """Стиль ttk `base` для виджета на поверхности цвета bg. Для цвета вне _SURFACES стиль создаётся при первом
+    обращении: ttk-виджет заливает свой прямоугольник фоном стиля. Вызывать после setup."""
+    if bg == BG:
+        return base
+    name = f"{_SURFACES.get(bg) or 'S' + bg.lstrip('#')}.{base}"
+    if name not in _made:
+        ttk.Style().configure(name, background=bg)
+        _made.add(name)
+    return name
 
 
 def setup(root: tk.Tk) -> None:
@@ -87,9 +96,10 @@ def setup(root: tk.Tk) -> None:
     # sv-ttk задаёт высоту строки без учёта DPI, а выделенную строку — почти цветом фона.
     style.configure("Treeview", rowheight=px(26))
     style.map("Treeview", background=[("selected", ROW_ACTIVE)])
-    for bg, surface in _SURFACES.items():
+    _made.clear()  # новый Tk — стили заново
+    for bg in _SURFACES:
         for base in _STYLED:
-            style.configure(f"{surface}.{base}", background=bg)
+            ttk_style(bg, base)
 
 
 def _rgb(color: str) -> tuple[float, ...]:
