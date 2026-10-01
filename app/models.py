@@ -46,6 +46,7 @@ class Subscription:
     url: str
     user_agent: str = DEFAULT_UA
     hwid: str = ""  # пусто — заголовки x-hwid не отправляются
+    updated: float = 0  # time.time() последней загрузки серверов, 0 — не загружалась
     id: str = field(default_factory=_new_id)
 
     @property
@@ -86,6 +87,17 @@ class Group:
     enabled: bool = False
     sub_id: str = ""   # группа этой подписки: клик по её серверу работает в ней
     id: str = field(default_factory=_new_id)
+
+
+@dataclass
+class View:
+    """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
+    sort — "", name, ping (пусто — порядок подписки)."""
+    grouping: str = "sub"
+    sort: str = ""
+    alive: bool = False           # в списке только серверы, ответившие на пинг
+    enabled_groups: bool = False  # в колонке групп только включённые
+    expanded: list[str] = field(default_factory=list)  # id групп с раскрытым списком участников
 
 
 # Rule.action

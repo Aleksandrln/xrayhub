@@ -298,3 +298,38 @@ def test_state_version(tmp_path):
     again = Store(path)
     again.load()
     assert again.backup is None and again.groups == s.groups and again.rules == s.rules
+
+
+def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
+    """Файл без вида окна и времени загрузки подписки читается без сброса: новые поля — по умолчанию."""
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"version": 1, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
+                                "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
+    s = Store(path)
+    s.load()
+    assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub" and not s.backup
+    c = Controller(s)
+    c.set_view(grouping="country", sort="ping", alive=True)
+    c.set_expanded("g1", True)
+    c.set_collapsed("country:DE", True)
+    s2 = Store(path)
+    s2.load()
+    assert (s2.view.grouping, s2.view.sort, s2.view.alive, s2.view.expanded) == ("country", "ping", True, ["g1"])
+    c.remove_group("g1")
+    assert c.store.view.expanded == []
+
+
+def test_group_members(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_subscription(Subscription("a", "https://a.example.ru/1"))
+    sub = c.store.subscriptions[0].id
+    c.store.set_servers(sub, parse_text("trojan://p@h.com:1#a1\ntrojan://p@h.com:2#a2\n")[0])
+    c.add_manual("trojan://pass@h.com:443#m1\n")
+    a1, a2 = c.store.servers[sub]
+    m1 = c.store.servers[MANUAL][0]
+    g = c.add_group("g", [Member(sub, a2.id, a2.name), Member(MANUAL)], a2)
+    c.add_sub_to_group(g.id, sub)   # подписка целиком заменяет свой отдельный сервер
+    assert [(m.sub_id, m.server_id) for m in g.members] == [(MANUAL, ""), (sub, "")]
+    assert c.store.resolve(g) is a2
+    c.remove_member(g.id, g.members[1])  # ушёл рабочий — рабочим становится первый из оставшихся
+    assert [m.sub_id for m in g.members] == [MANUAL] and c.store.resolve(g) is m1

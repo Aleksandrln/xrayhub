@@ -7,6 +7,7 @@ self.events (queue) и читает состояние частей из сво�
 from __future__ import annotations
 
 import queue
+from dataclasses import replace
 from typing import Protocol
 
 from common import loopback
@@ -17,7 +18,7 @@ from common.threads import ThreadPool
 from engine import singconf
 from engine.probe import Pings
 from .conns import Connections
-from .models import CORE_SETTINGS, GROUP, Group, Member, Rule, Settings, Subscription
+from .models import CORE_SETTINGS, GROUP, Group, Member, Rule, Settings, Subscription, View
 from .ports import Ports
 from .store import MANUAL, MANUAL_NAME, Store
 from .subs import Loader
@@ -89,7 +90,10 @@ class Controller:
         self.refresh(sub.id)
 
     def update_subscription(self, sub: Subscription) -> None:
-        """Заменить подписку с тем же id."""
+        """Заменить подписку с тем же id. Время загрузки остаётся прежним: загрузка могла закончиться,
+        пока был открыт диалог."""
+        if old := self.store.subscription(sub.id):
+            sub.updated = old.updated
         self.store.subscriptions = [sub if s.id == sub.id else s for s in self.store.subscriptions]
         self.store.save()
         self.emit("subs")
@@ -103,9 +107,20 @@ class Controller:
         self._groups_changed()
 
     def set_collapsed(self, section_id: str, on: bool) -> None:
-        """section_id — id подписки или группы."""
+        """section_id — id подписки или «группировка:ключ» раздела списка серверов."""
         (self.store.collapsed.add if on else self.store.collapsed.discard)(section_id)
         self.store.save()
+
+    def set_view(self, **changes: object) -> View:
+        """Поля вида окна (models.View) → state.json."""
+        self.store.view = replace(self.store.view, **changes)
+        self.store.save()
+        return self.store.view
+
+    def set_expanded(self, group_id: str, on: bool) -> None:
+        """Список участников группы в её карточке раскрыт или свёрнут."""
+        ids = [i for i in self.store.view.expanded if i != group_id]
+        self.set_view(expanded=ids + [group_id] if on else ids)
 
     def refresh(self, sub_id: str) -> None:
         if sub := self.store.subscription(sub_id):
@@ -230,12 +245,32 @@ class Controller:
             self.store.select(g, server)
         self._groups_changed()
 
+    def add_sub_to_group(self, group_id: str, sub_id: str) -> None:
+        """Подписка входит в группу целиком; её серверы, добавленные отдельно, больше не нужны."""
+        g = self.store.group(group_id)
+        if not g or any(m.sub_id == sub_id and not m.server_id for m in g.members):
+            return
+        g.members = [m for m in g.members if m.sub_id != sub_id] + [Member(sub_id)]
+        if not self.store.resolve(g) and (first := next(iter(self.store.servers_of(g)), None)):
+            self.store.select(g, first)
+        self._groups_changed()
+
     def remove_from_group(self, group_id: str, server: Server) -> None:
         """Убрать сервер, добавленный в группу отдельно."""
         g = self.store.group(group_id)
         if g and (m := self.store.member(g, server)):
-            g.members.remove(m)
-            self._groups_changed()
+            self.remove_member(group_id, m)
+
+    def remove_member(self, group_id: str, m: Member) -> None:
+        """Убрать участника: подписку целиком или один сервер. Ушёл рабочий сервер — рабочим становится первый
+        из оставшихся."""
+        g = self.store.group(group_id)
+        if not g or m not in g.members:
+            return
+        g.members.remove(m)
+        if not self.store.resolve(g) and (first := next(iter(self.store.servers_of(g)), None)):
+            self.store.select(g, first)
+        self._groups_changed()
 
     def choose(self, group_id: str, server: Server, start: bool = False) -> None:
         """Сервер становится рабочим в группе (добавляется, если его в ней нет); порт группы включается.
@@ -308,13 +343,14 @@ class Controller:
         self.pings.check(servers, self.store.settings.xray_path, self.store.settings.probe_url)
 
     def ping_group(self, g: Group) -> None:
-        """Выбранный сервер группы — через её поднятый порт, иначе временным xray."""
-        if not (srv := self.store.resolve(g)):
-            return
-        if self.group_up(g):
+        """Все серверы группы: рабочий — через её поднятый порт, остальные — временным xray."""
+        srv = self.store.resolve(g)
+        rest = self.store.servers_of(g)
+        if srv and self.group_up(g):
             self.pings.check_port(srv.id, g.port, self.store.settings.probe_url)
-        else:
-            self.ping([srv])
+            rest = [s for s in rest if s.id != srv.id]
+        if rest:
+            self.ping(rest)
 
     # --- маршрутизация по приложениям ---
 

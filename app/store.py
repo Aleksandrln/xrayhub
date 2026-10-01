@@ -9,7 +9,7 @@ from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
-from .models import Group, Member, Rule, Settings, Subscription
+from .models import Group, Member, Rule, Settings, Subscription, View
 
 MANUAL = "manual"
 MANUAL_NAME = "Добавленные вручную"
@@ -25,6 +25,12 @@ def _app_dir() -> Path:
     return base / "XrayHub"
 
 
+def _known[D](cls: type[D], d: dict) -> D:
+    """Dataclass из словаря без незнакомых полей: новые поля получают значения по умолчанию, без новой версии."""
+    names = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in d.items() if k in names})
+
+
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _app_dir() / "state.json"
@@ -33,8 +39,9 @@ class Store:
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.groups: list[Group] = []
         self.rules: list[Rule] = []        # порядок значим: первое совпадение
-        self.collapsed: set[str] = set()   # id свёрнутых секций: подписок и групп
+        self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
         self.selected = ""                 # id выбранной группы: клик по серверу выбирает его в ней
+        self.view = View()
         self.backup: Path | None = None    # куда сохранён файл другой версии формата
         self._save_lock = threading.Lock()
 
@@ -43,8 +50,7 @@ class Store:
         if not self.path.exists():
             return
         d = json.loads(self.path.read_text("utf-8"))
-        known = {f.name for f in fields(Settings)}
-        self.settings = Settings(**{k: v for k, v in d.get("settings", {}).items() if k in known})
+        self.settings = _known(Settings, d.get("settings", {}))
         if d.get("version") != _VERSION:
             self.backup = self.path.with_name(self.path.name + ".bak")
             self.backup.write_bytes(self.path.read_bytes())
@@ -57,6 +63,7 @@ class Store:
         self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
         self.selected = d.get("selected", "")
+        self.view = _known(View, d.get("view", {}))
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
@@ -72,6 +79,7 @@ class Store:
                 "rules": [asdict(r) for r in list(self.rules)],
                 "collapsed": sorted(self.collapsed),
                 "selected": self.selected,
+                "view": asdict(self.view),
             }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
@@ -182,7 +190,8 @@ class Store:
 
     def remove_group(self, group_id: str) -> None:
         self.groups = [g for g in self.groups if g.id != group_id]
-        self.collapsed.discard(group_id)
+        self.collapsed.discard(f"group:{group_id}")
+        self.view.expanded = [i for i in self.view.expanded if i != group_id]
 
     # --- правила ---
 
