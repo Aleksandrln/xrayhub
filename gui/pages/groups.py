@@ -21,6 +21,8 @@ from gui.present import group_status, source_title
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
+_WIDTH = 500  # ширина панели; таблица подписок получает остаток окна
+
 
 class _MemberCard(tk.Frame):
     """Участник группы: подписка целиком или один сервер. Рабочий — тот, чей сервер выбран в группе.
@@ -157,7 +159,7 @@ class _GroupBox(Box):
             card.pack(fill="x", padx=px(8), pady=px(6, 0))
             self.cards.append(card)
         if not self.cards:
-            label(self.body, T.groups.no_members, 9, MUTED, justify="left", wraplength=px(340)).pack(
+            label(self.body, T.groups.no_members, 9, MUTED, justify="left", wraplength=px(_WIDTH - 80)).pack(
                 anchor="w", padx=px(12, 8), pady=px(6, 0))
         frame(self.body, height=px(8)).pack(fill="x")
         bind_tree(self, "<Button-1>", self.on_click)
@@ -200,7 +202,7 @@ class _GroupBox(Box):
 
 class GroupsPanel(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master, bg=PANEL, width=px(420))
+        super().__init__(master, bg=PANEL, width=px(_WIDTH))
         self._win = win
         self._props = Cache()
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
@@ -235,7 +237,7 @@ class GroupsPanel(tk.Frame):
             w.pack(fill="x")
         self._scroll = ScrollFrame(self)
         self._scroll.pack(fill="both", expand=True, padx=px(8, 0))
-        self._empty = label(self._scroll.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(360))
+        self._empty = label(self._scroll.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(_WIDTH - 60))
         self._boxes = Keyed(self._scroll.body, self._box_key, self._new_box, _GroupBox.set_group,
                             fill="x", pady=px(0, 12), padx=px(0, 8))
 

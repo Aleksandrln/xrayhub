@@ -57,7 +57,7 @@ class MainWindow(tk.Tk):
     def _build(self) -> None:
         self.title(T.app.name)
         self.geometry("%dx%d" % px(1220, 740))
-        self.minsize(*px(900, 520))
+        self.minsize(*px(960, 520))
         winapi.dark_title_bar(self)
         edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -79,7 +79,7 @@ class MainWindow(tk.Tk):
                             justify="left")
 
     def _build_nav(self) -> None:
-        nav = frame(self, PANEL, width=px(76))
+        nav = frame(self, PANEL, width=px(92))
         nav.pack(side="left", fill="y")
         nav.pack_propagate(False)
         label(nav, T.nav.logo, 16, ACCENT, bold=True).pack(pady=px(16, 18))
