@@ -3,7 +3,7 @@
 - `Cache` — последние применённые опции виджетов: `configure` получает только изменённые. Tk перерисовывает
   виджет на каждый `configure`, даже с тем же значением, поэтому частые обновления без кеша видны как мигание.
 - `Keyed` — список виджетов по ключу: новые создаются, пропавшие удаляются или прячутся, остальные
-  переставляются без пересоздания.
+  переставляются без пересоздания. С `limit` — ленивый: виджеты только у первых элементов.
 - `Batch` — вызовы за такт опроса событий: одинаковые схлопываются, выполняются одним `flush`.
 """
 from __future__ import annotations
@@ -55,19 +55,24 @@ class Keyed[K: Hashable, T, W: tk.Widget]:
                  update: Callable[[W, T], object], **pack: object) -> None:
         self._master, self._key, self._create, self._update, self._pack = master, key, create, update, pack
         self.widgets: dict[K, W] = {}
+        self.pending = 0  # элементов после limit: виджетов для них нет
 
-    def sync(self, items: Iterable[T], keep: Iterable[K] = ()) -> list[W]:
-        """Показанные виджеты в порядке items."""
+    def sync(self, items: Iterable[T], keep: Iterable[K] = (), limit: int | None = None) -> list[W]:
+        """Показанные виджеты в порядке items. limit — показать только первые limit элементов: виджеты
+        остальных не создаются (ленивый список, место под них держит владелец по pending)."""
+        items = list(items)
+        head = items if limit is None else items[:limit]
+        self.pending = len(items) - len(head)
         shown: list[W] = []
         keys: set[K] = set()
-        for item in items:
+        for item in head:
             k = self._key(item)
             if (w := self.widgets.get(k)) is None:
                 w = self.widgets[k] = self._create(item)
             self._update(w, item)
             shown.append(w)
             keys.add(k)
-        keep = set(keep)
+        keep = {*keep, *(self._key(item) for item in items[len(head):])}
         for k in [k for k in self.widgets if k not in keys]:
             if k in keep:
                 self.widgets[k].pack_forget()

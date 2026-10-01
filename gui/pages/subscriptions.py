@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+from math import ceil
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
@@ -16,11 +17,16 @@ from gui.kit.icons import icon
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
                            split_flag)
-from gui.kit.widgets import Line, ScrollFrame, bind_tree, button, entry, frame, header, label, popup, tip
+from gui.kit.widgets import (Line, ScrollFrame, bind_tree, button, entry, frame, header, label, owner, popup, tag_tree,
+                             tip)
 from gui.present import group_status, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
+
+_ROW = "ServerRow"  # тег привязок строк сервера (tag_tree), обработчики — SubscriptionsView._on_row
+_FIRST = 20         # строк секции до первого замера высоты строки
+_CHUNK = 30         # строк, создаваемых за один проход очереди Tk при прокрутке
 
 
 def _by_id(item: Server | Group) -> str:
@@ -51,7 +57,7 @@ class _ServerRow(tk.Frame):
         self.open = label(self, image=icon("open", 18, MUTED), cursor="hand2", padx=px(10), pady=px(8))
         self.open.pack(side="right", padx=px(0, 6))
         tip(self.open, T.section.open_new)
-        self.open.bind("<Button-1>", self.on_open)  # раньше bind_tree: "break" не пускает клик в on_click
+        self.open.bind("<Button-1>", self.on_open)  # "break" не пускает клик в строку (тег _ROW)
         self.ping = label(self, "", 10, MUTED, width=7, anchor="e")
         self.ping.pack(side="right")
         self.ports = label(self, "", 9, ACCENT, bold=True)
@@ -63,11 +69,12 @@ class _ServerRow(tk.Frame):
         self.detail = Line(mid, "", 9, MUTED)
         self.detail.pack(fill="x")
         self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports, self.open]
-
-        bind_tree(self, "<Button-1>", self.on_click)
-        bind_tree(self, "<Button-3>", self.on_menu)
-        bind_tree(self, "<Enter>", self.on_enter)
-        bind_tree(self, "<Leave>", self.on_leave)
+        tag_tree(self, _ROW)
+        # Высота сразу, а не после раскладки дочерних виджетов: иначе список на проход очереди Tk короче,
+        # и прокрутка у нижнего края сдвигается.
+        if h := self.section.view._row_h:
+            self.configure(height=h - 1)
+            self.pack_propagate(False)
 
     def set_server(self, server: Server) -> None:
         self.server = server
@@ -108,9 +115,15 @@ class _ServerRow(tk.Frame):
         self.hover = True
         self.paint()
 
-    def on_leave(self, _e=None) -> None:
-        self.hover = False
-        self.paint()
+    def on_leave(self, e) -> None:
+        """Переход курсора на виджет внутри строки — не уход из неё."""
+        try:
+            inside = owner(self.winfo_containing(e.x_root, e.y_root), _ServerRow) is self
+        except KeyError:  # окно, созданное не через tkinter
+            inside = False
+        if not inside:
+            self.hover = False
+            self.paint()
 
 
 class _GroupChip(tk.Frame):
@@ -163,12 +176,14 @@ class _SubSection(tk.Frame):
         self.view, self.ctrl, self.sub_id = view, view._win.ctrl, sub_id
         self.collapsed = sub_id in self.ctrl.store.collapsed
         self.cache = Cache()
+        self.limit = _FIRST  # строк с виджетами; растёт при прокрутке (grow), не уменьшается
+        self.shown: list[Server] = []
         self.build()
 
     # --- построение ---
 
     def build(self) -> None:
-        head = frame(self, PANEL)
+        self.head = head = frame(self, PANEL)
         head.pack(fill="x")
         self.arrow = label(head, "▸" if self.collapsed else "▾", 11, MUTED, cursor="hand2")
         self.arrow.pack(side="left", padx=px(10, 4), pady=px(8))
@@ -188,10 +203,10 @@ class _SubSection(tk.Frame):
         self.chip_box.pack(side="right", padx=px(4))
         self.chips = Keyed(self.chip_box, _by_id, self._new_chip, _GroupChip.set_group, side="left", padx=px(2))
 
-        # Разделители строк — фон body в зазорах между ними.
+        # Разделители строк — фон body в зазорах между ними. filler — место строк, ещё не созданных.
         self.body = frame(self, BORDER)
-        self.body.pack(fill="x")
-        self.empty = label(self.body, "", 10, MUTED, bg=CARD, pady=px(10))
+        self.filler = frame(self, CARD)
+        self.empty = label(self, "", 10, MUTED, bg=CARD, pady=px(10))
         self.rows = Keyed(self.body, _by_id, self._new_row, _ServerRow.set_server, fill="x", pady=(0, 1))
 
     def _new_chip(self, g: Group) -> _GroupChip:
@@ -208,18 +223,49 @@ class _SubSection(tk.Frame):
         self.cache.set(self.count_lbl, text=T.section.count.format(shown=len(shown), total=len(servers)) if q
                        else str(len(shown)))
         self.show_busy()
-        # Frame, у которого не осталось показанных дочерних виджетов, сохраняет прежнюю высоту — прячем его целиком.
-        if self.collapsed:
-            self.body.pack_forget()
-        else:
-            self.body.pack(fill="x")
-            self.rows.sync(shown, keep=[s.id for s in servers])
-            if shown:
-                self.empty.pack_forget()
-            else:
-                self.cache.set(self.empty, text=T.section.not_found if q else T.section.no_servers)
-                self.empty.pack(fill="x")
+        self.shown = shown
+        self.cache.set(self.empty, text=T.section.not_found if q else T.section.no_servers)
+        self.show_rows()
         self.refresh_bindings()
+
+    def show_rows(self) -> None:
+        """Первые limit строк. Frame без показанных дочерних виджетов сохраняет прежнюю высоту — пустой body
+        прячется целиком."""
+        if self.collapsed:
+            for w in (self.body, self.filler, self.empty):
+                w.pack_forget()
+            return
+        servers = self.ctrl.store.servers.get(self.sub_id, [])
+        self.rows.sync(self.shown, keep=[s.id for s in servers], limit=self.limit)
+        if self.shown:
+            self.empty.pack_forget()
+            self.body.pack(fill="x", after=self.head)
+        else:
+            self.body.pack_forget()
+            self.empty.pack(fill="x", after=self.head)
+        self.fill()
+
+    def fill(self) -> None:
+        """filler высотой с ещё не созданные строки: полоса прокрутки сразу соответствует всему списку."""
+        if height := self.rows.pending * self.view._row_h:
+            self.cache.set(self.filler, height=height)
+            self.filler.pack(fill="x", after=self.body)
+        else:
+            self.filler.pack_forget()
+
+    def grow(self, edge: int, budget: int) -> int:
+        """Строки до edge (низ области в координатах ScrollFrame.body), не больше budget новых → сколько создано."""
+        row_h = self.view._row_h
+        if self.collapsed or not self.rows.pending or not row_h:
+            return 0
+        want = ceil((edge - self.winfo_y() - self.body.winfo_y()) / row_h)
+        added = min(want - self.limit, budget, self.rows.pending)
+        if added <= 0:
+            return 0
+        self.limit += added
+        self.show_rows()
+        self.refresh_rows()
+        return added
 
     def show_busy(self) -> None:
         busy = self.sub_id in self.view._busy
@@ -326,6 +372,7 @@ class SubscriptionsView(tk.Frame):
         self._filter = ""
         self._search_job = None
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
+        self._row_h = 0  # высота строки сервера с разделителем, замеряется у первой созданной
         self._build()
 
     # --- построение ---
@@ -340,6 +387,11 @@ class SubscriptionsView(tk.Frame):
         self._search.bind("<Escape>", self._on_search_clear)
         self._box = ScrollFrame(self)
         self._box.pack(fill="both", expand=True, padx=px(12, 0), pady=px(0, 8))
+        self._box.watch(self._on_view)
+        self.bind_class(_ROW, "<Button-1>", lambda e: self._on_row(e, _ServerRow.on_click))
+        self.bind_class(_ROW, "<Button-3>", lambda e: self._on_row(e, _ServerRow.on_menu))
+        self.bind_class(_ROW, "<Enter>", lambda e: self._on_row(e, _ServerRow.on_enter))
+        self.bind_class(_ROW, "<Leave>", lambda e: self._on_row(e, _ServerRow.on_leave))
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
         self._sections = Keyed(self._box.body, str, self._new_section, self._show_section,
                                fill="x", pady=px(0, 12), padx=px(0, 10))
@@ -390,6 +442,28 @@ class SubscriptionsView(tk.Frame):
             sec.show_busy()
 
     # --- обработчики ---
+
+    def _on_row(self, e, method) -> None:
+        """Событие с тегом _ROW → метод строки, в которую оно пришло."""
+        if row := owner(e.widget, _ServerRow):
+            method(row, e)
+
+    def _on_view(self) -> None:
+        """Ленивые строки: создаются, когда до них остаётся меньше высоты видимой области."""
+        sections = list(self._sections.widgets.values())
+        rows = (r for sec in sections for r in sec.rows.widgets.values() if r.winfo_ismapped())
+        if (h := next((r.winfo_height() + 1 for r in rows), 0)) > 2 and h != self._row_h:  # + pady строки
+            self._row_h = h
+            for sec in sections:
+                sec.fill()
+        if not self._row_h:
+            return
+        top, bottom = self._box.view()
+        budget = _CHUNK
+        for sec in sections:
+            budget -= sec.grow(2 * bottom - top, budget)
+        if budget <= 0:  # остальное — следующим проходом, между ними Tk обрабатывает ввод
+            self.after(1, self._on_view)
 
     def _on_search(self, _e=None) -> None:
         if self._search_job:

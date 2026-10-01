@@ -73,3 +73,13 @@ def test_keyed_reuses_hides_and_orders(root):
     assert shown() == ["a", "b", "d"]
     assert "c" not in keyed.widgets and all(keyed.widgets[k] is first[k] for k in "ab")
     assert created == ["a", "b", "c", "d"]
+
+
+def test_keyed_limit_creates_head_only(root):
+    keyed = Keyed(root, str, lambda item: tk.Label(root, text=item), lambda w, item: None, side="top")
+    keyed.sync("abcde", limit=2)
+    assert list(keyed.widgets) == ["a", "b"] and keyed.pending == 3
+    keyed.sync("abcde", limit=4)
+    assert list(keyed.widgets) == ["a", "b", "c", "d"] and keyed.pending == 1
+    keyed.sync("dabce", limit=2)  # за пределами limit — спрятан, а не удалён
+    assert [w.cget("text") for w in root.pack_slaves()] == ["d", "a"] and set(keyed.widgets) == set("abcd")

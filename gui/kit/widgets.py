@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
 
 from . import icons
@@ -116,6 +117,23 @@ def bind_tree(widget: tk.Misc, seq: str, on_event) -> None:
     widget.bind(seq, on_event, add="+")
     for child in widget.winfo_children():
         bind_tree(child, seq, on_event)
+
+
+def tag_tree(widget: tk.Misc, tag: str) -> None:
+    """Тег привязок виджету и всем потомкам, сразу после собственного: для сотен одинаковых компонентов
+    (строк списка) — один `bind_class(tag, …)` вместо bind на каждом виджете, компонент — `owner(e.widget, cls)`.
+    Собственная привязка виджета с "break" перекрывает тег."""
+    own, *rest = widget.bindtags()
+    widget.bindtags((own, tag, *rest))
+    for child in widget.winfo_children():
+        tag_tree(child, tag)
+
+
+def owner[W: tk.Misc](widget, cls: type[W]) -> W | None:
+    """widget или ближайший его предок типа cls. widget — строка у окон, созданных не через tkinter."""
+    while widget is not None and not isinstance(widget, cls):
+        widget = getattr(widget, "master", None)
+    return widget
 
 
 class _Tip:
@@ -283,20 +301,41 @@ class Table(tk.Frame):
 
 class ScrollFrame(tk.Frame):
     """Вертикальная прокрутка: содержимое кладётся в self.body. Колесо мыши прокручивает ближайшую
-    ScrollFrame под курсором."""
+    ScrollFrame под курсором. watch — для ленивых списков: вызов после смены видимой области."""
 
     def __init__(self, master, bg: str | None = None) -> None:
         super().__init__(master, bg=bg or _bg(master))
         self._canvas = tk.Canvas(self, bg=self["bg"], highlightthickness=0, borderwidth=0, yscrollincrement=px(20))
-        bar = _scrollbar(self, "vertical", self._canvas.yview)
-        self._canvas.configure(yscrollcommand=bar.set)
-        bar.pack(side="right", fill="y")
+        self._bar = _scrollbar(self, "vertical", self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._on_yview)
+        self._watchers: list[Callable[[], object]] = []
+        self._view_job = None
+        self._bar.pack(side="right", fill="y")
         self._canvas.pack(side="left", fill="both", expand=True)
         self.body = frame(self._canvas)
         self._item = self._canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.body.bind("<Configure>", self._on_body_resize)
         self._canvas.bind("<Configure>", self._on_canvas_resize)
         self.bind_all("<MouseWheel>", _on_wheel)
+
+    def watch(self, func: Callable[[], object]) -> None:
+        """func() после прокрутки, смены размера или содержимого, не чаще раза за проход очереди Tk."""
+        self._watchers.append(func)
+
+    def view(self) -> tuple[int, int]:
+        """Видимая область: верх и низ в координатах body."""
+        top = round(self._canvas.canvasy(0))
+        return top, top + self._canvas.winfo_height()
+
+    def _on_yview(self, first: str, last: str) -> None:
+        self._bar.set(first, last)
+        if self._watchers and not self._view_job:
+            self._view_job = self.after_idle(self._on_view)
+
+    def _on_view(self) -> None:
+        self._view_job = None
+        for func in self._watchers:
+            func()
 
     def _on_body_resize(self, _e) -> None:
         self._canvas.configure(scrollregion=self._canvas.bbox(self._item))
