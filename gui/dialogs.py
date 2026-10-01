@@ -9,14 +9,14 @@ from pathlib import Path
 from tkinter import filedialog
 from typing import TYPE_CHECKING, Callable
 
-from app.models import DEFAULT_UA, PORT, Group, Rule, Subscription
+from app.models import DEFAULT_UA, GROUP, Group, Rule, Subscription
 from common import winapi
 from common.parser.parse import subscription_url
 from engine.singconf import BLOCK, DIRECT
 from .kit.texts import T
 from .kit.theme import CARD, MUTED, PANEL, RED, ROW_HOVER, px
 from .kit.widgets import Form, Line, ScrollFrame, TextBox, bind_tree, button, combo, entry, frame, label, switch
-from .present import action_name, port_choice, source_title
+from .present import action_name, group_choice, source_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -110,37 +110,16 @@ class LinksDialog(_Modal):
             self._error.configure(text=T.links_dialog.nothing)
 
 
-class PortDialog(_Modal):
-    """on_apply(порт) → '' или текст ошибки, который показывается в диалоге."""
-
-    def __init__(self, master, port: int, on_apply: Callable[[int], str]) -> None:
-        super().__init__(master, T.port_dialog.title, width=300)
-        self._on_apply = on_apply
-        self._port = self._field(T.port_dialog.port, str(port))
-        self._buttons(T.port_dialog.apply, self._on_ok)
-        self._port.focus_set()
-        self._port.select_range(0, "end")
-
-    def _on_ok(self) -> None:
-        try:
-            port = int(self._port.get())
-        except ValueError:
-            self._error.configure(text=T.port_dialog.error)
-            return
-        if err := self._on_apply(port):
-            self._error.configure(text=err)
-        else:
-            self.destroy()
-
-
 class GroupDialog(_Modal):
-    """Имя группы и подписки, входящие в неё целиком. on_save(id группы, имя, sub_id подписок)."""
+    """Имя группы, порт и подписки, входящие в неё целиком.
+    on_save(id группы, имя, sub_id подписок, порт; 0 — без порта) → '' или текст ошибки."""
 
     def __init__(self, master, ctrl: "Controller", group: Group,
-                 on_save: Callable[[str, str, list[str]], None]) -> None:
+                 on_save: Callable[[str, str, list[str], int], str]) -> None:
         super().__init__(master, T.group_dialog.title)
         self._on_save, self._group = on_save, group
         self._name_entry = self._field(T.group_dialog.name, group.name)
+        self._port = self._field(T.group_dialog.port, str(group.port or ""), T.group_dialog.port_hint)
         whole = {m.sub_id for m in group.members if not m.server_id}
         self._subs: dict[str, tk.BooleanVar] = {}
         self._body.put(self._body.note(T.group_dialog.subs))
@@ -154,9 +133,15 @@ class GroupDialog(_Modal):
         self._name_entry.focus_set()
 
     def _on_ok(self) -> None:
+        text = self._port.get().strip()
+        if text and not text.isdigit():
+            self._error.configure(text=T.group_dialog.port_error)
+            return
         subs = [sid for sid, var in self._subs.items() if var.get()]
-        self._on_save(self._group.id, self._name_entry.get().strip(), subs)
-        self.destroy()
+        if err := self._on_save(self._group.id, self._name_entry.get().strip(), subs, int(text or 0)):
+            self._error.configure(text=err)
+        else:
+            self.destroy()
 
 
 def _split(text: str) -> list[str]:
@@ -181,12 +166,11 @@ class RuleDialog(_Modal):
         self._ip = self._field(T.rule_dialog.ip, ", ".join(r.ip_cidr), T.rule_dialog.ip_hint)
         self._ports = self._field(T.rule_dialog.ports, ", ".join(map(str, r.ports)), T.rule_dialog.ports_hint)
 
-        # (action, port_id) в порядке пунктов списка
-        self._choices = [(DIRECT, ""), (BLOCK, "")] + [(PORT, b.id) for b in sorted(ctrl.store.bindings,
-                                                                                   key=lambda b: b.port)]
-        self._names = [action_name(DIRECT), action_name(BLOCK)] + [
-            port_choice(ctrl, b) for b in sorted(ctrl.store.bindings, key=lambda b: b.port)]
-        current = (r.action, r.port_id if r.action == PORT else "")
+        # (action, group_id) в порядке пунктов списка
+        groups = ctrl.store.groups
+        self._choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, g.id) for g in groups]
+        self._names = [action_name(DIRECT), action_name(BLOCK)] + [group_choice(g) for g in groups]
+        current = (r.action, r.group_id if r.action == GROUP else "")
         self._action = tk.StringVar(value=self._names[self._choices.index(current)] if current in self._choices else "")
         box = combo(self._body, self._names, self._action)
         box.bind("<<ComboboxSelected>>", self._on_action)
@@ -202,10 +186,10 @@ class RuleDialog(_Modal):
 
     def _on_action(self, _e=None) -> None:
         action, _ = self._selected()
-        self._down_box.state(["!disabled" if action == PORT else "disabled"])
+        self._down_box.state(["!disabled" if action == GROUP else "disabled"])
 
     def _selected(self) -> tuple[str, str]:
-        """(action, port_id); ("", "") — ничего не выбрано (порт правила удалён)."""
+        """(action, group_id); ("", "") — ничего не выбрано (группа правила удалена)."""
         value = self._action.get()
         return self._choices[self._names.index(value)] if value in self._names else ("", "")
 
@@ -226,7 +210,7 @@ class RuleDialog(_Modal):
         self._procs.insert("1.0", "\n".join(lines))
 
     def _on_ok(self) -> None:
-        action, port_id = self._selected()
+        action, group_id = self._selected()
         if not action:
             self._error.configure(text=T.rule_dialog.no_action)
             return
@@ -235,7 +219,7 @@ class RuleDialog(_Modal):
         rule = replace(self._orig, name=self._rule_name.get().strip(),
                        processes=[x.strip().strip('"') for x in self._procs.get("1.0", "end").splitlines()
                                   if x.strip().strip('"')],
-                       domains=domains, ip_cidr=_split(self._ip.get()), ports=ports, action=action, port_id=port_id,
+                       domains=domains, ip_cidr=_split(self._ip.get()), ports=ports, action=action, group_id=group_id,
                        on_port_down=BLOCK if self._down.get() == action_name(BLOCK) else DIRECT)
         if err := self._ctrl.check_rule(rule):
             self._error.configure(text=err)

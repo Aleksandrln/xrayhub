@@ -37,7 +37,7 @@ class MainWindow(tk.Tk):
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = Batch(self._on_redraw_error)
         self._events = {
-            "subs": self._on_subs, "sub": self._on_sub, "bindings": self._on_bindings,
+            "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
@@ -201,8 +201,8 @@ class MainWindow(tk.Tk):
     def _on_sub(self, sub_id: str) -> None:
         self._redraw.add(self.subs.rebuild_section, sub_id)
 
-    def _on_bindings(self) -> None:
-        self._redraw.add(self.subs.refresh_bindings)
+    def _on_groups(self) -> None:
+        self._redraw.add(self.subs.refresh_groups)
         self._redraw.add(self.groups.rebuild)
         self._redraw.add(self._rules.refresh)
 
@@ -231,7 +231,7 @@ class MainWindow(tk.Tk):
 
     def _on_core(self) -> None:
         self._redraw.add(self._update_core)
-        self._redraw.add(self.subs.refresh_bindings)
+        self._redraw.add(self.subs.refresh_groups)
         self._redraw.add(self.groups.refresh)
 
     def _on_log(self, line: str) -> None:

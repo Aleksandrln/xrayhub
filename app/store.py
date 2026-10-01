@@ -1,4 +1,4 @@
-"""Состояние приложения: подписки, серверы, группы, порты, правила маршрутизации, настройки. Хранится в JSON."""
+"""Состояние приложения: подписки, серверы, группы, правила маршрутизации, настройки. Хранится в JSON."""
 from __future__ import annotations
 
 import json
@@ -9,10 +9,12 @@ from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
-from .models import Binding, Group, Member, Rule, Settings, Subscription
+from .models import Group, Member, Rule, Settings, Subscription
 
 MANUAL = "manual"
 MANUAL_NAME = "Добавленные вручную"
+# Формат state.json. Миграций нет: из файла другой версии читаются только настройки.
+_VERSION = 1
 
 
 def _app_dir() -> Path:
@@ -30,24 +32,28 @@ class Store:
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
         self.groups: list[Group] = []
-        self.bindings: list[Binding] = []
         self.rules: list[Rule] = []        # порядок значим: первое совпадение
         self.collapsed: set[str] = set()   # id свёрнутых секций: подписок и групп
         self.selected = ""                 # id выбранной группы: клик по серверу выбирает его в ней
+        self.backup: Path | None = None    # куда сохранён файл другой версии формата
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
+        """Файл другой версии формата копируется в state.json.bak, из него берутся только настройки."""
         if not self.path.exists():
             return
         d = json.loads(self.path.read_text("utf-8"))
         known = {f.name for f in fields(Settings)}
         self.settings = Settings(**{k: v for k, v in d.get("settings", {}).items() if k in known})
+        if d.get("version") != _VERSION:
+            self.backup = self.path.with_name(self.path.name + ".bak")
+            self.backup.write_bytes(self.path.read_bytes())
+            return
         self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
         self.groups = [Group(**(g | {"members": [Member(**m) for m in g.get("members", [])]}))
                        for g in d.get("groups", [])]
-        self.bindings = [self._binding(b) for b in d.get("bindings", [])]
         self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
         self.selected = d.get("selected", "")
@@ -58,11 +64,11 @@ class Store:
         операция под GIL): обход живого dict или set, который меняет другой поток, падает."""
         with self._save_lock:
             data = {
+                "version": _VERSION,
                 "settings": asdict(self.settings),
                 "subscriptions": [asdict(s) for s in list(self.subscriptions)],
                 "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
                 "groups": [asdict(g) for g in list(self.groups)],
-                "bindings": [asdict(b) for b in list(self.bindings)],
                 "rules": [asdict(r) for r in list(self.rules)],
                 "collapsed": sorted(self.collapsed),
                 "selected": self.selected,
@@ -71,16 +77,6 @@ class Store:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
             tmp.replace(self.path)
-
-    def _binding(self, d: dict) -> Binding:
-        """Привязка из состояния; прежняя «порт → сервер подписки» становится группой из этой подписки."""
-        if "sub_id" not in d:
-            return Binding(**d)
-        sub = self.subscription(d["sub_id"])
-        g = Group(self.unique_name(sub.name if sub else MANUAL_NAME), [Member(d["sub_id"])],
-                  d.get("server_id", ""), d.get("server_name", ""))
-        self.groups.append(g)
-        return Binding(d["port"], g.id, d.get("enabled", False), d["id"])
 
     # --- выборки ---
 
@@ -100,10 +96,6 @@ class Store:
     def selected_group(self) -> Group | None:
         """Выбранная группа; если её нет — первая."""
         return self.group(self.selected) or next(iter(self.groups), None)
-
-    def groups_of(self, sub_id: str) -> list[Group]:
-        """Группы, в которых есть серверы подписки."""
-        return [g for g in self.groups if any(m.sub_id == sub_id for m in g.members)]
 
     def unique_name(self, name: str) -> str:
         names = {g.name for g in self.groups}
@@ -163,21 +155,8 @@ class Store:
             g.server_id = found.id
         return found
 
-    def bindings_of(self, group_id: str) -> list[Binding]:
-        return sorted((b for b in self.bindings if b.group_id == group_id), key=lambda b: b.port)
-
-    def binding(self, binding_id: str) -> Binding | None:
-        return next((b for b in self.bindings if b.id == binding_id), None)
-
     def rule(self, rule_id: str) -> Rule | None:
         return next((r for r in self.rules if r.id == rule_id), None)
-
-    def next_port(self) -> int:
-        used = {b.port for b in self.bindings}
-        p = self.settings.first_port
-        while p in used:
-            p += 1
-        return p
 
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         for s in servers:
@@ -185,7 +164,7 @@ class Store:
         self.servers[sub_id] = servers
 
     def remove_subscription(self, sub_id: str) -> None:
-        """Серверы подписки уходят из групп; опустевшие группы удаляются вместе с портами."""
+        """Серверы подписки уходят из групп; опустевшие группы удаляются."""
         self.subscriptions = [s for s in self.subscriptions if s.id != sub_id]
         self.servers.pop(sub_id, None)
         self.collapsed.discard(sub_id)
@@ -197,7 +176,6 @@ class Store:
 
     def remove_group(self, group_id: str) -> None:
         self.groups = [g for g in self.groups if g.id != group_id]
-        self.bindings = [b for b in self.bindings if b.group_id != group_id]
         self.collapsed.discard(group_id)
 
     # --- правила ---

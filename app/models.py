@@ -1,4 +1,4 @@
-"""Данные состояния: настройки, подписки, группы, привязки портов. Сериализуются в JSON как есть (asdict)."""
+"""Данные состояния: настройки, подписки, группы, правила. Сериализуются в JSON как есть (asdict)."""
 from __future__ import annotations
 
 import platform
@@ -76,39 +76,33 @@ class Member:
 
 @dataclass
 class Group:
-    """Набор серверов, из которых работает один — выбранный. Порты (Binding) ссылаются на группу."""
+    """Набор серверов, из которых работает один — выбранный, на локальном порту группы (SOCKS5 + HTTP).
+    port 0 — порта нет, группа неактивна; enabled — порт включён."""
     name: str
     members: list[Member] = field(default_factory=list)
     server_id: str = ""
     server_name: str = ""
-    id: str = field(default_factory=_new_id)
-
-
-@dataclass
-class Binding:
-    """Локальный порт → группа."""
-    port: int
-    group_id: str
+    port: int = 0
     enabled: bool = False
     id: str = field(default_factory=_new_id)
 
 
 # Rule.action
-PORT = "port"
+GROUP = "group"
 
 
 @dataclass
 class Rule:
     """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
-    action: PORT (порт по port_id = Binding.id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
-    если порт выключен, удалён или не поднят."""
+    action: GROUP (порт группы group_id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
+    если группы нет, у неё нет порта, он выключен или не поднят."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # порты и диапазоны назначения
     action: str = DIRECT
-    port_id: str = ""
+    group_id: str = ""
     on_port_down: str = BLOCK
     enabled: bool = True
     id: str = field(default_factory=_new_id)

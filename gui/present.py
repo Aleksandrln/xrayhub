@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.controller import Controller
-from app.models import PORT, Binding, Group, Rule
+from app.models import GROUP, Group, Rule
 from app.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
@@ -10,35 +10,24 @@ from .kit.texts import T
 from .kit.theme import GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_bytes, fmt_uptime, plain
 
 
-def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
-    if not b.enabled:
+def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
+    """Состояние порта группы."""
+    if not g.port:
+        return T.status.no_port, GREY
+    if not g.enabled:
         return T.status.off, GREY
-    if b.port in ctrl.ports.errors:
-        return ctrl.ports.errors[b.port], RED
-    if not ctrl.server_of(b):
+    if g.port in ctrl.ports.errors:
+        return ctrl.ports.errors[g.port], RED
+    if not ctrl.store.resolve(g):
         return T.status.server_missing, RED
     st = ctrl.ports.status.state
     if st == State.RUNNING:
-        return (T.status.running, GREEN) if b.port in ctrl.ports.core.active else (T.status.applying, YELLOW)
+        return (T.status.running, GREEN) if g.port in ctrl.ports.core.active else (T.status.applying, YELLOW)
     if st in (State.STARTING, State.RESTARTING):
         return T.status.starting, YELLOW
     if st == State.FAILED:
         return T.status.failed, RED
     return T.status.waiting, YELLOW
-
-
-def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
-    """Состояние группы — лучшее из состояний её портов: работает > запуск > ошибка > выключен."""
-    statuses = [binding_status(ctrl, b) for b in ctrl.store.bindings_of(g.id)]
-    if not statuses:
-        return T.status.no_ports, GREY
-    rank = {GREEN: 0, YELLOW: 1, RED: 2}
-    return min(statuses, key=lambda st: rank.get(st[1], 3))
-
-
-def _group_name(ctrl: Controller, group_id: str) -> str:
-    g = ctrl.store.group(group_id)
-    return g.name if g else ""
 
 
 def source_title(ctrl: Controller, sub_id: str) -> str:
@@ -81,19 +70,21 @@ def action_name(action: str) -> str:
     return T.rules.block if action == BLOCK else T.rules.direct
 
 
-def port_choice(ctrl: Controller, b: Binding) -> str:
-    """Порт в списке действий правила."""
-    return T.rule_dialog.port_choice.format(port=b.port, group=plain(_group_name(ctrl, b.group_id)))
+def group_choice(g: Group) -> str:
+    """Группа в списке действий правила."""
+    return T.rule_dialog.group_choice.format(group=plain(g.name), port=g.port or T.groups.no_port)
 
 
 def rule_action(ctrl: Controller, rule: Rule) -> tuple[str, str]:
-    """Действие правила и куда трафик идёт сейчас (порт остановлен — запасное действие)."""
-    if rule.action != PORT:
+    """Действие правила и куда трафик идёт сейчас (порт группы не работает — запасное действие)."""
+    if rule.action != GROUP:
         return action_name(rule.action), RED if rule.action == BLOCK else TEXT
     fallback = action_name(rule.on_port_down)
-    b = ctrl.store.binding(rule.port_id)
-    if not b:
-        return T.rules.port_gone.format(fallback=fallback), RED
-    if not ctrl.port_up(b.id):
-        return T.rules.port_down.format(port=b.port, fallback=fallback), YELLOW
-    return T.rules.to_port.format(port=b.port), GREEN if rule.enabled else MUTED
+    g = ctrl.store.group(rule.group_id)
+    if not g:
+        return T.rules.group_gone.format(fallback=fallback), RED
+    if not g.port:
+        return T.rules.group_no_port.format(group=plain(g.name), fallback=fallback), YELLOW
+    if not ctrl.group_up(g):
+        return T.rules.group_down.format(group=plain(g.name), port=g.port, fallback=fallback), YELLOW
+    return T.rules.to_group.format(group=plain(g.name), port=g.port), GREEN if rule.enabled else MUTED

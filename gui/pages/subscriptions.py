@@ -1,4 +1,4 @@
-"""Экран «Подписки»: поиск, секция на каждую подписку, строки серверов, чипы групп в заголовке секции."""
+"""Экран «Подписки»: поиск, секция на каждую подписку, строки серверов с метками групп."""
 from __future__ import annotations
 
 import sys
@@ -15,22 +15,29 @@ from gui.kit.cache import Cache, Keyed
 from gui.kit.flags import flag
 from gui.kit.icons import icon
 from gui.kit.texts import T
-from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, ping_text, px,
+from gui.kit.theme import (ACCENT, BADGE, BG, BORDER, CARD, MUTED, PANEL, ROW_ACTIVE, ROW_HOVER, TEXT, ping_text, px,
                            split_flag)
-from gui.kit.widgets import (Line, ScrollFrame, bind_tree, button, entry, frame, header, label, owner, popup, tag_tree,
-                             tip)
+from gui.kit.widgets import Line, ScrollFrame, button, entry, frame, header, label, owner, popup, tag_tree, tip
 from gui.present import group_status, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _ROW = "ServerRow"  # тег привязок строк сервера (tag_tree), обработчики — SubscriptionsView._on_row
+_TAG = "GroupTag"   # тег привязок меток групп в строке, обработчики — SubscriptionsView._on_tag
 _FIRST = 20         # строк секции до первого замера высоты строки
 _CHUNK = 30         # строк, создаваемых за один проход очереди Tk при прокрутке
 
 
-def _by_id(item: Server | Group) -> str:
+type _Tag = tuple[Group, bool, str]  # группа, сервер в ней рабочий, цвет состояния группы
+
+
+def _by_id(item: Server) -> str:
     return item.id
+
+
+def _tag_key(tag: _Tag) -> str:
+    return tag[0].id
 
 
 def _matches(servers: list[Server], query: str) -> list[Server]:
@@ -60,21 +67,26 @@ class _ServerRow(tk.Frame):
         self.open.bind("<Button-1>", self.on_open)  # "break" не пускает клик в строку (тег _ROW)
         self.ping = label(self, "", 10, MUTED, width=7, anchor="e")
         self.ping.pack(side="right")
-        self.ports = label(self, "", 9, ACCENT, bold=True)
-        self.ports.pack(side="right", padx=px(8, 0))
+        self.tag_box = frame(self)
+        self.tag_box.pack(side="right", padx=px(8, 0))
+        self.tags = Keyed(self.tag_box, _tag_key, self._new_tag, _GroupTag.set_tag, side="left", padx=px(2, 0))
+        self.look: tuple = ()  # метки последнего set_state: без изменений Keyed не трогается
         mid = frame(self)
         mid.pack(side="left", fill="x", expand=True, pady=px(7))
         self.title_lbl = Line(mid)
         self.title_lbl.pack(fill="x")
         self.detail = Line(mid, "", 9, MUTED)
         self.detail.pack(fill="x")
-        self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports, self.open]
+        self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.tag_box, self.open]
         tag_tree(self, _ROW)
         # Высота сразу, а не после раскладки дочерних виджетов: иначе список на проход очереди Tk короче,
         # и прокрутка у нижнего края сдвигается.
         if h := self.section.view._row_h:
             self.configure(height=h - 1)
             self.pack_propagate(False)
+
+    def _new_tag(self, tag: _Tag) -> "_GroupTag":
+        return _GroupTag(self.tag_box, self.section, tag[0])
 
     def set_server(self, server: Server) -> None:
         self.server = server
@@ -89,9 +101,11 @@ class _ServerRow(tk.Frame):
             self.cache.set(w, bg=bg)
         self.cache.set(self.bar, bg=ACCENT if self.active else bg)
 
-    def set_state(self, active: bool, ports: list[int], ping) -> None:
+    def set_state(self, active: bool, tags: list[_Tag], ping) -> None:
         self.active = active
-        self.cache.set(self.ports, text="  ".join(f"⇄{p}" for p in ports))
+        if (look := tuple((g.id, g.name, working, color) for g, working, color in tags)) != self.look:
+            self.look = look
+            self.tags.sync(tags)
         self.show_ping(ping)
         self.paint()
 
@@ -126,50 +140,48 @@ class _ServerRow(tk.Frame):
             self.paint()
 
 
-class _GroupChip(tk.Frame):
-    """Группа в заголовке секции. Выбранный чип — выбранная группа: в ней клик по серверу делает его рабочим."""
+class _GroupTag(tk.Frame):
+    """Метка группы в строке сервера; выделена, если сервер в группе рабочий. Клик — выбрать группу,
+    двойной клик — включить/выключить, правый клик — меню группы."""
 
     def __init__(self, master, section: "_SubSection", g: Group) -> None:
-        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2), width=px(130), height=px(28))
+        super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(1), width=px(96), height=px(22))
         self.section, self.group = section, g
         self.cache = Cache()
         self.build()
 
     def build(self) -> None:
         self.pack_propagate(False)
-        self.dot = label(self, "●", 10)
-        self.dot.pack(side="left", padx=px(8, 2))
-        self.caption = Line(self, "", 10, bold=True)
-        self.caption.pack(side="left", fill="x", expand=True, padx=px(0, 6))
-        bind_tree(self, "<Button-1>", self.on_click)
-        bind_tree(self, "<Double-Button-1>", self.on_double_click)
-        bind_tree(self, "<Button-3>", self.on_menu)
+        self.dot = label(self, "●", 8, BADGE)
+        self.dot.pack(side="left", padx=px(5, 1))
+        self.caption = Line(self, "", 9)
+        self.caption.pack(side="left", fill="x", expand=True, padx=px(0, 5))
+        tag_tree(self, _ROW)  # наведение — как на строку
+        tag_tree(self, _TAG)
 
-    def set_group(self, g: Group) -> None:
+    def set_tag(self, tag: _Tag) -> None:
+        g, working, color = tag
         self.group = g
-        self.caption.show(g.name)
-
-    def set_look(self, selected: bool, color: str) -> None:
-        edge = ACCENT if selected else PANEL
+        self.caption.show(g.name, TEXT if working else MUTED)
+        edge = ACCENT if working else BADGE
         self.cache.set(self, highlightbackground=edge, highlightcolor=edge)
-        self.cache.set(self.dot, fg=color)
+        self.cache.set(self.dot, fg=color if working else BADGE)
 
     # --- обработчики ---
 
-    def on_click(self, _e=None) -> None:
+    def on_click(self) -> None:
         self.section.view.select(self.group.id)
 
-    def on_double_click(self, _e=None) -> None:
-        ctrl = self.section.ctrl
-        ctrl.set_group_enabled(self.group.id, not any(b.enabled for b in ctrl.store.bindings_of(self.group.id)))
+    def on_double_click(self) -> None:
+        self.section.ctrl.set_group_enabled(self.group.id, not self.group.enabled)
 
-    def on_menu(self, _e=None) -> None:
+    def on_menu(self) -> None:
         self.section.view._win.groups.on_group_menu(self.group)
 
 
 class _SubSection(tk.Frame):
-    """Подписка: серверы и чипы групп, в которые она входит. Клик по серверу делает его рабочим в выбранной
-    группе (Store.selected_group)."""
+    """Подписка: строки серверов с метками групп. Клик по серверу делает его рабочим в выбранной группе
+    (Store.selected_group)."""
 
     def __init__(self, master, view: "SubscriptionsView", sub_id: str) -> None:
         super().__init__(master, bg=BG)
@@ -199,18 +211,12 @@ class _SubSection(tk.Frame):
             button(head, "", self.on_refresh, "tool", "refresh", T.hint.sub_refresh).pack(side="right")
         button(head, "", self.on_ping_all, "tool", "ping", T.hint.sub_ping).pack(side="right")
         button(head, T.section.add_group, self.on_new_group, hint=T.hint.sub_group).pack(side="right", padx=px(6))
-        self.chip_box = frame(head)
-        self.chip_box.pack(side="right", padx=px(4))
-        self.chips = Keyed(self.chip_box, _by_id, self._new_chip, _GroupChip.set_group, side="left", padx=px(2))
 
         # Разделители строк — фон body в зазорах между ними. filler — место строк, ещё не созданных.
         self.body = frame(self, BORDER)
         self.filler = frame(self, CARD)
         self.empty = label(self, "", 10, MUTED, bg=CARD, pady=px(10))
         self.rows = Keyed(self.body, _by_id, self._new_row, _ServerRow.set_server, fill="x", pady=(0, 1))
-
-    def _new_chip(self, g: Group) -> _GroupChip:
-        return _GroupChip(self.chip_box, self, g)
 
     def _new_row(self, server: Server) -> _ServerRow:
         return _ServerRow(self.body, self, server)
@@ -226,7 +232,7 @@ class _SubSection(tk.Frame):
         self.shown = shown
         self.cache.set(self.empty, text=T.section.not_found if q else T.section.no_servers)
         self.show_rows()
-        self.refresh_bindings()
+        self.refresh_rows()
 
     def show_rows(self) -> None:
         """Первые limit строк. Frame без показанных дочерних виджетов сохраняет прежнюю высоту — пустой body
@@ -271,22 +277,12 @@ class _SubSection(tk.Frame):
         busy = self.sub_id in self.view._busy
         self.cache.set(self.title_lbl, text=source_title(self.ctrl, self.sub_id) + (T.section.busy if busy else ""))
 
-    def refresh_bindings(self) -> None:
-        selected = self.ctrl.store.selected_group()
-        for chip in self.chips.sync(self.ctrl.store.groups_of(self.sub_id)):
-            chip.set_look(chip.group is selected, group_status(self.ctrl, chip.group)[1])
-        self.refresh_rows()
-
     def refresh_rows(self) -> None:
-        store, pings = self.ctrl.store, self.ctrl.pings.ms
-        by_server: dict[str, list[int]] = {}
-        for b in sorted(store.bindings, key=lambda b: b.port):
-            if b.enabled and (srv := self.ctrl.server_of(b)):
-                by_server.setdefault(srv.id, []).append(b.port)
+        store, pings, tags = self.ctrl.store, self.ctrl.pings.ms, self.view._tags
         selected = store.selected_group()
         chosen = store.resolve(selected) if selected else None
         for sid, row in self.rows.widgets.items():
-            row.set_state(bool(chosen and chosen.id == sid), by_server.get(sid, []), pings.get(sid, False))
+            row.set_state(bool(chosen and chosen.id == sid), tags.get(sid, []), pings.get(sid, False))
 
     def update_ping(self, server_id: str) -> None:
         if row := self.rows.widgets.get(server_id):
@@ -373,6 +369,7 @@ class SubscriptionsView(tk.Frame):
         self._search_job = None
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
         self._row_h = 0  # высота строки сервера с разделителем, замеряется у первой созданной
+        self._tags: dict[str, list[_Tag]] = {}  # id сервера → метки групп, в которые он входит
         self._build()
 
     # --- построение ---
@@ -392,6 +389,9 @@ class SubscriptionsView(tk.Frame):
         self.bind_class(_ROW, "<Button-3>", lambda e: self._on_row(e, _ServerRow.on_menu))
         self.bind_class(_ROW, "<Enter>", lambda e: self._on_row(e, _ServerRow.on_enter))
         self.bind_class(_ROW, "<Leave>", lambda e: self._on_row(e, _ServerRow.on_leave))
+        self.bind_class(_TAG, "<Button-1>", lambda e: self._on_tag(e, _GroupTag.on_click))
+        self.bind_class(_TAG, "<Double-Button-1>", lambda e: self._on_tag(e, _GroupTag.on_double_click))
+        self.bind_class(_TAG, "<Button-3>", lambda e: self._on_tag(e, _GroupTag.on_menu))
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
         self._sections = Keyed(self._box.body, str, self._new_section, self._show_section,
                                fill="x", pady=px(0, 12), padx=px(0, 10))
@@ -406,6 +406,7 @@ class SubscriptionsView(tk.Frame):
             self._win.report_callback_exception(*sys.exc_info())
 
     def rebuild(self) -> None:
+        self._find_tags()
         sources = self._win.ctrl.store.sources()
         self._sections.sync(sources)
         if sources:
@@ -419,14 +420,24 @@ class SubscriptionsView(tk.Frame):
         else:
             self.rebuild()
 
-    def refresh_bindings(self) -> None:
+    def refresh_groups(self) -> None:
+        self._find_tags()
         for sec in self._sections.widgets.values():
-            sec.refresh_bindings()
+            sec.refresh_rows()
+
+    def _find_tags(self) -> None:
+        """Метки групп по серверам: один проход по группам на все строки."""
+        ctrl, tags = self._win.ctrl, {}
+        for g in ctrl.store.groups:
+            chosen, color = ctrl.store.resolve(g), group_status(ctrl, g)[1]
+            for s in ctrl.store.servers_of(g):
+                tags.setdefault(s.id, []).append((g, bool(chosen and chosen.id == s.id), color))
+        self._tags = tags
 
     def select(self, group_id: str) -> None:
         """Выбрать группу: клик по серверу делает его рабочим в ней."""
         self._win.ctrl.select_group(group_id)
-        self.refresh_bindings()
+        self.refresh_groups()
         self._win.groups.refresh()
 
     def update_ping(self, server_id: str) -> None:
@@ -447,6 +458,12 @@ class SubscriptionsView(tk.Frame):
         """Событие с тегом _ROW → метод строки, в которую оно пришло."""
         if row := owner(e.widget, _ServerRow):
             method(row, e)
+
+    def _on_tag(self, e, method) -> str:
+        """Событие с тегом _TAG → метод метки; "break" не пускает его в строку (тег _ROW)."""
+        if tag := owner(e.widget, _GroupTag):
+            method(tag)
+        return "break"
 
     def _on_view(self) -> None:
         """Ленивые строки: создаются, когда до них остаётся меньше высоты видимой области."""
