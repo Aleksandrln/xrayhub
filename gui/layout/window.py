@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from gui.kit.elements import FILL, D, U, Col, Fmt, Include, Item, Row, Sep, Switch, Tabs, Text, Toast, Tray, Window
 from gui.owners.window import MainWindow, WindowUi
-from . import log, ports, settings, subscriptions
+from . import groups, log, settings, subscriptions
 from . import styles as s
 from .events import App
 from .parts import NavTab
@@ -24,7 +24,7 @@ main = Window("XrayHub", owner=MainWindow, size=(1180, 720), minsize=(900, 520),
         Switch(state=Nav, style=FILL)[
             Row(state=Nav.subs)[
                 Include(subscriptions.view, style=FILL),
-                Include(ports.panel, style=s.side_panel),
+                Include(groups.panel, style=s.side_panel),
             ],
             Include(log.page, state=Nav.log),
             Include(settings.page, state=Nav.settings),

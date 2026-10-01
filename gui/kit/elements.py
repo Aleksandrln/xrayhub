@@ -167,6 +167,11 @@ class Card(_Element):
     """Col на фоне CARD."""
 
 
+class Box(_Element):
+    """Col в рамке с подписью на верхней линии (fieldset); значение — подпись, style outline — цвет линии
+    и подписи."""
+
+
 class Scroll(_Element):
     """Col с вертикальной прокруткой."""
 
@@ -227,7 +232,15 @@ class Line(_Element):
 
 
 class Button(_Element):
-    """style kind: "accent" — основное действие, "tool" — без рамки. callback — колбэк, событие, State или Menu."""
+    """style kind: "accent" — основное действие, "tool" — без рамки. callback — колбэк, событие, State или Menu.
+    icon — значок gui/kit/icons.py слева от текста, hint — подсказка (у кнопки без текста обязательна)."""
+    _options = frozenset({"icon", "hint"})
+
+
+class Power(_Element):
+    """Круглая кнопка питания (gui/kit/power.py): style color — цвет, active — свечение. diameter — пиксели;
+    big — с подписью и таймером внутри, значение — (подпись, таймер)."""
+    _options = frozenset({"diameter", "big", "hint"})
 
 
 class Toggle(_Element):
@@ -265,7 +278,7 @@ class Actions(_Element):
 
 
 class Item(_Element):
-    pass
+    """Пункт меню; с детьми (Item, Sep, Each) — подменю, callback не нужен."""
 
 
 class Sep(_Element):

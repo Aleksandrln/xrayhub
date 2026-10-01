@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import tkinter as tk
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
 from app.controller import Controller
 from app.models import DEFAULT_UA, Subscription
 from common.parser.parse import subscription_url
 from gui.kit.texts import T
+from gui.present import source_title
 
 
 @dataclass
@@ -25,6 +26,12 @@ class _SubDraft:
 @dataclass
 class _LinksDraft:
     text: str = ""
+
+
+@dataclass
+class _GroupDraft:
+    name: str = ""
+    subs: set[str] = field(default_factory=set)  # sub_id подписок, входящих в группу целиком
 
 
 @dataclass
@@ -88,3 +95,26 @@ class PortDialog:
             return T.port_dialog.error
         self.manager.done(port)
         return None
+
+
+class GroupDialog:
+    """Имя группы и подписки, входящие в неё целиком; результат — (имя, sub_id подписок)."""
+
+    def __init__(self, ctrl: Controller) -> None:
+        self._ctrl = ctrl
+
+    def new_draft(self, group: SimpleNamespace) -> _GroupDraft:
+        g = self._ctrl.store.group(group.id)
+        return _GroupDraft(g.name, {m.sub_id for m in g.members if not m.server_id}) if g else _GroupDraft()
+
+    def get_subs(self) -> SimpleNamespace:
+        return SimpleNamespace(subs=[
+            SimpleNamespace(id=sid, title=source_title(self._ctrl, sid), on=sid in self.ui.subs)
+            for sid in self._ctrl.store.sources()])
+
+    def on_sub_toggle(self, sub: SimpleNamespace, on: bool) -> None:
+        (self.ui.subs.add if on else self.ui.subs.discard)(sub.id)
+
+    def on_ok(self) -> None:
+        subs = [sid for sid in self._ctrl.store.sources() if sid in self.ui.subs]
+        self.manager.done((self.ui.name.strip(), subs))

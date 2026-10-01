@@ -28,3 +28,8 @@ class LinksForm(StatesGroup):
 class PortForm(StatesGroup):
     """Диалог смены порта; результат — номер порта."""
     change = State()
+
+
+class GroupForm(StatesGroup):
+    """Диалог группы; результат — (имя, sub_id подписок целиком)."""
+    edit = State()

@@ -3,10 +3,11 @@
 подписчику группы (gui/owners/dialogs.py); возвращённый текст — ошибка в Actions."""
 from __future__ import annotations
 
-from gui.kit.elements import U, Actions, Button, Dialog, Entry, Field, If, TextBox, Title
-from gui.owners.dialogs import LinksDialog, PortDialog, SubscriptionDialog
+from gui.kit.elements import (FILL, D, U, Actions, Button, Col, Dialog, Each, Entry, Field, If, Row, Text, TextBox,
+                              Title, Toggle)
+from gui.owners.dialogs import GroupDialog, LinksDialog, PortDialog, SubscriptionDialog
 from . import styles as s
-from .states import LinksForm, PortForm, SubForm
+from .states import GroupForm, LinksForm, PortForm, SubForm
 
 # Добавление и редактирование подписки.
 subscription = Dialog(state=SubForm, owner=SubscriptionDialog, width=460, ui=SubscriptionDialog.new_draft,
@@ -48,4 +49,25 @@ port = Dialog(state=PortForm, owner=PortDialog, width=300, ui=PortDialog.new_dra
         Entry(U.port, focus=True, select=True),
     ],
     Actions("Применить"),
+]
+
+# Имя группы и подписки, входящие в неё целиком.
+group = Dialog(state=GroupForm, owner=GroupDialog, width=420, ui=GroupDialog.new_draft, getter=GroupDialog.get_subs,
+               callback=GroupDialog.on_ok)[
+    Title("Группа"),
+    Field("Название")[
+        Entry(U.name, focus=True),
+    ],
+    Field("Подписки целиком", hint="Отдельные серверы добавляются из меню сервера на странице «Подписки» "
+                                   "(«Добавить в группу»).")[
+        Col()[
+            Each(D.subs, key="id")[
+                Row(style=s.line)[
+                    Toggle(D.on, callback=GroupDialog.on_sub_toggle),
+                    Text(D.title, style=FILL),
+                ],
+            ],
+        ],
+    ],
+    Actions("Сохранить"),
 ]

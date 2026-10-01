@@ -8,8 +8,9 @@ from gui.kit.update import Updater
 from gui.layout import demo
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def root():
+    """Один Tk на модуль: картинки значков (icons) кешируются и живут, пока жив их Tk."""
     try:
         r = tk.Tk()
     except tk.TclError:
@@ -22,7 +23,8 @@ def root():
 def u(root):
     out = Updater(root, demo.page, demo.DemoOwner())
     out.widget.pack(fill="both", expand=True)
-    return out
+    yield out
+    out.widget.destroy()
 
 
 def _widgets(w):
@@ -118,3 +120,8 @@ def test_style_from_data(u):
     assert dot.cget("fg") == GREEN
     _buttons(u)[0].invoke()
     assert dot.cget("fg") == YELLOW
+
+
+def test_button_icon(u):
+    reset = _buttons(u)[-1]
+    assert reset.cget("image") and str(reset.cget("compound")) == "left" and reset.cget("text") == "Сброс"

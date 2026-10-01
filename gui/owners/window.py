@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import queue
 import sys
+import time
 import traceback
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -11,7 +12,8 @@ from app.controller import Controller
 from gui.kit.texts import T
 from gui.kit.theme import plain
 from gui.layout.states import Nav
-from gui.present import TONES, core_status
+from gui.kit.theme import GREEN
+from gui.present import TONES, core_status, group_status
 from .log import LogPage
 
 
@@ -25,6 +27,8 @@ class MainWindow:
     def __init__(self, ctrl: Controller) -> None:
         self.ctrl = ctrl
         self.busy: set[str] = set()        # sub_id подписок, которые сейчас обновляются
+        self.since: dict[str, float] = {}  # id работающей группы → time.monotonic() перехода в «работает»
+        self._second = 0
         self._sys_stats: dict = {}
         self._version = ""
         self.log = LogPage()      # строки лога приходят событиями контроллера
@@ -64,7 +68,8 @@ class MainWindow:
         self.ctrl.sync()
 
     def on_poll(self) -> bool:
-        """События контроллера; данные (группы, порты, пинги, ядро) уже в нём, их показывает перерисовка."""
+        """События контроллера; данные (группы, порты, пинги, ядро) уже в нём, их показывает перерисовка.
+        Раз в секунду — перерисовка и без событий: таймер большой кнопки «Группы»."""
         got = False
         try:
             for _ in range(500):
@@ -77,7 +82,11 @@ class MainWindow:
                     self._on_crash()
         except queue.Empty:
             pass
-        return got
+        now = time.monotonic()
+        running = {g.id for g in self.ctrl.store.groups if group_status(self.ctrl, g)[1] == GREEN}
+        self.since = {gid: self.since.get(gid, now) for gid in running}
+        second, self._second = self._second, int(now)
+        return got or second != self._second
 
     def on_close(self) -> None:
         if self.manager.tray and self.ctrl.store.settings.close_to_tray:

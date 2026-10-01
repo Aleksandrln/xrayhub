@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from magic_filter import MagicFilter
 
+from .cache import Cache
 from .elements import Button, Col, Fmt, Font, Pad, Row, Text, View
 from .theme import TEXT, font, px
 from .widgets import button, button_style, frame, label
@@ -46,11 +47,11 @@ def _font(f: Font | None) -> tuple:
 
 
 class _Node:
-    """Показанная секция: виджет, дети и свойства прошлой отрисовки. Тип узла задаёт create и props,
+    """Показанная секция: виджет, дети и свойства прошлой отрисовки (cache). Тип узла задаёт create и props,
     configure получает только изменённые свойства. bg без style — фон родителя."""
 
     def __init__(self, r: Renderer, section, master) -> None:
-        self.section, self.children, self.last = section, [], {}
+        self.section, self.children, self.cache = section, [], Cache()
         self.widget = self.create(r, master)
 
     def create(self, r: Renderer, master) -> tk.Widget:
@@ -63,10 +64,7 @@ class _Node:
         """bg — фон родителя; у корня — фон виджета, в который он встроен."""
         style = {k: resolve(v, data) for k, v in self.section.style.items()}
         style["bg"] = style.get("bg") or bg or self.widget.master.cget("bg")
-        new = self.props(style, data)
-        if changed := {k: v for k, v in new.items() if self.last.get(k) != v}:
-            self.widget.configure(**changed)
-        self.last = new
+        self.cache.set(self.widget, **self.props(style, data))
         for child in self.children:
             child.refresh(data, style["bg"])
 
@@ -124,10 +122,13 @@ class _TextNode(_Node):
 
 
 class _ButtonNode(_Node):
-    """ttk: цвета нет, фон поверхности — стиль по bg (theme.ttk_style)."""
+    """ttk: цвета нет, фон поверхности — стиль по bg (theme.ttk_style). Значок и подсказка — при построении;
+    текст — в refresh, " " здесь только отличает кнопку с текстом от квадратной кнопки-значка."""
 
     def create(self, r: Renderer, master) -> tk.Widget:
-        return button(master, "", lambda: r._on_callback(self.section.callback))
+        cfg = self.section.config
+        return button(master, " " if self.section.value else "", lambda: r._on_callback(self.section.callback),
+                      icon=cfg.get("icon", ""), hint=cfg.get("hint", ""))
 
     def props(self, style: dict[str, object], data: object) -> dict[str, object]:
         text = str(resolve(self.section.value[0], data)) if self.section.value else ""

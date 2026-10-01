@@ -31,13 +31,13 @@ class DemoOwner:
 
 
 _page = {"p": Pad(18, (16, 18)), "gap": 10}
-_title = {"font": Font(13, bold=True)}
+_heading = {"font": Font(13, bold=True)}
 _block = FILL | {"bg": CARD, "p": Pad(12, 10), "gap": 6}
 _note = {"font": Font(8), "color": MUTED}
 _status_row = {"bg": PANEL, "align": "center", "p": Pad((12, 6), 4), "gap": 6}
 
 page = View(owner=DemoOwner, getter=DemoOwner.get_counts, style=_page)[
-    Text("Два блока", style=_title),
+    Text("Два блока", style=_heading),
     Row(style={"gap": 10})[
         Col(style=_block)[
             Text(Fmt("Первый блок: {first}")),
@@ -53,7 +53,7 @@ page = View(owner=DemoOwner, getter=DemoOwner.get_counts, style=_page)[
     Row(style=_status_row)[
         Text("●", style={"color": tone(D.tone)}),
         Text(Fmt("{first} / {second}"), style=FILL | _note),
-        Button("Сброс", callback=DemoOwner.on_reset, style={"kind": "tool"}),
+        Button("Сброс", icon="refresh", callback=DemoOwner.on_reset, style={"kind": "tool"}),
     ],
 ]
 
