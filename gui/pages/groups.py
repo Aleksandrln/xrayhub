@@ -230,7 +230,7 @@ class _GroupCard(tk.Frame):
         self.panel._win.subs.select(self.group.id)
 
     def on_menu(self, _e=None) -> str:
-        self.panel.on_group_menu(self.group)
+        self.panel._on_group_menu(self.group)
         return "break"
 
     def on_expand(self, _e=None) -> str:
@@ -370,7 +370,7 @@ class GroupsPanel(tk.Frame):
         self._props.set(self._up, text=T.groups.up.format(speed=fmt_speed(up)) if stats else "")
         self._props.set(self._down, text=T.groups.down.format(speed=fmt_speed(down)) if stats else "")
 
-    def on_group_menu(self, g: Group) -> None:
+    def _on_group_menu(self, g: Group) -> None:
         """Меню группы: у карточки группы и у метки группы в строке сервера на странице «Серверы»."""
         socks, http = f"socks5://127.0.0.1:{g.port}", f"http://127.0.0.1:{g.port}"
         on = g.enabled

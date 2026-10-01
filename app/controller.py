@@ -161,13 +161,17 @@ class Controller:
 
     # --- группы ---
 
-    def add_group(self, name: str, members: list[Member], server: Server | None = None) -> Group:
-        """Новая группа без порта; она становится выбранной. Рабочий сервер — server или первый сервер группы."""
+    def add_group(self, name: str, members: list[Member], server: Server | None = None,
+                  start: bool = False) -> Group:
+        """Новая группа; она становится выбранной. Рабочий сервер — server или первый сервер группы.
+        start — со свободным портом и включённая (если есть сервер), иначе без порта."""
         g = Group(self.store.unique_name(name.strip() or "Группа"), members)
         self.store.groups.append(g)
         self.store.selected = g.id
         if server := server or next(iter(self.store.servers_of(g)), None):
             self.store.select(g, server)
+            if start:
+                g.port, g.enabled = self._free_port(), True
         self._groups_changed()
         return g
 

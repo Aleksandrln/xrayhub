@@ -23,6 +23,10 @@ _PATHS = {
               '<path d="M8 7.5h.01M8 16.5h.01"/>',
     "copy": '<rect x="9" y="9" width="12" height="12" rx="2"/>'
             '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+    "play": '<path d="M7 4.5v15l12-7.5z" fill="{color}"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "check": '<path d="M5 12.5l4.5 4.5L19 7"/>',
+    "caret": '<path d="M7 10l5 5 5-5"/>',
 }
 _cache: dict[tuple, tk.PhotoImage] = {}
 
