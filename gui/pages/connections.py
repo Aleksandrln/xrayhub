@@ -5,6 +5,7 @@ import tkinter as tk
 from pathlib import PurePath, PureWindowsPath
 from typing import TYPE_CHECKING
 
+from gui.kit.cache import Cache
 from gui.kit.texts import T
 from gui.kit.theme import BG, MUTED, fmt_bytes, fmt_speed, px
 from gui.kit.widgets import Table, header, label
@@ -37,6 +38,8 @@ class ConnectionsPage(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
         super().__init__(master, bg=BG)
         self._win = win
+        self._shown: dict[str, tuple] = {}  # iid строки → её значения в таблице
+        self._props = Cache()
         self._build()
         self.after(_POLL_MS, self._on_tick)
 
@@ -53,11 +56,11 @@ class ConnectionsPage(tk.Frame):
         ctrl, tree = self._win.ctrl, self._table.tree
         conns = ctrl.conns.items
         if ctrl.tun.api is None:
-            self._summary.configure(text=T.conns.off)
+            summary = T.conns.off
         else:
             up, down = ctrl.conns.traffic.up, ctrl.conns.traffic.down
-            self._summary.configure(text=T.conns.summary.format(count=len(conns), up=fmt_speed(up),
-                                                                down=fmt_speed(down)))
+            summary = T.conns.summary.format(count=len(conns), up=fmt_speed(up), down=fmt_speed(down))
+        self._props.set(self._summary, text=summary)
         seen = set()
         for i, c in enumerate(conns):
             meta = c.get("metadata") or {}
@@ -65,13 +68,15 @@ class ConnectionsPage(tk.Frame):
                       fmt_bytes(c.get("upload", 0)), fmt_bytes(c.get("download", 0)), c.get("rule", ""))
             cid = c.get("id", str(i))
             seen.add(cid)
-            if tree.exists(cid):
-                tree.item(cid, values=values)
-            else:
+            if cid not in self._shown:
                 tree.insert("", "end", iid=cid, values=values)
-        gone = [iid for iid in tree.get_children() if iid not in seen]
-        if gone:
+            elif self._shown[cid] != values:
+                tree.item(cid, values=values)
+            self._shown[cid] = values
+        if gone := [iid for iid in self._shown if iid not in seen]:
             tree.delete(*gone)
+            for iid in gone:
+                del self._shown[iid]
 
     # --- обработчики ---
 

@@ -7,7 +7,9 @@ from tkinter import messagebox
 from typing import TYPE_CHECKING
 
 from app.models import Binding, Group, Member
+from app.store import Store
 from gui.dialogs import GroupDialog, PortDialog
+from gui.kit.cache import Cache, Keyed
 from gui.kit.flags import flag
 from gui.kit.power import PowerButton
 from gui.kit.texts import T
@@ -21,46 +23,41 @@ if TYPE_CHECKING:
 
 
 class _MemberCard(tk.Frame):
-    """Участник группы: подписка целиком или один сервер. Рабочий — тот, чей сервер выбран в группе."""
+    """Участник группы: подписка целиком или один сервер. Рабочий — тот, чей сервер выбран в группе.
+    Раскладка зависит только от вида участника, тексты и флаг — в refresh."""
 
     def __init__(self, master, box: "_GroupBox", m: Member) -> None:
         super().__init__(master, bg=CARD)
         self.box, self.member = box, m
-        srv = box.ctrl.store.pick(box.group, m)
-        self.server_id = srv.id if srv else ""
-        self.build(srv)
+        self.server_id = ""
+        self.cache = Cache()
+        self.build()
 
-    def build(self, srv) -> None:
-        ctrl, m = self.box.ctrl, self.member
+    def build(self) -> None:
+        single = bool(self.member.server_id)
         self.columnconfigure(1, weight=1)
         self.power = PowerButton(self, 38, self.on_power, hint=T.hint.member_power)
         self.power.grid(row=0, column=0, rowspan=2, padx=px(12, 10), pady=px(12, 0))
 
         # Подписка целиком: имя подписки, ниже её сервер. Один сервер: имя сервера, ниже подписка.
-        source = source_title(ctrl, m.sub_id)
-        cc, name = split_flag(srv.name if srv else m.server_name)
         top = frame(self)
         top.grid(row=0, column=1, sticky="ew", padx=px(0, 12), pady=px(12, 0))
-        if m.server_id:
-            label(top, image=flag(cc)).pack(side="left", padx=px(0, 6))
-        self.ping = label(top, "", 10, MUTED)
-        self.ping.pack(side="right")
-        self.traffic = label(top, "", 9, MUTED)
-        self.traffic.pack(side="right", padx=px(0, 8))
-        Line(top, name if m.server_id else source, 11, bold=True).pack(side="left", fill="x", expand=True)
-
         line = frame(self)
         line.grid(row=1, column=1, sticky="ew", padx=px(0, 12), pady=px(4, 0))
         line.columnconfigure(0, weight=2)
         line.columnconfigure(1, weight=1)
         what = frame(line)
         what.grid(row=0, column=0, sticky="ew")
-        if m.server_id:
-            Line(what, source, 9, MUTED).pack(side="left", fill="x", expand=True)
-        else:
-            label(what, image=flag(cc)).pack(side="left", padx=px(0, 6))  # без флага — заглушка: высота та же
-            Line(what, name if srv else T.groups.no_servers, 9, TEXT if srv else MUTED).pack(
-                side="left", fill="x", expand=True)
+        self.flag = label(top if single else what)  # без флага — заглушка: высота та же
+        self.flag.pack(side="left", padx=px(0, 6))
+        self.ping = label(top, "", 10, MUTED)
+        self.ping.pack(side="right")
+        self.traffic = label(top, "", 9, MUTED)
+        self.traffic.pack(side="right", padx=px(0, 8))
+        self.title_line = Line(top, "", 11, bold=True)
+        self.title_line.pack(side="left", fill="x", expand=True)
+        self.sub_line = Line(what, "", 9, MUTED)
+        self.sub_line.pack(side="left", fill="x", expand=True)
         self.status = Line(line, "", 9)
         self.status.configure(anchor="e")
         self.status.grid(row=0, column=1, sticky="ew", padx=px(6, 0))
@@ -68,8 +65,23 @@ class _MemberCard(tk.Frame):
         button(self, T.groups.ping, self.on_ping, "", "ping").grid(
             row=2, column=0, columnspan=2, sticky="ew", padx=px(12), pady=px(12))
 
+    def show_member(self) -> None:
+        ctrl, m = self.box.ctrl, self.member
+        srv = ctrl.store.pick(self.box.group, m)
+        self.server_id = srv.id if srv else ""
+        source = source_title(ctrl, m.sub_id)
+        cc, name = split_flag(srv.name if srv else m.server_name)
+        self.cache.set(self.flag, image=flag(cc))
+        if m.server_id:
+            self.title_line.show(name)
+            self.sub_line.show(source, MUTED)
+        else:
+            self.title_line.show(source)
+            self.sub_line.show(name if srv else T.groups.no_servers, TEXT if srv else MUTED)
+
     def refresh(self, working: bool) -> None:
         ctrl, g = self.box.ctrl, self.box.group
+        self.show_member()
         speed = ""
         if working:
             text, color = group_status(ctrl, g)
@@ -83,9 +95,9 @@ class _MemberCard(tk.Frame):
         else:
             self.status.show(T.groups.reserve, MUTED)
             self.power.show(GREY, False)
-        self.traffic.configure(text=speed)
+        self.cache.set(self.traffic, text=speed)
         ptxt, pcolor = ping_text(ctrl.pings.ms.get(self.server_id, False))
-        self.ping.configure(text=ptxt, fg=pcolor)
+        self.cache.set(self.ping, text=ptxt, fg=pcolor)
 
     # --- обработчики ---
 
@@ -107,6 +119,12 @@ class _MemberCard(tk.Frame):
             ctrl.ping([srv])
 
 
+def _layout(store: Store, g: Group) -> tuple:
+    """Всё, от чего зависит раскладка рамки группы: при изменении рамка строится заново."""
+    return (g.id, store.settings.listen, tuple((b.id, b.port) for b in store.bindings_of(g.id)),
+            tuple((m.sub_id, m.server_id) for m in g.members), bool(g.server_name and not store.resolve(g)))
+
+
 class _GroupBox(Box):
     """Группа: порты сверху, ниже карточки участников."""
 
@@ -116,8 +134,9 @@ class _GroupBox(Box):
         self.ctrl = panel._win.ctrl
         self.dots: dict[str, tk.Label] = {}  # id порта → точка состояния
         self.cards: list[_MemberCard] = []
+        self.missing: Line | None = None
+        self.cache = Cache()
         self.build()
-        self.refresh()
 
     def build(self) -> None:
         g, store = self.group, self.ctrl.store
@@ -140,7 +159,8 @@ class _GroupBox(Box):
                 button(row, T.groups.add_port, self.on_add_port).pack(side="right", padx=px(0, 4))
 
         if g.server_name and not store.resolve(g):
-            Line(self.body, split_flag(g.server_name)[1] + T.groups.missing, 9, RED).pack(fill="x", padx=px(12, 8))
+            self.missing = Line(self.body, "", 9, RED)
+            self.missing.pack(fill="x", padx=px(12, 8))
         for m in g.members:
             card = _MemberCard(self.body, self, m)
             card.pack(fill="x", padx=px(8), pady=px(6, 0))
@@ -157,16 +177,25 @@ class _GroupBox(Box):
         srv = store.resolve(self.group)
         return store.member_of(self.group, srv) if srv else None
 
+    def set_group(self, g: Group) -> None:
+        """Группа из store: раскладка та же (_layout), объекты могли смениться."""
+        self.group = g
+        for card, m in zip(self.cards, g.members):
+            card.member = m
+        self.refresh()
+
     def refresh(self) -> None:
-        ctrl = self.ctrl
-        for b in ctrl.store.bindings_of(self.group.id):
+        ctrl, g = self.ctrl, self.group
+        for b in ctrl.store.bindings_of(g.id):
             if dot := self.dots.get(b.id):
-                dot.configure(fg=binding_status(ctrl, b)[1])
+                self.cache.set(dot, fg=binding_status(ctrl, b)[1])
+        if self.missing:
+            self.missing.show(split_flag(g.server_name)[1] + T.groups.missing)
         working = self.working()
         for card in self.cards:
             card.refresh(card.member is working)
-        selected = self.ctrl.store.selected_group() is self.group
-        self.show(ACCENT if selected else MUTED, ACCENT if selected else BORDER)
+        selected = ctrl.store.selected_group() is g
+        self.show(ACCENT if selected else MUTED, ACCENT if selected else BORDER, g.name)
 
     # --- обработчики ---
 
@@ -193,7 +222,7 @@ class GroupsPanel(tk.Frame):
     def __init__(self, master, win: "MainWindow") -> None:
         super().__init__(master, bg=PANEL, width=px(420))
         self._win = win
-        self._boxes: dict[str, _GroupBox] = {}
+        self._props = Cache()
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
         self._build()
         self.after(1000, self._on_tick)
@@ -227,24 +256,29 @@ class GroupsPanel(tk.Frame):
         self._scroll = ScrollFrame(self)
         self._scroll.pack(fill="both", expand=True, padx=px(8, 0))
         self._empty = label(self._scroll.body, T.groups.empty, 10, MUTED, justify="left", wraplength=px(360))
+        self._boxes = Keyed(self._scroll.body, self._box_key, self._new_box, _GroupBox.set_group,
+                            fill="x", pady=px(0, 12), padx=px(0, 8))
+
+    def _box_key(self, g: Group) -> tuple:
+        return _layout(self._win.ctrl.store, g)
+
+    def _new_box(self, g: Group) -> _GroupBox:
+        return _GroupBox(self._scroll.body, self, g)
 
     def rebuild(self) -> None:
-        for box in self._boxes.values():
-            box.destroy()
-        self._boxes.clear()
-        self._empty.pack_forget()
+        """Рамки по группам store: новая строится только у группы, у которой сменилась раскладка."""
         self._track()
-        for g in self._win.ctrl.store.groups:
-            box = _GroupBox(self._scroll.body, self, g)
-            box.pack(fill="x", pady=px(0, 12), padx=px(0, 8))
-            self._boxes[g.id] = box
-        if not self._boxes:
+        groups = self._win.ctrl.store.groups
+        self._boxes.sync(groups)
+        if groups:
+            self._empty.pack_forget()
+        else:
             self._empty.pack(anchor="w", pady=px(10), padx=px(6))
         self._show_power()
 
     def refresh(self) -> None:
         self._track()
-        for box in self._boxes.values():
+        for box in self._boxes.widgets.values():
             box.refresh()
         self._show_power()
 
@@ -269,15 +303,16 @@ class GroupsPanel(tk.Frame):
 
     def show_core(self, text: str, color: str) -> None:
         """Первая строка text — состояние, вторая — версия или причина сбоя."""
-        self._core_dot.configure(fg=color)
+        self._props.set(self._core_dot, fg=color)
         first, _, second = text.partition("\n")
         self._core_lines[0].show(first)
         self._core_lines[1].show(second)
 
     def show_tun(self, text: str, color: str) -> None:
         """Строка маршрутизации (sing-box) рядом со статусом ядра."""
-        self._routing.set(self._win.ctrl.store.settings.routing_enabled)
-        self._tun_dot.configure(fg=color)
+        if self._routing.get() != (on := self._win.ctrl.store.settings.routing_enabled):
+            self._routing.set(on)
+        self._props.set(self._tun_dot, fg=color)
         self._tun_line.show(f"{T.tun.routing}: {text}")
 
     def on_group_menu(self, g: Group) -> None:
@@ -308,7 +343,9 @@ class GroupsPanel(tk.Frame):
     # --- обработчики ---
 
     def _on_tick(self) -> None:
-        self.refresh()
+        """Таймер большой кнопки; состояния групп обновляют события контроллера."""
+        self._track()
+        self._show_power()
         self.after(1000, self._on_tick)
 
     def _on_power(self) -> None:

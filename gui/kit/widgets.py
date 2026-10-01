@@ -194,15 +194,18 @@ class Line(tk.Label):
     def __init__(self, master, text: str = "", size: int = 10, color: str = TEXT, bold: bool = False) -> None:
         super().__init__(master, fg=color, bg=_bg(master), font=font(size, "bold" if bold else "normal"),
                          anchor="w", width=1, borderwidth=0, padx=0)
-        self._full = ""
+        self._full, self._color = "", color
         self.bind("<Configure>", self._on_resize)
         self.show(text)
 
     def show(self, text: str, color: str | None = None) -> None:
-        self._full = text
-        if color:
+        """Тот же текст и цвет — без обращений к Tk."""
+        if color and color != self._color:
+            self._color = color
             self.configure(fg=color)
-        self._fit(self.winfo_width())
+        if text != self._full:
+            self._full = text
+            self._fit(self.winfo_width())
 
     def _fit(self, width: int) -> None:
         text = self._full
@@ -231,11 +234,15 @@ class Box(tk.Frame):
         frame(self.body, height=half).pack(fill="x")  # содержимое ниже подписи
         self._title.place(x=px(10), y=0)
         self._title.lift()  # поверх линии рамки
+        self._look = ()
         self.show(MUTED, BORDER)
 
-    def show(self, color: str, border: str) -> None:
-        """Цвет подписи и линии рамки."""
-        self._title.configure(fg=color)
+    def show(self, color: str, border: str, title: str | None = None) -> None:
+        """Цвет подписи и линии рамки; title — новая подпись."""
+        if (look := (color, border, title)) == self._look:
+            return
+        self._look = look
+        self._title.configure(fg=color, **({} if title is None else {"text": title}))
         self.body.configure(highlightbackground=border, highlightcolor=border)
 
 

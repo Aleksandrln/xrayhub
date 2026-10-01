@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from .cache import Cache, CanvasItem
 from .icons import shape, svg_image
 from .widgets import tip
 from .theme import BG, CARD, MUTED, ROW_HOVER, TEXT, font, px
@@ -38,6 +39,8 @@ class PowerButton(tk.Canvas):
         self._size, self._command, self._big = size, command, big
         self._look = (MUTED, False)
         self._hover = False
+        self._painted: tuple = ()
+        self._texts = Cache()
         c = px(size) / 2
         self._face = self.create_image(c, c)
         if big:
@@ -54,12 +57,16 @@ class PowerButton(tk.Canvas):
         """active — свечение и яркая обводка."""
         self._look = (color, active)
         if self._big:
-            self.itemconfigure(self._caption, text=caption)
-            self.itemconfigure(self._timer, text=timer, fill=color)
+            self._texts.set(CanvasItem(self, self._caption), text=caption)
+            self._texts.set(CanvasItem(self, self._timer), text=timer, fill=color)
         self._paint()
 
     def _paint(self) -> None:
-        body = _face(*self._look, self._hover, self._big)
+        """Подложка — только при смене вида: новая картинка Canvas перерисовывается целиком."""
+        if (look := (*self._look, self._hover)) == self._painted:
+            return
+        self._painted = look
+        body = _face(*look, self._big)
         self.itemconfigure(self._face, image=svg_image(body, 200 if self._big else 40, self._size))
 
     # --- обработчики ---

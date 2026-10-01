@@ -10,6 +10,7 @@ from app.models import Group, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.dialogs import LinksDialog, SubscriptionDialog
+from gui.kit.cache import Cache, Keyed
 from gui.kit.flags import flag
 from gui.kit.icons import icon
 from gui.kit.texts import T
@@ -22,24 +23,30 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 
+def _by_id(item: Server | Group) -> str:
+    return item.id
+
+
 def _matches(servers: list[Server], query: str) -> list[Server]:
     q = query.lower()
     return [s for s in servers if q in s.name.lower()] if q else servers
 
 
 class _ServerRow(tk.Frame):
+    """Строка живёт, пока сервер есть в подписке: поиск и сворачивание её прячут, а не удаляют."""
+
     def __init__(self, master, section: "_SubSection", server: Server) -> None:
         super().__init__(master, bg=CARD, cursor="hand2")
         self.section, self.server = section, server
         self.active = False
         self.hover = False
+        self.cache = Cache()
         self.build()
 
     def build(self) -> None:
         self.bar = frame(self, width=px(3))
         self.bar.pack(side="left", fill="y")
-        cc, name = split_flag(self.server.name)
-        self.flag = label(self, image=flag(cc))
+        self.flag = label(self)
         self.flag.pack(side="left", padx=px(10), pady=px(10))
         self.open = label(self, image=icon("open", 18, MUTED), cursor="hand2", padx=px(10), pady=px(8))
         self.open.pack(side="right", padx=px(0, 6))
@@ -51,9 +58,9 @@ class _ServerRow(tk.Frame):
         self.ports.pack(side="right", padx=px(8, 0))
         mid = frame(self)
         mid.pack(side="left", fill="x", expand=True, pady=px(7))
-        self.title_lbl = Line(mid, name or self.server.name)
+        self.title_lbl = Line(mid)
         self.title_lbl.pack(fill="x")
-        self.detail = Line(mid, self.server.label, 9, MUTED)
+        self.detail = Line(mid, "", 9, MUTED)
         self.detail.pack(fill="x")
         self.paintable = [self, self.flag, mid, self.title_lbl, self.detail, self.ping, self.ports, self.open]
 
@@ -62,21 +69,28 @@ class _ServerRow(tk.Frame):
         bind_tree(self, "<Enter>", self.on_enter)
         bind_tree(self, "<Leave>", self.on_leave)
 
+    def set_server(self, server: Server) -> None:
+        self.server = server
+        cc, name = split_flag(server.name)
+        self.cache.set(self.flag, image=flag(cc))
+        self.title_lbl.show(name or server.name)
+        self.detail.show(server.label)
+
     def paint(self) -> None:
         bg = ROW_ACTIVE if self.active else ROW_HOVER if self.hover else CARD
         for w in self.paintable:
-            w.configure(bg=bg)
-        self.bar.configure(bg=ACCENT if self.active else bg)
+            self.cache.set(w, bg=bg)
+        self.cache.set(self.bar, bg=ACCENT if self.active else bg)
 
     def set_state(self, active: bool, ports: list[int], ping) -> None:
         self.active = active
-        self.ports.configure(text="  ".join(f"⇄{p}" for p in ports))
+        self.cache.set(self.ports, text="  ".join(f"⇄{p}" for p in ports))
         self.show_ping(ping)
         self.paint()
 
     def show_ping(self, ping) -> None:
         txt, color = ping_text(ping)
-        self.ping.configure(text=txt, fg=color)
+        self.cache.set(self.ping, text=txt, fg=color)
 
     # --- обработчики ---
 
@@ -105,6 +119,7 @@ class _GroupChip(tk.Frame):
     def __init__(self, master, section: "_SubSection", g: Group) -> None:
         super().__init__(master, bg=BADGE, cursor="hand2", highlightthickness=px(2), width=px(130), height=px(28))
         self.section, self.group = section, g
+        self.cache = Cache()
         self.build()
 
     def build(self) -> None:
@@ -117,12 +132,14 @@ class _GroupChip(tk.Frame):
         bind_tree(self, "<Double-Button-1>", self.on_double_click)
         bind_tree(self, "<Button-3>", self.on_menu)
 
-    def set_look(self, g: Group, selected: bool, color: str) -> None:
+    def set_group(self, g: Group) -> None:
         self.group = g
         self.caption.show(g.name)
+
+    def set_look(self, selected: bool, color: str) -> None:
         edge = ACCENT if selected else PANEL
-        self.configure(highlightbackground=edge, highlightcolor=edge)
-        self.dot.configure(fg=color)
+        self.cache.set(self, highlightbackground=edge, highlightcolor=edge)
+        self.cache.set(self.dot, fg=color)
 
     # --- обработчики ---
 
@@ -144,10 +161,8 @@ class _SubSection(tk.Frame):
     def __init__(self, master, view: "SubscriptionsView", sub_id: str) -> None:
         super().__init__(master, bg=BG)
         self.view, self.ctrl, self.sub_id = view, view._win.ctrl, sub_id
-        self.caption = source_title(self.ctrl, sub_id)
-        self.rows: dict[str, _ServerRow] = {}
-        self.chips: dict[str, _GroupChip] = {}
         self.collapsed = sub_id in self.ctrl.store.collapsed
+        self.cache = Cache()
         self.build()
 
     # --- построение ---
@@ -157,7 +172,7 @@ class _SubSection(tk.Frame):
         head.pack(fill="x")
         self.arrow = label(head, "▸" if self.collapsed else "▾", 11, MUTED, cursor="hand2")
         self.arrow.pack(side="left", padx=px(10, 4), pady=px(8))
-        self.title_lbl = label(head, self.caption, 11, bold=True, cursor="hand2")
+        self.title_lbl = label(head, "", 11, bold=True, cursor="hand2")
         self.title_lbl.pack(side="left")
         self.count_lbl = label(head, "", 10, MUTED)
         self.count_lbl.pack(side="left", padx=px(8))
@@ -171,52 +186,49 @@ class _SubSection(tk.Frame):
         button(head, T.section.add_group, self.on_new_group, hint=T.hint.sub_group).pack(side="right", padx=px(6))
         self.chip_box = frame(head)
         self.chip_box.pack(side="right", padx=px(4))
+        self.chips = Keyed(self.chip_box, _by_id, self._new_chip, _GroupChip.set_group, side="left", padx=px(2))
 
-        self.body = frame(self, CARD)
+        # Разделители строк — фон body в зазорах между ними.
+        self.body = frame(self, BORDER)
         self.body.pack(fill="x")
-        self.empty = label(self.body, "", 10, MUTED, pady=px(10))
+        self.empty = label(self.body, "", 10, MUTED, bg=CARD, pady=px(10))
+        self.rows = Keyed(self.body, _by_id, self._new_row, _ServerRow.set_server, fill="x", pady=(0, 1))
+
+    def _new_chip(self, g: Group) -> _GroupChip:
+        return _GroupChip(self.chip_box, self, g)
+
+    def _new_row(self, server: Server) -> _ServerRow:
+        return _ServerRow(self.body, self, server)
 
     def rebuild(self) -> None:
-        for w in self.body.winfo_children():
-            if w is not self.empty:
-                w.destroy()
-        self.rows.clear()
-        self.empty.pack_forget()
+        """Строки по серверам подписки и строке поиска: создаются только строки новых серверов."""
         servers = self.ctrl.store.servers.get(self.sub_id, [])
         q = self.view._filter
         shown = _matches(servers, q)
-        self.count_lbl.configure(text=T.section.count.format(shown=len(shown), total=len(servers)) if q
-                                 else str(len(shown)))
-        # Frame, из которого удалили все дочерние виджеты, сохраняет прежнюю высоту — прячем его целиком.
+        self.cache.set(self.count_lbl, text=T.section.count.format(shown=len(shown), total=len(servers)) if q
+                       else str(len(shown)))
+        self.show_busy()
+        # Frame, у которого не осталось показанных дочерних виджетов, сохраняет прежнюю высоту — прячем его целиком.
         if self.collapsed:
             self.body.pack_forget()
         else:
             self.body.pack(fill="x")
-            for s in shown:
-                row = _ServerRow(self.body, self, s)
-                row.pack(fill="x")
-                frame(self.body, BORDER, height=1).pack(fill="x")
-                self.rows[s.id] = row
-            if not shown:
-                self.empty.configure(text=T.section.not_found if q else T.section.no_servers)
+            self.rows.sync(shown, keep=[s.id for s in servers])
+            if shown:
+                self.empty.pack_forget()
+            else:
+                self.cache.set(self.empty, text=T.section.not_found if q else T.section.no_servers)
                 self.empty.pack(fill="x")
         self.refresh_bindings()
 
-    def set_busy(self, busy: bool) -> None:
-        self.title_lbl.configure(text=self.caption + (T.section.busy if busy else ""))
+    def show_busy(self) -> None:
+        busy = self.sub_id in self.view._busy
+        self.cache.set(self.title_lbl, text=source_title(self.ctrl, self.sub_id) + (T.section.busy if busy else ""))
 
     def refresh_bindings(self) -> None:
-        groups = self.ctrl.store.groups_of(self.sub_id)
-        ids = [g.id for g in groups]
         selected = self.ctrl.store.selected_group()
-        if list(self.chips) != ids:
-            for c in self.chips.values():
-                c.destroy()
-            self.chips = {g.id: _GroupChip(self.chip_box, self, g) for g in groups}
-            for c in self.chips.values():
-                c.pack(side="left", padx=px(2))
-        for g in groups:
-            self.chips[g.id].set_look(g, g is selected, group_status(self.ctrl, g)[1])
+        for chip in self.chips.sync(self.ctrl.store.groups_of(self.sub_id)):
+            chip.set_look(chip.group is selected, group_status(self.ctrl, chip.group)[1])
         self.refresh_rows()
 
     def refresh_rows(self) -> None:
@@ -227,18 +239,18 @@ class _SubSection(tk.Frame):
                 by_server.setdefault(srv.id, []).append(b.port)
         selected = store.selected_group()
         chosen = store.resolve(selected) if selected else None
-        for sid, row in self.rows.items():
+        for sid, row in self.rows.widgets.items():
             row.set_state(bool(chosen and chosen.id == sid), by_server.get(sid, []), pings.get(sid, False))
 
     def update_ping(self, server_id: str) -> None:
-        if row := self.rows.get(server_id):
+        if row := self.rows.widgets.get(server_id):
             row.show_ping(self.ctrl.pings.ms.get(server_id, False))
 
     # --- обработчики ---
 
     def on_toggle(self, _e=None) -> None:
         self.collapsed = not self.collapsed
-        self.arrow.configure(text="▸" if self.collapsed else "▾")
+        self.cache.set(self.arrow, text="▸" if self.collapsed else "▾")
         self.ctrl.set_collapsed(self.sub_id, self.collapsed)
         self.rebuild()
 
@@ -313,7 +325,7 @@ class SubscriptionsView(tk.Frame):
         self._win = win
         self._filter = ""
         self._search_job = None
-        self._sections: dict[str, _SubSection] = {}
+        self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
         self._build()
 
     # --- построение ---
@@ -329,31 +341,34 @@ class SubscriptionsView(tk.Frame):
         self._box = ScrollFrame(self)
         self._box.pack(fill="both", expand=True, padx=px(12, 0), pady=px(0, 8))
         self._empty = label(self._box.body, T.subs.empty, color=MUTED, justify="left")
+        self._sections = Keyed(self._box.body, str, self._new_section, self._show_section,
+                               fill="x", pady=px(0, 12), padx=px(0, 10))
+
+    def _new_section(self, sub_id: str) -> _SubSection:
+        return _SubSection(self._box.body, self, sub_id)
+
+    def _show_section(self, sec: _SubSection, _sub_id: str) -> None:
+        try:
+            sec.rebuild()
+        except Exception:  # noqa: BLE001 — сбой одной подписки не скрывает остальные
+            self._win.report_callback_exception(*sys.exc_info())
 
     def rebuild(self) -> None:
         sources = self._win.ctrl.store.sources()
-        for sid in list(self._sections):
-            self._sections.pop(sid).destroy()
-        self._empty.pack_forget()
-        for sid in sources:
-            sec = _SubSection(self._box.body, self, sid)
-            sec.pack(fill="x", pady=px(0, 12), padx=px(0, 10))
-            self._sections[sid] = sec
-            try:
-                sec.rebuild()
-            except Exception:  # noqa: BLE001 — сбой одной подписки не скрывает остальные
-                self._win.report_callback_exception(*sys.exc_info())
-        if not sources:
+        self._sections.sync(sources)
+        if sources:
+            self._empty.pack_forget()
+        else:
             self._empty.pack(anchor="w", pady=px(20), padx=px(6))
 
     def rebuild_section(self, sub_id: str) -> None:
-        if sec := self._sections.get(sub_id):
+        if sec := self._sections.widgets.get(sub_id):
             sec.rebuild()
         else:
             self.rebuild()
 
     def refresh_bindings(self) -> None:
-        for sec in self._sections.values():
+        for sec in self._sections.widgets.values():
             sec.refresh_bindings()
 
     def select(self, group_id: str) -> None:
@@ -363,12 +378,16 @@ class SubscriptionsView(tk.Frame):
         self._win.groups.refresh()
 
     def update_ping(self, server_id: str) -> None:
-        for sec in self._sections.values():
+        for sec in self._sections.widgets.values():
             sec.update_ping(server_id)
 
     def set_busy(self, sub_id: str, busy: bool) -> None:
-        if sec := self._sections.get(sub_id):
-            sec.set_busy(busy)
+        if busy:
+            self._busy.add(sub_id)
+        else:
+            self._busy.discard(sub_id)
+        if sec := self._sections.widgets.get(sub_id):
+            sec.show_busy()
 
     # --- обработчики ---
 
@@ -383,7 +402,7 @@ class SubscriptionsView(tk.Frame):
 
     def _on_search_pause(self) -> None:
         self._filter = self._search.get().strip()
-        for sec in self._sections.values():
+        for sec in self._sections.widgets.values():
             sec.rebuild()
 
     def _on_add_subscription(self) -> None:
