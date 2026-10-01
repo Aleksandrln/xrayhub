@@ -77,13 +77,14 @@ class Member:
 @dataclass
 class Group:
     """Набор серверов, из которых работает один — выбранный, на локальном порту группы (SOCKS5 + HTTP).
-    port 0 — порта нет, группа неактивна; enabled — порт включён."""
+    port 0 — порта нет, группа неактивна; enabled — порт включён. Связь с подпиской (sub_id) необязательна."""
     name: str
     members: list[Member] = field(default_factory=list)
     server_id: str = ""
     server_name: str = ""
     port: int = 0
     enabled: bool = False
+    sub_id: str = ""   # группа этой подписки: клик по её серверу работает в ней
     id: str = field(default_factory=_new_id)
 
 

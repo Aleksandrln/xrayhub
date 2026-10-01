@@ -97,6 +97,10 @@ class Store:
         """Выбранная группа; если её нет — первая."""
         return self.group(self.selected) or next(iter(self.groups), None)
 
+    def sub_group(self, sub_id: str) -> Group | None:
+        """Группа подписки (MANUAL — «Ручных»)."""
+        return next((g for g in self.groups if g.sub_id == sub_id), None)
+
     def unique_name(self, name: str) -> str:
         names = {g.name for g in self.groups}
         base, i = name, 2
@@ -169,6 +173,8 @@ class Store:
         self.servers.pop(sub_id, None)
         self.collapsed.discard(sub_id)
         for g in self.groups:
+            if g.sub_id == sub_id:
+                g.sub_id = ""
             if any(m.sub_id == sub_id for m in g.members):
                 g.members = [m for m in g.members if m.sub_id != sub_id]
                 if not g.members:

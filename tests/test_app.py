@@ -8,7 +8,7 @@ from app import ports, tun
 from app.conns import _Traffic, _Totals
 from app.controller import Controller
 from app.models import GROUP, Group, Member, Rule, Settings, Subscription
-from app.store import MANUAL, Store
+from app.store import MANUAL, MANUAL_NAME, Store
 from common import loopback
 from app.subs import _parse_answer
 from common.parser.parse import parse_text
@@ -243,6 +243,41 @@ def test_groups(tmp_path, monkeypatch):
     assert [x.name for x in c.store.groups] == ["новое"]
     c.remove_group(g.id)
     assert not c.store.groups and c.store.selected_group() is None
+
+
+def test_connect(tmp_path, monkeypatch):
+    """Клик по серверу — в группе его подписки; нет её — новая группа подписки с портом, включена."""
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_subscription(Subscription("s", "https://a.example.ru/1"))
+    sub = c.store.subscriptions[0]
+    c.add_manual("trojan://pass@h.com:443#a\n")
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
+    (a,), (x, y) = c.store.servers[MANUAL], c.store.servers[sub.id]
+    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)
+    monkeypatch.setattr(loopback, "port_free", lambda port: True)
+
+    other = c.add_group("g", [])                               # выбранная группа клик не получает
+    c.connect(x)
+    g = c.store.sub_group(sub.id)
+    assert (g.name, [m.sub_id for m in g.members], g.port, g.enabled) == ("s", [sub.id], 10808, True)
+    assert c.store.resolve(g) == x
+    assert c.store.selected_group() == g and not other.members
+    c.connect(y)
+    assert len(c.store.groups) == 2 and c.store.resolve(g) == y
+    c.connect(a)                                               # другая подписка — своя группа, следующий порт
+    m = c.store.sub_group(MANUAL)
+    assert (m.name, m.port, m.enabled) == (MANUAL_NAME, 10809, True)
+
+    g.members = [Member(MANUAL)]                               # подписки нет в своей группе — сервер добавляется
+    c.connect(x)
+    assert c.store.resolve(g) == x and g.members[1] == Member(sub.id, x.id, x.name)
+    c.remove_group(g.id)                                       # группа удалена — клик создаёт новую
+    c.connect(x)
+    g = c.store.sub_group(sub.id)
+    assert g.port == 10808
+    g.members.append(Member(MANUAL))
+    c.remove_subscription(sub.id)                              # группа с другими участниками остаётся без связи
+    assert g in c.store.groups and not g.sub_id
 
 
 def test_state_version(tmp_path):

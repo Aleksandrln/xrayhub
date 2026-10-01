@@ -161,6 +161,21 @@ class Controller:
         sub = self.store.subscription(sub_id)
         return self.add_group(sub.name if sub else MANUAL_NAME, [Member(sub_id)], server)
 
+    def connect(self, server: Server) -> None:
+        """Клик по серверу: он рабочий в группе своей подписки. Группы нет — она создаётся из всей подписки,
+        с первым свободным портом, и включается."""
+        if g := self.store.sub_group(server.source):
+            self.store.selected = g.id
+            self.choose(g.id, server)
+            return
+        sub = self.store.subscription(server.source)
+        g = Group(self.store.unique_name(sub.name if sub else MANUAL_NAME), [Member(server.source)],
+                  port=self._free_port(), enabled=True, sub_id=server.source)
+        self.store.groups.append(g)
+        self.store.selected = g.id
+        self.store.select(g, server)
+        self._groups_changed()
+
     def update_group(self, group_id: str, name: str, subs: list[str], port: int) -> str:
         """Имя, подписки, входящие целиком, и порт (0 — без порта: группа неактивна). '' или текст ошибки.
         Отдельные серверы подписок, вошедших целиком, не нужны."""

@@ -180,8 +180,8 @@ class _GroupTag(tk.Frame):
 
 
 class _SubSection(tk.Frame):
-    """Подписка: строки серверов с метками групп. Клик по серверу делает его рабочим в выбранной группе
-    (Store.selected_group)."""
+    """Подписка: строки серверов с метками групп. Клик по серверу делает его рабочим в группе подписки
+    (Controller.connect)."""
 
     def __init__(self, master, view: "SubscriptionsView", sub_id: str) -> None:
         super().__init__(master, bg=BG)
@@ -279,8 +279,8 @@ class _SubSection(tk.Frame):
 
     def refresh_rows(self) -> None:
         store, pings, tags = self.ctrl.store, self.ctrl.pings.ms, self.view._tags
-        selected = store.selected_group()
-        chosen = store.resolve(selected) if selected else None
+        own = store.sub_group(self.sub_id)
+        chosen = store.resolve(own) if own else None
         for sid, row in self.rows.widgets.items():
             row.set_state(bool(chosen and chosen.id == sid), tags.get(sid, []), pings.get(sid, False))
 
@@ -297,11 +297,7 @@ class _SubSection(tk.Frame):
         self.rebuild()
 
     def on_connect(self, server: Server) -> None:
-        """Сервер → рабочий в выбранной группе (добавляется, если его в ней нет); групп нет — новая группа."""
-        if g := self.ctrl.store.selected_group():
-            self.ctrl.choose(g.id, server)
-        else:
-            self.on_open(server)
+        self.ctrl.connect(server)
 
     def on_open(self, server: Server | None = None) -> None:
         self.ctrl.group_from(self.sub_id, server)
@@ -329,12 +325,12 @@ class _SubSection(tk.Frame):
 
     def on_server_menu(self, server: Server) -> None:
         store = self.ctrl.store
-        target = store.selected_group()
+        own, target = store.sub_group(self.sub_id), store.selected_group()
         others = [g for g in store.groups if all(s.id != server.id for s in store.servers_of(g))]
         single = target and store.member(target, server)   # сервер в группе отдельно, а не всей подпиской
         manual = self.sub_id == MANUAL
         popup(self, [
-            target and (T.section.connect.format(group=target.name), lambda: self.on_connect(server)),
+            own and (T.section.connect.format(group=own.name), lambda: self.on_connect(server)),
             (T.section.open_new, lambda: self.on_open(server)),
             others and (T.section.add_to, [(g.name, lambda g=g: self.on_add_to(g, server)) for g in others]),
             single and (T.section.remove_from.format(group=target.name), lambda: self.on_remove_from(target, server)),
