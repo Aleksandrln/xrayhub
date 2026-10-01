@@ -7,6 +7,9 @@
 import ast
 from pathlib import Path
 
+from gui.kit.elements import Event, State
+from gui.layout import events, states
+
 _ROOT = Path(__file__).resolve().parent.parent
 # Модули в корне и пакеты (каталоги с __init__.py); tests и .venv не пакеты.
 _FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.py") for f in i.parent.rglob("*.py"))
@@ -14,6 +17,11 @@ _FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
 # Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же.
 _OVERRIDES = {"report_callback_exception"}
+# Макеты: код проекта их не вызывает, имена в них не проверяются, ссылки из них учитываются.
+_LAYOUTS = "gui/layout/"
+# Обработчики событий и состояний макета у подписчиков (`on_port_remove`): имя строит elements, в коде его нет.
+_SUBSCRIBERS = {v._method for m in (events, states) for c in vars(m).values() if isinstance(c, type)
+                for v in vars(c).values() if isinstance(v, (Event, State))}
 
 
 def _refs(tree: ast.AST) -> set[str]:
@@ -74,14 +82,16 @@ def _outside(path: str) -> set[str]:
 def test_module_only_names_are_private():
     bad = set()
     for path, tree in _TREES.items():
-        used = _outside(path)
+        if path.startswith(_LAYOUTS):
+            continue
+        used = _outside(path) | _OVERRIDES | _SUBSCRIBERS
         defs = list(_top_level(tree))
         for cls in tree.body:
             if isinstance(cls, ast.ClassDef) and not cls.name.startswith("_"):
                 defs += [(f"{cls.name}.{m}", ln) for m, ln in _members(cls)]
         for name, ln in defs:
             short = name.rsplit(".", 1)[-1]
-            if not short.startswith("_") and short not in used and short not in _OVERRIDES:
+            if not short.startswith("_") and short not in used:
                 bad.add(f"{path}:{ln} {name}")
     assert not bad, "используются только внутри модуля, нужен «_»:\n" + "\n".join(sorted(bad))
 

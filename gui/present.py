@@ -9,6 +9,9 @@ from engine.singconf import BLOCK
 from .kit.texts import T
 from .kit.theme import GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_bytes, fmt_uptime, plain
 
+# Цвет состояния → тон макета gui/layout: "ok", "wait", "error", "off" (styles.tone переводит обратно).
+TONES = {GREEN: "ok", YELLOW: "wait", RED: "error", GREY: "off"}
+
 
 def binding_status(ctrl: Controller, b: Binding) -> tuple[str, str]:
     if not b.enabled:

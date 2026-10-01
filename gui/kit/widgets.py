@@ -34,7 +34,7 @@ def label(master, text: str = "", size: int = 10, color: str = TEXT, bold: bool 
 def button(master, text: str, command, kind: str = "", icon: str = "", hint: str = "") -> ttk.Button:
     """kind: "" — обычная, "accent" — основное действие, "tool" — без рамки. icon — имя из icons, слева от текста;
     кнопка без текста квадратная. hint — всплывающая подсказка."""
-    b = ttk.Button(master, text=text, command=command, style=ttk_style(_bg(master), _BUTTONS[kind]))
+    b = ttk.Button(master, text=text, command=command, style=button_style(_bg(master), kind))
     if icon:
         b.configure(image=icons.icon(icon), compound="left" if text else "image")
     if icon and not text:
@@ -42,6 +42,11 @@ def button(master, text: str, command, kind: str = "", icon: str = "", hint: str
     if hint:
         tip(b, hint)
     return b
+
+
+def button_style(bg: str, kind: str = "") -> str:
+    """Стиль ttk кнопки вида kind на поверхности цвета bg."""
+    return ttk_style(bg, _BUTTONS[kind])
 
 
 def tip(widget: tk.Widget, text: str) -> None:

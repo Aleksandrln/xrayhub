@@ -1,1 +1,2 @@
 sv-ttk>=2.6
+magic-filter>=1.0
