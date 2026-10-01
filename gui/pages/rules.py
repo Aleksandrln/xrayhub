@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.models import Rule
 from engine.singconf import BLOCK, DIRECT
 from gui.dialogs import RuleDialog
+from gui.kit.cache import Cache
 from gui.kit.texts import T
 from gui.kit.theme import ACCENT, BG, BORDER, CARD, MUTED, ROW_ACTIVE, TEXT, px, ttk_style
 from gui.kit.widgets import ScrollFrame, bind_tree, combo, frame, header, label, popup, switch
@@ -30,6 +31,7 @@ class _RuleRow(tk.Frame):
     def __init__(self, master, page: "RulesPage", rule: Rule) -> None:
         super().__init__(master, bg=CARD, cursor="hand2")
         self.page, self.rule = page, rule
+        self.cache = Cache()
         self.build()
 
     def build(self) -> None:
@@ -58,13 +60,13 @@ class _RuleRow(tk.Frame):
     def paint(self, selected: bool) -> None:
         bg = ROW_ACTIVE if selected else CARD
         for w in (self, *self.cells):
-            w.configure(bg=bg)
-        self.bar.configure(bg=ACCENT if selected else bg)
-        self.switch.configure(style=ttk_style(bg, "Switch.TCheckbutton"))
+            self.cache.set(w, bg=bg)
+        self.cache.set(self.bar, bg=ACCENT if selected else bg)
+        self.cache.set(self.switch, style=ttk_style(bg, "Switch.TCheckbutton"))
 
     def refresh(self) -> None:
         text, color = rule_action(self.page._win.ctrl, self.rule)
-        self.action.configure(text=text, fg=color)
+        self.cache.set(self.action, text=text, fg=color)
 
     # --- обработчики ---
 
@@ -89,6 +91,7 @@ class RulesPage(tk.Frame):
         self._win = win
         self._rows: dict[str, _RuleRow] = {}
         self._selected: str | None = None
+        self._props = Cache()
         self._build()
 
     # --- построение ---
@@ -147,11 +150,13 @@ class RulesPage(tk.Frame):
     def refresh(self) -> None:
         """Состояние sing-box и куда сейчас идёт трафик каждого правила."""
         s = self._win.ctrl.store.settings
-        self._routing.set(s.routing_enabled)
-        self._default.set(action_name(s.default_action))
+        if self._routing.get() != s.routing_enabled:
+            self._routing.set(s.routing_enabled)
+        if self._default.get() != (default := action_name(s.default_action)):
+            self._default.set(default)
         text, color = tun_status(self._win.ctrl)
-        self._dot.configure(fg=color)
-        self._tun_text.configure(text=text)
+        self._props.set(self._dot, fg=color)
+        self._props.set(self._tun_text, text=text)
         for row in self._rows.values():
             row.refresh()
 

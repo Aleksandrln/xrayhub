@@ -8,6 +8,7 @@ import traceback
 
 from app.controller import Controller
 from common import winapi
+from .kit.cache import Batch, Cache
 from .kit.icons import icon
 from .kit.texts import T
 from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, TEXT, plain, px, setup
@@ -31,6 +32,10 @@ class MainWindow(tk.Tk):
         self._sys_stats: dict = {}
         self._version = ""
         self._toast_job = None
+        self._tray_tip = ""
+        self._props = Cache()
+        # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
+        self._redraw = Batch(self._on_redraw_error)
         self._events = {
             "subs": self._on_subs, "sub": self._on_sub, "bindings": self._on_bindings,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
@@ -42,7 +47,8 @@ class MainWindow(tk.Tk):
         self.subs.rebuild()
         self.groups.rebuild()
         self._rules.rebuild()
-        self._on_tun()
+        self._show_tun()
+        self._rules.refresh()
         self.after(100, self._on_poll)
         self.after(300, self._on_startup)
 
@@ -110,8 +116,10 @@ class MainWindow(tk.Tk):
     def _update_core(self) -> None:
         text, color = core_status(self.ctrl, self._sys_stats, self._version)
         self.groups.show_core(text, color)
-        if self.tray:
-            self.tray.set_tooltip(T.app.tooltip.format(status=text.splitlines()[0]))
+        tip = T.app.tooltip.format(status=text.splitlines()[0])
+        if self.tray and tip != self._tray_tip:
+            self._tray_tip = tip
+            self.tray.set_tooltip(tip)
 
     def attach_tray(self, tray) -> None:
         self.tray = tray
@@ -131,13 +139,14 @@ class MainWindow(tk.Tk):
 
     def _on_nav(self, key: str) -> None:
         for k, page in self._pages.items():
-            page.pack_forget()
+            if k != key:
+                page.pack_forget()
             item, on = self._nav_items[k], k == key
             glyph, caption = item.winfo_children()
-            for w in (item, glyph, caption):
-                w.configure(bg=BADGE if on else PANEL)
-            glyph.configure(image=icon(k, 22, ACCENT if on else MUTED))
-            caption.configure(fg=TEXT if on else MUTED)
+            bg = BADGE if on else PANEL
+            self._props.set(item, bg=bg)
+            self._props.set(glyph, bg=bg, image=icon(k, 22, ACCENT if on else MUTED))
+            self._props.set(caption, bg=bg, fg=TEXT if on else MUTED)
         self._pages[key].pack(fill="both", expand=True)
 
     def on_copy(self, text: str) -> None:
@@ -180,44 +189,50 @@ class MainWindow(tk.Tk):
                     self.report_callback_exception(*sys.exc_info())
         except queue.Empty:
             pass
+        self._redraw.flush()
         self.after(100, self._on_poll)
 
+    def _on_redraw_error(self) -> None:
+        self.report_callback_exception(*sys.exc_info())
+
     def _on_subs(self) -> None:
-        self.subs.rebuild()
+        self._redraw.add(self.subs.rebuild)
 
     def _on_sub(self, sub_id: str) -> None:
-        self.subs.rebuild_section(sub_id)
+        self._redraw.add(self.subs.rebuild_section, sub_id)
 
     def _on_bindings(self) -> None:
-        self.subs.refresh_bindings()
-        self.groups.rebuild()
-        self._rules.refresh()
-        self._rules.refresh()
+        self._redraw.add(self.subs.refresh_bindings)
+        self._redraw.add(self.groups.rebuild)
+        self._redraw.add(self._rules.refresh)
 
     def _on_rules(self) -> None:
-        self._rules.rebuild()
+        self._redraw.add(self._rules.rebuild)
 
     def _on_conns(self) -> None:
-        self._conns.show()
+        self._redraw.add(self._conns.show)
 
     def _on_tun(self) -> None:
+        self._redraw.add(self._show_tun)
+        self._redraw.add(self._rules.refresh)
+
+    def _show_tun(self) -> None:
         text, color = tun_status(self.ctrl)
         self.groups.show_tun(text.splitlines()[0], color)
-        self._rules.refresh()
 
     def _on_ping(self, server_id: str) -> None:
-        self.subs.update_ping(server_id)
-        self.groups.refresh()
+        self._redraw.add(self.subs.update_ping, server_id)
+        self._redraw.add(self.groups.refresh)
 
     def _on_stats(self, sys_stats: dict) -> None:
         self._sys_stats = sys_stats
-        self.groups.refresh()
-        self._update_core()
+        self._redraw.add(self.groups.refresh)
+        self._redraw.add(self._update_core)
 
     def _on_core(self) -> None:
-        self._update_core()
-        self.subs.refresh_bindings()
-        self.groups.refresh()
+        self._redraw.add(self._update_core)
+        self._redraw.add(self.subs.refresh_bindings)
+        self._redraw.add(self.groups.refresh)
 
     def _on_log(self, line: str) -> None:
         self._log.append(line)
