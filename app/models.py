@@ -1,4 +1,4 @@
-"""Данные состояния: настройки, подписки, группы, привязки портов. Сериализуются в JSON как есть (asdict)."""
+"""Данные состояния: настройки, подписки, группы, правила. Сериализуются в JSON как есть (asdict)."""
 from __future__ import annotations
 
 import platform
@@ -46,6 +46,7 @@ class Subscription:
     url: str
     user_agent: str = DEFAULT_UA
     hwid: str = ""  # пусто — заголовки x-hwid не отправляются
+    updated: float = 0  # time.time() последней загрузки серверов, 0 — не загружалась
     id: str = field(default_factory=_new_id)
 
     @property
@@ -76,39 +77,45 @@ class Member:
 
 @dataclass
 class Group:
-    """Набор серверов, из которых работает один — выбранный. Порты (Binding) ссылаются на группу."""
+    """Набор серверов, из которых работает один — выбранный, на локальном порту группы (SOCKS5 + HTTP).
+    port 0 — порта нет, группа неактивна; enabled — порт включён. Связь с подпиской (sub_id) необязательна."""
     name: str
     members: list[Member] = field(default_factory=list)
     server_id: str = ""
     server_name: str = ""
+    port: int = 0
+    enabled: bool = False
+    sub_id: str = ""   # группа этой подписки: клик по её серверу работает в ней
     id: str = field(default_factory=_new_id)
 
 
 @dataclass
-class Binding:
-    """Локальный порт → группа."""
-    port: int
-    group_id: str
-    enabled: bool = False
-    id: str = field(default_factory=_new_id)
+class View:
+    """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
+    sort — "", name, ping (пусто — порядок подписки)."""
+    grouping: str = "sub"
+    sort: str = ""
+    alive: bool = False           # в списке только серверы, ответившие на пинг
+    enabled_groups: bool = False  # в колонке групп только включённые
+    expanded: list[str] = field(default_factory=list)  # id групп с раскрытым списком участников
 
 
 # Rule.action
-PORT = "port"
+GROUP = "group"
 
 
 @dataclass
 class Rule:
     """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
-    action: PORT (порт по port_id = Binding.id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
-    если порт выключен, удалён или не поднят."""
+    action: GROUP (порт группы group_id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
+    если группы нет, у неё нет порта, он выключен или не поднят."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # порты и диапазоны назначения
     action: str = DIRECT
-    port_id: str = ""
+    group_id: str = ""
     on_port_down: str = BLOCK
     enabled: bool = True
     id: str = field(default_factory=_new_id)

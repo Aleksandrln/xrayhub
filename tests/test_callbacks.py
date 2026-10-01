@@ -1,7 +1,8 @@
 """Обработчики виджетов в gui/ — функции и методы `on_*` / `_on_*`; lambda только передаёт им аргументы
 или шлёт виртуальное событие Tk (`event_generate`). "" в bind — снятие привязки.
 
-Проверяются колбэки button, switch, header, popup, bind, bind_all, bind_class, bind_tree, after, protocol.
+Проверяются колбэки button, switch, radio, toggle, choice, header, popup, bind, bind_all, bind_class, bind_tree,
+after, protocol.
 """
 import ast
 import re
@@ -10,8 +11,8 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
-_POSITIONS = {"button": 2, "switch": 2, "bind": 1, "bind_all": 1, "bind_class": 2, "bind_tree": 2, "after": 1,
-              "protocol": 1}
+_POSITIONS = {"button": 2, "switch": 2, "radio": 3, "toggle": 3, "choice": 3, "bind": 1, "bind_all": 1, "bind_class": 2,
+              "bind_tree": 2, "after": 1, "protocol": 1}
 
 
 def _name(func: ast.expr) -> str:

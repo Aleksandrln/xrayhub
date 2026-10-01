@@ -11,8 +11,8 @@ from common import winapi
 from .kit.cache import Batch, Cache
 from .kit.icons import icon
 from .kit.texts import T
-from .kit.theme import ACCENT, BADGE, BG, GREEN, MUTED, PANEL, RED, TEXT, plain, px, setup
-from .kit.widgets import bind_tree, edit_bindings, frame, label
+from .kit.theme import ACCENT, BADGE, BG, GREEN, GREY, MUTED, PANEL, RED, ROW_HOVER, TEXT, plain, px, setup
+from .kit.widgets import Line, bind_tree, button, edit_bindings, frame, label, switch
 from .pages.connections import ConnectionsPage
 from .pages.groups import GroupsPanel
 from .pages.log import LogPage
@@ -20,6 +20,56 @@ from .pages.rules import RulesPage
 from .pages.settings import SettingsPage
 from .pages.subscriptions import SubscriptionsView
 from .present import core_status, tun_status
+
+
+class _StatusBar(tk.Frame):
+    """Нижняя строка окна: ядро xray слева, маршрутизация (sing-box) справа."""
+
+    def __init__(self, master, win: "MainWindow") -> None:
+        super().__init__(master, bg=PANEL, height=px(34))
+        self.win = win
+        self.cache = Cache()
+        self.routing = tk.BooleanVar()
+        self.build()
+
+    def build(self) -> None:
+        self.pack_propagate(False)
+        frame(self, ROW_HOVER, height=px(1)).pack(fill="x")
+        bar = frame(self)
+        bar.pack(fill="both", expand=True, padx=px(16, 12))
+        bar.rowconfigure(0, weight=1)
+        bar.columnconfigure(1, weight=3)
+        bar.columnconfigure(4, weight=2)
+        self.core_dot = label(bar, "●", 9, GREY)
+        self.core_dot.grid(row=0, column=0, padx=px(0, 6))
+        self.core = Line(bar, "", 9, MUTED)
+        self.core.grid(row=0, column=1, sticky="ew")
+        button(bar, "", self.on_restart_core, "tool", "refresh", T.hint.restart_core).grid(row=0, column=2,
+                                                                                          padx=px(6, 18))
+        self.tun_dot = label(bar, "●", 9, GREY)
+        self.tun_dot.grid(row=0, column=3, padx=px(0, 6))
+        self.tun = Line(bar, "", 9, MUTED)
+        self.tun.grid(row=0, column=4, sticky="ew")
+        switch(bar, self.routing, self.on_routing).grid(row=0, column=5, padx=px(8, 0))
+
+    def show_core(self, text: str, color: str) -> None:
+        """text — состояние, ниже версия или причина сбоя: в строке через «·»."""
+        self.cache.set(self.core_dot, fg=color)
+        self.core.show(" · ".join(text.splitlines()))
+
+    def show_tun(self, text: str, color: str) -> None:
+        if self.routing.get() != (on := self.win.ctrl.store.settings.routing_enabled):
+            self.routing.set(on)
+        self.cache.set(self.tun_dot, fg=color)
+        self.tun.show(f"{T.tun.routing}: " + " · ".join(text.splitlines()))
+
+    # --- обработчики ---
+
+    def on_restart_core(self) -> None:
+        self.win.ctrl.restart_core()
+
+    def on_routing(self) -> None:
+        self.win.on_set_routing(self.routing.get())
 
 
 class MainWindow(tk.Tk):
@@ -37,7 +87,7 @@ class MainWindow(tk.Tk):
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = Batch(self._on_redraw_error)
         self._events = {
-            "subs": self._on_subs, "sub": self._on_sub, "bindings": self._on_bindings,
+            "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
@@ -56,12 +106,14 @@ class MainWindow(tk.Tk):
 
     def _build(self) -> None:
         self.title(T.app.name)
-        self.geometry("%dx%d" % px(1220, 740))
-        self.minsize(*px(900, 520))
+        self.geometry("%dx%d" % px(1440, 860))
+        self.minsize(*px(1100, 600))
         winapi.dark_title_bar(self)
         edit_bindings(self)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
+        self._statusbar = _StatusBar(self, self)
+        self._statusbar.pack(side="bottom", fill="x")
         self._build_nav()
         content = frame(self)
         content.pack(side="left", fill="both", expand=True)
@@ -79,7 +131,7 @@ class MainWindow(tk.Tk):
                             justify="left")
 
     def _build_nav(self) -> None:
-        nav = frame(self, PANEL, width=px(76))
+        nav = frame(self, PANEL, width=px(92))
         nav.pack(side="left", fill="y")
         nav.pack_propagate(False)
         label(nav, T.nav.logo, 16, ACCENT, bold=True).pack(pady=px(16, 18))
@@ -115,7 +167,7 @@ class MainWindow(tk.Tk):
 
     def _update_core(self) -> None:
         text, color = core_status(self.ctrl, self._sys_stats, self._version)
-        self.groups.show_core(text, color)
+        self._statusbar.show_core(text, color)
         tip = T.app.tooltip.format(status=text.splitlines()[0])
         if self.tray and tip != self._tray_tip:
             self._tray_tip = tip
@@ -201,8 +253,8 @@ class MainWindow(tk.Tk):
     def _on_sub(self, sub_id: str) -> None:
         self._redraw.add(self.subs.rebuild_section, sub_id)
 
-    def _on_bindings(self) -> None:
-        self._redraw.add(self.subs.refresh_bindings)
+    def _on_groups(self) -> None:
+        self._redraw.add(self.subs.refresh_groups)
         self._redraw.add(self.groups.rebuild)
         self._redraw.add(self._rules.refresh)
 
@@ -218,7 +270,7 @@ class MainWindow(tk.Tk):
 
     def _show_tun(self) -> None:
         text, color = tun_status(self.ctrl)
-        self.groups.show_tun(text.splitlines()[0], color)
+        self._statusbar.show_tun(text, color)
 
     def _on_ping(self, server_id: str) -> None:
         self._redraw.add(self.subs.update_ping, server_id)
@@ -231,7 +283,7 @@ class MainWindow(tk.Tk):
 
     def _on_core(self) -> None:
         self._redraw.add(self._update_core)
-        self._redraw.add(self.subs.refresh_bindings)
+        self._redraw.add(self.subs.refresh_groups)
         self._redraw.add(self.groups.refresh)
 
     def _on_log(self, line: str) -> None:

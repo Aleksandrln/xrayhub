@@ -68,7 +68,7 @@ class Ports:
             self._ports.clear()
             self.core.apply({})
             self.errors.clear()
-            self._emit("bindings")
+            self._emit("groups")
             return
 
         ok, msg = exes.check_xray(self._xray)
@@ -83,7 +83,7 @@ class Ports:
         self.core.apply({port: p.fragment for port, p in self._ports.items()})
         if self.status.state == State.STOPPED:
             self.core.start()
-        self._emit("bindings")
+        self._emit("groups")
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты передаются заново следующим apply."""
@@ -108,4 +108,4 @@ class Ports:
                 self.errors.pop(data["port"], None)
             else:
                 self.errors[data["port"]] = data["error"]
-            self._emit("bindings")
+            self._emit("groups")

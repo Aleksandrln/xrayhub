@@ -8,7 +8,7 @@ from tkinter import ttk
 
 from . import icons
 from .texts import T
-from .theme import BADGE, BORDER, CARD, MUTED, TEXT, font, px, ttk_style
+from .theme import BADGE, BORDER, CARD, MUTED, TEXT, font, px, style_bg, ttk_style
 
 _BUTTONS = {"": "TButton", "accent": "Accent.TButton", "tool": "Toolbutton"}
 
@@ -58,6 +58,26 @@ def entry(master, value: str = "", size: int = 10, **kw) -> ttk.Entry:
 def switch(master, variable: tk.BooleanVar, command=None) -> ttk.Checkbutton:
     return ttk.Checkbutton(master, variable=variable, command=command,
                            style=ttk_style(_bg(master), "Switch.TCheckbutton"))
+
+
+def radio(master, variable: tk.StringVar, value: str, command) -> ttk.Radiobutton:
+    return ttk.Radiobutton(master, variable=variable, value=value, command=command,
+                           style=ttk_style(_bg(master), "TRadiobutton"))
+
+
+def toggle(master, text: str, variable: tk.BooleanVar, command) -> ttk.Checkbutton:
+    """Кнопка с фиксацией: включённая — акцентная."""
+    return ttk.Checkbutton(master, text=text, variable=variable, command=command,
+                           style=ttk_style(_bg(master), "Toggle.TButton"))
+
+
+def choice(master, options: list[tuple[str, str]], variable: tk.StringVar, command) -> tk.Frame:
+    """Один из вариантов (значение, подпись): ряд кнопок, выбранная — акцентная."""
+    bar = frame(master)
+    for i, (value, text) in enumerate(options):
+        ttk.Radiobutton(bar, text=text, value=value, variable=variable, command=command,
+                        style=ttk_style(_bg(master), "Toggle.TButton")).pack(side="left", padx=(px(2) if i else 0, 0))
+    return bar
 
 
 def combo(master, values: list[str], variable: tk.StringVar, **kw) -> ttk.Combobox:
@@ -129,6 +149,21 @@ def tag_tree(widget: tk.Misc, tag: str) -> None:
         tag_tree(child, tag)
 
 
+def recolor(widget: tk.Misc, old: str, new: str) -> None:
+    """widget и потомки на поверхности old переходят на new: tk-виджеты — фон, ttk — стиль поверхности.
+    Виджет другого цвета (метка, выделенная строка) остаётся как есть вместе со своими потомками."""
+    if isinstance(widget, ttk.Widget):
+        style = str(widget.cget("style")) or widget.winfo_class()
+        if style_bg(style) == old:
+            widget.configure(style=ttk_style(new, style))
+        return
+    if widget.cget("bg") != old:
+        return
+    widget.configure(bg=new)
+    for child in widget.winfo_children():
+        recolor(child, old, new)
+
+
 def owner[W: tk.Misc](widget, cls: type[W]) -> W | None:
     """widget или ближайший его предок типа cls. widget — строка у окон, созданных не через tkinter."""
     while widget is not None and not isinstance(widget, cls):
@@ -136,33 +171,50 @@ def owner[W: tk.Misc](widget, cls: type[W]) -> W | None:
     return widget
 
 
+class Hint:
+    """Подсказка под виджетом через полсекунды после show. Одна на много виджетов с общим bind_class
+    (кнопки строк списка): обработчики тега вызывают show при входе и hide при уходе и нажатии."""
+
+    def __init__(self) -> None:
+        self._win: tk.Toplevel | None = None
+        self._job: tuple[tk.Misc, str] | None = None
+
+    def show(self, widget: tk.Widget, text: str) -> None:
+        self.hide()
+        self._job = (widget, widget.after(500, lambda: self._on_show(widget, text)))
+
+    def _on_show(self, w: tk.Widget, text: str) -> None:
+        self._job = None
+        if not w.winfo_exists():  # виджет удалён, пока ждали: строку или карточку построили заново
+            return
+        self._win = tk.Toplevel(w, bg=BORDER)
+        self._win.overrideredirect(True)
+        label(self._win, text, 9, bg=BADGE, padx=px(8), pady=px(4)).pack(padx=1, pady=1)
+        self._win.geometry(f"+{w.winfo_rootx()}+{w.winfo_rooty() + w.winfo_height() + px(4)}")
+
+    def hide(self) -> None:
+        if self._job:
+            widget, job = self._job
+            widget.after_cancel(job)
+            self._job = None
+        if self._win:
+            self._win.destroy()
+            self._win = None
+
+
 class _Tip:
     def __init__(self, widget: tk.Widget, text: str) -> None:
         self._widget, self._text = widget, text
-        self._win: tk.Toplevel | None = None
-        self._job = None
+        self._hint = Hint()
         widget.bind("<Enter>", self.on_enter, add="+")
         widget.bind("<Leave>", self.on_leave, add="+")
         widget.bind("<ButtonPress>", self.on_leave, add="+")
 
     def on_enter(self, _e=None) -> None:
-        self._job = self._widget.after(500, self.on_show)
-
-    def on_show(self) -> None:
-        w = self._widget
-        self._job = None
-        self._win = tk.Toplevel(w, bg=BORDER)
-        self._win.overrideredirect(True)
-        label(self._win, self._text, 9, bg=BADGE, padx=px(8), pady=px(4)).pack(padx=1, pady=1)
-        self._win.geometry(f"+{w.winfo_rootx()}+{w.winfo_rooty() + w.winfo_height() + px(4)}")
+        self._hint.show(self._widget, self._text)
 
     def on_leave(self, _e=None) -> None:
-        if self._job:
-            self._widget.after_cancel(self._job)
-            self._job = None
-        if self._win:
-            self._win.destroy()
-            self._win = None
+        self._hint.hide()
 
 
 def _scrollbar(master, orient: str, command) -> ttk.Scrollbar:
@@ -240,30 +292,6 @@ class Line(tk.Label):
         self._fit(e.width)
 
 
-class Box(tk.Frame):
-    """Рамка с подписью на верхней линии (как fieldset). Содержимое — в body."""
-
-    def __init__(self, master, title: str) -> None:
-        super().__init__(master, bg=_bg(master))
-        self._title = label(self, title, 9, MUTED, bold=True, padx=px(6))
-        half = self._title.winfo_reqheight() // 2
-        self.body = frame(self, highlightthickness=px(1))
-        self.body.pack(fill="both", expand=True, pady=(half, 0))
-        frame(self.body, height=half).pack(fill="x")  # содержимое ниже подписи
-        self._title.place(x=px(10), y=0)
-        self._title.lift()  # поверх линии рамки
-        self._look = ()
-        self.show(MUTED, BORDER)
-
-    def show(self, color: str, border: str, title: str | None = None) -> None:
-        """Цвет подписи и линии рамки; title — новая подпись."""
-        if (look := (color, border, title)) == self._look:
-            return
-        self._look = look
-        self._title.configure(fg=color, **({} if title is None else {"text": title}))
-        self.body.configure(highlightbackground=border, highlightcolor=border)
-
-
 class TextBox(tk.Frame):
     """Многострочный текст с прокруткой по вертикали, при wrap="none" — и по горизонтали."""
 
@@ -321,6 +349,10 @@ class ScrollFrame(tk.Frame):
     def watch(self, func: Callable[[], object]) -> None:
         """func() после прокрутки, смены размера или содержимого, не чаще раза за проход очереди Tk."""
         self._watchers.append(func)
+
+    def bar_width(self) -> int:
+        """Ширина полосы прокрутки: заголовок колонок над списком сдвигается на неё, чтобы совпасть со строками."""
+        return self._bar.winfo_reqwidth()
 
     def view(self) -> tuple[int, int]:
         """Видимая область: верх и низ в координатах body."""

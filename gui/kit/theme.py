@@ -38,8 +38,9 @@ _SV = "ttk::theme::sv_dark"
 # ttk-виджет заливает свой прямоугольник фоном стиля. На поверхностях цвета, отличного от BG, нужен
 # производный стиль с их фоном («Card.TButton» наследует раскладку и картинки «TButton»).
 _SURFACES = {PANEL: "Panel", CARD: "Card", ROW_ACTIVE: "Active"}
-_STYLED = ("TButton", "Accent.TButton", "Toolbutton", "Switch.TCheckbutton", "TEntry", "TCombobox",
-           "Vertical.TScrollbar", "Horizontal.TScrollbar")
+_COLORS = {name: bg for bg, name in _SURFACES.items()}
+_STYLED = ("TButton", "Accent.TButton", "Toolbutton", "Toggle.TButton", "Switch.TCheckbutton", "TRadiobutton",
+           "TEntry", "TCombobox", "Vertical.TScrollbar", "Horizontal.TScrollbar")
 
 
 # Кегли: 9 — вторичный текст, 10 — основной, 11 — заголовки секций и карточек, 16 — заголовок страницы.
@@ -54,8 +55,15 @@ def px(*values: int) -> int | tuple[int, ...]:
 
 
 def ttk_style(bg: str, base: str = "TButton") -> str:
-    """Стиль ttk `base` для виджета на поверхности цвета bg."""
+    """Стиль ttk `base` для виджета на поверхности цвета bg. base может быть стилем другой поверхности."""
+    surface, _, rest = base.partition(".")
+    base = rest if surface in _COLORS else base
     return f"{_SURFACES[bg]}.{base}" if bg in _SURFACES else base
+
+
+def style_bg(style: str) -> str:
+    """Поверхность, под которую сделан стиль ttk."""
+    return _COLORS.get(style.partition(".")[0], BG)
 
 
 def setup(root: tk.Tk) -> None:
@@ -81,7 +89,7 @@ def setup(root: tk.Tk) -> None:
     style.configure("TCombobox", padding=px(8, 4, 0, 5))
     for base in ("TEntry", "TCombobox"):  # у sv-ttk неактивный текст #757575 — контраст ~3
         style.map(base, foreground=[("disabled", GREY)])
-    for base in ("TButton", "Accent.TButton", "Toolbutton"):
+    for base in ("TButton", "Accent.TButton", "Toolbutton", "Toggle.TButton"):
         style.configure(base, padding=px(14, 5, 14, 6))
     style.configure("Toolbutton", foreground=TEXT)
     # sv-ttk задаёт высоту строки без учёта DPI, а выделенную строку — почти цветом фона.

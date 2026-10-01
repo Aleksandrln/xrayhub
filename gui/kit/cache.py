@@ -10,22 +10,11 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable, Hashable, Iterable
-from dataclasses import dataclass
 from typing import Protocol
 
 
 class _Configurable(Protocol):
     def configure(self, **kw: object) -> object: ...
-
-
-@dataclass(frozen=True)
-class CanvasItem:
-    """Элемент Canvas для Cache.set: configure — itemconfigure."""
-    canvas: tk.Canvas
-    item: int
-
-    def configure(self, **kw: object) -> None:
-        self.canvas.itemconfigure(self.item, **kw)
 
 
 class Cache:

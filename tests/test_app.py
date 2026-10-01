@@ -7,8 +7,9 @@ from types import SimpleNamespace
 from app import ports, tun
 from app.conns import _Traffic, _Totals
 from app.controller import Controller
-from app.models import PORT, Binding, Group, Member, Rule, Subscription
-from app.store import MANUAL, Store
+from app.models import GROUP, Group, Member, Rule, Settings, Subscription
+from app.store import MANUAL, MANUAL_NAME, Store
+from common import loopback
 from app.subs import _parse_answer
 from common.parser.parse import parse_text
 from common.runtime import exes
@@ -58,16 +59,16 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
     applied = []
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
-    ga, gb = Group("a", [Member(MANUAL)], a.id, a.name), Group("b", [Member(MANUAL)], a.id, a.name)
+    ga = Group("a", [Member(MANUAL)], a.id, a.name, 1080, True)
+    gb = Group("b", [Member(MANUAL)], a.id, a.name, 1081, True)
     c.store.groups = [ga, gb]
-    c.store.bindings = [Binding(1080, ga.id, True), Binding(1081, gb.id, True)]
     c._sync()
     gb.server_id = b.id
     c._sync()
     first, second = applied
     assert second[1080] is first[1080]
     assert second[1081] is not first[1081] and second[1081].outbounds != first[1081].outbounds
-    c.store.bindings[0].enabled = False
+    ga.enabled = False
     c._sync()
     assert list(applied[-1]) == [1081] and applied[-1][1081] is second[1081]
 
@@ -93,9 +94,8 @@ def _routing_ctrl(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.add_manual("trojan://pass@h.com:443#a\n")
     (srv,) = c.store.servers[MANUAL]
-    g = Group("g", [Member(MANUAL)], srv.id, srv.name)
-    b = Binding(10808, g.id, True)
-    c.store.groups, c.store.bindings = [g], [b]
+    g = Group("g", [Member(MANUAL)], srv.id, srv.name, 10808, True)
+    c.store.groups = [g]
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
     monkeypatch.setattr(tun.winapi, "processes", lambda: [])
@@ -103,12 +103,12 @@ def _routing_ctrl(tmp_path, monkeypatch):
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
-    return c, b, applied
+    return c, g, applied
 
 
 def test_rule_target_follows_port_state(tmp_path, monkeypatch):
-    c, b, applied = _routing_ctrl(tmp_path, monkeypatch)
-    c.save_rule(Rule("claude", ["claude.exe"], action=PORT, port_id=b.id, on_port_down=DIRECT))
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
+    c.save_rule(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id, on_port_down=DIRECT))
     c.save_rule(Rule("torrent", ["qbittorrent.exe"], action=BLOCK))
     c.save_rule(Rule("off", ["x.exe"], enabled=False))
     rules = applied[-1]["route"]["rules"]
@@ -122,7 +122,10 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c._sync_routing()
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
-    c.remove_binding(b.id)
+    del c.ports.errors[10808]
+    c.update_group(g.id, g.name, [MANUAL], 0)                                           # порт снят
+    assert not g.enabled and applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    c.remove_group(g.id)
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
 
@@ -136,7 +139,7 @@ def test_routing_off(tmp_path, monkeypatch):
 
 
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
-    c, b, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     for name in "abc":
         c.save_rule(Rule(name, [f"{name}.exe"]))
     a = c.store.rules[0]
@@ -151,8 +154,8 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert c.check_rule(Rule(ports=[443, "8000-9000"], ip_cidr=["10.0.0.0/8"])) == ""
     assert "порт" in c.check_rule(Rule(ports=["99999"]))
     assert "IP" in c.check_rule(Rule(ip_cidr=["example.com"]))
-    assert c.check_rule(Rule(action=PORT, port_id="nope")) == "выберите порт"
-    assert c.check_rule(Rule(action=PORT, port_id=b.id)) == ""
+    assert c.check_rule(Rule(action=GROUP, group_id="nope")) == "выберите группу"
+    assert c.check_rule(Rule(action=GROUP, group_id=g.id)) == ""
 
     s = Store(tmp_path / "state.json")
     s.load()
@@ -197,20 +200,25 @@ def test_groups(tmp_path, monkeypatch):
     a, b = c.store.servers[MANUAL]
     x, y = c.store.servers[sub.id]
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)   # без ядра
+    monkeypatch.setattr(loopback, "port_free", lambda port: port != 10809)    # 10809 занят другой программой
 
     g = c.group_from(sub.id, y)
-    assert (g.name, c.store.resolve(g)) == ("s", y)
-    (port,) = c.store.bindings_of(g.id)
-    assert port.enabled and c.server_of(port) == y
-    assert c.group_from(sub.id).name == "s (2)"
-    assert c.store.selected_group().name == "s (2)"            # новая группа становится выбранной
+    assert (g.name, c.store.resolve(g), g.port, g.enabled) == ("s", y, 0, False)   # новая группа без порта
+    c.choose(g.id, x)                                          # клик по серверу порт не назначает
+    assert (c.store.resolve(g), g.port, g.enabled) == (x, 0, False)
+    c.set_group_enabled(g.id, True)                            # включение назначает первый свободный порт
+    assert (g.port, g.enabled) == (10808, True)
+    g2 = c.group_from(sub.id)
+    assert g2.name == "s (2)" and c.store.selected_group() == g2   # новая группа становится выбранной
+    c.choose(g2.id, x, start=True)                             # кнопка питания карточки
+    assert (g2.port, g2.enabled, c.store.resolve(g2)) == (10810, True, x)   # сервер рабочий в обеих группах
     c.select_group(g.id)
     assert c.store.selected_group() == g
 
     c.choose(g.id, a)                                          # сервера нет в группе — добавляется
     assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"] and c.store.resolve(g) == a
     assert c.store.member_of(g, a) == g.members[1] and c.store.pick(g, g.members[1]) == a
-    assert c.store.pick(g, g.members[0]) == y                  # подписка помнит свой последний выбранный
+    assert c.store.pick(g, g.members[0]) == x                  # подписка помнит свой последний выбранный
     c.add_to_group(g.id, x)                                    # уже есть через подписку
     c.add_to_group(g.id, b)
     assert len(g.members) == 3
@@ -218,35 +226,110 @@ def test_groups(tmp_path, monkeypatch):
     c.remove_from_group(g.id, x)                               # входит подпиской — не убирается
     assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"]
 
-    c.update_group(g.id, "  новое ", [MANUAL])                 # a теперь входит через «ручные» целиком
-    assert g.name == "новое" and g.members == [Member(MANUAL)]
+    assert c.update_group(g.id, "  новое ", [MANUAL], 10810) == "порт 10810 уже у группы «s (2)»"
+    assert c.update_group(g.id, "x", [MANUAL], 70000) == "порт должен быть от 1 до 65535"
+    assert g.name == "s"                                       # ошибка — ничего не меняется
+    assert c.update_group(g.id, "  новое ", [MANUAL], 2000) == ""   # a теперь входит через «ручные» целиком
+    assert (g.name, g.members, g.port, g.enabled) == ("новое", [Member(MANUAL)], 2000, True)
     assert c.store.resolve(g) == a
+    c.update_group(g.id, "новое", [MANUAL], 0)                 # пустое поле снимает порт
+    assert (g.port, g.enabled) == (0, False)
 
-    c.set_group_enabled(g.id, False)
-    assert not port.enabled
+    c.set_all(True)                                            # группы без порта не включаются
+    assert (g.enabled, g2.enabled) == (False, True)
+    c.set_group_enabled(g2.id, False)
+    assert not g2.enabled and g2.port == 10810
     c.remove_subscription(sub.id)                              # вторая группа — только из подписки
-    assert [x.name for x in c.store.groups] == ["новое"] and [b.group_id for b in c.store.bindings] == [g.id]
+    assert [x.name for x in c.store.groups] == ["новое"]
     c.remove_group(g.id)
-    assert not c.store.groups and not c.store.bindings and c.store.selected_group() is None
+    assert not c.store.groups and c.store.selected_group() is None
 
 
-def test_old_bindings_become_groups(tmp_path):
-    srv = parse_text("trojan://pass@h.com:443#a\n")[0][0]
-    state = {"subscriptions": [{"name": "sub", "url": "https://x/1", "id": "s1"}],
-             "servers": {"s1": [srv.to_dict()]},
-             "bindings": [{"port": 1080, "sub_id": "s1", "server_id": srv.id, "server_name": "a", "enabled": True,
-                           "id": "b1"},
-                          {"port": 1081, "sub_id": "s1", "server_id": "", "server_name": "", "enabled": False,
-                           "id": "b2"}]}
+def test_connect(tmp_path, monkeypatch):
+    """Клик по серверу — в группе его подписки; нет её — новая группа подписки с портом, включена."""
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_subscription(Subscription("s", "https://a.example.ru/1"))
+    sub = c.store.subscriptions[0]
+    c.add_manual("trojan://pass@h.com:443#a\n")
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
+    (a,), (x, y) = c.store.servers[MANUAL], c.store.servers[sub.id]
+    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)
+    monkeypatch.setattr(loopback, "port_free", lambda port: True)
+
+    other = c.add_group("g", [])                               # выбранная группа клик не получает
+    c.connect(x)
+    g = c.store.sub_group(sub.id)
+    assert (g.name, [m.sub_id for m in g.members], g.port, g.enabled) == ("s", [sub.id], 10808, True)
+    assert c.store.resolve(g) == x
+    assert c.store.selected_group() == g and not other.members
+    c.connect(y)
+    assert len(c.store.groups) == 2 and c.store.resolve(g) == y
+    c.connect(a)                                               # другая подписка — своя группа, следующий порт
+    m = c.store.sub_group(MANUAL)
+    assert (m.name, m.port, m.enabled) == (MANUAL_NAME, 10809, True)
+
+    g.members = [Member(MANUAL)]                               # подписки нет в своей группе — сервер добавляется
+    c.connect(x)
+    assert c.store.resolve(g) == x and g.members[1] == Member(sub.id, x.id, x.name)
+    c.remove_group(g.id)                                       # группа удалена — клик создаёт новую
+    c.connect(x)
+    g = c.store.sub_group(sub.id)
+    assert g.port == 10808
+    g.members.append(Member(MANUAL))
+    c.remove_subscription(sub.id)                              # группа с другими участниками остаётся без связи
+    assert g in c.store.groups and not g.sub_id
+
+
+def test_state_version(tmp_path):
+    """Файл другой версии: только настройки, прежний — в state.json.bak."""
+    old = {"settings": {"first_port": 2000, "unknown": 1}, "subscriptions": [{"name": "s", "url": "https://x/1"}],
+           "bindings": [{"port": 1080, "sub_id": "s1", "enabled": True}]}
     path = tmp_path / "state.json"
-    path.write_text(json.dumps(state), "utf-8")
+    path.write_text(json.dumps(old), "utf-8")
     s = Store(path)
     s.load()
-    assert [(g.name, g.members, g.server_id) for g in s.groups] == [("sub", [Member("s1")], srv.id),
-                                                                    ("sub (2)", [Member("s1")], "")]
-    assert [(b.port, b.group_id, b.enabled, b.id) for b in s.bindings] == [
-        (1080, s.groups[0].id, True, "b1"), (1081, s.groups[1].id, False, "b2")]
+    assert s.settings == Settings(first_port=2000, clash_api_secret=s.settings.clash_api_secret)
+    assert not s.subscriptions and not s.groups and s.backup == tmp_path / "state.json.bak"
+    assert json.loads(s.backup.read_text("utf-8")) == old
+
+    s.groups = [Group("g", [Member(MANUAL)], port=1080, enabled=True)]
+    s.rules = [Rule("r", action=GROUP, group_id=s.groups[0].id)]
     s.save()
     again = Store(path)
     again.load()
-    assert again.groups == s.groups and again.bindings == s.bindings
+    assert again.backup is None and again.groups == s.groups and again.rules == s.rules
+
+
+def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
+    """Файл без вида окна и времени загрузки подписки читается без сброса: новые поля — по умолчанию."""
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"version": 1, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
+                                "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
+    s = Store(path)
+    s.load()
+    assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub" and not s.backup
+    c = Controller(s)
+    c.set_view(grouping="country", sort="ping", alive=True)
+    c.set_expanded("g1", True)
+    c.set_collapsed("country:DE", True)
+    s2 = Store(path)
+    s2.load()
+    assert (s2.view.grouping, s2.view.sort, s2.view.alive, s2.view.expanded) == ("country", "ping", True, ["g1"])
+    c.remove_group("g1")
+    assert c.store.view.expanded == []
+
+
+def test_group_members(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    c.add_subscription(Subscription("a", "https://a.example.ru/1"))
+    sub = c.store.subscriptions[0].id
+    c.store.set_servers(sub, parse_text("trojan://p@h.com:1#a1\ntrojan://p@h.com:2#a2\n")[0])
+    c.add_manual("trojan://pass@h.com:443#m1\n")
+    a1, a2 = c.store.servers[sub]
+    m1 = c.store.servers[MANUAL][0]
+    g = c.add_group("g", [Member(sub, a2.id, a2.name), Member(MANUAL)], a2)
+    c.add_sub_to_group(g.id, sub)   # подписка целиком заменяет свой отдельный сервер
+    assert [(m.sub_id, m.server_id) for m in g.members] == [(MANUAL, ""), (sub, "")]
+    assert c.store.resolve(g) is a2
+    c.remove_member(g.id, g.members[1])  # ушёл рабочий — рабочим становится первый из оставшихся
+    assert [m.sub_id for m in g.members] == [MANUAL] and c.store.resolve(g) is m1

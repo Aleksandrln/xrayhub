@@ -33,6 +33,8 @@ def _main() -> None:
         store.load()
     except (OSError, ValueError, TypeError) as e:
         messagebox.showerror(T.app.name, T.app.state_unreadable.format(path=store.path, error=e))
+    if store.backup:
+        messagebox.showinfo(T.app.name, T.app.state_reset.format(path=store.path, backup=store.backup))
     ctrl = Controller(store)
     win = MainWindow(ctrl)
     try:

@@ -1,6 +1,7 @@
 """Загрузка подписок в фоне."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from email.message import Message
 from typing import TYPE_CHECKING, Callable
@@ -63,15 +64,16 @@ class Loader:
             return
         self._emit("busy", sub.id, False)
         if answer.refusal:
-            # Список серверов не трогаем: заглушки заменили бы рабочие серверы и привязки портов.
+            # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
             self._emit("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
             return
-        if not self._store.subscription(sub.id):
+        if not (current := self._store.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
+        current.updated = time.time()
         self._store.set_servers(sub.id, answer.servers)
         self._store.save()
         self._emit("sub", sub.id)
-        self._emit("bindings")
+        self._emit("groups")
         if answer.errors:
             self._emit("log", f"[{sub.name}] пропущено: " + "; ".join(answer.errors[:5]))
         if answer.servers:
