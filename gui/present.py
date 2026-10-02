@@ -1,17 +1,21 @@
 """Состояние контроллера → текст и цвет для виджетов."""
 from __future__ import annotations
 
+from pathlib import PurePath, PureWindowsPath
+
 from app.controller import Controller
 from app.models import GROUP, Group, Rule
 from app.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_bytes, fmt_uptime, plain
+from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, split_flag
 
 
 def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     """Состояние порта группы."""
+    if not g.refs:
+        return T.status.empty, GREY
     if not g.port:
         return T.status.no_port, GREY
     if not g.enabled:
@@ -28,6 +32,11 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     if st == State.FAILED:
         return T.status.failed, RED
     return T.status.waiting, YELLOW
+
+
+def group_title(g: Group) -> str:
+    """Имя группы без эмодзи: у автогруппы это имя сервера."""
+    return split_flag(g.name)[1] or g.name
 
 
 def source_title(ctrl: Controller, sub_id: str) -> str:
@@ -72,19 +81,42 @@ def action_name(action: str) -> str:
 
 def group_choice(g: Group) -> str:
     """Группа в списке действий правила."""
-    return T.rule_dialog.group_choice.format(group=plain(g.name), port=g.port or T.groups.no_port)
+    text = T.rule_dialog.auto_choice if g.auto else T.rule_dialog.group_choice
+    return text.format(group=group_title(g), port=g.port or T.groups.no_port)
 
 
-def rule_action(ctrl: Controller, rule: Rule) -> tuple[str, str]:
-    """Действие правила и куда трафик идёт сейчас (порт группы не работает — запасное действие)."""
+def rule_title(rule: Rule) -> str:
+    """Имя правила или имена его exe."""
+    return rule.name or ", ".join(exe_name(p) for p in rule.processes) or T.rules.unnamed
+
+
+def exe_name(path: str) -> str:
+    return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
+
+
+def rule_target(ctrl: Controller, rule: Rule) -> dict:
+    """Куда правило отправляет трафик: target — группа, сервер автогруппы или действие; detail — сервер, пинг
+    и порт или почему порт не работает и что вместо него (запасное действие); cc — флаг сервера автогруппы."""
+    out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY, "auto": False, "cc": "",
+           "dot_tone": RED if rule.action == BLOCK else GREY}
     if rule.action != GROUP:
-        return action_name(rule.action), RED if rule.action == BLOCK else TEXT
+        return out
     fallback = action_name(rule.on_port_down)
     g = ctrl.store.group(rule.group_id)
     if not g:
-        return T.rules.group_gone.format(fallback=fallback), RED
-    if not g.port:
-        return T.rules.group_no_port.format(group=plain(g.name), fallback=fallback), YELLOW
-    if not ctrl.group_up(g):
-        return T.rules.group_down.format(group=plain(g.name), port=g.port, fallback=fallback), YELLOW
-    return T.rules.to_group.format(group=plain(g.name), port=g.port), GREEN if rule.enabled else MUTED
+        return out | {"target": T.rules.group_gone, "detail": T.rules.fallback.format(action=fallback),
+                      "detail_tone": RED}
+    srv = ctrl.store.resolve(g)
+    cc, name = split_flag(srv.name) if srv else ("", "")
+    if g.auto:
+        out |= {"target": name or group_title(g), "auto": True, "cc": cc}
+    else:
+        out["target"] = group_title(g)
+    if ctrl.group_up(g):
+        ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
+        first = source_title(ctrl, srv.source) if g.auto and srv else name
+        detail = " · ".join(x for x in (first, ping, f":{g.port}") if x)
+        return out | {"detail": detail, "dot_tone": GREEN}
+    status, tone = group_status(ctrl, g)
+    return out | {"detail": T.rules.down_state.format(status=status, action=fallback), "detail_tone": YELLOW,
+                  "dot_tone": GREY if tone == GREY else tone}

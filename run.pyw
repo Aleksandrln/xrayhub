@@ -18,6 +18,7 @@ def _main() -> None:
         tunhost.main(sys.argv)
         return
     try:
+        from gui.tray import tray_menu
         from gui.window import MainWindow
     except ImportError:
         winapi.message_box(T.app.name, T.app.need_slint, error=True)
@@ -36,9 +37,8 @@ def _main() -> None:
     ctrl = Controller(store)
     win = MainWindow(ctrl)
     try:
-        menu = [(T.tray.show, "show"), (T.tray.start_all, "start_all"), (T.tray.stop_all, "stop_all"), None,
-                (T.tray.exit, "exit")]
-        win.attach_tray(winapi.Tray(T.app.name, menu, lambda a: ctrl.emit("tray", a), str(_ASSETS / "xrayhub.ico")))
+        win.attach_tray(winapi.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.emit("tray", a),
+                                    str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if not ("--minimized" in sys.argv and win.tray):

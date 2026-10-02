@@ -28,6 +28,13 @@ class Server:
         return self.config is not None
 
     @property
+    def key(self) -> str:
+        """Протокол, адрес, порт и пользователь: не меняются, когда подписка переименовывает сервер или меняет
+        параметры транспорта (а с ними raw и id)."""
+        ob = self.outbound or main_outbound(self.config or {}) or {}
+        return f"{self.protocol}|{self.address}|{self.port}|{_user(ob.get('settings') or {})}"
+
+    @property
     def label(self) -> str:
         """Строка вида 'VLESS / XHTTP / REALITY'."""
         ob = self.outbound or main_outbound(self.config or {})
@@ -46,6 +53,13 @@ class Server:
     @classmethod
     def from_dict(cls, d: dict) -> "Server":
         return cls(**d)
+
+
+def _user(settings: dict) -> str:
+    """uuid или пароль первого пользователя outbound."""
+    node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
+    user = (node.get("users") or [node])[0]
+    return str(user.get("id") or user.get("password") or user.get("user") or "")
 
 
 def main_outbound(cfg: dict) -> dict | None:

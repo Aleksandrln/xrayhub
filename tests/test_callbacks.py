@@ -11,8 +11,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
-# методы MainWindow.dialogs → индекс колбэка
-_DIALOGS = {"subscription": 0, "group": 1, "rule": 0}
+# методы MainWindow.dialogs → индексы колбэков
+_DIALOGS = {"subscription": (0,), "group": (1,), "rule": (0,), "target": (1, 2, 3)}
 
 
 def _name(func: ast.expr) -> str:
@@ -53,9 +53,8 @@ def _callbacks(tree: ast.AST):
             yield from (kw.value for kw in n.keywords)
         elif (i := _POSITIONS.get(name)) is not None and len(n.args) > i:
             yield n.args[i]
-        elif (name in _DIALOGS and isinstance(n.func, ast.Attribute) and _name(n.func.value) == "dialogs"
-              and len(n.args) > _DIALOGS[name]):
-            yield n.args[_DIALOGS[name]]
+        elif name in _DIALOGS and isinstance(n.func, ast.Attribute) and _name(n.func.value) == "dialogs":
+            yield from (n.args[i] for i in _DIALOGS[name] if i < len(n.args))
         elif name == "menu" and n.args and isinstance(n.args[0], ast.List):
             for e in n.args[0].elts:
                 yield from _items(e)

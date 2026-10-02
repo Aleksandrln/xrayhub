@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from pathlib import PurePath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 import slint
@@ -10,15 +9,12 @@ import slint
 from gui.kit.texts import T
 from gui.kit.theme import fmt_bytes, fmt_speed
 from gui.kit.ui import Rows
+from gui.present import exe_name
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _REFRESH = timedelta(milliseconds=1500)
-
-
-def _process(path: str) -> str:
-    return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else "—"
 
 
 def _host(meta: dict) -> str:
@@ -32,7 +28,7 @@ def _outbound(chains: list[str]) -> str:
 
 
 class ConnectionsPage:
-    """Опрашивает Clash API, только пока страница на экране."""
+    """Опрашивает Clash API, только пока на экране она или «Правила» (скорость приложений)."""
 
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
@@ -59,7 +55,7 @@ class ConnectionsPage:
         rows, self._ids = [], []
         for i, c in enumerate(conns):
             meta = c.get("metadata") or {}
-            values = (_process(meta.get("processPath", "")), _host(meta), _outbound(c.get("chains") or []),
+            values = (exe_name(meta.get("processPath", "")) or "—", _host(meta), _outbound(c.get("chains") or []),
                       fmt_bytes(c.get("upload", 0)), fmt_bytes(c.get("download", 0)), c.get("rule", ""))
             rows.append([{"text": v} for v in values])
             self._ids.append(c.get("id", str(i)))
@@ -68,7 +64,8 @@ class ConnectionsPage:
     # --- обработчики ---
 
     def _on_tick(self) -> None:
-        if self._win.visible and self._win.page() == "conns":
+        """На странице «Правила» — для скорости приложений."""
+        if self._win.visible and self._win.page() in ("conns", "rules"):
             self.poll()
 
     def _on_close(self, row: int) -> None:

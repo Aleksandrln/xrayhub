@@ -1,11 +1,15 @@
-// Колонка «Группы»: плашка «включить/выключить все», карточки групп (порт и трафик, рабочий сервер или участники).
+// Панель «Группы»: плашка «включить/выключить все», вкладки «Группы» (карточки: закреплённые серверы и свободный)
+// и «Автогруппы» (строки: сервер, приложения, порт).
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, PageTitle, Pointer, Dashed, InlineLine } from "theme.slint";
+import { Theme, Hint, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine } from "theme.slint";
 
-export struct MemberRow {
-    title: string,
-    detail: string,
+// Сервер в карточке: закреплённый или свободный. key — id сервера.
+export struct SlotRow {
+    key: string,
+    name: string,
+    detail: string,  // подписка или «нет в подписке»
+    missing: bool,
     flag: image,
     ping: string,
     ping_tone: string,
@@ -30,23 +34,39 @@ export struct GroupCard {
     editing: bool,  // правка порта в карточке
     draft: string,
     port_error: string,
-    single: bool,  // один участник: его сервер вместо списка
-    server: string,
-    server_tone: string,
+    traffic: string,
+    pinned_title: string,
+    pinned: [SlotRow],
+    has_free: bool,
+    free: SlotRow,
+}
+
+export struct AutoRow {
+    id: string,
+    name: string,
     flag: image,
-    source: string,
+    detail: string,  // приложения или состояние порта
+    detail_tone: string,
+    port: string,
     ping: string,
     ping_tone: string,
-    count: string,
-    members: [MemberRow],
-    up: string,
-    down: string,
+    enabled: bool,
+    power_tone: string,
+    live: bool,
+    editing: bool,
+    draft: string,
+    port_error: string,
 }
 
 export global Groups {
     in property <[GroupCard]> cards;
+    in property <[AutoRow]> autos;
+    in property <string> tab;  // groups, auto
+    in property <int> n_groups;
+    in property <int> n_auto;
     in property <bool> empty;
     in property <string> count;
+    in property <string> auto_count;
     in property <string> state;
     in property <string> timer;
     in property <string> timer_tone;
@@ -66,13 +86,14 @@ export global Groups {
     callback menu(string);
     callback switch(string, bool);
     callback copy(string);
-    callback unbind(string);
-    callback member-pick(string, int);
-    callback member-menu(string, int);
     callback edit-port(string);
     callback save-port(string, string);
     callback cancel-port();
     callback port-typed(string);
+    callback show-tab(string);
+    callback slot-pick(string, string);
+    callback slot-pin(string, string);
+    callback slot-menu(string, string);
 }
 
 // «+ Группа»: пунктирная кнопка.
@@ -234,69 +255,85 @@ component PortEditor inherits Rectangle {
     }
 }
 
-// «Отвязать»: освободить порт группы. Ячейка постоянной ширины, кнопка в ней прижата вправо, к «…».
-component UnbindButton inherits Rectangle {
-    callback clicked();
-    width: 100px;
-    min-height: 26px;
-    face := Rectangle {
-        width: min(root.width, row.preferred-width);
-        x: root.width - self.width;
-        height: 26px;
-        border-radius: 8px;
-        background: area.has-hover ? Theme.red.transparentize(0.9) : transparent;
-        row := HorizontalLayout {
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 6px;
-            Icon {
-                source: @image-url("icons/unlink.svg");
-                size: 14px;
-                tint: area.has-hover ? Theme.red : Theme.red-dim;
-            }
-            Text {
-                text: T.groups.unbind;
-                font-size: Theme.small;
-                color: area.has-hover ? Theme.red : Theme.red-dim;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-        }
-        area := TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                Hint.text = "";
-                root.clicked();
-            }
-            changed has-hover => {
-                if (self.has-hover) {
-                    Hint.text = T.hint.unbind;
-                    Hint.x = face.absolute-position.x;
-                    Hint.y = face.absolute-position.y + face.height + 4px;
-                } else if (Hint.text == T.hint.unbind) {
-                    Hint.text = "";
-                }
-            }
-        }
+// Вертикальный пунктир слева у свободного слота.
+component DashStripe inherits Rectangle {
+    width: 2px;
+    for i in 5: Rectangle {
+        x: 0;
+        y: 2px + i * 7px;
+        width: 2px;
+        height: 4px;
+        background: Theme.line;
     }
 }
 
-component MemberLine inherits Rectangle {
+component ListHead inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> ping;
+    in property <bool> top-line;
+    height: 28px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 6px;
+        Icon {
+            source: root.icon;
+            size: 12px;
+            tint: Theme.grey;
+        }
+        Text {
+            text: root.text;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.ping: Text {
+            text: T.groups.ping;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 26px; }
+    }
+    if root.top-line: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+// Строка сервера в карточке: кружок рабочего, флаг, имя, подписка, пинг, булавка.
+component SlotLine inherits Rectangle {
     in property <string> group;
-    in property <int> index;
+    in property <SlotRow> s;
+    in property <bool> free;
     in property <bool> last;
-    in property <MemberRow> m;
     height: 34px;
-    background: m.working ? Theme.active : area.has-hover ? Theme.badge : transparent;
+    background: s.working ? Theme.active : area.has-hover ? Theme.badge : transparent;
     area := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Groups.member-pick(root.group, root.index); }
+        clicked => { Groups.slot-pick(root.group, root.s.key); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Groups.slot-menu(root.group, root.s.key);
+            }
+        }
     }
+    if root.free: DashStripe { x: 0; }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 4px;
         spacing: 10px;
-        // кружок: участник рабочий
+        // кружок: сервер рабочий
         Rectangle {
             width: 16px;
             Rectangle {
@@ -304,51 +341,52 @@ component MemberLine inherits Rectangle {
                 height: 14px;
                 border-radius: 7px;
                 border-width: 2px;
-                border-color: root.m.working ? Theme.accent : Theme.grey;
+                border-color: root.s.working ? Theme.accent : Theme.grey;
                 Rectangle {
                     width: 6px;
                     height: 6px;
                     border-radius: 3px;
-                    background: root.m.working ? Theme.accent : transparent;
+                    background: root.s.working ? Theme.accent : transparent;
                 }
             }
         }
         Pic {
-            source: root.m.flag;
+            source: root.s.flag;
             w: 20px;
             h: 14px;
         }
         Text {
-            text: root.m.title;
+            text: root.s.name;
             font-size: Theme.body;
-            color: Theme.text;
+            color: root.s.missing ? Theme.red : Theme.text;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
         }
         Text {
-            text: root.m.detail;
+            text: root.s.detail;
             font-size: Theme.small;
-            color: Theme.grey;
+            color: root.s.missing ? Theme.red : Theme.grey;
             vertical-alignment: center;
             overflow: elide;
-            max-width: 120px;
+            max-width: 100px;
             horizontal-stretch: 0;
         }
         Text {
-            width: 52px;
-            text: root.m.ping;
+            width: 48px;
+            text: root.s.ping;
             font-size: Theme.small;
             font-family: Theme.mono;
-            color: Theme.tone(root.m.ping_tone);
+            color: Theme.tone(root.s.ping_tone);
             horizontal-alignment: right;
             vertical-alignment: center;
         }
         IconButton {
-            icon: @image-url("icons/more.svg");
-            size: 12px;
-            hint: T.hint.member_menu;
-            clicked => { Groups.member-menu(root.group, root.index); }
+            icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+            hint: root.free ? T.hint.pin : T.hint.unpin;
+            clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
     }
     if !root.last: Rectangle {
@@ -425,9 +463,6 @@ component Card inherits Rectangle {
                             horizontal-stretch: 0;
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        if root.card.has_port: UnbindButton {
-                            clicked => { Groups.unbind(root.card.id); }
-                        }
                         IconButton {
                             icon: @image-url("icons/more.svg");
                             hint: T.hint.group_menu;
@@ -462,12 +497,6 @@ component Card inherits Rectangle {
                                 hint: T.hint.edit_port;
                                 clicked => { Groups.edit-port(root.card.id); }
                             }
-                            if !root.card.editing && root.card.has_port: IconButton {
-                                icon: @image-url("icons/copy.svg");
-                                size: 14px;
-                                hint: T.hint.copy;
-                                clicked => { Groups.copy(root.card.id); }
-                            }
                             if !root.card.editing && !root.card.has_port: Text {
                                 text: T.groups.no_port;
                                 font-size: Theme.small;
@@ -486,23 +515,12 @@ component Card inherits Rectangle {
                                 }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            HorizontalLayout {
-                                padding-right: 4px;
-                                spacing: 8px;
-                                Text {
-                                    text: root.card.up;
-                                    font-size: Theme.small;
-                                    font-family: Theme.mono;
-                                    color: Theme.muted;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: root.card.down;
-                                    font-size: Theme.small;
-                                    font-family: Theme.mono;
-                                    color: Theme.muted;
-                                    vertical-alignment: center;
-                                }
+                            Text {
+                                text: root.card.traffic;
+                                font-size: Theme.small;
+                                font-family: Theme.mono;
+                                color: Theme.muted;
+                                vertical-alignment: center;
                             }
                         }
                     }
@@ -518,50 +536,8 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // рабочий сервер единственного участника
-        if root.card.single: Rectangle {
-            min-height: 44px;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.border;
-            background: Theme.hover;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 10px;
-                Pic {
-                    source: root.card.flag;
-                    w: 22px;
-                    h: 15px;
-                }
-                Text {
-                    text: root.card.server;
-                    font-size: Theme.body;
-                    font-weight: 600;
-                    color: Theme.tone(root.card.server_tone);
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                }
-                Text {
-                    text: root.card.source;
-                    font-size: Theme.small;
-                    color: Theme.grey;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    max-width: 120px;
-                    horizontal-stretch: 0;
-                }
-                Text {
-                    text: root.card.ping;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: Theme.tone(root.card.ping_tone);
-                    vertical-alignment: center;
-                }
-            }
-        }
-        if root.card.members.length > 1: Rectangle {
+        // закреплённые, затем свободный слот
+        Rectangle {
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.border;
@@ -569,51 +545,187 @@ component Card inherits Rectangle {
             clip: true;
             VerticalLayout {
                 padding: 1px;
-                HorizontalLayout {
-                    height: 28px;
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    Text {
-                        text: root.card.count;
-                        font-size: Theme.small;
-                        color: Theme.grey;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Text {
-                        text: T.groups.ping;
-                        font-size: Theme.small;
-                        color: Theme.grey;
-                        vertical-alignment: center;
-                    }
+                if root.card.pinned.length > 0: ListHead {
+                    icon: @image-url("icons/pin-filled.svg");
+                    text: root.card.pinned_title;
+                    ping: true;
                 }
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-                for m[i] in root.card.members: MemberLine {
+                for s[i] in root.card.pinned: SlotLine {
                     group: root.card.id;
-                    index: i;
-                    last: i == root.card.members.length - 1;
-                    m: m;
+                    s: s;
+                    last: i == root.card.pinned.length - 1;
+                }
+                ListHead {
+                    icon: @image-url("icons/slot.svg");
+                    text: T.groups.free;
+                    ping: root.card.pinned.length == 0;
+                    top-line: root.card.pinned.length > 0;
+                }
+                if root.card.has_free: SlotLine {
+                    group: root.card.id;
+                    s: root.card.free;
+                    free: true;
+                    last: true;
+                }
+                if !root.card.has_free: Rectangle {
+                    height: 34px;
+                    DashStripe { x: 0; }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 20px;
+                        text: T.groups.free_empty;
+                        font-size: Theme.small;
+                        color: Theme.grey;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
                 }
             }
         }
-        if !root.card.single && root.card.members.length == 0: Rectangle {
-            height: 58px;
-            Dashed { radius: 8px; }
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                Text {
-                    text: T.groups.no_members;
-                    font-size: Theme.small;
-                    color: Theme.grey;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
+    }
+}
+
+// Строка автогруппы: пунктирная рамка отличает её от карточки.
+component AutoLine inherits Rectangle {
+    in property <AutoRow> it;
+    height: 56px;
+    border-radius: 12px;
+    background: it.live ? Theme.live : Theme.card;
+    border-width: it.live ? 1px : 0;
+    border-color: Theme.live-border;
+    if !root.it.live: Dashed { radius: 12px; }
+    TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Groups.menu(root.it.id);
+            }
+        }
+    }
+    line := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            PowerButton {
+                size: 32px;
+                tint: Theme.tone(root.it.power_tone);
+                on: root.it.enabled;
+                hint: T.hint.group_power;
+                clicked => { Groups.switch(root.it.id, !root.it.enabled); }
+            }
+        }
+        Pic {
+            source: root.it.flag;
+            w: 20px;
+            h: 14px;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.it.name;
+                font-size: Theme.body;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.it.port_error != "" ? root.it.port_error : root.it.detail;
+                font-size: Theme.small;
+                color: root.it.port_error != "" ? Theme.red : Theme.tone(root.it.detail_tone);
+                overflow: elide;
+            }
+        }
+        if root.it.editing: PortEditor {
+            group: root.it.id;
+            area-origin: line.absolute-position;
+            area-width: line.width;
+            area-height: line.height;
+            listen: ":";
+            draft: root.it.draft;
+            error: root.it.port_error;
+        }
+        if !root.it.editing: Text {
+            text: ":" + root.it.port;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: copy-area.has-hover ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+            copy-area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Hint.text = "";
+                    Groups.copy(root.it.id);
+                }
+                changed has-hover => {
+                    if (self.has-hover) {
+                        Hint.text = T.hint.copy;
+                        Hint.x = self.absolute-position.x;
+                        Hint.y = self.absolute-position.y + self.height + 4px;
+                    } else if (Hint.text == T.hint.copy) {
+                        Hint.text = "";
+                    }
                 }
             }
+        }
+        if !root.it.editing: Text {
+            width: 44px;
+            text: root.it.ping;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.tone(root.it.ping_tone);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: @image-url("icons/more.svg");
+            hint: T.hint.auto_menu;
+            clicked => { Groups.menu(root.it.id); }
+        }
+    }
+}
+
+// Вкладка панели: подпись и счётчик, у активной счётчик подсвечен.
+component Tab inherits Rectangle {
+    in property <string> key;
+    in property <string> text;
+    in property <int> count;
+    property <bool> on: Groups.tab == key;
+    border-radius: 6px;
+    background: on ? Theme.badge : area.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            font-size: Theme.title;
+            font-weight: 600;
+            color: root.on ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: max(18px, num.preferred-width + 10px);
+                border-radius: 9px;
+                background: root.on ? Theme.accent.transparentize(0.82) : Theme.border;
+                num := Text {
+                    text: root.count;
+                    font-size: Theme.tiny;
+                    font-weight: 600;
+                    color: root.on ? Theme.accent : Theme.muted;
+                }
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            Groups.show-tab(root.key);
         }
     }
 }
@@ -624,71 +736,98 @@ export component GroupsPanel inherits Rectangle {
         padding: 16px;
         padding-right: 6px;
         spacing: 10px;
-        PageTitle { text: T.groups.title; }
-        Rectangle {
-            background: Theme.card;
-            border-radius: 8px;
-            height: 68px;
-            HorizontalLayout {
-                padding: 10px;
-                spacing: 12px;
-                PowerButton {
-                    tint: Theme.tone(Groups.power_tone);
-                    on: Groups.power_on;
-                    hint: T.hint.power_all;
-                    clicked => { Groups.power(); }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: Groups.state;
-                        font-size: Theme.title;
-                        font-weight: 700;
-                        color: Theme.text;
-                        overflow: elide;
+        VerticalLayout {
+            padding-right: 10px;
+            spacing: 10px;
+            Rectangle {
+                background: Theme.card;
+                border-radius: 8px;
+                height: 68px;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 12px;
+                    PowerButton {
+                        tint: Theme.tone(Groups.power_tone);
+                        on: Groups.power_on;
+                        hint: T.hint.power_all;
+                        clicked => { Groups.power(); }
                     }
-                    Text {
-                        text: Groups.timer;
-                        font-size: Theme.body;
-                        color: Theme.tone(Groups.timer_tone);
-                        overflow: elide;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: Groups.state;
+                            font-size: Theme.title;
+                            font-weight: 700;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: Groups.timer;
+                            font-size: Theme.body;
+                            color: Theme.tone(Groups.timer_tone);
+                            overflow: elide;
+                        }
                     }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Text {
-                        text: Groups.up;
-                        font-size: Theme.small;
-                        color: Theme.muted;
-                        horizontal-alignment: right;
-                    }
-                    Text {
-                        text: Groups.down;
-                        font-size: Theme.small;
-                        color: Theme.muted;
-                        horizontal-alignment: right;
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: Groups.up;
+                            font-size: Theme.small;
+                            color: Theme.muted;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: Groups.down;
+                            font-size: Theme.small;
+                            color: Theme.muted;
+                            horizontal-alignment: right;
+                        }
                     }
                 }
             }
-        }
-        VerticalLayout {
-            padding-right: 10px;
-            spacing: 8px;
-            HorizontalLayout {
+            Rectangle {
+                height: 40px;
+                border-radius: 8px;
+                background: Theme.card;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+                    Tab {
+                        key: "groups";
+                        text: T.groups.tab_groups;
+                        count: Groups.n_groups;
+                    }
+                    Tab {
+                        key: "auto";
+                        text: T.groups.tab_auto;
+                        count: Groups.n_auto;
+                    }
+                }
+            }
+            if Groups.tab == "groups": HorizontalLayout {
+                spacing: 10px;
                 AddButton {
                     clicked => { Groups.add(); }
                 }
-                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: Groups.count;
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
-            Text {
-                text: Groups.count;
+            if Groups.tab == "auto": Text {
+                height: 28px;
+                text: Groups.auto_count;
                 font-size: Theme.small;
                 color: Theme.muted;
+                vertical-alignment: center;
                 overflow: elide;
             }
         }
-        if Groups.empty: Text {
+        if Groups.tab == "groups" && Groups.empty: Text {
             text: T.groups.empty;
             font-size: Theme.body;
             color: Theme.muted;
@@ -696,7 +835,7 @@ export component GroupsPanel inherits Rectangle {
             vertical-stretch: 1;
             vertical-alignment: top;
         }
-        if !Groups.empty: sv := ScrollView {
+        if Groups.tab == "groups" && !Groups.empty: sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
             content-height: cards.preferred-height;
@@ -706,6 +845,24 @@ export component GroupsPanel inherits Rectangle {
                 spacing: 10px;
                 alignment: start;
                 for card in Groups.cards: Card { card: card; }
+            }
+        }
+        if Groups.tab == "auto": av := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: autos.preferred-height;
+            autos := VerticalLayout {
+                width: av.visible-width;
+                padding-right: 10px;
+                spacing: 8px;
+                alignment: start;
+                for row in Groups.autos: AutoLine { it: row; }
+                Text {
+                    text: T.groups.auto_hint;
+                    font-size: Theme.small;
+                    color: Theme.grey;
+                    wrap: word-wrap;
+                }
             }
         }
     }

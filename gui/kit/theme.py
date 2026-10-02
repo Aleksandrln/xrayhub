@@ -5,7 +5,6 @@ import re
 
 # Тона: имя цвета, которое разметка переводит в цвет (Theme.tone). В строках моделей — строкой, чтобы
 # сравнение строк при обновлении (ui.Rows) не зависело от объектов цвета.
-TEXT = "text"
 MUTED = "muted"
 ACCENT = "accent"
 GREEN = "green"
@@ -38,6 +37,17 @@ def fmt_speed(bps: float) -> str:
     return fmt_bytes(bps) + "/с"
 
 
+def fmt_traffic(up: float, down: float) -> str:
+    """«↑ 0.9  ↓ 6.1 МБ/с»: единица одна на оба числа — по большему."""
+    scale, unit = 1, "Б"
+    for unit in ("Б", "КБ", "МБ", "ГБ"):
+        if max(up, down) < 1024 * scale or unit == "ГБ":
+            break
+        scale *= 1024
+    digits = 0 if unit == "Б" else 1
+    return f"↑ {up / scale:.{digits}f}  ↓ {down / scale:.{digits}f} {unit}/с"
+
+
 def fmt_bytes(n: float) -> str:
     for unit in ("Б", "КБ", "МБ", "ГБ"):
         if n < 1024 or unit == "ГБ":
@@ -57,12 +67,6 @@ def fmt_uptime(sec: int) -> str:
     if sec < 3600:
         return f"{sec // 60} мин"
     return f"{sec // 3600} ч {sec % 3600 // 60} мин"
-
-
-def plural(n: int, one: str, few: str, many: str) -> str:
-    """Форма по числу: 1 участник, 2 участника, 5 участников; шаблон получает {n}."""
-    form = one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
-    return form.format(n=n)
 
 
 def ping_text(ms: int | None | bool) -> tuple[str, str]:

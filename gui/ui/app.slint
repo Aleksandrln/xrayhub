@@ -19,7 +19,9 @@ export global Status {
     in-out property <string> page: "subs";
     in property <string> toast;
     in property <string> toast_tone;
+    in property <string> toast_action;  // кнопка тоста: «Вернуть», «Отменить»; "" — нет
     callback nav(string);
+    callback toast-act();
     callback restart-core();
     callback routing-changed(bool);
 }
@@ -119,7 +121,8 @@ export component MainWindow inherits Window {
 
     property <length> menu-width: 300px;
     // высота по числу пунктов: разделители ниже пунктов, у меню с ними внизу остаётся немного места
-    property <length> menu-height: min(Menu.items.length * 30px + (Menu.title != "" ? 26px : 0px) + 10px, 440px);
+    property <length> menu-height: min(Menu.items.length * 30px + Menu.notes * 32px + (Menu.title != "" ? 26px : 0px)
+        + 10px, 440px);
 
     public function open-menu() {
         menu.show();
@@ -236,7 +239,8 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Status.toast != "": Rectangle {
+    // Тост с кнопкой — на тёмном фоне, тон у текста: так кнопка видна.
+    if Status.toast != "" && Status.toast_action == "": Rectangle {
         y: parent.height - self.height - 50px;
         width: min(toast-text.preferred-width + 24px, 720px);
         height: toast-text.preferred-height + 12px;
@@ -249,6 +253,48 @@ export component MainWindow inherits Window {
             font-weight: 700;
             color: Theme.bg;
             wrap: word-wrap;
+        }
+    }
+    if Status.toast != "" && Status.toast_action != "": Rectangle {
+        y: parent.height - self.height - 50px;
+        width: min(row.preferred-width, 720px);
+        height: 38px;
+        border-radius: 8px;
+        background: Theme.badge;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 6px;
+            spacing: 10px;
+            Text {
+                text: Status.toast;
+                font-size: Theme.body;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 26px;
+                    width: act.preferred-width + 20px;
+                    border-radius: 4px;
+                    background: act-area.has-hover ? Theme.accent.transparentize(0.9) : transparent;
+                    act := Text {
+                        text: Status.toast_action;
+                        font-size: Theme.body;
+                        font-weight: 600;
+                        color: Theme.accent;
+                    }
+                    act-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Status.toast-act(); }
+                    }
+                }
+            }
         }
     }
 
@@ -302,14 +348,24 @@ export component MainWindow inherits Window {
                         overflow: elide;
                     }
                     for e in Menu.items: Rectangle {
-                        height: e.separator ? 9px : 30px;
+                        height: e.separator ? 9px : e.note ? 62px : 30px;
                         border-radius: 4px;
-                        background: !e.separator && item-area.has-hover ? Theme.border : transparent;
+                        background: e.note ? Theme.accent.transparentize(0.92)
+                            : !e.separator && item-area.has-hover ? Theme.border : transparent;
                         if e.separator: Rectangle {
                             height: 1px;
                             background: Theme.border;
                         }
-                        if !e.separator: HorizontalLayout {
+                        if e.note: Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: e.text;
+                            font-size: Theme.small;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        if !e.separator && !e.note: HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
                             spacing: 6px;
@@ -332,7 +388,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         item-area := TouchArea {
-                            enabled: !e.separator;
+                            enabled: !e.separator && !e.note;
                             clicked => { Menu.picked(e.id); }
                         }
                     }
