@@ -365,6 +365,7 @@ export component RulesPage inherits Rectangle {
                 horizontal-alignment: right;
             }
         }
+        DefaultLine { }
         sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
@@ -374,7 +375,6 @@ export component RulesPage inherits Rectangle {
                 alignment: start;
                 spacing: 8px;
                 for r in Rules.rows: RuleLine { r: r; }
-                DefaultLine { }
                 if Rules.rows.length == 0: Text {
                     text: T.rules.empty;
                     font-size: Theme.body;

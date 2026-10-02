@@ -275,7 +275,7 @@ component ListHead inherits Rectangle {
     height: 28px;
     HorizontalLayout {
         padding-left: 10px;
-        padding-right: 4px;
+        padding-right: 10px;
         spacing: 6px;
         Icon {
             source: root.icon;
@@ -296,7 +296,6 @@ component ListHead inherits Rectangle {
             color: Theme.grey;
             vertical-alignment: center;
         }
-        Rectangle { width: 26px; }
     }
     if root.top-line: Rectangle {
         y: 0;
@@ -310,7 +309,7 @@ component ListHead inherits Rectangle {
     }
 }
 
-// Строка сервера в карточке: кружок рабочего, флаг, имя, подписка, пинг, булавка.
+// Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг.
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
@@ -330,9 +329,16 @@ component SlotLine inherits Rectangle {
     }
     if root.free: DashStripe { x: 0; }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 4px;
+        padding-left: 3px;  // значок булавки — под значком заголовка
+        padding-right: 10px;
         spacing: 10px;
+        IconButton {
+            icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+            hint: root.free ? T.hint.pin : T.hint.unpin;
+            clicked => { Groups.slot-pin(root.group, root.s.key); }
+        }
         // кружок: сервер рабочий
         Rectangle {
             width: 16px;
@@ -380,13 +386,6 @@ component SlotLine inherits Rectangle {
             color: Theme.tone(root.s.ping_tone);
             horizontal-alignment: right;
             vertical-alignment: center;
-        }
-        IconButton {
-            icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
-            size: 14px;
-            tint: root.free ? Theme.grey : Theme.accent;
-            hint: root.free ? T.hint.pin : T.hint.unpin;
-            clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
     }
     if !root.last: Rectangle {
@@ -497,6 +496,12 @@ component Card inherits Rectangle {
                                 hint: T.hint.edit_port;
                                 clicked => { Groups.edit-port(root.card.id); }
                             }
+                            if !root.card.editing && root.card.has_port: IconButton {
+                                icon: @image-url("icons/copy.svg");
+                                size: 14px;
+                                hint: T.hint.copy;
+                                clicked => { Groups.copy(root.card.id); }
+                            }
                             if !root.card.editing && !root.card.has_port: Text {
                                 text: T.groups.no_port;
                                 font-size: Theme.small;
@@ -536,7 +541,7 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // закреплённые, затем свободный слот
+        // свободный слот, затем закреплённые
         Rectangle {
             border-radius: 10px;
             border-width: 1px;
@@ -545,21 +550,10 @@ component Card inherits Rectangle {
             clip: true;
             VerticalLayout {
                 padding: 1px;
-                if root.card.pinned.length > 0: ListHead {
-                    icon: @image-url("icons/pin-filled.svg");
-                    text: root.card.pinned_title;
-                    ping: true;
-                }
-                for s[i] in root.card.pinned: SlotLine {
-                    group: root.card.id;
-                    s: s;
-                    last: i == root.card.pinned.length - 1;
-                }
                 ListHead {
                     icon: @image-url("icons/slot.svg");
                     text: T.groups.free;
-                    ping: root.card.pinned.length == 0;
-                    top-line: root.card.pinned.length > 0;
+                    ping: true;
                 }
                 if root.card.has_free: SlotLine {
                     group: root.card.id;
@@ -579,6 +573,16 @@ component Card inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
+                }
+                if root.card.pinned.length > 0: ListHead {
+                    icon: @image-url("icons/pin-filled.svg");
+                    text: root.card.pinned_title;
+                    top-line: true;
+                }
+                for s[i] in root.card.pinned: SlotLine {
+                    group: root.card.id;
+                    s: s;
+                    last: i == root.card.pinned.length - 1;
                 }
             }
         }
