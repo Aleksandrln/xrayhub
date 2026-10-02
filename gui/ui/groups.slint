@@ -1,7 +1,7 @@
 // Колонка «Группы»: плашка «включить/выключить все», карточки групп (порт, рабочий сервер или участники, трафик).
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, Pic, IconButton, PowerButton, Pill, PageTitle, Pointer, Dashed, TextLine } from "theme.slint";
+import { Theme, Hint, Icon, Pic, IconButton, PowerButton, Pill, PageTitle, Pointer, Dashed, InlineLine } from "theme.slint";
 
 export struct MemberRow {
     title: string,
@@ -177,19 +177,21 @@ component PortEditor inherits Rectangle {
                 color: Theme.grey;
                 vertical-alignment: center;
             }
-            input := TextLine {
-                width: 100px;
-                font-size: 14px;
-                input-type: number;
-                text: root.draft;
-                init => {
-                    self.focus();
-                    self.select-all();
-                }
-                accepted(text) => { Groups.save-port(root.group, text); }
-                edited => {
-                    if (root.error != "") {
-                        Groups.port-typed(root.group);
+            VerticalLayout {
+                alignment: center;
+                input := InlineLine {
+                    width: 64px;
+                    input-type: number;
+                    text: root.draft;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted(text) => { Groups.save-port(root.group, text); }
+                    edited => {
+                        if (root.error != "") {
+                            Groups.port-typed(root.group);
+                        }
                     }
                 }
             }
