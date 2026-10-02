@@ -7,6 +7,8 @@ export global Theme {
     out property <color> card: #212225;
     out property <color> hover: #272a2d;
     out property <color> active: #0d2847;  // выбранная строка: Radix blue 3
+    out property <color> live: #152131;  // карточка работающей группы
+    out property <color> live-border: #2b4d6b;
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
     // Контраст текста на card, hover и active не ниже 4.5:1 (WCAG AA): у muted ~6.9, у grey ~4.7, у red ~5.9.
@@ -22,6 +24,8 @@ export global Theme {
     out property <length> body: 13px;
     out property <length> title: 15px;
     out property <length> page: 21px;
+    // Адреса, таймеры, скорости.
+    out property <string> mono: "Consolas";
 
     // Тон из Python (gui/kit/theme.py) → цвет.
     public pure function tone(name: string) -> color {
@@ -269,16 +273,19 @@ export component PowerButton inherits Rectangle {
     in property <color> tint: Theme.grey;
     in property <bool> on;
     in property <string> hint;
+    in property <length> size: 48px;
     callback clicked();
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
     border-width: 2px;
     border-color: tint;
     background: on ? tint.transparentize(0.8) : area.has-hover ? Theme.hover : Theme.badge;
+    drop-shadow-blur: on ? 16px : 0;
+    drop-shadow-color: tint.transparentize(0.65);
     Icon {
         source: @image-url("icons/power.svg");
-        size: 22px;
+        size: root.size / 2.2;
         tint: root.tint;
     }
     area := TouchArea {
@@ -291,6 +298,42 @@ export component PowerButton inherits Rectangle {
                 Hint.y = root.absolute-position.y + root.height + 4px;
             } else if (Hint.text == root.hint) {
                 Hint.text = "";
+            }
+        }
+    }
+}
+
+// Плашка состояния: точка и текст цвета тона на его полупрозрачном фоне; серый тон — на фоне бейджа.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> tone;
+    property <color> c: tone == "grey" ? Theme.muted : Theme.tone(tone);
+    min-height: 20px;
+    preferred-width: label.preferred-width + 30px;
+    min-width: 40px;
+    Rectangle {
+        height: 20px;
+        border-radius: 10px;
+        background: root.tone == "grey" ? Theme.badge : root.c.transparentize(0.86);
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 5px;
+            Rectangle {
+                width: 6px;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.c;
+                }
+            }
+            label := Text {
+                text: root.text;
+                font-size: Theme.small;
+                color: root.c;
+                vertical-alignment: center;
+                overflow: elide;
             }
         }
     }

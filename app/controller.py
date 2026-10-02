@@ -117,11 +117,6 @@ class Controller:
         self.store.save()
         return self.store.view
 
-    def set_expanded(self, group_id: str, on: bool) -> None:
-        """Список участников группы в её карточке раскрыт или свёрнут."""
-        ids = [i for i in self.store.view.expanded if i != group_id]
-        self.set_view(expanded=ids + [group_id] if on else ids)
-
     def refresh(self, sub_id: str) -> None:
         if sub := self.store.subscription(sub_id):
             self._loader.refresh(sub)
@@ -300,6 +295,12 @@ class Controller:
             g.port = self._free_port()
         g.enabled = on
         self._groups_changed()
+
+    def release_port(self, group_id: str) -> None:
+        """Группа отдаёт порт и выключается; включение назначит свободный."""
+        if g := self.store.group(group_id):
+            g.port, g.enabled = 0, False
+            self._groups_changed()
 
     def set_all(self, on: bool) -> None:
         """Включить группы с портом и сервером или выключить все."""

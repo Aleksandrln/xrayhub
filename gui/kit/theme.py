@@ -59,6 +59,12 @@ def fmt_uptime(sec: int) -> str:
     return f"{sec // 3600} ч {sec % 3600 // 60} мин"
 
 
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Форма по числу: 1 участник, 2 участника, 5 участников; шаблон получает {n}."""
+    form = one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
+    return form.format(n=n)
+
+
 def ping_text(ms: int | None | bool) -> tuple[str, str]:
     """(текст, тон). -1 — идёт проверка, None — недоступен, отсутствие ключа — не проверялся."""
     if ms is False:

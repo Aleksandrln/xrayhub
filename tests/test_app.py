@@ -239,6 +239,8 @@ def test_groups(tmp_path, monkeypatch):
     assert (g.enabled, g2.enabled) == (False, True)
     c.set_group_enabled(g2.id, False)
     assert not g2.enabled and g2.port == 10810
+    c.release_port(g2.id)                                      # «Отвязать»: порт свободен, группа выключена
+    assert (g2.port, g2.enabled) == (0, False)
     c.remove_subscription(sub.id)                              # вторая группа — только из подписки
     assert [x.name for x in c.store.groups] == ["новое"]
     c.remove_group(g.id)
@@ -310,13 +312,10 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub" and not s.backup
     c = Controller(s)
     c.set_view(grouping="country", sort="ping", alive=True)
-    c.set_expanded("g1", True)
     c.set_collapsed("country:DE", True)
     s2 = Store(path)
     s2.load()
-    assert (s2.view.grouping, s2.view.sort, s2.view.alive, s2.view.expanded) == ("country", "ping", True, ["g1"])
-    c.remove_group("g1")
-    assert c.store.view.expanded == []
+    assert (s2.view.grouping, s2.view.sort, s2.view.alive) == ("country", "ping", True)
 
 
 def test_group_members(tmp_path, monkeypatch):

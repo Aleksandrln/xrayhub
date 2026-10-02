@@ -1,4 +1,5 @@
-"""Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп (порт, рабочий сервер, участники)."""
+"""Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп: порт, рабочий
+сервер или участники, трафик."""
 from __future__ import annotations
 
 import time
@@ -8,21 +9,16 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.models import Group, Member
-from app.store import Store
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, TEXT, YELLOW, fmt_clock, fmt_speed, ping_text, plain,
-                           split_flag)
+                           plural, split_flag)
 from gui.kit.ui import Rows
 from gui.present import group_status, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
-
-
-def _expanded(store: Store, g: Group) -> bool:
-    return len(g.members) > 1 and g.id in store.view.expanded
 
 
 class GroupsPanel:
@@ -34,9 +30,8 @@ class GroupsPanel:
         g.cards = self._cards
         g.filter = "on" if win.ctrl.store.view.enabled_groups else "all"
         win.bind(g, power=self._on_power, add=self._on_add, filter_changed=self._on_filter, select=self._on_select,
-                 menu=self._on_menu, switch=self._on_switch, copy=self._on_copy, expand=self._on_expand,
-                 servers=self._on_servers, member_pick=self._on_member_pick, member_menu=self._on_member_menu,
-                 add_sub=self._on_add_sub_menu, add_server=self._on_add_server_menu, ping_all=self._on_ping_all)
+                 menu=self._on_menu, switch=self._on_switch, copy=self._on_copy, unbind=self._on_unbind,
+                 servers=self._on_servers, member_pick=self._on_member_pick, member_menu=self._on_member_menu)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -65,18 +60,23 @@ class GroupsPanel:
         else:
             cc, server, server_tone = "", T.groups.no_servers, MUTED
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
-        if tone == GREEN and (stats := ctrl.ports.stats.get(g.port)):
-            status = T.groups.traffic.format(up=fmt_speed(stats["up"]), down=fmt_speed(stats["down"]))
-        expanded = _expanded(store, g)
+        live = tone == GREEN
+        stats = ctrl.ports.stats.get(g.port, {}) if live else {}
         working = store.member_of(g, srv) if srv else None
+        many = len(g.members) > 1
         return {
-            "id": g.id, "name": g.name, "dim": not g.port, "selected": store.selected_group() is g, "dot": tone,
-            "vpns": T.groups.vpn_count.format(n=len(g.members)) if len(g.members) > 1 else "",
-            "expanded": expanded, "port": f"{store.settings.listen}:{g.port}" if g.port else T.groups.no_port,
-            "has_port": bool(g.port), "enabled": g.enabled, "server": server, "server_tone": server_tone,
-            "flag": flag(cc), "ping": ping, "ping_tone": ping_tone, "status": status,
-            "status_tone": MUTED if tone in (GREEN, GREY) else tone,
-            "members": [self._member(g, m, m is working) for m in g.members] if expanded else [],
+            "id": g.id, "name": g.name, "dim": not g.port, "selected": store.selected_group() is g, "live": live,
+            "enabled": g.enabled, "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
+            "status": status, "status_tone": tone,
+            "timer": fmt_clock(time.monotonic() - self._since[g.id] if g.id in self._since else 0),
+            "timer_tone": ACCENT if live else GREY,
+            "port": f"{store.settings.listen}:{g.port}" if g.port else "", "has_port": bool(g.port),
+            "single": len(g.members) == 1, "server": server, "server_tone": server_tone, "flag": flag(cc),
+            "source": source_title(ctrl, srv.source) if srv else "", "ping": ping, "ping_tone": ping_tone,
+            "count": plural(len(g.members), T.groups.members_one, T.groups.members_few, T.groups.members_many),
+            "members": [self._member(g, m, m is working) for m in g.members] if many else [],
+            "up": T.groups.up.format(speed=fmt_speed(stats["up"]) if stats else "—"),
+            "down": T.groups.down.format(speed=fmt_speed(stats["down"]) if stats else "—"),
         }
 
     def _member(self, g: Group, m: Member, working: bool) -> dict:
@@ -85,12 +85,12 @@ class GroupsPanel:
         source = source_title(ctrl, m.sub_id)
         cc, name = split_flag(srv.name if srv else m.server_name)
         if m.server_id:
-            title, detail = name or m.server_name, T.groups.member_from.format(name=source)
+            title, detail = name or m.server_name, source
         else:
-            title, detail = T.groups.member_sub.format(name=source), name if srv else T.groups.no_servers
+            title, detail = name if srv else T.groups.no_servers, T.groups.member_sub.format(name=source)
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         return {"title": title, "detail": detail, "flag": flag(cc), "ping": ping, "ping_tone": ping_tone,
-                "working": working, "server": bool(m.server_id)}
+                "working": working}
 
     def _track(self) -> None:
         ctrl, now = self._win.ctrl, time.monotonic()
@@ -127,6 +127,7 @@ class GroupsPanel:
             (T.groups.menu_disable if on else T.groups.menu_enable, lambda: self._on_set_enabled(g, not on)),
             (T.groups.menu_add_sub, self._sub_items(g)),
             (T.groups.menu_add_server, self._server_items(g)),
+            (T.groups.ping_all, lambda: self._on_ping_all(g)),
             g.port and (T.groups.menu_copy.format(url=socks), lambda: self._win.on_copy(socks)),
             g.port and (T.groups.menu_copy.format(url=http), lambda: self._win.on_copy(http)),
             "-",
@@ -153,9 +154,8 @@ class GroupsPanel:
     # --- обработчики ---
 
     def _on_tick(self) -> None:
-        """Таймер плашки; состояния групп обновляют события контроллера."""
-        self._track()
-        self._show_power()
+        """Таймеры плашки и карточек; состояния групп обновляют события контроллера."""
+        self.refresh()
 
     def _on_power(self) -> None:
         ctrl = self._win.ctrl
@@ -180,33 +180,37 @@ class GroupsPanel:
 
     def _on_switch(self, group_id: str, on: bool) -> None:
         self._win.ctrl.set_group_enabled(group_id, on)
-        self.refresh()  # группу без сервера не включить: переключатель возвращается
+        self.refresh()  # группу без сервера не включить: кнопка остаётся выключенной
 
     def _on_copy(self, group_id: str) -> None:
         if g := self._group(group_id):
             self._win.on_copy(f"socks5://127.0.0.1:{g.port}")
 
-    def _on_expand(self, group_id: str) -> None:
-        if g := self._group(group_id):
-            self._win.ctrl.set_expanded(g.id, not _expanded(self._win.ctrl.store, g))
-            self.refresh()
+    def _on_unbind(self, group_id: str) -> None:
+        self._win.ctrl.release_port(group_id)
 
     def _on_servers(self, group_id: str) -> None:
         """Меню выбора рабочего сервера: участник-подписка — вложенное меню её серверов."""
-        store, g = self._win.ctrl.store, self._group(group_id)
+        g = self._group(group_id)
         if not g:
             return
-        items: list = []
-        for m in g.members:
-            if not m.server_id:
-                items.append((T.groups.member_sub.format(name=source_title(self._win.ctrl, m.sub_id)),
-                              [(plain(s.name), lambda s=s: self._on_choose(g, s))
-                               for s in store.servers.get(m.sub_id, [])]))
-            elif srv := store.pick(g, m):
-                items.append((plain(srv.name), lambda srv=srv: self._on_choose(g, srv)))
+        items = [it for m in g.members if (it := self._pick_item(g, m))]
         if len(items) == 1 and isinstance(items[0][1], list):  # одна подписка — сразу её серверы
             items = items[0][1]
         self._win.menu(items, g.name)
+
+    def _pick_item(self, g: Group, m: Member) -> tuple | None:
+        """Пункт выбора рабочего сервера: участник-подписка — вложенное меню её серверов."""
+        if not m.server_id:
+            return T.groups.member_sub.format(name=source_title(self._win.ctrl, m.sub_id)), self._sub_servers(g, m)
+        if srv := self._win.ctrl.store.pick(g, m):
+            return plain(srv.name), lambda: self._on_choose(g, srv)
+        return None
+
+    def _sub_servers(self, g: Group, m: Member) -> list:
+        """Серверы участника-подписки: выбор рабочего."""
+        return [(plain(s.name), lambda s=s: self._on_choose(g, s))
+                for s in self._win.ctrl.store.servers.get(m.sub_id, [])]
 
     def _on_choose(self, g: Group, server: Server) -> None:
         self._win.ctrl.choose(g.id, server)
@@ -223,6 +227,7 @@ class GroupsPanel:
         m = g.members[index]
         srv = self._win.ctrl.store.pick(g, m)
         self._win.menu([
+            not m.server_id and (T.groups.menu_pick, self._sub_servers(g, m)),
             srv and (T.section.check_ping, lambda: self._on_ping(srv)),
             (T.groups.menu_remove, lambda: self._on_remove_member(g, m)),
         ])
@@ -233,17 +238,8 @@ class GroupsPanel:
     def _on_remove_member(self, g: Group, m: Member) -> None:
         self._win.ctrl.remove_member(g.id, m)
 
-    def _on_ping_all(self, group_id: str) -> None:
-        if g := self._group(group_id):
-            self._win.ctrl.ping_group(g)
-
-    def _on_add_sub_menu(self, group_id: str) -> None:
-        if g := self._group(group_id):
-            self._win.menu(self._sub_items(g), T.groups.menu_add_sub)
-
-    def _on_add_server_menu(self, group_id: str) -> None:
-        if g := self._group(group_id):
-            self._win.menu(self._server_items(g), T.groups.menu_add_server)
+    def _on_ping_all(self, g: Group) -> None:
+        self._win.ctrl.ping_group(g)
 
     def _on_add_sub(self, g: Group, sub_id: str) -> None:
         self._win.ctrl.add_sub_to_group(g.id, sub_id)

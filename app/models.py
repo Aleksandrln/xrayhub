@@ -97,7 +97,6 @@ class View:
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
     enabled_groups: bool = False  # в колонке групп только включённые
-    expanded: list[str] = field(default_factory=list)  # id групп с раскрытым списком участников
 
 
 # Rule.action
