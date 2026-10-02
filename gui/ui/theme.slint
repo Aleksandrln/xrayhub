@@ -2,7 +2,7 @@
 import { LineEdit, TextEdit } from "std-widgets.slint";
 
 export global Theme {
-    // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы
+    // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы, 8 пунктир
     out property <color> bg: #111113;
     out property <color> panel: #18191b;
     out property <color> card: #212225;
@@ -12,6 +12,7 @@ export global Theme {
     out property <color> live-border: #2b4d6b;
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
+    out property <color> line: #5a6169;  // пунктир: Radix slate 8
     // Контраст текста на card, hover и active не ниже 4.5:1 (WCAG AA): у muted ~6.9, у grey ~4.7, у red ~5.9.
     out property <color> text: #edeef0;
     out property <color> muted: #b0b4ba;
@@ -19,8 +20,10 @@ export global Theme {
     out property <color> green: #5cc98a;
     out property <color> yellow: #e8b95a;
     out property <color> red: #ff7f76;
+    out property <color> red-dim: #c98a85;  // «Отвязать» без наведения, ~5.6
     out property <color> grey: #8e939b;
-    // Кегли: вторичный текст, основной, заголовки секций и карточек, заголовок страницы.
+    // Кегли: таймер под кнопкой питания, вторичный текст, основной, заголовки секций и карточек, заголовок страницы.
+    out property <length> tiny: 11px;
     out property <length> small: 12px;
     out property <length> body: 13px;
     out property <length> title: 15px;
@@ -304,6 +307,62 @@ export component PowerButton inherits Rectangle {
     }
 }
 
+// Пунктирная рамка размером с родителя: границы Slint только сплошные. Штрихи 4px через 3px по сторонам,
+// скруглённые углы — дугами.
+export component Dashed inherits Rectangle {
+    in property <color> tint: Theme.line;
+    in property <length> radius: 8px;
+    property <length> step: 7px;
+    property <int> nx: Math.max(0, Math.floor((self.width - 2 * self.radius + 3px) / self.step));
+    property <int> ny: Math.max(0, Math.floor((self.height - 2 * self.radius + 3px) / self.step));
+    property <length> ox: (self.width - self.nx * self.step + 3px) / 2;
+    property <length> oy: (self.height - self.ny * self.step + 3px) / 2;
+    for i in root.nx: Rectangle {
+        x: root.ox + i * root.step;
+        y: 0;
+        width: 4px;
+        height: 1px;
+        background: root.tint;
+    }
+    for i in root.nx: Rectangle {
+        x: root.ox + i * root.step;
+        y: root.height - 1px;
+        width: 4px;
+        height: 1px;
+        background: root.tint;
+    }
+    for i in root.ny: Rectangle {
+        x: 0;
+        y: root.oy + i * root.step;
+        width: 1px;
+        height: 4px;
+        background: root.tint;
+    }
+    for i in root.ny: Rectangle {
+        x: root.width - 1px;
+        y: root.oy + i * root.step;
+        width: 1px;
+        height: 4px;
+        background: root.tint;
+    }
+    for c in [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}, {x: 1, y: 1}]: Rectangle {
+        x: c.x * (root.width - root.radius);
+        y: c.y * (root.height - root.radius);
+        width: root.radius;
+        height: root.radius;
+        clip: true;
+        Rectangle {
+            x: -c.x * root.radius;
+            y: -c.y * root.radius;
+            width: 2 * root.radius;
+            height: 2 * root.radius;
+            border-radius: root.radius;
+            border-width: 1px;
+            border-color: root.tint;
+        }
+    }
+}
+
 // Плашка состояния: точка и текст цвета тона на его полупрозрачном фоне; серый тон — на фоне бейджа.
 export component Pill inherits Rectangle {
     in property <string> text;
@@ -368,6 +427,69 @@ export component TextLine inherits LineEdit {
         else if (a == "redo") { self.redo(); }
         else { return reject; }
         accept
+    }
+}
+
+// Поле в строке карточки (порт группы): голый TextInput — у LineEdit своя рамка, ширина от 160px и «×»,
+// которую не отключить. Подчёркнуто акцентом, сочетания — из EditKeys.
+export component InlineLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <InputType> input-type <=> input.input-type;
+    callback accepted(string);
+    callback edited(string);
+    public function select-all() {
+        input.select-all();
+    }
+    forward-focus: input;
+    height: 28px;
+    border-radius: 4px;
+    clip: true;
+    background: Theme.panel;
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        clip: true;
+        // Прокрутка за курсором — как в LineEditBase из std-widgets.
+        input := TextInput {
+            property <length> scroll;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: 100%;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: 600;
+            font-family: Theme.mono;
+            color: Theme.text;
+            selection-background-color: Theme.accent.transparentize(0.6);
+            selection-foreground-color: Theme.text;
+            cursor-position-changed(p) => {
+                if (p.x + self.scroll < 0) {
+                    self.scroll = -p.x;
+                } else if (p.x + self.scroll > parent.width - self.text-cursor-width) {
+                    self.scroll = parent.width - p.x - self.text-cursor-width;
+                }
+            }
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+            key-pressed(e) => {
+                let a = EditKeys.action(e);
+                if (a == "copy") { self.copy(); }
+                else if (a == "paste") { self.paste(); }
+                else if (a == "cut") { self.cut(); }
+                else if (a == "select-all") { self.select-all(); }
+                else if (a == "undo") { self.undo(); }
+                else if (a == "redo") { self.redo(); }
+                else { return reject; }
+                accept
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: Theme.accent;
     }
 }
 

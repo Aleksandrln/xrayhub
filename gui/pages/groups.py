@@ -26,11 +26,14 @@ class GroupsPanel:
         self._win = win
         self._cards = Rows()
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
+        self._port_edit: dict | None = None  # правка порта в карточке: id группы, черновик, ошибка
         g = win.ui.Groups
         g.cards = self._cards
         win.bind(g, power=self._on_power, add=self._on_add, select=self._on_select, menu=self._on_menu,
                  switch=self._on_switch, copy=self._on_copy, unbind=self._on_unbind,
-                 member_pick=self._on_member_pick, member_menu=self._on_member_menu)
+                 member_pick=self._on_member_pick, member_menu=self._on_member_menu,
+                 edit_port=self._on_edit_port, save_port=self._on_save_port, cancel_port=self._on_cancel_port,
+                 port_typed=self._on_port_typed)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -41,7 +44,10 @@ class GroupsPanel:
         """Карточки по группам store: интерфейс получает только изменённые."""
         self._track()
         store = self._win.ctrl.store
+        if self._port_edit and not store.group(self._port_edit["id"]):
+            self._port_edit = None
         self._win.ui.Groups.empty = not store.groups
+        self._win.ui.Groups.port_editing = self._port_edit is not None
         self._cards.show([self._card(g) for g in store.groups])
         self._show_power()
 
@@ -62,13 +68,15 @@ class GroupsPanel:
         stats = ctrl.ports.stats.get(g.port, {}) if live else {}
         working = store.member_of(g, srv) if srv else None
         many = len(g.members) > 1
+        edit = self._port_edit if self._port_edit and self._port_edit["id"] == g.id else None
         return {
             "id": g.id, "name": g.name, "dim": not g.port, "selected": store.selected_group() is g, "live": live,
             "enabled": g.enabled, "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
             "status": status, "status_tone": tone,
             "timer": fmt_clock(time.monotonic() - self._since[g.id] if g.id in self._since else 0),
             "timer_tone": ACCENT if live else GREY,
-            "port": f"{store.settings.listen}:{g.port}" if g.port else "", "has_port": bool(g.port),
+            "listen": f"{store.settings.listen}:", "port": str(g.port) if g.port else "", "has_port": bool(g.port),
+            "editing": bool(edit), "draft": edit["draft"] if edit else "", "port_error": edit["error"] if edit else "",
             "single": len(g.members) == 1, "server": server, "server_tone": server_tone, "flag": flag(cc),
             "source": source_title(ctrl, srv.source) if srv else "", "ping": ping, "ping_tone": ping_tone,
             "count": plural(len(g.members), T.groups.members_one, T.groups.members_few, T.groups.members_many),
@@ -181,6 +189,32 @@ class GroupsPanel:
 
     def _on_unbind(self, group_id: str) -> None:
         self._win.ctrl.release_port(group_id)
+
+    def _on_edit_port(self, group_id: str) -> None:
+        """Правка порта в карточке; у группы без порта черновик — свободный порт."""
+        if g := self._group(group_id):
+            self._port_edit = {"id": g.id, "draft": str(g.port or self._win.ctrl.free_port()), "error": ""}
+            self.refresh()
+
+    def _on_save_port(self, group_id: str, text: str) -> None:
+        text = text.strip()
+        err = self._win.ctrl.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
+        if err:
+            self._port_edit = {"id": group_id, "draft": text, "error": err}
+        else:
+            self._port_edit = None
+            self._win.toast(T.groups.port_saved, GREEN)
+        self.refresh()
+
+    def _on_cancel_port(self) -> None:
+        self._port_edit = None
+        self.refresh()
+
+    def _on_port_typed(self, group_id: str) -> None:
+        """Ввод после ошибки: рамка и текст ошибки снимаются."""
+        if self._port_edit and self._port_edit["id"] == group_id:
+            self._port_edit["error"] = ""
+            self.refresh()
 
     def _sub_servers(self, g: Group, m: Member) -> list:
         """Серверы участника-подписки: выбор рабочего."""

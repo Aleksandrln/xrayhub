@@ -225,6 +225,8 @@ def test_groups(tmp_path, monkeypatch):
     assert (g.enabled, g2.enabled) == (False, True)
     c.set_group_enabled(g2.id, False)
     assert not g2.enabled and g2.port == 10810
+    assert c.set_port(g2.id, 0) == "порт должен быть от 1 до 65535"   # правка порта в карточке
+    assert c.set_port(g2.id, 10811) == "" and (g2.port, g2.enabled) == (10811, False)
     c.release_port(g2.id)                                      # «Отвязать»: порт свободен, группа выключена
     assert (g2.port, g2.enabled) == (0, False)
     c.remove_subscription(sub.id)                              # вторая группа — только из подписки

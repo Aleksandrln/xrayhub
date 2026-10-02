@@ -78,7 +78,8 @@ def test_markup_compiles_once():
 
 
 def test_inputs_only_through_wrappers():
-    """LineEdit/TextEdit — только в theme.slint: обёртки TextLine/TextBox держат Ctrl+C/V/X при кириллице."""
-    used = [p.name for p in _APP.parent.glob("*.slint")
-            if p.name != "theme.slint" and re.search(r"\b(LineEdit|TextEdit)\b", p.read_text(encoding="utf-8"))]
-    assert not used
+    """Поля ввода — только в theme.slint: обёртки TextLine/TextBox/InlineLine держат Ctrl+C/V/X при кириллице.
+    Исключение — скрытый TextInput буфера обмена в app.slint."""
+    used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
+            for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}
+    assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}

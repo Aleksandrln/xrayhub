@@ -143,7 +143,7 @@ class Controller:
         if server := server or next(iter(self.store.servers_of(g)), None):
             self.store.select(g, server)
             if start:
-                g.port, g.enabled = self._free_port(), True
+                g.port, g.enabled = self.free_port(), True
         self._groups_changed()
         return g
 
@@ -161,7 +161,7 @@ class Controller:
             return
         sub = self.store.subscription(server.source)
         g = Group(self.store.unique_name(sub.name if sub else MANUAL_NAME), [Member(server.source)],
-                  port=self._free_port(), enabled=True, sub_id=server.source)
+                  port=self.free_port(), enabled=True, sub_id=server.source)
         self.store.groups.append(g)
         self.store.selected = g.id
         self.store.select(g, server)
@@ -194,7 +194,7 @@ class Controller:
             return f"порт {port} уже у группы «{other.name}»"
         return ""
 
-    def _free_port(self) -> int:
+    def free_port(self) -> int:
         """Первый порт с settings.first_port, не занятый группами и другими программами."""
         used = {g.port for g in self.store.groups}
         port = self.store.settings.first_port
@@ -258,7 +258,7 @@ class Controller:
             g.members.append(Member(server.source, server.id, server.name))
         self.store.select(g, server)
         if start and not g.port:
-            g.port = self._free_port()
+            g.port = self.free_port()
         g.enabled = bool(g.port)
         self._groups_changed()
 
@@ -269,9 +269,20 @@ class Controller:
             return
         on = on and self.store.resolve(g) is not None
         if on and not g.port:
-            g.port = self._free_port()
+            g.port = self.free_port()
         g.enabled = on
         self._groups_changed()
+
+    def set_port(self, group_id: str, port: int) -> str:
+        """Порт группы из её карточки; включённая группа переходит на него. '' или текст ошибки."""
+        g = self.store.group(group_id)
+        if not g:
+            return ""
+        if err := self._check_port(g, port or -1):
+            return err
+        g.port = port
+        self._groups_changed()
+        return ""
 
     def release_port(self, group_id: str) -> None:
         """Группа отдаёт порт и выключается; включение назначит свободный."""
