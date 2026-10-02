@@ -275,6 +275,7 @@ component ListHead inherits Rectangle {
     height: 28px;
     HorizontalLayout {
         padding-left: 10px;
+        padding-right: 10px;
         spacing: 6px;
         Icon {
             source: root.icon;
@@ -295,7 +296,6 @@ component ListHead inherits Rectangle {
             color: Theme.grey;
             vertical-alignment: center;
         }
-        Rectangle { width: 26px; }
     }
     if root.top-line: Rectangle {
         y: 0;
@@ -309,7 +309,7 @@ component ListHead inherits Rectangle {
     }
 }
 
-// Строка сервера в карточке: кружок рабочего, флаг, имя, подписка, пинг, булавка.
+// Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг.
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
@@ -329,8 +329,16 @@ component SlotLine inherits Rectangle {
     }
     if root.free: DashStripe { x: 0; }
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: 3px;  // значок булавки — под значком заголовка
+        padding-right: 10px;
         spacing: 10px;
+        IconButton {
+            icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+            hint: root.free ? T.hint.pin : T.hint.unpin;
+            clicked => { Groups.slot-pin(root.group, root.s.key); }
+        }
         // кружок: сервер рабочий
         Rectangle {
             width: 16px;
@@ -378,13 +386,6 @@ component SlotLine inherits Rectangle {
             color: Theme.tone(root.s.ping_tone);
             horizontal-alignment: right;
             vertical-alignment: center;
-        }
-        IconButton {
-            icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
-            size: 14px;
-            tint: root.free ? Theme.grey : Theme.accent;
-            hint: root.free ? T.hint.pin : T.hint.unpin;
-            clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
     }
     if !root.last: Rectangle {
