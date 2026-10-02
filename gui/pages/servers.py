@@ -1,5 +1,5 @@
-"""Страница «Серверы»: поиск, группировка и сортировка, разделы со строками серверов и кнопкой добавления
-в выбранную группу. Разделы и строки — один список (ui/servers.slint)."""
+"""Страница «Серверы»: поиск, группировка и сортировка, разделы со строками серверов и метками выбранной группы
+(закреплён, свободный). Разделы и строки — один список (ui/servers.slint)."""
 from __future__ import annotations
 
 import re
@@ -10,14 +10,15 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import Group, Member, Subscription
+from app.controller import FreeChange
+from app.models import Group, Subscription
 from app.store import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import MUTED, ping_text, plain, split_flag
+from gui.kit.theme import GREEN, MUTED, ping_text, plain, split_flag
 from gui.kit.ui import Rows
-from gui.present import source_title
+from gui.present import group_title, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -77,13 +78,12 @@ def _row(**fields: object) -> dict:
     """Строка модели ServerRow: все поля структуры, заданы — fields."""
     return {"kind": "row", "key": "", "flag": flag(""), "has_flag": False, "title": "", "count": "", "meta": "",
             "collapsed": False, "sub": False, "name": "", "proto": "", "source": "", "ping": "",
-            "ping_tone": MUTED, "live": False, "target": "", "inside": False, "target_hint": "", "json": False,
-            **fields}
+            "ping_tone": MUTED, "live": False, "mark": "", "mark_kind": "", "json": False, **fields}
 
 
 class ServersPage:
     """Порядок строк (поиск, фильтр, сортировка) считается в rebuild — по действиям пользователя и обновлению
-    подписок. Пинг меняет только свою ячейку, состояние групп — подсветку и кнопку добавления."""
+    подписок. Пинг меняет только свою ячейку, состояние групп — подсветку и метки."""
 
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
@@ -93,9 +93,8 @@ class ServersPage:
         self._servers: dict[str, Server] = {}   # id сервера → сервер из показанных строк
         self._filter = ""
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
-        self._live: set[str] = set()  # id серверов, рабочих во включённых группах: строка выделена
-        self._target: Group | None = None  # выбранная группа: в неё добавляет кнопка строки
-        self._inside: dict[str, bool] = {}  # id сервера выбранной группы → добавлен отдельно (кнопка убирает)
+        self._target: Group | None = None  # выбранная группа: её серверы помечены, рабочий выделен
+        self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
         self._members: tuple = ()  # состав групп, по которому построены разделы группировки по группам
         view, g = win.ctrl.store.view, win.ui.Servers
         g.rows = self._rows
@@ -104,8 +103,7 @@ class ServersPage:
                  sort_by=self._on_sort, add_sub=self._on_add_subscription,
                  refresh_all=self._on_refresh_all, ping_all=self._on_ping_all, toggle=self._on_toggle,
                  head_ping=self._on_head_ping, head_refresh=self._on_head_refresh, head_menu=self._on_head_menu,
-                 connect=self._on_connect, add=self._on_add, ping=self._on_ping, copy=self._on_copy,
-                 menu=self._on_server_menu)
+                 connect=self._on_connect, ping=self._on_ping, copy=self._on_copy, menu=self._on_server_menu)
         self._search_timer = slint.Timer()
         self._meta_timer = slint.Timer()
         self._meta_timer.start(slint.TimerMode.Repeated, _META_TICK, self._on_tick)
@@ -121,7 +119,8 @@ class ServersPage:
                     for sid in store.sources()]
         servers = [s for sid in store.sources() for s in store.servers.get(sid, [])]
         if by == "group":
-            plans = [_Plan(f"group:{g.id}", g.name, found) for g in store.groups if (found := store.servers_of(g))]
+            plans = [_Plan(f"group:{g.id}", group_title(g), found) for g in store.groups
+                     if (found := store.servers_of(g))]
             grouped = {s.id for p in plans for s in p.servers}
             rest = [s for s in servers if s.id not in grouped]
             return plans + ([_Plan("group:", T.view.no_group, rest)] if rest else [])
@@ -216,18 +215,13 @@ class ServersPage:
     def _server_row(self, s: Server) -> dict:
         cc, name = split_flag(s.name)
         ping, ping_tone = ping_text(self._win.ctrl.pings.ms.get(s.id, False))
-        target = self._target.name if self._target else ""
-        inside = s.id in self._inside
-        if not target:
-            hint = T.hint.new_group
-        elif inside:
-            hint = T.hint.in_group if self._inside[s.id] else T.hint.in_group_sub
-        else:
-            hint = T.hint.add_to
+        kind = self._marks.get((s.source, s.id), "")
+        target = group_title(self._target) if self._target else ""
+        mark = (T.section.mark_free.format(group=target) if kind == "free" else target) if kind else ""
+        live = bool(kind) and self._target.working == s.id
         return _row(key=s.id, flag=flag(cc), name=name or s.name, proto=" / ".join(p for p in _parts(s) if p != "—"),
-                    source=source_title(self._win.ctrl, s.source), ping=ping, ping_tone=ping_tone,
-                    live=s.id in self._live, target=plain(target) or T.section.new_group, inside=inside,
-                    target_hint=hint.format(group=plain(target)), json=s.is_json)
+                    source=source_title(self._win.ctrl, s.source), ping=ping, ping_tone=ping_tone, live=live,
+                    mark=mark, mark_kind=kind, json=s.is_json)
 
     def update_ping(self, server_id: str) -> None:
         ping, ping_tone = ping_text(self._win.ctrl.pings.ms.get(server_id, False))
@@ -246,30 +240,29 @@ class ServersPage:
         return tuple((g.id, g.name, tuple(s.id for s in store.servers_of(g))) for g in store.groups)
 
     def _find_state(self) -> None:
-        """Рабочие серверы включённых групп и состав выбранной группы: один проход на все строки."""
+        """Серверы выбранной группы: один проход на все строки."""
         store = self._win.ctrl.store
-        self._live = {s.id for g in store.groups if g.enabled and (s := store.resolve(g))}
-        self._target, self._inside = store.selected_group(), {}
+        self._target, self._marks = store.selected_group(), {}
         if g := self._target:
-            self._inside = dict.fromkeys((s.id for s in store.servers_of(g)), False)  # servers_of уточняет id
-            self._inside.update((m.server_id, True) for m in g.members if m.server_id in self._inside)
+            store.locate(g)  # уточняет id ссылок
+            self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
+            if g.free:
+                self._marks[(g.free.sub_id, g.free.server_id)] = "free"
 
     def _server_menu(self, server: Server) -> None:
         """Меню сервера: правая кнопка по строке и «⋯»."""
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
-        own, target = store.sub_group(server.source), store.selected_group()
-        others = [g for g in store.groups if all(s.id != server.id for s in store.servers_of(g))]
-        single = target and store.member(target, server)   # сервер в группе отдельно, а не всей подпиской
+        target = store.selected_group()
+        ref = target and store.ref_of(target, server)
+        pin_to = [g for g in store.manual_groups() if all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
-            own and (T.section.connect.format(group=own.name), lambda: self._on_connect(server.id)),
-            (T.section.open_new, lambda: self._on_open(server)),
-            (T.section.add_to, [(g.name, lambda g=g: self._on_add_to(g, server)) for g in others]),
-            (T.hint.add_use, [(g.name, lambda g=g: self._on_add_use(g, server), g is target)
-                              for g in store.groups]),
+            target and (T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id)),
+            (T.section.pin_to, [(group_title(g), lambda g=g: self._on_pin_to(g, server)) for g in pin_to]),
+            ref and (T.section.remove_from.format(group=group_title(target)),
+                     lambda: self._on_remove_from(target, server)),
             (T.section.new_group, lambda: self._on_new_group(server)),
-            single and (T.section.remove_from.format(group=target.name), lambda: self._on_remove_from(target, server)),
             "-",
             (T.section.check_ping, lambda: self._on_ping(server.id)),
             not server.is_json and (T.section.copy_link, lambda: win.on_copy(server.raw)),
@@ -335,20 +328,14 @@ class ServersPage:
         self._head_menu(sub_id)
 
     def _on_connect(self, server_id: str) -> None:
-        if server := self._servers.get(server_id):
-            self._win.ctrl.connect(server)
+        """Клик по серверу: свободный слот выбранной группы; заменённый свободный можно вернуть из тоста."""
+        if (server := self._servers.get(server_id)) and (change := self._win.ctrl.connect(server)):
+            old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
+            self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
+                            (T.section.revert, lambda: self._on_revert(change)))
 
-    def _on_add(self, server_id: str) -> None:
-        """Кнопка строки: добавить в выбранную группу или убрать, если сервер в ней отдельно; групп нет — новая."""
-        if not (server := self._servers.get(server_id)):
-            return
-        ctrl = self._win.ctrl
-        if not (g := ctrl.store.selected_group()):
-            self._on_new_group(server)
-        elif ctrl.store.member(g, server):
-            ctrl.remove_from_group(g.id, server)
-        else:
-            ctrl.add_to_group(g.id, server)
+    def _on_revert(self, change: FreeChange) -> None:
+        self._win.ctrl.revert_free(change)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
@@ -362,24 +349,15 @@ class ServersPage:
         if server := self._servers.get(server_id):
             self._server_menu(server)
 
-    def _on_open(self, server: Server) -> None:
-        self._win.ctrl.group_from(server.source, server)
-
-    def _on_add_to(self, g: Group, server: Server) -> None:
-        self._win.ctrl.add_to_group(g.id, server)
-
-    def _on_add_use(self, g: Group, server: Server) -> None:
-        """Добавить в группу и сделать рабочим: группа выбирается, порт включается (нет порта — свободный)."""
-        self._win.ctrl.select_group(g.id)
-        self._win.ctrl.choose(g.id, server, start=True)
+    def _on_pin_to(self, g: Group, server: Server) -> None:
+        self._win.ctrl.add_pinned(g.id, server)
 
     def _on_new_group(self, server: Server) -> None:
-        """Группа из одного сервера с его именем, со свободным портом, включённая."""
-        self._win.ctrl.add_group(split_flag(server.name)[1] or server.name,
-                                 [Member(server.source, server.id, server.name)], server, start=True)
+        """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""
+        self._win.ctrl.new_group(server)
 
     def _on_remove_from(self, g: Group, server: Server) -> None:
-        self._win.ctrl.remove_from_group(g.id, server)
+        self._win.ctrl.remove_from_group(g.id, server.id)
 
     def _on_delete_server(self, server: Server) -> None:
         self._win.ctrl.remove_manual_server(server.id)

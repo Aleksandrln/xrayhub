@@ -1,7 +1,7 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, SmallButton, Segmented, PageTitle, Pointer, TextLine } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, TextLine, Dashed } from "theme.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -21,10 +21,9 @@ export struct ServerRow {
     source: string,
     ping: string,
     ping_tone: string,
-    live: bool,
-    target: string,
-    inside: bool,
-    target_hint: string,
+    live: bool,  // рабочий сервер выбранной группы
+    mark: string,  // метка выбранной группы
+    mark_kind: string,  // pinned, free, ""
     json: bool,
 }
 
@@ -47,7 +46,6 @@ export global Servers {
     callback head-refresh(string);
     callback head-menu(string);
     callback connect(string);
-    callback add(string);
     callback ping(string);
     callback copy(string);
     callback menu(string);
@@ -57,8 +55,7 @@ export global Servers {
 global Columns {
     out property <length> flag: 32px;
     out property <length> source: 160px;
-    out property <length> use: 124px;
-    out property <length> add: 132px;
+    out property <length> mark: 170px;
     out property <length> ping: 64px;
     out property <length> buttons: 92px;
     out property <length> row: 40px;
@@ -176,28 +173,33 @@ component ServerLine inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+        // метка выбранной группы: закреплён или свободный
         Rectangle {
-            width: Columns.use;
-            SmallButton {
-                x: 6px;
-                width: parent.width - 12px;
-                icon: @image-url("icons/play.svg");
-                icon-color: Theme.accent;
-                text: T.section.use;
-                hint: T.hint.use;
-                clicked => { Servers.connect(root.item.key); }
-            }
-        }
-        Rectangle {
-            width: Columns.add;
-            SmallButton {
+            width: Columns.mark;
+            if root.item.mark_kind != "": Rectangle {
                 x: 0;
-                width: parent.width - 6px;
-                icon: root.item.inside ? @image-url("icons/check.svg") : @image-url("icons/plus.svg");
-                icon-color: root.item.inside ? Theme.accent : Theme.text;
-                text: root.item.target;
-                hint: root.item.target_hint;
-                clicked => { Servers.add(root.item.key); }
+                width: min(parent.width - 8px, mark-row.preferred-width);
+                height: 20px;
+                border-radius: 10px;
+                background: root.item.mark_kind == "pinned" ? Theme.accent.transparentize(0.88) : transparent;
+                if root.item.mark_kind == "free": Dashed { radius: 10px; }
+                mark-row := HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 8px;
+                    spacing: 4px;
+                    if root.item.mark_kind == "pinned": Icon {
+                        source: @image-url("icons/pin-filled.svg");
+                        size: 11px;
+                        tint: Theme.accent;
+                    }
+                    Text {
+                        text: root.item.mark;
+                        font-size: Theme.tiny;
+                        color: root.item.mark_kind == "pinned" ? Theme.accent : Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
             }
         }
         Text {
@@ -340,7 +342,7 @@ export component ServersPage inherits Rectangle {
                 color: Theme.grey;
                 vertical-alignment: center;
             }
-            Rectangle { width: Columns.use + Columns.add; }
+            Rectangle { width: Columns.mark; }
             SortHeader {
                 key: "ping";
                 width: Columns.ping;

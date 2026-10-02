@@ -7,8 +7,8 @@ from types import SimpleNamespace
 from app import ports, tun
 from app.conns import _Traffic, _Totals
 from app.controller import Controller
-from app.models import GROUP, Group, Member, Rule, Settings, Subscription
-from app.store import MANUAL, MANUAL_NAME, Store
+from app.models import AUTO_GROUP, GROUP, Group, Ref, Rule, Settings, Subscription
+from app.store import MANUAL, Store
 from common import loopback
 from app.subs import _parse_answer
 from common.parser.parse import parse_text
@@ -45,11 +45,11 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
     applied = []
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
-    ga = Group("a", [Member(MANUAL)], a.id, a.name, 1080, True)
-    gb = Group("b", [Member(MANUAL)], a.id, a.name, 1081, True)
+    ga = Group("a", [Store.ref(a), Store.ref(b)], working=a.id, port=1080, enabled=True)
+    gb = Group("b", [Store.ref(a), Store.ref(b)], working=a.id, port=1081, enabled=True)
     c.store.groups = [ga, gb]
     c._sync()
-    gb.server_id = b.id
+    gb.working = b.id
     c._sync()
     first, second = applied
     assert second[1080] is first[1080]
@@ -80,7 +80,7 @@ def _routing_ctrl(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.servers[MANUAL]
-    g = Group("g", [Member(MANUAL)], srv.id, srv.name, 10808, True)
+    g = Group("g", [Store.ref(srv)], working=srv.id, port=10808, enabled=True)
     c.store.groups = [g]
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
@@ -109,10 +109,15 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
     del c.ports.errors[10808]
-    c.update_group(g.id, g.name, [MANUAL], 0)                                           # порт снят
+    c.update_group(g.id, g.name, 0)                                                     # порт снят
     assert not g.enabled and applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
-    c.remove_group(g.id)
+    c.store.rules[0].group_id = "nope"                                                  # группы нет
+    c._sync_routing()
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    c.store.rules[0].group_id = g.id
+    c.remove_group(g.id)                                       # приложения группы — в «Все остальные»
+    assert [r.name for r in c.store.rules] == ["torrent", "off"]
+    assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["reject"]
 
 
 def test_routing_off(tmp_path, monkeypatch):
@@ -177,97 +182,200 @@ def test_store_save_concurrent(tmp_path):
     assert len(loaded.subscriptions) == 200
 
 
-def test_groups(tmp_path, monkeypatch):
-    c = _ctrl(tmp_path, monkeypatch)
-    c.add_subscription(Subscription("s", "https://a.example.ru/1"))
-    sub = c.store.subscriptions[0]
-    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
-    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
-    a, b = c.store.servers[MANUAL]
-    x, y = c.store.servers[sub.id]
-    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)   # без ядра
-    monkeypatch.setattr(loopback, "port_free", lambda port: port != 10809)    # 10809 занят другой программой
-
-    g = c.group_from(sub.id, y)
-    assert (g.name, c.store.resolve(g), g.port, g.enabled) == ("s", y, 0, False)   # новая группа без порта
-    c.choose(g.id, x)                                          # клик по серверу порт не назначает
-    assert (c.store.resolve(g), g.port, g.enabled) == (x, 0, False)
-    c.set_group_enabled(g.id, True)                            # включение назначает первый свободный порт
-    assert (g.port, g.enabled) == (10808, True)
-    g2 = c.group_from(sub.id)
-    assert g2.name == "s (2)" and c.store.selected_group() == g2   # новая группа становится выбранной
-    c.choose(g2.id, x, start=True)                             # кнопка питания карточки
-    assert (g2.port, g2.enabled, c.store.resolve(g2)) == (10810, True, x)   # сервер рабочий в обеих группах
-    c.select_group(g.id)
-    assert c.store.selected_group() == g
-
-    c.choose(g.id, a)                                          # сервера нет в группе — добавляется
-    assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"] and c.store.resolve(g) == a
-    assert c.store.member_of(g, a) == g.members[1] and c.store.pick(g, g.members[1]) == a
-    assert c.store.pick(g, g.members[0]) == x                  # подписка помнит свой последний выбранный
-    c.add_to_group(g.id, x)                                    # уже есть через подписку
-    c.add_to_group(g.id, b)
-    assert len(g.members) == 3
-    c.remove_from_group(g.id, b)
-    c.remove_from_group(g.id, x)                               # входит подпиской — не убирается
-    assert [s.name for s in c.store.servers_of(g)] == ["x", "y", "a"]
-
-    assert c.update_group(g.id, "  новое ", [MANUAL], 10810) == "порт 10810 уже у группы «s (2)»"
-    assert c.update_group(g.id, "x", [MANUAL], 70000) == "порт должен быть от 1 до 65535"
-    assert g.name == "s"                                       # ошибка — ничего не меняется
-    assert c.update_group(g.id, "  новое ", [MANUAL], 2000) == ""   # a теперь входит через «ручные» целиком
-    assert (g.name, g.members, g.port, g.enabled) == ("новое", [Member(MANUAL)], 2000, True)
-    assert c.store.resolve(g) == a
-    c.update_group(g.id, "новое", [MANUAL], 0)                 # пустое поле снимает порт
-    assert (g.port, g.enabled) == (0, False)
-
-    c.set_all(True)                                            # группы без порта не включаются
-    assert (g.enabled, g2.enabled) == (False, True)
-    c.set_group_enabled(g2.id, False)
-    assert not g2.enabled and g2.port == 10810
-    assert c.set_port(g2.id, 0) == "порт должен быть от 1 до 65535"   # правка порта в карточке
-    assert c.set_port(g2.id, 10811) == "" and (g2.port, g2.enabled) == (10811, False)
-    c.release_port(g2.id)                                      # «Отвязать»: порт свободен, группа выключена
-    assert (g2.port, g2.enabled) == (0, False)
-    c.remove_subscription(sub.id)                              # вторая группа — только из подписки
-    assert [x.name for x in c.store.groups] == ["новое"]
-    c.remove_group(g.id)
-    assert not c.store.groups and c.store.selected_group() is None
-
-
-def test_connect(tmp_path, monkeypatch):
-    """Клик по серверу — в группе его подписки; нет её — новая группа подписки с портом, включена."""
+def _two_subs(tmp_path, monkeypatch):
+    """Контроллер без ядра: подписка s (x, y, z) и ручные серверы (a); 10809 занят другой программой."""
     c = _ctrl(tmp_path, monkeypatch)
     c.add_subscription(Subscription("s", "https://a.example.ru/1"))
     sub = c.store.subscriptions[0]
     c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
-    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
-    (a,), (x, y) = c.store.servers[MANUAL], c.store.servers[sub.id]
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n"
+                                           "trojan://p@x.com:445#z\n")[0])
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)
-    monkeypatch.setattr(loopback, "port_free", lambda port: True)
+    monkeypatch.setattr(loopback, "port_free", lambda port: port != 10809)
+    return c, sub, c.store.servers[MANUAL][0], *c.store.servers[sub.id]
 
-    other = c.add_group("g", [])                               # выбранная группа клик не получает
-    c.connect(x)
-    g = c.store.sub_group(sub.id)
-    assert (g.name, [m.sub_id for m in g.members], g.port, g.enabled) == ("s", [sub.id], 10808, True)
-    assert c.store.resolve(g) == x
-    assert c.store.selected_group() == g and not other.members
-    c.connect(y)
-    assert len(c.store.groups) == 2 and c.store.resolve(g) == y
-    c.connect(a)                                               # другая подписка — своя группа, следующий порт
-    m = c.store.sub_group(MANUAL)
-    assert (m.name, m.port, m.enabled) == (MANUAL_NAME, 10809, True)
 
-    g.members = [Member(MANUAL)]                               # подписки нет в своей группе — сервер добавляется
-    c.connect(x)
-    assert c.store.resolve(g) == x and g.members[1] == Member(sub.id, x.id, x.name)
-    c.remove_group(g.id)                                       # группа удалена — клик создаёт новую
-    c.connect(x)
-    g = c.store.sub_group(sub.id)
-    assert g.port == 10808
-    g.members.append(Member(MANUAL))
-    c.remove_subscription(sub.id)                              # группа с другими участниками остаётся без связи
-    assert g in c.store.groups and not g.sub_id
+def test_connect_free_slot(tmp_path, monkeypatch):
+    """Клик по серверу: свободный слот выбранной группы, закреплённый — только рабочий; «Вернуть» — шаг назад."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    assert c.connect(x) is None                                # групп нет — новая со свободным портом, включена
+    (g,) = c.store.groups
+    assert (g.name, g.pinned, g.free.server_id, g.working, g.port, g.enabled) == ("x", [], x.id, x.id, 10808, True)
+    assert c.store.selected_group() is g
+
+    change = c.connect(y)                                      # прежний свободный уходит
+    assert (g.free.server_id, c.store.resolve(g)) == (y.id, y) and (change.old_name, change.new_name) == ("x", "y")
+    assert c.connect(y) is None                                # он уже свободный — ничего не заменено
+    c.pin(g.id)                                                # булавка: в закреплённые, слот пуст, рабочий тот же
+    assert ([r.server_id for r in g.pinned], g.free, g.working) == ([y.id], None, y.id)
+    assert c.connect(z) is None                                # слот был пуст — заменять нечего
+    c.connect(y)                                               # закреплённый: только рабочий, свободный не меняется
+    assert (g.free.server_id, g.working) == (z.id, y.id)
+    c.connect(z)
+    c1 = c.connect(x)
+    c2 = c.connect(a)                                          # быстрые клики: в слоте последний
+    assert g.free.server_id == a.id
+    c.revert_free(c2)                                          # «Вернуть» откатывает на один шаг
+    assert (g.free.server_id, g.working) == (x.id, x.id)
+    c.revert_free(c1)
+    assert (g.free.server_id, g.working) == (z.id, z.id)
+
+    other = c.add_group("g")                                   # новая пустая группа выбрана, без порта
+    assert (other.port, c.store.selected_group()) == (0, other)
+    c.connect(x)                                               # порта нет — группа не включается
+    assert (other.free.server_id, other.enabled) == (x.id, False)
+    c.set_group_enabled(other.id, True)                        # включение назначает следующий за наибольшим порт
+    assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
+
+
+def test_pins(tmp_path, monkeypatch):
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.add_group("g")
+    for s in (x, y):
+        c.add_pinned(g.id, s)                                  # «Добавить сервер»: в конец закреплённых
+    assert ([r.server_id for r in g.pinned], g.working) == ([x.id, y.id], x.id)
+    c.connect(z)
+    c.pick(g.id, x.id)                                         # клик по закреплённому в карточке
+    assert (g.working, g.free.server_id) == (x.id, z.id)
+    c.unpin(g.id, y.id)                                        # не рабочий — уходит из группы
+    assert [r.server_id for r in g.pinned] == [x.id] and g.free.server_id == z.id
+    c.unpin(g.id, x.id)                                        # рабочий — становится свободным, прежний уходит
+    assert (g.pinned, g.free.server_id, g.working) == ([], x.id, x.id)
+    c.add_pinned(g.id, x)                                      # свободный — закрепляется
+    assert ([r.server_id for r in g.pinned], g.free) == ([x.id], None)
+    c.add_pinned(g.id, y)
+    c.connect(z)
+    c.remove_from_group(g.id, z.id)                            # рабочий убран — первый закреплённый
+    assert (g.free, g.working) == (None, x.id)
+    c.remove_from_group(g.id, x.id)
+    assert g.working == y.id
+    c.remove_from_group(g.id, y.id)                            # серверов нет: рабочего нет, включение недоступно
+    c.set_group_enabled(g.id, True)
+    assert (g.refs, g.working, g.enabled) == ([], "", False)
+
+    g2 = c.add_group("g")
+    assert g2.name == "g (2)"
+    c.add_pinned(g2.id, x)
+    c.add_pinned(g.id, x)                                      # один сервер в двух группах
+    c.connect(a)
+    c.remove_subscription(sub.id)                              # серверы подписки уходят, группы остаются
+    assert [r.server_id for r in g2.refs] == [a.id] and g2.working == a.id and not g.refs
+
+
+def test_ports(tmp_path, monkeypatch):
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.new_group(x)
+    g2 = c.new_group(y)
+    assert (g.port, g2.port) == (10808, 10810)
+    assert c.update_group(g.id, "  новое ", 10810) == "порт 10810 уже у группы «y»"
+    assert c.update_group(g.id, "x", 70000) == "порт должен быть от 1024 до 65535"
+    assert c.set_port(g.id, 80) == "порт должен быть от 1024 до 65535"
+    assert c.set_port(g.id, 0) == "порт должен быть от 1024 до 65535"
+    assert g.name == "x"                                       # ошибка — ничего не меняется
+    assert c.update_group(g.id, "  новое ", 2000) == ""
+    assert (g.name, g.port, g.enabled) == ("новое", 2000, True)
+    c.update_group(g.id, "новое", 0)                           # пустое поле снимает порт
+    assert (g.port, g.enabled) == (0, False)
+    c.set_all(True)                                            # группы без порта не включаются
+    assert (g.enabled, g2.enabled) == (False, True)
+    assert c.set_port(g2.id, 10811) == "" and g2.port == 10811
+    c.remove_group(g2.id)
+    assert c.free_port() == 10808                              # наибольший порт ушёл — снова с первого
+
+
+def test_auto_groups(tmp_path, monkeypatch):
+    """Отдельный сервер в правиле — автогруппа: одна на сервер, удаляется с последним приложением."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    manual = c.new_group(x)
+    for name in ("tg", "discord", "steam"):
+        c.save_rule(Rule(name, [f"{name}.exe"]))
+    tg, discord, steam = c.store.rules
+    c.route_to_server(tg.id, y)
+    c.route_to_server(discord.id, y)
+    (auto,) = c.store.auto_groups()
+    assert (auto.kind, auto.name, [r.server_id for r in auto.pinned], auto.free, auto.working) == \
+        (AUTO_GROUP, "y", [y.id], None, y.id)
+    assert (auto.port, auto.enabled) == (10810, True) and c.store.rules_of(auto) == [tg, discord]
+    assert c.store.selected_group() is manual                  # автогруппа не выбирается
+    c.select_group(auto.id)
+    c.connect(z)                                               # клик по списку автогруппы не меняет
+    assert c.store.selected_group() is manual and auto.free is None and manual.free.server_id == z.id
+
+    c.route_to_server(steam.id, x)                             # сервер в обычной группе и в автогруппе — допустимо
+    ax = c.store.auto_group(x)
+    assert ax is not manual and ax.port == 10811
+    c.route_to_server(tg.id, x)                                # смена сервера: другие приложения остаются
+    assert c.store.rules_of(auto) == [discord] and c.store.rules_of(ax) == [tg, steam]
+    c.route_direct(discord.id, BLOCK)                          # последнее приложение ушло — автогруппа удалена
+    assert c.store.group(auto.id) is None and (discord.action, discord.group_id) == (BLOCK, "")
+    c.route_to_group(steam.id, manual.id)                      # перевод в обычную группу
+    c.remove_rule(tg.id)
+    assert not c.store.auto_groups() and c.free_port() == 10810
+
+    c.save_rule(tg)                                            # правило вернулось, в конец списка
+    c.route_to_server(tg.id, y)
+    auto = c.store.auto_group(y)
+    port = auto.port
+    assert c.set_port(auto.id, 10900) == ""                    # новый порт — обычная группа, сразу
+    assert (auto.kind, auto.port, auto.name, c.store.rules_of(auto)) == ("manual", 10900, "y", [tg])
+    c.demote(auto.id, port)                                    # «Отменить»
+    assert (auto.kind, auto.port) == (AUTO_GROUP, port)
+    c.make_group(auto.id)                                      # «Сделать группой»
+    c.route_to_server(discord.id, y)                           # у сервера снова нет автогруппы — новая
+    twin = c.store.auto_group(y)
+    assert twin is not auto
+    c.demote(auto.id, port)                                    # отмена сливает её приложения в прежнюю
+    assert c.store.auto_group(y) is auto and c.store.group(twin.id) is None
+    assert c.store.rules_of(auto) == [discord, tg]
+    c.move_apps(auto.id, manual.id)                            # «Перевести приложения в группу»
+    assert c.store.group(auto.id) is None and c.store.rules_of(manual) == [discord, steam, tg]
+
+    c.remove_group(manual.id)                                  # приложения группы — в «Все остальные»
+    assert [r.name for r in c.store.rules] == []
+
+
+def test_server_key_survives_update(tmp_path, monkeypatch):
+    """Подписка переименовала сервер и сменила транспорт: ссылка группы находит его по ключу."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.new_group(y)
+    c.add_pinned(g.id, x)
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443?type=ws#x-new\ntrojan://p@x.com:444?type=ws#y-new\n")[0])
+    x2, y2 = c.store.servers[sub.id]
+    assert x2.id != x.id and x2.key == x.key
+    assert c.store.resolve(g) is y2 and [s.name for s in c.store.servers_of(g)] == ["x-new", "y-new"]
+    assert g.working == y2.id and g.free.name == "y-new"
+    c.store.set_servers(sub.id, [x2])                          # сервер пропал: ссылка остаётся, рабочего нет
+    assert c.store.resolve(g) is None and g.free.server_id == y2.id
+
+
+def test_migration_v1(tmp_path):
+    """Группы версии 1: отдельные серверы — закреплённые, рабочий из подписки целиком — свободный."""
+    servers = parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0]
+    x, y = servers
+    (m,) = parse_text("trojan://pass@h.com:443#a\n")[0]
+    old = {"version": 1, "subscriptions": [{"name": "s", "url": "https://x/1", "id": "s1"}],
+           "servers": {"s1": [s.to_dict() | {"source": "s1"} for s in servers], MANUAL: [m.to_dict()]},
+           "groups": [{"name": "g", "id": "g1", "port": 1080, "enabled": True, "sub_id": "s1",
+                       "members": [{"sub_id": "s1"}, {"sub_id": MANUAL, "server_id": m.id, "server_name": "a"}],
+                       "server_id": y.id, "server_name": "y"},
+                      {"name": "h", "id": "g2", "members": [{"sub_id": MANUAL, "server_id": m.id}],
+                       "server_id": m.id}],
+           "rules": [{"name": "r", "action": GROUP, "group_id": "g1"}], "selected": "g1"}
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(old), "utf-8")
+    s = Store(path)
+    s.load()
+    g, h = s.groups
+    assert s.backup is None and (tmp_path / "state.json.bak").exists()
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working, g.port, g.enabled) == \
+        ([m.id], y.id, y.id, 1080, True)
+    assert g.free == Ref("s1", y.id, y.key, "y") and s.resolve(g).name == "y"
+    assert (h.pinned[0].server_id, h.free, h.working) == (m.id, None, m.id)
+    assert s.rules[0].group_id == "g1" and s.selected_group() is g
+    s.save()
+    again = Store(path)
+    again.load()
+    assert again.groups == s.groups and json.loads(path.read_text("utf-8"))["version"] == 2
 
 
 def test_state_version(tmp_path):
@@ -282,7 +390,7 @@ def test_state_version(tmp_path):
     assert not s.subscriptions and not s.groups and s.backup == tmp_path / "state.json.bak"
     assert json.loads(s.backup.read_text("utf-8")) == old
 
-    s.groups = [Group("g", [Member(MANUAL)], port=1080, enabled=True)]
+    s.groups = [Group("g", [Ref(MANUAL, "id1", "k", "a")], Ref(MANUAL, "id2"), "id2", 1080, True)]
     s.rules = [Rule("r", action=GROUP, group_id=s.groups[0].id)]
     s.save()
     again = Store(path)
@@ -293,7 +401,7 @@ def test_state_version(tmp_path):
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     """Файл без вида окна и времени загрузки подписки читается без сброса: новые поля — по умолчанию."""
     path = tmp_path / "state.json"
-    path.write_text(json.dumps({"version": 1, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
+    path.write_text(json.dumps({"version": 2, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
                                 "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
     s = Store(path)
     s.load()
@@ -304,19 +412,3 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     s2 = Store(path)
     s2.load()
     assert (s2.view.grouping, s2.view.sort, s2.view.alive) == ("country", "ping", True)
-
-
-def test_group_members(tmp_path, monkeypatch):
-    c = _ctrl(tmp_path, monkeypatch)
-    c.add_subscription(Subscription("a", "https://a.example.ru/1"))
-    sub = c.store.subscriptions[0].id
-    c.store.set_servers(sub, parse_text("trojan://p@h.com:1#a1\ntrojan://p@h.com:2#a2\n")[0])
-    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#m1\n")[0])
-    a1, a2 = c.store.servers[sub]
-    m1 = c.store.servers[MANUAL][0]
-    g = c.add_group("g", [Member(sub, a2.id, a2.name), Member(MANUAL)], a2)
-    c.add_sub_to_group(g.id, sub)   # подписка целиком заменяет свой отдельный сервер
-    assert [(m.sub_id, m.server_id) for m in g.members] == [(MANUAL, ""), (sub, "")]
-    assert c.store.resolve(g) is a2
-    c.remove_member(g.id, g.members[1])  # ушёл рабочий — рабочим становится первый из оставшихся
-    assert [m.sub_id for m in g.members] == [MANUAL] and c.store.resolve(g) is m1

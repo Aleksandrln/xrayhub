@@ -1,18 +1,23 @@
-// Страница «Правила»: маршрутизация по приложениям через sing-box.
-import { Button, ComboBox, ScrollView } from "std-widgets.slint";
+// Страница «Правила»: приложения и куда идёт их трафик (кнопка «Через»), маршрутизация через sing-box.
+import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, IconButton, Toggle, Dot, PageTitle, Pointer } from "theme.slint";
+import { Theme, Anchor, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed } from "theme.slint";
 
+// Цель правила на кнопке «Через»: группа (точка состояния) или автогруппа (флаг сервера и метка «авто»).
 export struct RuleRow {
     id: string,
-    name: string,
-    apps: string,
-    hosts: string,
-    ports: string,
-    action: string,
-    tone: string,
+    letter: string,
+    title: string,
+    path: string,
     enabled: bool,
     selected: bool,
+    target: string,
+    detail: string,
+    detail_tone: string,
+    dot_tone: string,
+    auto: bool,
+    flag: image,
+    traffic: string,
 }
 
 export global Rules {
@@ -20,7 +25,8 @@ export global Rules {
     in property <bool> routing;
     in property <string> status;
     in property <string> status_tone;
-    in property <int> default_action;  // 0 — Direct, 1 — Block
+    in property <string> default_text;
+    in property <string> default_tone;
     callback add();
     callback edit();
     callback duplicate();
@@ -28,33 +34,106 @@ export global Rules {
     callback up();
     callback down();
     callback routing-changed(bool);
-    callback default-changed(int);
+    callback default-menu();
     callback select(string);
     callback open(string);
     callback menu(string);
     callback toggle(string, bool);
+    callback route(string);
 }
 
 global RuleColumns {
     out property <length> switch: 56px;
-    out property <length> name: 160px;
-    out property <length> apps: 220px;
-    out property <length> hosts: 190px;
-    out property <length> ports: 100px;
+    out property <length> route: 260px;
+    out property <length> traffic: 110px;
 }
 
-component Cell inherits Text {
+// Плитка приложения: первая буква exe.
+component AppTile inherits Rectangle {
+    in property <string> letter;
     in property <bool> dim;
-    font-size: Theme.small;
-    color: dim ? Theme.muted : Theme.text;
-    vertical-alignment: center;
-    overflow: elide;
+    width: 30px;
+    min-height: 30px;
+    Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        background: root.dim ? Theme.badge : Theme.live-border;
+        Text {
+            text: root.letter;
+            font-size: Theme.title;
+            font-weight: 700;
+            color: root.dim ? Theme.muted : Theme.text;
+        }
+    }
+}
+
+// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние).
+component RouteButton inherits Rectangle {
+    in property <RuleRow> r;
+    callback clicked();
+    height: 42px;
+    border-radius: 8px;
+    background: Theme.badge;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : Theme.border;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        if root.r.auto: Pic {
+            source: root.r.flag;
+            w: 20px;
+            h: 14px;
+        }
+        if !root.r.auto: Dot { tint: Theme.tone(root.r.dot_tone); }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.r.target;
+                font-size: Theme.body;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if root.r.detail != "": Text {
+                text: root.r.detail;
+                font-size: Theme.small;
+                color: Theme.tone(root.r.detail_tone);
+                overflow: elide;
+            }
+        }
+        if root.r.auto: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: auto-text.preferred-width + 14px;
+                height: 18px;
+                Dashed { radius: 9px; }
+                auto-text := Text {
+                    text: T.rules.auto;
+                    font-size: Theme.tiny;
+                    color: Theme.muted;
+                }
+            }
+        }
+        Icon { source: @image-url("icons/caret.svg"); size: 14px; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            root.clicked();
+        }
+    }
 }
 
 component RuleLine inherits Rectangle {
     in property <RuleRow> r;
-    height: 38px;
+    height: 56px;
+    border-radius: 10px;
     background: r.selected ? Theme.active : area.has-hover ? Theme.hover : Theme.card;
+    border-width: 1px;
+    border-color: r.selected ? Theme.live-border : Theme.badge;
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { Rules.select(root.r.id); }
@@ -67,49 +146,126 @@ component RuleLine inherits Rectangle {
         }
     }
     HorizontalLayout {
-        spacing: 8px;
-        padding-right: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
         Rectangle {
-            width: 3px;
-            background: root.r.selected ? Theme.accent : transparent;
-        }
-        Rectangle {
-            width: RuleColumns.switch - 11px;
+            width: RuleColumns.switch - 24px;
             Toggle {
                 checked: root.r.enabled;
                 toggled(on) => { Rules.toggle(root.r.id, on); }
             }
         }
-        Cell {
-            width: RuleColumns.name;
-            text: root.r.name;
+        AppTile {
+            letter: root.r.letter;
             dim: !root.r.enabled;
         }
-        Cell {
-            width: RuleColumns.apps;
-            text: root.r.apps;
-            dim: !root.r.enabled;
-        }
-        Cell {
-            width: RuleColumns.hosts;
-            text: root.r.hosts;
-            dim: !root.r.enabled;
-        }
-        Cell {
-            width: RuleColumns.ports;
-            text: root.r.ports;
-            dim: !root.r.enabled;
-        }
-        Cell {
-            text: root.r.action;
-            color: Theme.tone(root.r.tone);
+        VerticalLayout {
+            alignment: center;
             horizontal-stretch: 1;
+            Text {
+                text: root.r.title;
+                font-size: Theme.body;
+                font-weight: 600;
+                color: root.r.enabled ? Theme.text : Theme.muted;
+                overflow: elide;
+            }
+            Text {
+                text: root.r.path;
+                font-size: Theme.tiny;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            width: RuleColumns.route;
+            alignment: center;
+            RouteButton {
+                r: root.r;
+                clicked => {
+                    Rules.select(root.r.id);
+                    Rules.route(root.r.id);
+                }
+            }
+        }
+        Text {
+            width: RuleColumns.traffic;
+            text: root.r.traffic;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
         }
     }
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.border;
+}
+
+// «Все остальные»: действие для приложений без правила.
+component DefaultLine inherits Rectangle {
+    height: 56px;
+    Dashed { radius: 10px; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Rectangle { width: RuleColumns.switch - 24px; }
+        AppTile {
+            letter: "*";
+            dim: true;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: T.rules.others;
+                font-size: Theme.body;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: T.rules.others_hint;
+                font-size: Theme.small;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            width: RuleColumns.route;
+            alignment: center;
+            Rectangle {
+                height: 42px;
+                border-radius: 8px;
+                background: Theme.badge;
+                border-width: 1px;
+                border-color: area.has-hover ? Theme.line : Theme.border;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Dot { tint: Theme.tone(Rules.default_tone); }
+                    Text {
+                        text: Rules.default_text;
+                        font-size: Theme.body;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Icon { source: @image-url("icons/caret.svg"); size: 14px; }
+                }
+                area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Anchor.x = self.absolute-position.x;
+                        Anchor.y = self.absolute-position.y + self.height;
+                        Rules.default-menu();
+                    }
+                }
+            }
+        }
+        Rectangle { width: RuleColumns.traffic; }
     }
 }
 
@@ -181,59 +337,50 @@ export component RulesPage inherits Rectangle {
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }
-                Text {
-                    text: T.rules.default;
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-                ComboBox {
-                    width: 110px;
-                    model: [T.rules.direct, T.rules.block];
-                    current-index: Rules.default_action;
-                    selected => { Rules.default-changed(self.current-index); }
-                }
             }
         }
         HorizontalLayout {
-            spacing: 8px;
-            padding-right: 8px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 12px;
             height: 18px;
-            Rectangle { width: RuleColumns.switch; }
-            for c in [
-                { text: T.rules.col_name, width: RuleColumns.name },
-                { text: T.rules.col_apps, width: RuleColumns.apps },
-                { text: T.rules.col_hosts, width: RuleColumns.hosts },
-                { text: T.rules.col_ports, width: RuleColumns.ports },
-            ]: Text {
-                width: c.width;
-                text: c.text;
-                font-size: Theme.small;
-                color: Theme.grey;
-            }
+            Rectangle { width: RuleColumns.switch - 24px; }
             Text {
-                text: T.rules.col_action;
+                text: T.rules.col_app;
                 font-size: Theme.small;
                 color: Theme.grey;
                 horizontal-stretch: 1;
             }
+            Text {
+                width: RuleColumns.route;
+                text: T.rules.col_route;
+                font-size: Theme.small;
+                color: Theme.grey;
+            }
+            Text {
+                width: RuleColumns.traffic;
+                text: T.rules.col_traffic;
+                font-size: Theme.small;
+                color: Theme.grey;
+                horizontal-alignment: right;
+            }
         }
-        if Rules.rows.length == 0: Text {
-            text: T.rules.empty;
-            font-size: Theme.body;
-            color: Theme.muted;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            vertical-alignment: top;
-        }
-        if Rules.rows.length > 0: sv := ScrollView {
+        sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
             content-height: list.preferred-height;
             list := VerticalLayout {
                 width: sv.visible-width;
                 alignment: start;
+                spacing: 8px;
                 for r in Rules.rows: RuleLine { r: r; }
+                DefaultLine { }
+                if Rules.rows.length == 0: Text {
+                    text: T.rules.empty;
+                    font-size: Theme.body;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
             }
         }
     }

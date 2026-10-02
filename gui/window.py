@@ -30,7 +30,7 @@ _POLL = timedelta(milliseconds=100)
 _TOAST = timedelta(seconds=6)
 
 # Пункт меню: (текст, действие) или (текст, действие, отмечен); действие — функция или список пунктов
-# (вложенное меню); "-" — разделитель; ложное значение пропускается.
+# (вложенное меню); (текст,) — пояснение мелким текстом; "-" — разделитель; ложное значение пропускается.
 type MenuItem = tuple | str | None | bool
 
 
@@ -47,6 +47,7 @@ class MainWindow:
         self._menu_actions: dict[str, tuple[str, Callable | list]] = {}
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
         self._toast_timer = slint.Timer()
+        self._toast_action: Callable[[], None] | None = None
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = ui.Batch(self._report)
         self._events = {
@@ -63,7 +64,7 @@ class MainWindow:
         self._log = LogPage(self)
         SettingsPage(self)
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
-                  routing_changed=self.on_set_routing)
+                  routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.bind(self.ui.Menu, picked=self._on_menu_picked)
         self.servers.rebuild()
         self.groups.rebuild()
@@ -103,8 +104,11 @@ class MainWindow:
         """Обновление интерфейса в конце такта опроса; одинаковые вызовы схлопываются."""
         self._redraw.add(func, *args)
 
-    def toast(self, text: str, tone: str = RED) -> None:
+    def toast(self, text: str, tone: str = RED, action: tuple[str, Callable[[], None]] | None = None) -> None:
+        """action — (подпись, действие) кнопки тоста: «Вернуть», «Отменить»."""
+        self._toast_action = action[1] if action else None
         self.ui.Status.toast_tone = tone
+        self.ui.Status.toast_action = action[0] if action else ""
         self.ui.Status.toast = text
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
 
@@ -112,24 +116,29 @@ class MainWindow:
         """Меню у точки Anchor (кнопка или правый клик, которые его открыли)."""
         self._menu_actions = {}
         entries: list[dict] = []
+        blank = {"text": "", "id": "", "separator": False, "submenu": False, "checked": False, "note": False,
+                 "tone": ""}
         for item in items:
             if item == "-":
                 if entries and not entries[-1]["separator"]:
-                    entries.append({"text": "", "id": "", "separator": True, "submenu": False, "checked": False,
-                                    "tone": ""})
+                    entries.append(blank | {"separator": True})
+                continue
+            if item and len(item) == 1:
+                entries.append(blank | {"text": item[0], "note": True})
                 continue
             if not item or isinstance(item[1], list) and not item[1]:
                 continue
             text, action, *mark = item
             key = str(len(self._menu_actions))
             self._menu_actions[key] = (text, action)
-            entries.append({"text": text, "id": key, "separator": False, "submenu": isinstance(action, list),
-                            "checked": bool(mark and mark[0]), "tone": ""})
+            entries.append(blank | {"text": text, "id": key, "submenu": isinstance(action, list),
+                                    "checked": bool(mark and mark[0])})
         while entries and entries[-1]["separator"]:
             entries.pop()
         if not entries:
             return
         self.ui.Menu.title = title
+        self.ui.Menu.notes = sum(e["note"] for e in entries)
         self.ui.Menu.items = slint.ListModel(entries)
         self.ui.open_menu()
 
@@ -201,6 +210,13 @@ class MainWindow:
 
     def _on_toast_timeout(self) -> None:
         self.ui.Status.toast = ""
+        self._toast_action = None
+
+    def _on_toast_act(self) -> None:
+        action = self._toast_action
+        self._on_toast_timeout()
+        if action:
+            action()
 
     def _on_nav(self, key: str) -> None:
         self._nav(key)
@@ -272,6 +288,7 @@ class MainWindow:
 
     def _on_conns(self) -> None:
         self.later(self._conns.show)
+        self.later(self._rules.refresh)  # скорость приложений
 
     def _on_tun(self) -> None:
         self.later(self._show_tun)
@@ -311,8 +328,16 @@ class MainWindow:
     def _on_busy(self, sub_id: str, busy: bool) -> None:
         self.servers.set_busy(sub_id, busy)
 
-    def _on_tray(self, action: str) -> None:
-        if action == "show":
+    def _on_tray(self, action: str | tuple) -> None:
+        """Пункт меню трея (gui/tray.py). ("route", id правила, "group" | "action", значение) — куда перевести
+        приложение."""
+        if isinstance(action, tuple):
+            _, rule_id, kind, value = action
+            if kind == "group":
+                self.ctrl.route_to_group(rule_id, value)
+            else:
+                self.ctrl.route_direct(rule_id, value)
+        elif action == "show":
             self.show()
             slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
         elif action == "start_all":

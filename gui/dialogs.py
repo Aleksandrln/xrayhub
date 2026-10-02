@@ -13,13 +13,20 @@ import slint
 
 from app.models import DEFAULT_UA, GROUP, Group, Rule, Subscription
 from common import winapi
+from common.parser.models import Server
 from common.parser.parse import subscription_url
 from engine.singconf import BLOCK, DIRECT
+from .kit.flags import flag
 from .kit.texts import T
-from .present import action_name, group_choice, source_title
+from .kit.theme import GREEN, GREY, ping_text, split_flag
+from .present import action_name, group_choice, group_title, rule_title, source_title
 
 if TYPE_CHECKING:
     from .window import MainWindow
+
+
+# Сколько быстрых по пингу серверов в выборе цели правила без поиска.
+_FAST_SERVERS = 3
 
 
 def _split(text: str) -> list[str]:
@@ -36,14 +43,17 @@ class Dialogs:
         self._sub: Subscription | None = None
         self._on_save: Callable = self._close
         self._group: Group | None = None
-        self._subs: list[tuple[str, bool]] = []          # группа: (sub_id, входит целиком)
         self._rule = Rule()
         self._choices: list[tuple[str, str]] = []         # правило: (action, group_id) пунктов списка действий
         self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
         self._shown: list[tuple[str, str]] = []
+        self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
+        self._on_target: dict[str, Callable] = {}
+        self._all = False                                 # цель: показаны все серверы
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
-                 sub_toggled=self._on_sub_toggled, browse=self._on_browse, running=self._on_running,
-                 picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed)
+                 browse=self._on_browse, running=self._on_running,
+                 picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed,
+                 target_edited=self._on_target_edited, target_pick=self._on_target_pick)
 
     def _open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
         g = self._g
@@ -85,13 +95,10 @@ class Dialogs:
 
     # --- группа ---
 
-    def group(self, group: Group, on_save: Callable[[str, str, list[str], int], str]) -> None:
-        """Имя, порт и подписки, входящие целиком. on_save(id, имя, sub_id подписок, порт) → '' или ошибка."""
-        g, ctrl = self._g, self._win.ctrl
+    def group(self, group: Group, on_save: Callable[[str, str, int], str]) -> None:
+        """Имя и порт. on_save(id, имя, порт) → '' или ошибка."""
+        g = self._g
         self._group, self._on_save = group, on_save
-        whole = {m.sub_id for m in group.members if not m.server_id}
-        self._subs = [(sid, sid in whole) for sid in ctrl.store.sources()]
-        g.subs = slint.ListModel([{"text": source_title(ctrl, sid), "on": on} for sid, on in self._subs])
         g.group_name, g.port = group.name, str(group.port or "")
         self._open("group", T.group_dialog.title, T.dialog.save, self._on_group_ok)
 
@@ -100,8 +107,7 @@ class Dialogs:
         if text and not text.isdigit():
             self._error(T.group_dialog.port_error)
             return
-        subs = [sid for sid, on in self._subs if on]
-        if err := self._on_save(self._group.id, self._g.group_name.strip(), subs, int(text or 0)):
+        if err := self._on_save(self._group.id, self._g.group_name.strip(), int(text or 0)):
             self._error(err)
         else:
             self._close()
@@ -148,6 +154,83 @@ class Dialogs:
             lines.append(name)
         self._g.procs = "\n".join(lines)
 
+    # --- куда идёт приложение ---
+
+    def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
+               on_action: Callable[[str, str], None]) -> None:
+        """Цель правила: группа (on_group(id правила, id группы)), отдельный сервер — его автогруппа
+        (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
+        self._rule, self._all = rule, False
+        self._on_target = {"group": on_group, "server": on_server, "action": on_action}
+        self._g.target_search = ""
+        self._show_targets()
+        self._open("target", T.target.title.format(app=rule_title(rule)), "", self._close)
+
+    def _show_targets(self) -> None:
+        """Без поиска: группы, серверы автогрупп и _FAST_SERVERS быстрых по пингу, «Все серверы…»;
+        с поиском или после «Все серверы…» — все подходящие серверы."""
+        ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
+        q = self._g.target_search.strip().lower()
+        current = store.group(r.group_id) if r.action == GROUP else None
+        rows: list[dict] = []
+        self._targets = []
+
+        def add(action: tuple | None, **fields: object) -> None:
+            self._targets.append(action)
+            rows.append({"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY,
+                         "dot_tone": "", "flag": flag(""), "has_flag": False, "current": False} | fields)
+
+        def label(text: str) -> None:
+            self._targets.append(None)
+            rows.append({"kind": "label", "title": text, "detail": "", "right": "", "right_tone": GREY,
+                         "dot_tone": "", "flag": flag(""), "has_flag": False, "current": False})
+
+        groups = [g for g in store.manual_groups() if not q or q in group_title(g).lower()]
+        if groups:
+            label(T.target.groups)
+        for g in groups:
+            srv = store.resolve(g)
+            detail = split_flag(srv.name)[1] if srv else T.status.empty
+            if not g.enabled:
+                detail = f"{detail} · {T.status.off}"
+            add(("group", g.id), title=group_title(g), detail=detail, right=f":{g.port}" if g.port else "",
+                dot_tone=GREEN if ctrl.group_up(g) else GREY, current=g is current)
+
+        autos = [(g, srv) for g in store.auto_groups() if (srv := store.resolve(g))]
+        taken = {(srv.source, srv.id) for _, srv in autos}
+        servers = [s for sid in store.sources() for s in store.servers.get(sid, [])]
+        pings = ctrl.pings.ms
+        if q or self._all:
+            extra = [s for s in servers if q in s.name.lower() and (s.source, s.id) not in taken]
+        else:
+            alive = [s for s in servers if isinstance(pings.get(s.id), int) and pings[s.id] >= 0
+                     and (s.source, s.id) not in taken]
+            extra = sorted(alive, key=lambda s: pings[s.id])[:_FAST_SERVERS]
+        autos = [(g, srv) for g, srv in autos if not q or q in srv.name.lower()]
+        if autos or extra or not q:
+            label(T.target.server)
+        for g, srv in autos:
+            others = [rule_title(x) for x in store.rules_of(g) if x.id != r.id]
+            note = T.target.auto_note.format(port=g.port, apps=", ".join(others)) if others else \
+                T.target.auto_only.format(port=g.port)
+            if g is current and others:
+                note = T.target.auto_more.format(port=g.port, apps=", ".join(others))
+            self._server_row(add, srv, note, g is current)
+        for srv in extra:
+            self._server_row(add, srv, "", False)
+        if not q and not self._all:
+            add(("all", ""), title=T.target.all_servers, kind="more")
+        add(None, kind="sep")
+        add(("action", DIRECT), title=action_name(DIRECT), current=r.action == DIRECT)
+        add(("action", BLOCK), title=action_name(BLOCK), current=r.action == BLOCK)
+        self._g.target_items = slint.ListModel(rows)
+
+    def _server_row(self, add: Callable, srv: Server, note: str, current: bool) -> None:
+        cc, name = split_flag(srv.name)
+        ping, tone = ping_text(self._win.ctrl.pings.ms.get(srv.id, False))
+        add(("server", srv), title=name or srv.name, detail=note or source_title(self._win.ctrl, srv.source),
+            right=ping, right_tone=tone, flag=flag(cc), has_flag=True, current=current)
+
     # --- выбор запущенного приложения ---
 
     def _show_procs(self) -> None:
@@ -174,10 +257,6 @@ class Dialogs:
     def _on_generate_hwid(self) -> None:
         self._g.hwid = uuid.uuid4().hex[:16]
 
-    def _on_sub_toggled(self, index: int, on: bool) -> None:
-        if 0 <= index < len(self._subs):
-            self._subs[index] = (self._subs[index][0], on)
-
     def _on_browse(self) -> None:
         self._win.pick_file(T.rule_dialog.title_new, [(T.rule_dialog.exe_files, "*.exe"),
                                                       (T.settings.all_files, "*.*")], self._on_picked_exe)
@@ -197,6 +276,20 @@ class Dialogs:
 
     def _on_picker_edited(self, _text: str) -> None:
         self._show_procs()
+
+    def _on_target_edited(self, _text: str) -> None:
+        self._show_targets()
+
+    def _on_target_pick(self, index: int) -> None:
+        if not 0 <= index < len(self._targets) or not (action := self._targets[index]):
+            return
+        kind, value = action
+        if kind == "all":
+            self._all = True
+            self._show_targets()
+            return
+        self._close()
+        self._on_target[kind](self._rule.id, value)
 
     def _on_picker_pick(self, index: int) -> None:
         if 0 <= index < len(self._shown):

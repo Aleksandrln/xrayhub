@@ -247,16 +247,17 @@ def style_windows(front: bool = False) -> None:
 
 class Tray:
     """Значок в области уведомлений (Shell_NotifyIconW) со своим окном и циклом сообщений
-    в отдельном потоке. menu — пункты (текст, действие), None — разделитель. on_action(действие)
-    вызывается из потока трея."""
+    в отдельном потоке. menu() собирает пункты при каждом открытии, в потоке трея: (текст, действие),
+    (текст, действие, отмечен), (текст, [пункты]) — подменю, (текст, None) — неактивный, None — разделитель;
+    «\t» в тексте отделяет подпись справа. on_action(действие) вызывается из потока трея, клик по значку —
+    on_action("show")."""
 
-    def __init__(self, tooltip: str, menu: list[tuple[str, str] | None], on_action,
-                 icon_path: str | None = None) -> None:
+    def __init__(self, tooltip: str, menu, on_action, icon_path: str | None = None) -> None:
         if not IS_WINDOWS:
             raise OSError("трей поддерживается только в Windows")
         import threading
         self._tooltip, self._on_action, self._icon_path = tooltip, on_action, icon_path
-        self._menu = [(i + 1, *item) if item else (0, None, None) for i, item in enumerate(menu)]
+        self._menu = menu
         self._ready = threading.Event()
         self._hwnd = None
         threading.Thread(target=self._run, name="tray", daemon=True).start()
@@ -312,12 +313,28 @@ class Tray:
         NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
         NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
         taskbar_created = u32.RegisterWindowMessageW("TaskbarCreated")
-        actions = {cid: act for cid, _t, act in self._menu if cid}
+        MF_GRAYED, MF_CHECKED, MF_POPUP, MF_SEPARATOR = 0x1, 0x8, 0x10, 0x800
+
+        def build(items, actions):
+            """HMENU из пунктов; действия — по номерам команд в actions. Подменю удаляются вместе с меню."""
+            menu = u32.CreatePopupMenu()
+            for item in items:
+                if item is None:
+                    u32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+                    continue
+                text, action, *mark = item
+                if isinstance(action, list):
+                    u32.AppendMenuW(menu, MF_POPUP, build(action, actions), text)
+                    continue
+                cid = len(actions) + 1
+                actions[cid] = action
+                flags = (MF_CHECKED if mark and mark[0] else 0) | (MF_GRAYED if action is None else 0)
+                u32.AppendMenuW(menu, flags, cid, text)
+            return menu
 
         def show_menu(hwnd):
-            menu = u32.CreatePopupMenu()
-            for cid, text, _a in self._menu:
-                u32.AppendMenuW(menu, 0x800 if not cid else 0, cid, text)  # MF_SEPARATOR / MF_STRING
+            actions = {}
+            menu = build(self._menu(), actions)
             pt = w.POINT()
             u32.GetCursorPos(ctypes.byref(pt))
             u32.SetForegroundWindow(hwnd)
@@ -325,7 +342,7 @@ class Tray:
             cmd = u32.TrackPopupMenu(menu, 0x0100 | 0x0080 | 0x0020, pt.x, pt.y, 0, hwnd, None)
             u32.PostMessageW(hwnd, 0, 0, 0)  # WM_NULL — иначе меню не закрывается по клику мимо
             u32.DestroyMenu(menu)
-            if cmd in actions:
+            if actions.get(cmd) is not None:
                 self._on_action(actions[cmd])
 
         def wndproc(hwnd, msg, wparam, lparam):

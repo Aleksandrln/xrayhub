@@ -9,12 +9,12 @@ from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
-from .models import Group, Member, Rule, Settings, Subscription, View
+from .models import GROUP, Group, Ref, Rule, Settings, Subscription, View
 
 MANUAL = "manual"
-MANUAL_NAME = "Добавленные вручную"
-# Формат state.json. Миграций нет: из файла другой версии читаются только настройки.
-_VERSION = 1
+# Формат state.json. Файл предыдущей версии переводится в текущую (_migrate), остальных — из него читаются
+# только настройки.
+_VERSION = 2
 
 
 def _app_dir() -> Path:
@@ -31,6 +31,12 @@ def _known[D](cls: type[D], d: dict) -> D:
     return cls(**{k: v for k, v in d.items() if k in names})
 
 
+def _load_group(d: dict) -> Group:
+    free = d.get("free")
+    return _known(Group, d | {"pinned": [Ref(**r) for r in d.get("pinned", [])],
+                              "free": Ref(**free) if free else None})
+
+
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _app_dir() / "state.json"
@@ -40,30 +46,55 @@ class Store:
         self.groups: list[Group] = []
         self.rules: list[Rule] = []        # порядок значим: первое совпадение
         self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
-        self.selected = ""                 # id выбранной группы: клик по серверу выбирает его в ней
+        self.selected = ""                 # id выбранной обычной группы: клик по серверу ставит его в неё
         self.view = View()
         self.backup: Path | None = None    # куда сохранён файл другой версии формата
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
-        """Файл другой версии формата копируется в state.json.bak, из него берутся только настройки."""
+        """Файл другой версии формата копируется в state.json.bak; предыдущая версия переводится в текущую,
+        из остальных берутся только настройки."""
         if not self.path.exists():
             return
         d = json.loads(self.path.read_text("utf-8"))
         self.settings = _known(Settings, d.get("settings", {}))
         if d.get("version") != _VERSION:
-            self.backup = self.path.with_name(self.path.name + ".bak")
-            self.backup.write_bytes(self.path.read_bytes())
-            return
+            backup = self.path.with_name(self.path.name + ".bak")
+            backup.write_bytes(self.path.read_bytes())
+            if d.get("version") != _VERSION - 1:
+                self.backup = backup
+                return
         self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
-        self.groups = [Group(**(g | {"members": [Member(**m) for m in g.get("members", [])]}))
-                       for g in d.get("groups", [])]
+        self.groups = [_load_group(g) if d.get("version") == _VERSION else self._migrate(g) for g in d.get("groups", [])]
         self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
         self.selected = d.get("selected", "")
         self.view = _known(View, d.get("view", {}))
+
+    def _migrate(self, d: dict) -> Group:
+        """Группа версии 1 (участники: подписка целиком или один сервер): отдельные серверы — закреплённые,
+        рабочий сервер из подписки-участника — свободный, остальные серверы такой подписки в группу не входят."""
+        pinned = [self._ref(m["sub_id"], m["server_id"], m.get("server_name", ""))
+                  for m in d.get("members", []) if m.get("server_id")]
+        wid, wname = d.get("server_id", ""), d.get("server_name", "")
+        g = Group(d["name"], pinned, port=d.get("port", 0), enabled=d.get("enabled", False), id=d["id"])
+        if working := next((r for r in pinned if r.server_id == wid or not wid and r.name == wname), None):
+            g.working = working.server_id
+        elif wid or wname:
+            whole = [m["sub_id"] for m in d.get("members", []) if not m.get("server_id")]
+            sub = next((sid for sid in whole for s in self.servers.get(sid, []) if s.id == wid), None) \
+                or next((sid for sid in whole for s in self.servers.get(sid, []) if s.name == wname), None) \
+                or next(iter(whole), None)
+            if sub:
+                g.free = self._ref(sub, wid, wname)
+                g.working = g.free.server_id
+        return g
+
+    def _ref(self, sub_id: str, server_id: str, name: str) -> Ref:
+        srv = self._find(Ref(sub_id, server_id, "", name))
+        return self.ref(srv) if srv else Ref(sub_id, server_id, "", name)
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
@@ -101,71 +132,76 @@ class Store:
     def group(self, group_id: str) -> Group | None:
         return next((g for g in self.groups if g.id == group_id), None)
 
-    def selected_group(self) -> Group | None:
-        """Выбранная группа; если её нет — первая."""
-        return self.group(self.selected) or next(iter(self.groups), None)
+    def manual_groups(self) -> list[Group]:
+        return [g for g in self.groups if not g.auto]
 
-    def sub_group(self, sub_id: str) -> Group | None:
-        """Группа подписки (MANUAL — «Ручных»)."""
-        return next((g for g in self.groups if g.sub_id == sub_id), None)
+    def auto_groups(self) -> list[Group]:
+        return [g for g in self.groups if g.auto]
+
+    def selected_group(self) -> Group | None:
+        """Выбранная обычная группа; если её нет — первая обычная. Автогруппы не выбираются."""
+        g = self.group(self.selected)
+        return g if g and not g.auto else next(iter(self.manual_groups()), None)
+
+    def auto_group(self, server: Server) -> Group | None:
+        """Автогруппа сервера: на сервер — не больше одной."""
+        return next((g for g in self.auto_groups() if g.pinned and (s := self.find(g.pinned[0]))
+                     and (s.source, s.id) == (server.source, server.id)), None)
+
+    def rules_of(self, g: Group) -> list[Rule]:
+        """Правила (приложения), которые отправляют трафик в группу."""
+        return [r for r in self.rules if r.action == GROUP and r.group_id == g.id]
 
     def unique_name(self, name: str) -> str:
-        names = {g.name for g in self.groups}
+        names = {g.name for g in self.manual_groups()}
         base, i = name, 2
         while name in names:
             name, i = f"{base} ({i})", i + 1
         return name
 
-    def _find(self, sub_id: str, server_id: str, server_name: str) -> Server | None:
-        lst = self.servers.get(sub_id, [])
-        return next((s for s in lst if s.id == server_id), None) \
-            or next((s for s in lst if s.name == server_name), None)
+    @staticmethod
+    def ref(server: Server) -> Ref:
+        return Ref(server.source, server.id, server.key, server.name)
 
-    def _member_servers(self, m: Member) -> list[Server]:
-        if not m.server_id:
-            return list(self.servers.get(m.sub_id, []))
-        found = self._find(m.sub_id, m.server_id, m.server_name)
-        if found and found.id != m.server_id:
-            m.server_id = found.id
-        return [found] if found else []
+    def _find(self, ref: Ref) -> Server | None:
+        """Сервер ссылки: по id, по ключу (если он у одного сервера подписки), по имени."""
+        lst = self.servers.get(ref.sub_id, [])
+        if found := next((s for s in lst if s.id == ref.server_id), None):
+            return found
+        same = [s for s in lst if ref.key and s.key == ref.key]
+        return same[0] if len(same) == 1 else next((s for s in lst if s.name == ref.name), None)
+
+    def find(self, ref: Ref) -> Server | None:
+        """Сервер ссылки; найденный не по id обновляет ссылку. Рабочий сервер группы — по id ссылки, поэтому
+        ссылки групп обновляет locate."""
+        found = self._find(ref)
+        if found:
+            ref.server_id, ref.key, ref.name = found.id, found.key, found.name
+        return found
+
+    def locate(self, g: Group) -> dict[str, Server]:
+        """id ссылки → сервер для найденных ссылок группы; рабочий следует за своей ссылкой."""
+        out = {}
+        for r in g.refs:
+            old = r.server_id
+            if srv := self.find(r):
+                out[srv.id] = srv
+                if g.working == old:
+                    g.working = srv.id
+        return out
 
     def servers_of(self, g: Group) -> list[Server]:
-        """Серверы группы в порядке участников, без повторов."""
-        out: dict[str, Server] = {}
-        for m in g.members:
-            for s in self._member_servers(m):
-                out.setdefault(s.id, s)
-        return list(out.values())
-
-    def member(self, g: Group, server: Server) -> Member | None:
-        """Участник группы, который добавил в неё именно этот сервер (не всю подписку)."""
-        return next((m for m in g.members if m.server_id and m.sub_id == server.source
-                     and any(s.id == server.id for s in self._member_servers(m))), None)
-
-    def member_of(self, g: Group, server: Server) -> Member | None:
-        """Участник, через которого сервер входит в группу."""
-        return next((m for m in g.members if any(s.id == server.id for s in self._member_servers(m))), None)
-
-    def pick(self, g: Group, m: Member) -> Server | None:
-        """Сервер участника: выбранный в группе, иначе последний выбранный из него, иначе первый."""
-        servers, chosen = self._member_servers(m), self.resolve(g)
-        return next((s for s in servers if chosen and s.id == chosen.id), None) \
-            or self._find(m.sub_id, m.last_id, m.last_name) or next(iter(servers), None)
-
-    def select(self, g: Group, server: Server) -> None:
-        """Сервер становится выбранным в группе; участник-подписка его запоминает."""
-        g.server_id, g.server_name = server.id, server.name
-        if (m := self.member_of(g, server)) and not m.server_id:
-            m.last_id, m.last_name = server.id, server.name
+        """Найденные серверы группы: закреплённые, затем свободный."""
+        return list(self.locate(g).values())
 
     def resolve(self, g: Group) -> Server | None:
-        """Выбранный сервер группы; None — не выбран или его больше нет в группе."""
-        servers = self.servers_of(g)
-        found = next((s for s in servers if s.id == g.server_id), None) \
-            or next((s for s in servers if s.name == g.server_name), None)
-        if found and found.id != g.server_id:
-            g.server_id = found.id
-        return found
+        """Рабочий сервер группы; None — не выбран или его больше нет в подписке."""
+        return self.locate(g).get(g.working) if g.working else None
+
+    def ref_of(self, g: Group, server: Server) -> Ref | None:
+        """Ссылка группы на этот сервер."""
+        self.locate(g)
+        return next((r for r in g.refs if r.server_id == server.id and r.sub_id == server.source), None)
 
     def rule(self, rule_id: str) -> Rule | None:
         return next((r for r in self.rules if r.id == rule_id), None)
@@ -176,17 +212,27 @@ class Store:
         self.servers[sub_id] = servers
 
     def remove_subscription(self, sub_id: str) -> None:
-        """Серверы подписки уходят из групп; опустевшие группы удаляются."""
+        """Серверы подписки уходят из групп; автогруппы на них удаляются, правила остаются без группы."""
         self.subscriptions = [s for s in self.subscriptions if s.id != sub_id]
         self.servers.pop(sub_id, None)
         self.collapsed.discard(sub_id)
-        for g in self.groups:
-            if g.sub_id == sub_id:
-                g.sub_id = ""
-            if any(m.sub_id == sub_id for m in g.members):
-                g.members = [m for m in g.members if m.sub_id != sub_id]
-                if not g.members:
-                    self.remove_group(g.id)
+        for g in list(self.groups):
+            if g.auto and any(r.sub_id == sub_id for r in g.pinned):
+                self.remove_group(g.id)
+                continue
+            for r in [r for r in g.refs if r.sub_id == sub_id]:
+                self.drop_ref(g, r)
+
+    def drop_ref(self, g: Group, ref: Ref) -> None:
+        """Убрать сервер из группы; ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
+        if ref is g.free:
+            g.free = None
+        else:
+            g.pinned = [r for r in g.pinned if r is not ref]
+        if g.working == ref.server_id:
+            g.working = next((r.server_id for r in g.refs), "")
+        if not g.working:
+            g.enabled = False
 
     def remove_group(self, group_id: str) -> None:
         self.groups = [g for g in self.groups if g.id != group_id]

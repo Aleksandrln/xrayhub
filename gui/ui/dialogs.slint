@@ -1,11 +1,20 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
+import { Button, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, TextLine, TextBox } from "theme.slint";
+import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
 
-export struct Check {
-    text: string,
-    on: bool,
+// Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
+// sep — разделитель.
+export struct TargetRow {
+    kind: string,
+    title: string,
+    detail: string,
+    right: string,  // порт группы или пинг сервера
+    right_tone: string,
+    dot_tone: string,  // точка состояния группы; "" — нет
+    flag: image,
+    has_flag: bool,
+    current: bool,
 }
 
 export struct Proc {
@@ -14,7 +23,7 @@ export struct Proc {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, group, rule; "" — закрыт
+    in-out property <string> open;  // sub, group, rule, target; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -27,7 +36,6 @@ export global Dialogs {
     // группа
     in-out property <string> group-name;
     in-out property <string> port;
-    in property <[Check]> subs;
     // правило
     in-out property <string> rule-name;
     in-out property <string> procs;
@@ -37,6 +45,9 @@ export global Dialogs {
     in property <[string]> actions;  // Direct, Block, группы
     in-out property <int> action;
     in-out property <int> down;      // 0 — Block, 1 — Direct
+    // цель правила
+    in-out property <string> target-search;
+    in property <[TargetRow]> target-items;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-search;
@@ -48,12 +59,13 @@ export global Dialogs {
     callback ok();
     callback cancel();
     callback generate-hwid();
-    callback sub-toggled(int, bool);
     callback browse();
     callback running();
     callback picker-edited(string);
     callback picker-pick(int);
     callback confirmed();
+    callback target-edited(string);
+    callback target-pick(int);
 }
 
 component Backdrop inherits Rectangle {
@@ -187,15 +199,6 @@ component GroupForm inherits Card {
             accepted => { Dialogs.ok(); }
         }
     }
-    Field {
-        label: T.group_dialog.subs;
-        hint: T.group_dialog.subs_hint;
-        for s[i] in Dialogs.subs: CheckBox {
-            text: s.text;
-            checked: s.on;
-            toggled => { Dialogs.sub-toggled(i, self.checked); }
-        }
-    }
     Buttons { }
 }
 
@@ -266,6 +269,102 @@ component RuleForm inherits Card {
         }
     }
     Buttons { }
+}
+
+component TargetForm inherits Card {
+    title: Dialogs.title;
+    card-width: 400px;
+    init => { search.focus(); }
+    search := TextLine {
+        placeholder-text: T.target.search;
+        text <=> Dialogs.target-search;
+        edited(text) => { Dialogs.target-edited(text); }
+    }
+    Rectangle {
+        height: 420px;
+        background: Theme.card;
+        border-radius: 6px;
+        ListView {
+            for t[i] in Dialogs.target-items: Rectangle {
+                height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" ? 34px : 44px;
+                border-radius: 4px;
+                background: t.current ? Theme.active : t.kind != "label" && t.kind != "sep" && area.has-hover
+                    ? Theme.hover : transparent;
+                if t.kind == "sep": Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+                if t.kind == "label": Text {
+                    x: 10px;
+                    text: t.title;
+                    font-size: Theme.tiny;
+                    color: Theme.grey;
+                    vertical-alignment: center;
+                }
+                if t.kind == "item" || t.kind == "more": HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 20px;
+                        if t.has_flag: Pic {
+                            source: t.flag;
+                            w: 20px;
+                            h: 14px;
+                        }
+                        if t.dot_tone != "": Dot { tint: Theme.tone(t.dot_tone); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: t.title;
+                            font-size: Theme.body;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        if t.detail != "": Text {
+                            text: t.detail;
+                            font-size: Theme.small;
+                            color: Theme.grey;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        text: t.right;
+                        font-size: Theme.small;
+                        font-family: Theme.mono;
+                        color: Theme.tone(t.right_tone);
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 14px;
+                        if t.current: Icon {
+                            source: @image-url("icons/check.svg");
+                            size: 14px;
+                            tint: Theme.accent;
+                        }
+                        if t.kind == "more": Icon {
+                            source: @image-url("icons/caret-right.svg");
+                            size: 14px;
+                        }
+                    }
+                }
+                area := TouchArea {
+                    enabled: t.kind != "label" && t.kind != "sep";
+                    mouse-cursor: pointer;
+                    clicked => { Dialogs.target-pick(i); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: T.dialog.cancel;
+            clicked => { Dialogs.cancel(); }
+        }
+    }
 }
 
 component Picker inherits Card {
@@ -361,6 +460,7 @@ export component DialogLayer inherits Rectangle {
         if Dialogs.open == "sub": SubscriptionForm { }
         if Dialogs.open == "group": GroupForm { }
         if Dialogs.open == "rule": RuleForm { }
+        if Dialogs.open == "target": TargetForm { }
     }
     if Dialogs.picker: FocusScope {
         key-pressed(e) => {

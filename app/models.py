@@ -65,28 +65,43 @@ class Subscription:
 
 
 @dataclass
-class Member:
-    """Серверы группы из одной подписки: вся подписка (server_id пуст) или один её сервер.
-    Сервер ищется по id, после обновления подписки — по имени."""
+class Ref:
+    """Сервер подписки в группе. Ищется по id, затем по ключу (Server.key: адрес, порт, пользователь), затем
+    по имени: после обновления подписки id сервера может смениться."""
     sub_id: str
-    server_id: str = ""
-    server_name: str = ""
-    last_id: str = ""    # подписка целиком: её сервер, последним выбранный в группе
-    last_name: str = ""
+    server_id: str
+    key: str = ""
+    name: str = ""
+
+
+# Group.kind
+MANUAL_GROUP = "manual"
+AUTO_GROUP = "auto"
 
 
 @dataclass
 class Group:
-    """Набор серверов, из которых работает один — выбранный, на локальном порту группы (SOCKS5 + HTTP).
-    port 0 — порта нет, группа неактивна; enabled — порт включён. Связь с подпиской (sub_id) необязательна."""
+    """Закреплённые серверы и один свободный, из них работает один (working — id сервера ссылки)
+    на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled — порт включён.
+    Свободный и закреплённые не пересекаются. Автогруппа (kind AUTO_GROUP) — один закреплённый сервер,
+    без свободного; живёт, пока на неё ссылаются правила."""
     name: str
-    members: list[Member] = field(default_factory=list)
-    server_id: str = ""
-    server_name: str = ""
+    pinned: list[Ref] = field(default_factory=list)
+    free: Ref | None = None
+    working: str = ""
     port: int = 0
     enabled: bool = False
-    sub_id: str = ""   # группа этой подписки: клик по её серверу работает в ней
+    kind: str = MANUAL_GROUP
     id: str = field(default_factory=_new_id)
+
+    @property
+    def auto(self) -> bool:
+        return self.kind == AUTO_GROUP
+
+    @property
+    def refs(self) -> list[Ref]:
+        """Закреплённые, затем свободный."""
+        return self.pinned + ([self.free] if self.free else [])
 
 
 @dataclass
