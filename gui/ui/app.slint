@@ -208,6 +208,34 @@ export component MainWindow inherits Window {
         StatusBar { }
     }
 
+    // Правка порта группы: щелчок мимо адресной строки отменяет её и дальше не проходит.
+    if Groups.port_editing: Rectangle {
+        TouchArea {
+            height: Groups.hole-y;
+            y: 0;
+            clicked => { Groups.cancel-port(); }
+        }
+        TouchArea {
+            y: Groups.hole-y + Groups.hole-height;
+            height: root.height - self.y;
+            clicked => { Groups.cancel-port(); }
+        }
+        TouchArea {
+            x: 0;
+            y: Groups.hole-y;
+            width: Groups.hole-x;
+            height: Groups.hole-height;
+            clicked => { Groups.cancel-port(); }
+        }
+        TouchArea {
+            x: Groups.hole-x + Groups.hole-width;
+            y: Groups.hole-y;
+            width: root.width - self.x;
+            height: Groups.hole-height;
+            clicked => { Groups.cancel-port(); }
+        }
+    }
+
     if Status.toast != "": Rectangle {
         y: parent.height - self.height - 50px;
         width: min(toast-text.preferred-width + 24px, 720px);

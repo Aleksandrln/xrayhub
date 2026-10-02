@@ -47,6 +47,7 @@ class GroupsPanel:
         if self._port_edit and not store.group(self._port_edit["id"]):
             self._port_edit = None
         self._win.ui.Groups.empty = not store.groups
+        self._win.ui.Groups.port_editing = self._port_edit is not None
         self._cards.show([self._card(g) for g in store.groups])
         self._show_power()
 

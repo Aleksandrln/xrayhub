@@ -54,6 +54,12 @@ export global Groups {
     in property <bool> power_on;
     in property <string> up;
     in property <string> down;
+    // Правка порта: слой поверх окна отменяет её щелчком мимо адресной строки (hole — её место в окне).
+    in property <bool> port_editing;
+    in-out property <length> hole-x;
+    in-out property <length> hole-y;
+    in-out property <length> hole-width;
+    in-out property <length> hole-height;
     callback power();
     callback add();
     callback select(string);
@@ -160,6 +166,19 @@ component PortEditor inherits Rectangle {
     in property <string> listen;
     in property <string> draft;
     in property <string> error;
+    in property <Point> area-origin;  // адресная строка в окне
+    in property <length> area-width;
+    in property <length> area-height;
+    function publish() {
+        Groups.hole-x = root.area-origin.x;
+        Groups.hole-y = root.area-origin.y;
+        Groups.hole-width = root.area-width;
+        Groups.hole-height = root.area-height;
+    }
+    init => { root.publish(); }
+    changed area-origin => { root.publish(); }
+    changed area-width => { root.publish(); }
+    changed area-height => { root.publish(); }
     FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) {
@@ -460,7 +479,7 @@ component Card inherits Rectangle {
                 clicked => { Groups.menu(root.card.id); }
             }
         }
-        Rectangle {
+        addr := Rectangle {
             height: 38px;
             border-radius: 8px;
             border-width: 1px;
@@ -472,6 +491,9 @@ component Card inherits Rectangle {
                 spacing: 6px;
                 if root.card.editing: PortEditor {
                     group: root.card.id;
+                    area-origin: addr.absolute-position;
+                    area-width: addr.width;
+                    area-height: addr.height;
                     listen: root.card.listen;
                     draft: root.card.draft;
                     error: root.card.port_error;
