@@ -1,0 +1,250 @@
+// Страницы «Соединения», «Лог», «Настройки».
+import { Button, ComboBox, LineEdit, ListView, StandardTableView, Switch } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme, PageTitle } from "theme.slint";
+
+export global Conns {
+    in property <[[StandardListViewItem]]> rows;
+    in property <string> summary;
+    callback close(int);
+    callback close-all();
+}
+
+export component ConnectionsPage inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            PageTitle {
+                text: T.conns.title;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: T.conns.close;
+                enabled: table.current-row >= 0;
+                clicked => { Conns.close(table.current-row); }
+            }
+            Button {
+                text: T.conns.close_all;
+                clicked => { Conns.close-all(); }
+            }
+        }
+        Text {
+            text: Conns.summary;
+            font-size: Theme.small;
+            color: Theme.muted;
+        }
+        table := StandardTableView {
+            vertical-stretch: 1;
+            columns: [
+                { title: T.conns.col_process, min-width: 140px },
+                { title: T.conns.col_host, min-width: 220px },
+                { title: T.conns.col_out, min-width: 90px },
+                { title: T.conns.col_up, min-width: 80px },
+                { title: T.conns.col_down, min-width: 80px },
+                { title: T.conns.col_rule, min-width: 260px, horizontal-stretch: 1 },
+            ];
+            rows: Conns.rows;
+        }
+    }
+}
+
+export global Log {
+    in property <[string]> lines;
+    callback clear();
+    callback copy();
+}
+
+export component LogPage inherits Rectangle {
+    background: Theme.bg;
+    // Python вызывает после добавления строк: список прокручивается к последней.
+    public function scroll-end() {
+        list.content-y = min(0px, list.visible-height - list.content-height);
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            PageTitle {
+                text: T.log.title;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: T.log.copy;
+                clicked => { Log.copy(); }
+            }
+            Button {
+                text: T.log.clear;
+                clicked => { Log.clear(); }
+            }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 6px;
+            vertical-stretch: 1;
+            list := ListView {
+                for line in Log.lines: Text {
+                    x: 8px;
+                    height: 18px;
+                    text: line;
+                    font-size: Theme.small;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export global Prefs {
+    in property <bool> can-browse;
+    in-out property <string> xray;
+    in-out property <string> singbox;
+    in-out property <string> clash-port;
+    in-out property <bool> lan;
+    in-out property <string> first-port;
+    in-out property <string> probe-url;
+    in-out property <string> loglevel: "warning";
+    in-out property <bool> tray;
+    callback browse-xray();
+    callback browse-singbox();
+    callback save();
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 4px;
+    Text {
+        text: root.label;
+        font-size: Theme.body;
+        color: Theme.text;
+    }
+    @children
+    if root.hint != "": Text {
+        text: root.hint;
+        font-size: Theme.small;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+component SwitchField inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <bool> checked;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            font-size: Theme.body;
+            color: Theme.text;
+        }
+        Text {
+            text: root.hint;
+            font-size: Theme.small;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    Switch {
+        checked <=> root.checked;
+    }
+}
+
+// Форма — вне раскладки страницы: её ширина не ограничивает ширину окна.
+export component SettingsPage inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        x: 16px;
+        y: 16px;
+        width: min(root.width - 32px, 760px);
+        height: self.preferred-height;
+        spacing: 12px;
+        PageTitle { text: T.settings.title; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+                Field {
+                    label: T.settings.xray;
+                    hint: T.settings.xray_hint;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> Prefs.xray; }
+                        if Prefs.can-browse: Button {
+                            text: T.settings.browse;
+                            clicked => { Prefs.browse-xray(); }
+                        }
+                    }
+                }
+                Field {
+                    label: T.settings.singbox;
+                    hint: T.settings.singbox_hint;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { text <=> Prefs.singbox; }
+                        if Prefs.can-browse: Button {
+                            text: T.settings.browse;
+                            clicked => { Prefs.browse-singbox(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    Field {
+                        label: T.settings.clash_port;
+                        hint: T.settings.clash_port_hint;
+                        LineEdit { text <=> Prefs.clash-port; }
+                    }
+                    Field {
+                        label: T.settings.first_port;
+                        hint: T.settings.first_port_hint;
+                        LineEdit { text <=> Prefs.first-port; }
+                    }
+                }
+                Field {
+                    label: T.settings.probe_url;
+                    hint: T.settings.probe_url_hint;
+                    LineEdit { text <=> Prefs.probe-url; }
+                }
+                Field {
+                    label: T.settings.loglevel;
+                    HorizontalLayout {
+                        alignment: start;
+                        ComboBox {
+                            width: 160px;
+                            model: ["debug", "info", "warning", "error", "none"];
+                            current-value <=> Prefs.loglevel;
+                        }
+                    }
+                }
+                SwitchField {
+                    label: T.settings.lan;
+                    hint: T.settings.lan_hint;
+                    checked <=> Prefs.lan;
+                }
+                SwitchField {
+                    label: T.settings.tray;
+                    hint: T.settings.tray_hint;
+                    checked <=> Prefs.tray;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: T.settings.save;
+                primary: true;
+                clicked => { Prefs.save(); }
+            }
+        }
+    }
+}

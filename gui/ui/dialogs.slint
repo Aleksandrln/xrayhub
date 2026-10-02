@@ -1,0 +1,410 @@
+// Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
+import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "theme.slint";
+
+export struct Check {
+    text: string,
+    on: bool,
+}
+
+export struct Proc {
+    name: string,
+    path: string,
+}
+
+export global Dialogs {
+    in-out property <string> open;  // sub, links, group, rule; "" — закрыт
+    in property <string> title;
+    in property <string> ok-text;
+    in-out property <string> error;
+    in property <bool> can-browse;
+    // подписка
+    in-out property <string> url;
+    in-out property <string> sub-name;
+    in-out property <string> ua;
+    in-out property <string> hwid;
+    // ссылки
+    in-out property <string> links;
+    // группа
+    in-out property <string> group-name;
+    in-out property <string> port;
+    in property <[Check]> subs;
+    // правило
+    in-out property <string> rule-name;
+    in-out property <string> procs;
+    in-out property <string> domains;
+    in-out property <string> ip;
+    in-out property <string> ports;
+    in property <[string]> actions;  // Direct, Block, группы
+    in-out property <int> action;
+    in-out property <int> down;      // 0 — Block, 1 — Direct
+    // выбор приложения
+    in-out property <bool> picker;
+    in-out property <string> picker-search;
+    in property <[Proc]> picker-items;
+    // подтверждение
+    in property <string> confirm-title;
+    in-out property <string> confirm;  // текст; "" — закрыто
+    in property <string> confirm-ok;
+    callback ok();
+    callback cancel();
+    callback generate-hwid();
+    callback sub-toggled(int, bool);
+    callback browse();
+    callback running();
+    callback picker-edited(string);
+    callback picker-pick(int);
+    callback confirmed();
+}
+
+component Backdrop inherits Rectangle {
+    background: #000000a0;
+    TouchArea { }  // клики мимо карточки не доходят до окна
+}
+
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 480px;
+    background: Theme.panel;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    width: card-width;
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            font-size: Theme.title;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        @children
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 4px;
+    Text {
+        text: root.label;
+        font-size: Theme.small;
+        color: Theme.muted;
+    }
+    @children
+    if root.hint != "": Text {
+        text: root.hint;
+        font-size: Theme.small;
+        color: Theme.grey;
+        wrap: word-wrap;
+    }
+}
+
+component Buttons inherits VerticalLayout {
+    spacing: 8px;
+    if Dialogs.error != "": Text {
+        text: Dialogs.error;
+        font-size: Theme.small;
+        color: Theme.red;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: T.dialog.cancel;
+            clicked => { Dialogs.cancel(); }
+        }
+        Button {
+            text: Dialogs.ok-text;
+            primary: true;
+            clicked => { Dialogs.ok(); }
+        }
+    }
+}
+
+component SubscriptionForm inherits Card {
+    title: Dialogs.title;
+    init => { url.focus(); }
+    Field {
+        label: T.sub_dialog.url;
+        hint: T.sub_dialog.url_hint;
+        url := LineEdit {
+            text <=> Dialogs.url;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.name;
+        hint: T.sub_dialog.name_hint;
+        LineEdit {
+            text <=> Dialogs.sub-name;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.ua;
+        hint: T.sub_dialog.ua_hint;
+        LineEdit {
+            text <=> Dialogs.ua;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.hwid;
+        hint: T.sub_dialog.hwid_hint;
+        HorizontalLayout {
+            spacing: 6px;
+            LineEdit {
+                text <=> Dialogs.hwid;
+                accepted => { Dialogs.ok(); }
+            }
+            Button {
+                text: T.sub_dialog.hwid_generate;
+                clicked => { Dialogs.generate-hwid(); }
+            }
+        }
+    }
+    Buttons { }
+}
+
+component LinksForm inherits Card {
+    title: Dialogs.title;
+    card-width: 600px;
+    init => { text.focus(); }
+    Field {
+        label: T.links_dialog.prompt;
+        text := TextEdit {
+            height: 260px;
+            text <=> Dialogs.links;
+            wrap: no-wrap;
+        }
+    }
+    Buttons { }
+}
+
+component GroupForm inherits Card {
+    title: Dialogs.title;
+    init => { name.focus(); }
+    Field {
+        label: T.group_dialog.name;
+        name := LineEdit {
+            text <=> Dialogs.group-name;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.group_dialog.port;
+        hint: T.group_dialog.port_hint;
+        LineEdit {
+            text <=> Dialogs.port;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.group_dialog.subs;
+        hint: T.group_dialog.subs_hint;
+        for s[i] in Dialogs.subs: CheckBox {
+            text: s.text;
+            checked: s.on;
+            toggled => { Dialogs.sub-toggled(i, self.checked); }
+        }
+    }
+    Buttons { }
+}
+
+component RuleForm inherits Card {
+    title: Dialogs.title;
+    card-width: 600px;
+    init => { name.focus(); }
+    Field {
+        label: T.rule_dialog.name;
+        name := LineEdit { text <=> Dialogs.rule-name; }
+    }
+    Field {
+        label: T.rule_dialog.processes;
+        hint: T.rule_dialog.processes_hint;
+        TextEdit {
+            height: 96px;
+            text <=> Dialogs.procs;
+            wrap: no-wrap;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if Dialogs.can-browse: Button {
+                text: T.rule_dialog.browse;
+                clicked => { Dialogs.browse(); }
+            }
+            Button {
+                text: T.rule_dialog.running;
+                clicked => { Dialogs.running(); }
+            }
+        }
+    }
+    Field {
+        label: T.rule_dialog.domains;
+        hint: T.rule_dialog.domains_hint;
+        LineEdit { text <=> Dialogs.domains; }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: T.rule_dialog.ip;
+            hint: T.rule_dialog.ip_hint;
+            LineEdit { text <=> Dialogs.ip; }
+        }
+        Field {
+            label: T.rule_dialog.ports;
+            hint: T.rule_dialog.ports_hint;
+            LineEdit { text <=> Dialogs.ports; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: T.rule_dialog.action;
+            ComboBox {
+                model: Dialogs.actions;
+                current-index <=> Dialogs.action;
+            }
+        }
+        // запасное действие нужно только действию «группа» (пункты после Direct и Block)
+        Field {
+            label: T.rule_dialog.on_port_down;
+            ComboBox {
+                enabled: Dialogs.action >= 2;
+                model: [T.rules.block, T.rules.direct];
+                current-index <=> Dialogs.down;
+            }
+        }
+    }
+    Buttons { }
+}
+
+component Picker inherits Card {
+    title: T.proc_dialog.title;
+    card-width: 520px;
+    init => { search.focus(); }
+    search := LineEdit {
+        placeholder-text: T.proc_dialog.search;
+        text <=> Dialogs.picker-search;
+        edited(text) => { Dialogs.picker-edited(text); }
+    }
+    Rectangle {
+        height: 360px;
+        background: Theme.card;
+        border-radius: 6px;
+        if Dialogs.picker-items.length == 0: Text {
+            text: T.proc_dialog.empty;
+            font-size: Theme.small;
+            color: Theme.muted;
+        }
+        ListView {
+            for p[i] in Dialogs.picker-items: Rectangle {
+                height: 40px;
+                background: area.has-hover ? Theme.hover : transparent;
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    alignment: center;
+                    Text {
+                        text: p.name;
+                        font-size: Theme.body;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: p.path == "" ? "—" : p.path;
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                        overflow: elide;
+                    }
+                }
+                area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Dialogs.picker-pick(i); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: T.dialog.cancel;
+            clicked => { Dialogs.picker = false; }
+        }
+    }
+}
+
+component Confirm inherits Card {
+    title: Dialogs.confirm-title;
+    card-width: 420px;
+    Text {
+        text: Dialogs.confirm;
+        font-size: Theme.body;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: T.dialog.cancel;
+            clicked => { Dialogs.confirm = ""; }
+        }
+        Button {
+            text: Dialogs.confirm-ok;
+            primary: true;
+            clicked => { Dialogs.confirmed(); }
+        }
+    }
+}
+
+// Слой диалогов на всё окно. Esc закрывает верхний диалог.
+export component DialogLayer inherits Rectangle {
+    if Dialogs.open != "": FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Dialogs.cancel();
+                return accept;
+            }
+            reject
+        }
+        Backdrop { }
+        if Dialogs.open == "sub": SubscriptionForm { }
+        if Dialogs.open == "links": LinksForm { }
+        if Dialogs.open == "group": GroupForm { }
+        if Dialogs.open == "rule": RuleForm { }
+    }
+    if Dialogs.picker: FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Dialogs.picker = false;
+                return accept;
+            }
+            reject
+        }
+        Backdrop { }
+        Picker { }
+    }
+    if Dialogs.confirm != "": FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Dialogs.confirm = "";
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                Dialogs.confirmed();
+                return accept;
+            }
+            reject
+        }
+        Backdrop { }
+        Confirm { }
+    }
+}

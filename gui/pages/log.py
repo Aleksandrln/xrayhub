@@ -1,38 +1,36 @@
 """Страница «Лог»: вывод ядра и сообщения приложения."""
 from __future__ import annotations
 
-import tkinter as tk
+from typing import TYPE_CHECKING
 
-from gui.kit.texts import T
-from gui.kit.theme import BG, px
-from gui.kit.widgets import TextBox, header
+from gui.kit.ui import Rows
+
+if TYPE_CHECKING:
+    from gui.window import MainWindow
 
 _LOG_LIMIT = 3000
 
 
-class LogPage(tk.Frame):
-    def __init__(self, master) -> None:
-        super().__init__(master, bg=BG)
-        self._build()
+class LogPage:
+    def __init__(self, win: "MainWindow") -> None:
+        self._win = win
+        self._lines = Rows()
+        win.ui.Log.lines = self._lines
+        win.bind(win.ui.Log, clear=self._on_clear, copy=self._on_copy)
 
-    def _build(self) -> None:
-        header(self, T.log.title, (T.log.clear, self._on_clear)).pack(fill="x", padx=px(18), pady=px(16, 10))
-        box = TextBox(self, wrap="none", state="disabled")
-        box.pack(fill="both", expand=True, padx=px(18), pady=px(0, 18))
-        self._lines = box.text
+    def append(self, text: str) -> None:
+        for line in text.splitlines() or [""]:
+            self._lines.append(line)
+        self._lines.drop_first(self._lines.row_count() - _LOG_LIMIT)
+        self._win.later(self._scroll_end)
 
-    def append(self, line: str) -> None:
-        self._lines.configure(state="normal")
-        self._lines.insert("end", line + "\n")
-        count = int(self._lines.index("end-1c").split(".")[0])
-        if count > _LOG_LIMIT:
-            self._lines.delete("1.0", f"{count - _LOG_LIMIT}.0")
-        self._lines.see("end")
-        self._lines.configure(state="disabled")
+    def _scroll_end(self) -> None:
+        self._win.ui.scroll_log_end()
 
     # --- обработчики ---
 
     def _on_clear(self) -> None:
-        self._lines.configure(state="normal")
-        self._lines.delete("1.0", "end")
-        self._lines.configure(state="disabled")
+        self._lines.show([])
+
+    def _on_copy(self) -> None:
+        self._win.on_copy("\n".join(self._lines.items))

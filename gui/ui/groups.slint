@@ -1,0 +1,410 @@
+// Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп с участниками.
+import { Button, ScrollView } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme, Icon, Pic, IconButton, Toggle, Dot, Segmented, PowerButton, Pointer } from "theme.slint";
+
+export struct MemberRow {
+    title: string,
+    detail: string,
+    flag: image,
+    ping: string,
+    ping_tone: string,
+    working: bool,
+    server: bool,  // отдельный сервер, иначе подписка целиком
+}
+
+export struct GroupCard {
+    id: string,
+    name: string,
+    dim: bool,
+    selected: bool,
+    dot: string,
+    vpns: string,
+    expanded: bool,
+    port: string,
+    has_port: bool,
+    enabled: bool,
+    server: string,
+    server_tone: string,
+    flag: image,
+    ping: string,
+    ping_tone: string,
+    status: string,
+    status_tone: string,
+    members: [MemberRow],
+}
+
+export global Groups {
+    in property <[GroupCard]> cards;
+    in property <bool> empty;
+    in property <string> count;
+    in property <string> state;
+    in property <string> timer;
+    in property <string> timer_tone;
+    in property <string> power_tone;
+    in property <bool> power_on;
+    in property <string> up;
+    in property <string> down;
+    in property <string> filter;
+    callback power();
+    callback add();
+    callback filter-changed(string);
+    callback select(string);
+    callback menu(string);
+    callback switch(string, bool);
+    callback copy(string);
+    callback expand(string);
+    callback servers(string);
+    callback member-pick(string, int);
+    callback member-menu(string, int);
+    callback add-sub(string);
+    callback add-server(string);
+    callback ping-all(string);
+}
+
+component MemberLine inherits Rectangle {
+    in property <string> group;
+    in property <int> index;
+    in property <MemberRow> m;
+    height: 38px;
+    border-radius: 4px;
+    background: m.working ? Theme.bg : transparent;
+    HorizontalLayout {
+        padding-left: 4px;
+        spacing: 8px;
+        // кружок: участник рабочий
+        Rectangle {
+            width: 16px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: root.m.working ? Theme.accent : Theme.grey;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.m.working ? Theme.accent : transparent;
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Groups.member-pick(root.group, root.index); }
+            }
+        }
+        Icon {
+            source: root.m.server ? @image-url("icons/server.svg") : @image-url("icons/subs.svg");
+            size: 14px;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.m.title;
+                font-size: Theme.body;
+                color: Theme.text;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 5px;
+                Pic {
+                    source: root.m.flag;
+                    w: 16px;
+                    h: 12px;
+                }
+                Text {
+                    text: root.m.detail;
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+        }
+        Text {
+            text: root.m.ping;
+            font-size: Theme.small;
+            color: Theme.tone(root.m.ping_tone);
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: @image-url("icons/more.svg");
+            hint: T.hint.member_menu;
+            clicked => { Groups.member-menu(root.group, root.index); }
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    in property <GroupCard> card;
+    background: card.selected ? Theme.active : Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: card.selected ? Theme.accent : Theme.badge;
+    TouchArea {
+        clicked => { Groups.select(root.card.id); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Groups.menu(root.card.id);
+            }
+        }
+    }
+    VerticalLayout {
+        padding: 10px;
+        padding-top: 6px;
+        padding-right: 4px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            Dot {
+                tint: Theme.tone(root.card.dot);
+            }
+            Text {
+                text: root.card.name;
+                font-size: Theme.title;
+                font-weight: 700;
+                color: root.card.dim ? Theme.muted : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.card.vpns != "": Rectangle {
+                width: vpns.preferred-width + 12px;
+                min-height: 20px;
+                Rectangle {
+                    height: 20px;
+                    border-radius: 4px;
+                    background: Theme.badge;
+                    vpns := Text {
+                        text: root.card.vpns + (root.card.expanded ? " ▴" : " ▾");
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Groups.expand(root.card.id); }
+                    }
+                }
+            }
+            Text {
+                text: root.card.port;
+                font-size: Theme.small;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            if root.card.has_port: IconButton {
+                icon: @image-url("icons/copy.svg");
+                hint: T.hint.copy;
+                clicked => { Groups.copy(root.card.id); }
+            }
+            Toggle {
+                checked: root.card.enabled;
+                toggled(on) => { Groups.switch(root.card.id, on); }
+            }
+            IconButton {
+                icon: @image-url("icons/more.svg");
+                hint: T.hint.group_menu;
+                clicked => { Groups.menu(root.card.id); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 6px;
+            spacing: 6px;
+            height: 24px;
+            // рабочий сервер: клик — выбор из серверов группы
+            Rectangle {
+                horizontal-stretch: 3;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Pic {
+                        source: root.card.flag;
+                        w: 18px;
+                        h: 13px;
+                    }
+                    Text {
+                        text: root.card.server;
+                        font-size: Theme.body;
+                        color: Theme.tone(root.card.server_tone);
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 0;
+                    }
+                    Icon {
+                        source: @image-url("icons/caret.svg");
+                        size: 12px;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Pointer.anchor(self.absolute-position.x, self.absolute-position.y, 0, self.height);
+                        Groups.servers(root.card.id);
+                    }
+                }
+            }
+            Text {
+                text: root.card.ping;
+                font-size: Theme.small;
+                color: Theme.tone(root.card.ping_tone);
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.card.status;
+                font-size: Theme.small;
+                color: Theme.tone(root.card.status_tone);
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 2;
+            }
+        }
+        if root.card.expanded: VerticalLayout {
+            padding-left: 14px;
+            padding-right: 6px;
+            padding-top: 4px;
+            spacing: 2px;
+            Rectangle {
+                height: 1px;
+                background: Theme.badge;
+            }
+            for m[i] in root.card.members: MemberLine {
+                group: root.card.id;
+                index: i;
+                m: m;
+            }
+            HorizontalLayout {
+                padding-top: 4px;
+                spacing: 6px;
+                Button {
+                    text: T.groups.add_sub;
+                    clicked => {
+                        Pointer.anchor(self.absolute-position.x, self.absolute-position.y, 0, self.height);
+                        Groups.add-sub(root.card.id);
+                    }
+                }
+                Button {
+                    text: T.groups.add_server;
+                    clicked => {
+                        Pointer.anchor(self.absolute-position.x, self.absolute-position.y, 0, self.height);
+                        Groups.add-server(root.card.id);
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: T.groups.ping_all;
+                    clicked => { Groups.ping-all(root.card.id); }
+                }
+            }
+        }
+    }
+}
+
+export component GroupsPanel inherits Rectangle {
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        padding-right: 6px;
+        spacing: 10px;
+        HorizontalLayout {
+            padding-right: 10px;
+            Text {
+                text: T.groups.title;
+                font-size: Theme.page;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: T.groups.add;
+                clicked => { Groups.add(); }
+            }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            height: 68px;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 12px;
+                PowerButton {
+                    tint: Theme.tone(Groups.power_tone);
+                    on: Groups.power_on;
+                    hint: T.hint.power_all;
+                    clicked => { Groups.power(); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: Groups.state;
+                        font-size: Theme.title;
+                        font-weight: 700;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Groups.timer;
+                        font-size: Theme.body;
+                        color: Theme.tone(Groups.timer_tone);
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: Groups.up;
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: Groups.down;
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-right: 10px;
+            Text {
+                text: Groups.count;
+                font-size: Theme.small;
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Segmented {
+                value: Groups.filter;
+                items: [{ key: "all", text: T.groups.all }, { key: "on", text: T.groups.enabled_only }];
+                picked(key) => { Groups.filter-changed(key); }
+            }
+        }
+        if Groups.empty: Text {
+            text: T.groups.empty;
+            font-size: Theme.body;
+            color: Theme.muted;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+            vertical-alignment: top;
+        }
+        if !Groups.empty: sv := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                width: sv.visible-width;
+                padding-right: 10px;
+                spacing: 6px;
+                alignment: start;
+                for card in Groups.cards: Card { card: card; }
+            }
+        }
+    }
+}

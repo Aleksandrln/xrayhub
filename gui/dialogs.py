@@ -1,273 +1,222 @@
-"""Модальные диалоги."""
+"""Модальные диалоги (ui/dialogs.slint): подписка, ссылки, группа, правило; поверх них — выбор запущенного
+приложения и подтверждение. Открыт один диалог: кнопка «OK» и Esc идут в его обработчики."""
 from __future__ import annotations
 
 import re
-import tkinter as tk
 import uuid
+from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
-from tkinter import filedialog
-from typing import TYPE_CHECKING, Callable
+from pathlib import PureWindowsPath
+from typing import TYPE_CHECKING
+
+import slint
 
 from app.models import DEFAULT_UA, GROUP, Group, Rule, Subscription
 from common import winapi
 from common.parser.parse import subscription_url
 from engine.singconf import BLOCK, DIRECT
 from .kit.texts import T
-from .kit.theme import CARD, MUTED, PANEL, RED, ROW_HOVER, px
-from .kit.widgets import Form, Line, ScrollFrame, TextBox, bind_tree, button, combo, entry, frame, label, switch
 from .present import action_name, group_choice, source_title
 
 if TYPE_CHECKING:
-    from app.controller import Controller
-
-
-class _Modal(tk.Toplevel):
-    def __init__(self, master, title: str, width: int = 460) -> None:
-        super().__init__(master, bg=PANEL)
-        self.title(title)
-        self.resizable(False, False)
-        self.transient(master)
-        winapi.dark_title_bar(self)
-        self._body = Form(self, wrap=px(width - 50))
-        self._body.pack(fill="both", expand=True, padx=px(18), pady=px(16))
-        self.minsize(px(width), 1)
-        self.geometry(f"+{master.winfo_rootx() + px(120)}+{master.winfo_rooty() + px(90)}")
-        self.after(60, self._on_shown)
-        self.bind("<Escape>", self._on_cancel)
-
-    def _on_shown(self) -> None:
-        try:
-            self.grab_set()
-            self.focus_force()
-        except Exception:  # noqa: BLE001 — окно ещё не отображено
-            self.after(60, self._on_shown)
-
-    def _on_cancel(self, _e=None) -> None:
-        self.destroy()
-
-    def _field(self, text: str, value: str = "", hint: str = "") -> tk.Widget:
-        return self._body.field(text, entry(self._body, value), hint)
-
-    def _buttons(self, ok_text: str, on_ok: Callable[[], None]) -> None:
-        self._error = self._body.put(self._body.note("", 9, RED), pady=px(4, 0))
-        bar = self._body.put(frame(self._body), "e", pady=px(8, 0))
-        button(bar, T.dialog.cancel, self._on_cancel).pack(side="left", padx=px(0, 8))
-        button(bar, ok_text, on_ok, "accent").pack(side="left")
-        self.bind("<Return>", lambda _e: on_ok())
-
-
-class SubscriptionDialog(_Modal):
-    """Добавление/редактирование подписки. on_save получает новую подписку или копию sub с тем же id."""
-
-    def __init__(self, master, on_save: Callable[[Subscription], None], sub: Subscription | None = None) -> None:
-        super().__init__(master, T.sub_dialog.title_edit if sub else T.sub_dialog.title_new)
-        self._on_save, self._sub = on_save, sub
-        self._url = self._field(T.sub_dialog.url, sub.url if sub else "", T.sub_dialog.url_hint)
-        self._sub_name = self._field(T.sub_dialog.name, sub.name if sub else "", T.sub_dialog.name_hint)
-        self._ua = self._field(T.sub_dialog.ua, sub.user_agent if sub else DEFAULT_UA, T.sub_dialog.ua_hint)
-        self._hwid = self._field(T.sub_dialog.hwid, sub.hwid if sub else "", T.sub_dialog.hwid_hint)
-        self._body.put(button(self._body, T.sub_dialog.hwid_generate, self._on_generate_hwid))
-        self._buttons(T.dialog.save if sub else T.dialog.add, self._on_ok)
-        self._url.focus_set()
-
-    def _on_generate_hwid(self) -> None:
-        self._hwid.delete(0, "end")
-        self._hwid.insert(0, uuid.uuid4().hex[:16])
-
-    def _on_ok(self) -> None:
-        raw = self._url.get().strip()
-        url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
-        if not url:
-            self._error.configure(text=T.sub_dialog.url_error)
-            return
-        name, ua, hwid = self._sub_name.get().strip(), self._ua.get().strip() or DEFAULT_UA, self._hwid.get().strip()
-        if self._sub:
-            sub = replace(self._sub, name=name or self._sub.name, url=url, user_agent=ua, hwid=hwid)
-        else:
-            sub = Subscription(name, url, ua, hwid)
-        self._on_save(sub)
-        self.destroy()
-
-
-class LinksDialog(_Modal):
-    """Вставка ссылок vless://, vmess://, ss://, trojan:// или xray-JSON."""
-
-    def __init__(self, master, on_add: Callable[[str], int], initial: str = "") -> None:
-        super().__init__(master, T.links_dialog.title, width=560)
-        self._on_add = on_add
-        self._input = self._body.field(T.links_dialog.prompt, TextBox(self._body, width=1, height=12)).text
-        self._input.insert("1.0", initial)
-        self._buttons(T.dialog.add, self._on_ok)
-        self.unbind("<Return>")
-        self._input.focus_set()
-
-    def _on_ok(self) -> None:
-        n = self._on_add(self._input.get("1.0", "end"))
-        if n:
-            self.destroy()
-        else:
-            self._error.configure(text=T.links_dialog.nothing)
-
-
-class GroupDialog(_Modal):
-    """Имя группы, порт и подписки, входящие в неё целиком.
-    on_save(id группы, имя, sub_id подписок, порт; 0 — без порта) → '' или текст ошибки."""
-
-    def __init__(self, master, ctrl: "Controller", group: Group,
-                 on_save: Callable[[str, str, list[str], int], str]) -> None:
-        super().__init__(master, T.group_dialog.title)
-        self._on_save, self._group = on_save, group
-        self._name_entry = self._field(T.group_dialog.name, group.name)
-        self._port = self._field(T.group_dialog.port, str(group.port or ""), T.group_dialog.port_hint)
-        whole = {m.sub_id for m in group.members if not m.server_id}
-        self._subs: dict[str, tk.BooleanVar] = {}
-        self._body.put(self._body.note(T.group_dialog.subs))
-        for sid in ctrl.store.sources():
-            row = self._body.put(frame(self._body), "ew", pady=px(2, 0))
-            self._subs[sid] = var = tk.BooleanVar(value=sid in whole)
-            switch(row, var).pack(side="left")
-            Line(row, source_title(ctrl, sid)).pack(side="left", fill="x", expand=True, padx=px(6, 0))
-        self._body.put(self._body.note(T.group_dialog.subs_hint, 9, MUTED), pady=px(6, 0))
-        self._buttons(T.dialog.save, self._on_ok)
-        self._name_entry.focus_set()
-
-    def _on_ok(self) -> None:
-        text = self._port.get().strip()
-        if text and not text.isdigit():
-            self._error.configure(text=T.group_dialog.port_error)
-            return
-        subs = [sid for sid, var in self._subs.items() if var.get()]
-        if err := self._on_save(self._group.id, self._name_entry.get().strip(), subs, int(text or 0)):
-            self._error.configure(text=err)
-        else:
-            self.destroy()
+    from .window import MainWindow
 
 
 def _split(text: str) -> list[str]:
     return [x for x in re.split(r"[\s,;]+", text) if x]
 
 
-class RuleDialog(_Modal):
-    """Правило маршрутизации. on_save получает новое правило или копию rule с тем же id."""
+class Dialogs:
+    def __init__(self, win: "MainWindow") -> None:
+        self._win = win
+        self._g = win.ui.Dialogs
+        self._g.can_browse = winapi.IS_WINDOWS
+        self._ok: Callable[[], None] = self._close
+        self._on_yes: Callable[[], None] = self._close
+        self._sub: Subscription | None = None
+        self._on_save: Callable = self._close
+        self._group: Group | None = None
+        self._subs: list[tuple[str, bool]] = []          # группа: (sub_id, входит целиком)
+        self._rule = Rule()
+        self._choices: list[tuple[str, str]] = []         # правило: (action, group_id) пунктов списка действий
+        self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
+        self._shown: list[tuple[str, str]] = []
+        win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
+                 sub_toggled=self._on_sub_toggled, browse=self._on_browse, running=self._on_running,
+                 picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed)
 
-    def __init__(self, master, ctrl: "Controller", on_save: Callable[[Rule], None], rule: Rule | None = None) -> None:
-        super().__init__(master, T.rule_dialog.title_edit if rule else T.rule_dialog.title_new, width=560)
-        self._ctrl, self._on_save, self._orig = ctrl, on_save, rule or Rule()
-        r = self._orig
-        self._rule_name = self._field(T.rule_dialog.name, r.name)
-        self._procs = self._body.field(T.rule_dialog.processes, TextBox(self._body, width=1, height=5),
-                                       T.rule_dialog.processes_hint).text
-        self._procs.insert("1.0", "\n".join(r.processes))
-        bar = self._body.put(frame(self._body), pady=px(0, 8))
-        button(bar, T.rule_dialog.browse, self._on_browse).pack(side="left", padx=px(0, 6))
-        button(bar, T.rule_dialog.running, self._on_running).pack(side="left")
-        self._domains = self._field(T.rule_dialog.domains, ", ".join(r.domains), T.rule_dialog.domains_hint)
-        self._ip = self._field(T.rule_dialog.ip, ", ".join(r.ip_cidr), T.rule_dialog.ip_hint)
-        self._ports = self._field(T.rule_dialog.ports, ", ".join(map(str, r.ports)), T.rule_dialog.ports_hint)
+    def _open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
+        g = self._g
+        g.title, g.ok_text, g.error = title, ok_text, ""
+        self._ok = on_ok
+        g.open = kind
 
-        # (action, group_id) в порядке пунктов списка
+    def _close(self) -> None:
+        self._g.open = ""
+
+    def _error(self, text: str) -> None:
+        self._g.error = text
+
+    # --- подписка ---
+
+    def subscription(self, on_save: Callable[[Subscription], None], sub: Subscription | None = None) -> None:
+        """on_save получает новую подписку или копию sub с тем же id."""
+        g = self._g
+        self._sub, self._on_save = sub, on_save
+        g.url, g.sub_name = (sub.url, sub.name) if sub else ("", "")
+        g.ua, g.hwid = (sub.user_agent, sub.hwid) if sub else (DEFAULT_UA, "")
+        self._open("sub", T.sub_dialog.title_edit if sub else T.sub_dialog.title_new,
+                   T.dialog.save if sub else T.dialog.add, self._on_sub_ok)
+
+    def _on_sub_ok(self) -> None:
+        g = self._g
+        raw = g.url.strip()
+        url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
+        if not url:
+            self._error(T.sub_dialog.url_error)
+            return
+        name, ua, hwid = g.sub_name.strip(), g.ua.strip() or DEFAULT_UA, g.hwid.strip()
+        if self._sub:
+            sub = replace(self._sub, name=name or self._sub.name, url=url, user_agent=ua, hwid=hwid)
+        else:
+            sub = Subscription(name, url, ua, hwid)
+        self._close()
+        self._on_save(sub)
+
+    # --- ссылки ---
+
+    def links(self, on_add: Callable[[str], int], initial: str = "") -> None:
+        """on_add(текст) → число добавленных серверов и подписок; 0 — диалог остаётся открытым."""
+        self._on_save = on_add
+        self._g.links = initial
+        self._open("links", T.links_dialog.title, T.dialog.add, self._on_links_ok)
+
+    def _on_links_ok(self) -> None:
+        if self._on_save(self._g.links):
+            self._close()
+        else:
+            self._error(T.links_dialog.nothing)
+
+    # --- группа ---
+
+    def group(self, group: Group, on_save: Callable[[str, str, list[str], int], str]) -> None:
+        """Имя, порт и подписки, входящие целиком. on_save(id, имя, sub_id подписок, порт) → '' или ошибка."""
+        g, ctrl = self._g, self._win.ctrl
+        self._group, self._on_save = group, on_save
+        whole = {m.sub_id for m in group.members if not m.server_id}
+        self._subs = [(sid, sid in whole) for sid in ctrl.store.sources()]
+        g.subs = slint.ListModel([{"text": source_title(ctrl, sid), "on": on} for sid, on in self._subs])
+        g.group_name, g.port = group.name, str(group.port or "")
+        self._open("group", T.group_dialog.title, T.dialog.save, self._on_group_ok)
+
+    def _on_group_ok(self) -> None:
+        text = self._g.port.strip()
+        if text and not text.isdigit():
+            self._error(T.group_dialog.port_error)
+            return
+        subs = [sid for sid, on in self._subs if on]
+        if err := self._on_save(self._group.id, self._g.group_name.strip(), subs, int(text or 0)):
+            self._error(err)
+        else:
+            self._close()
+
+    # --- правило ---
+
+    def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None) -> None:
+        """on_save получает новое правило или копию rule с тем же id."""
+        g, ctrl = self._g, self._win.ctrl
+        self._rule, self._on_save = rule or Rule(), on_save
+        r = self._rule
+        g.rule_name, g.procs = r.name, "\n".join(r.processes)
+        g.domains, g.ip, g.ports = ", ".join(r.domains), ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
         groups = ctrl.store.groups
-        self._choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, g.id) for g in groups]
-        self._names = [action_name(DIRECT), action_name(BLOCK)] + [group_choice(g) for g in groups]
+        self._choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups]
+        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
         current = (r.action, r.group_id if r.action == GROUP else "")
-        self._action = tk.StringVar(value=self._names[self._choices.index(current)] if current in self._choices else "")
-        box = combo(self._body, self._names, self._action)
-        box.bind("<<ComboboxSelected>>", self._on_action)
-        self._body.field(T.rule_dialog.action, box)
-        self._down = tk.StringVar(value=action_name(r.on_port_down))
-        self._down_box = self._body.field(T.rule_dialog.on_port_down,
-                                          combo(self._body, [action_name(BLOCK), action_name(DIRECT)], self._down),
-                                          stretch=False)
-        self._buttons(T.dialog.save if rule else T.dialog.add, self._on_ok)
-        self.unbind("<Return>")  # Enter в списке приложений — новая строка
-        self._on_action()
-        self._rule_name.focus_set()
+        g.action = self._choices.index(current) if current in self._choices else -1
+        g.down = 0 if r.on_port_down == BLOCK else 1
+        self._open("rule", T.rule_dialog.title_edit if rule else T.rule_dialog.title_new,
+                   T.dialog.save if rule else T.dialog.add, self._on_rule_ok)
 
-    def _on_action(self, _e=None) -> None:
-        action, _ = self._selected()
-        self._down_box.state(["!disabled" if action == GROUP else "disabled"])
+    def _on_rule_ok(self) -> None:
+        g = self._g
+        if not 0 <= g.action < len(self._choices):
+            self._error(T.rule_dialog.no_action)
+            return
+        action, group_id = self._choices[g.action]
+        ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
+        domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
+        rule = replace(self._rule, name=g.rule_name.strip(),
+                       processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
+                       domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id,
+                       on_port_down=BLOCK if g.down == 0 else DIRECT)
+        if err := self._win.ctrl.check_rule(rule):
+            self._error(err)
+            return
+        self._close()
+        self._on_save(rule)
 
-    def _selected(self) -> tuple[str, str]:
-        """(action, group_id); ("", "") — ничего не выбрано (группа правила удалена)."""
-        value = self._action.get()
-        return self._choices[self._names.index(value)] if value in self._names else ("", "")
-
-    def _on_browse(self) -> None:
-        path = filedialog.askopenfilename(parent=self, filetypes=[(T.rule_dialog.exe_files, "*.exe"),
-                                                                  (T.settings.all_files, "*")])
-        if path:
-            self._on_pick(Path(path).name)
-
-    def _on_running(self) -> None:
-        _ProcessDialog(self, self._on_pick)
-
-    def _on_pick(self, name: str) -> None:
-        lines = [x.strip() for x in self._procs.get("1.0", "end").splitlines() if x.strip()]
+    def _add_process(self, name: str) -> None:
+        lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]
         if name.lower() not in {x.lower() for x in lines}:
             lines.append(name)
-        self._procs.delete("1.0", "end")
-        self._procs.insert("1.0", "\n".join(lines))
+        self._g.procs = "\n".join(lines)
+
+    # --- выбор запущенного приложения ---
+
+    def _show_procs(self) -> None:
+        q = self._g.picker_search.strip().lower()
+        self._shown = [p for p in self._procs if q in p[0].lower() or q in p[1].lower()]
+        self._g.picker_items = slint.ListModel([{"name": n, "path": p} for n, p in self._shown])
+
+    # --- подтверждение ---
+
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
+        g = self._g
+        self._on_yes = on_yes
+        g.confirm_title, g.confirm_ok = title, T.dialog.delete
+        g.confirm = text
+
+    # --- обработчики ---
 
     def _on_ok(self) -> None:
-        action, group_id = self._selected()
-        if not action:
-            self._error.configure(text=T.rule_dialog.no_action)
-            return
-        ports = [int(p) if p.isdigit() else p for p in _split(self._ports.get())]
-        domains = [d.lower().removeprefix("*") for d in _split(self._domains.get())]
-        rule = replace(self._orig, name=self._rule_name.get().strip(),
-                       processes=[x.strip().strip('"') for x in self._procs.get("1.0", "end").splitlines()
-                                  if x.strip().strip('"')],
-                       domains=domains, ip_cidr=_split(self._ip.get()), ports=ports, action=action, group_id=group_id,
-                       on_port_down=BLOCK if self._down.get() == action_name(BLOCK) else DIRECT)
-        if err := self._ctrl.check_rule(rule):
-            self._error.configure(text=err)
-            return
-        self._on_save(rule)
-        self.destroy()
+        self._ok()
 
+    def _on_cancel(self) -> None:
+        self._close()
 
-class _ProcessDialog(_Modal):
-    """Выбор приложения из запущенных: клик — on_pick(имя exe)."""
+    def _on_generate_hwid(self) -> None:
+        self._g.hwid = uuid.uuid4().hex[:16]
 
-    def __init__(self, master, on_pick: Callable[[str], None]) -> None:
-        super().__init__(master, T.proc_dialog.title, width=520)
-        self._on_pick_cb = on_pick
+    def _on_sub_toggled(self, index: int, on: bool) -> None:
+        if 0 <= index < len(self._subs):
+            self._subs[index] = (self._subs[index][0], on)
+
+    def _on_browse(self) -> None:
+        self._win.pick_file(T.rule_dialog.title_new, [(T.rule_dialog.exe_files, "*.exe"),
+                                                      (T.settings.all_files, "*.*")], self._on_picked_exe)
+
+    def _on_picked_exe(self, path: str) -> None:
+        self._add_process(PureWindowsPath(path).name)
+
+    def _on_running(self) -> None:
         found: dict[str, tuple[str, str]] = {}  # имя в нижнем регистре → (имя, путь)
         for name, path in winapi.processes():
             if name and (name.lower() not in found or path and not found[name.lower()][1]):
                 found[name.lower()] = (name, path)
         self._procs = sorted(found.values(), key=lambda x: x[0].lower())
-        self._search = self._body.put(entry(self._body, placeholder=T.proc_dialog.search), "ew", pady=px(0, 8))
-        self._search.bind("<KeyRelease>", self._on_search)
-        holder = self._body.put(frame(self._body, width=px(480), height=px(360)), "ew")
-        holder.pack_propagate(False)
-        self._list = ScrollFrame(holder, bg=CARD)
-        self._list.pack(fill="both", expand=True)
-        self._on_search()
-        self._search.focus_set()
+        self._g.picker_search = ""
+        self._show_procs()
+        self._g.picker = True
 
-    def _on_search(self, _e=None) -> None:
-        for w in self._list.body.winfo_children():
-            w.destroy()
-        q = self._search.get().strip().lower()
-        shown = [p for p in self._procs if q in p[0].lower() or q in p[1].lower()]
-        for name, path in shown:
-            row = frame(self._list.body, cursor="hand2")
-            row.pack(fill="x")
-            label(row, name, anchor="w").pack(fill="x", padx=px(10), pady=px(4, 0))
-            label(row, path or "—", 9, MUTED, anchor="w").pack(fill="x", padx=px(10), pady=px(0, 4))
-            bind_tree(row, "<Button-1>", lambda _e, n=name: self._on_pick(n))
-            bind_tree(row, "<Enter>", lambda _e, r=row: self._on_hover(r, ROW_HOVER))
-            bind_tree(row, "<Leave>", lambda _e, r=row: self._on_hover(r, CARD))
-        if not shown:
-            label(self._list.body, T.proc_dialog.empty, 9, MUTED).pack(anchor="w", padx=px(10), pady=px(10))
+    def _on_picker_edited(self, _text: str) -> None:
+        self._show_procs()
 
-    def _on_hover(self, row: tk.Frame, bg: str) -> None:
-        for w in (row, *row.winfo_children()):
-            w.configure(bg=bg)
+    def _on_picker_pick(self, index: int) -> None:
+        if 0 <= index < len(self._shown):
+            self._add_process(self._shown[index][0])
+        self._g.picker = False
 
-    def _on_pick(self, name: str) -> None:
-        self._on_pick_cb(name)
-        self.destroy()
+    def _on_confirmed(self) -> None:
+        self._g.confirm = ""
+        self._on_yes()

@@ -12,8 +12,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 _FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.py") for f in i.parent.rglob("*.py"))
           + [_ROOT / "run.pyw"])
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
-# Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же.
-_OVERRIDES = {"report_callback_exception"}
+# Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же (slint.Model).
+_OVERRIDES = {"row_data"}
 
 
 def _refs(tree: ast.AST) -> set[str]:

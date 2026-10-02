@@ -1,0 +1,98 @@
+"""Загрузка разметки Slint, модель строк с обновлением только изменённых и пакет обновлений за такт опроса."""
+from __future__ import annotations
+
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import slint
+
+from .texts import slint_source
+
+_STYLE = "fluent-dark"
+# Скомпилированные модули живут до выхода. Объекты Slint (здесь — прототипы структур в классах модуля)
+# можно освобождать только в потоке интерфейса, а классы модуля образуют циклы ссылок: выброшенный модуль
+# освободил бы сборщик циклов в том потоке, где он сработал (пинг, загрузка подписок), и pyo3 аварийно
+# завершил бы процесс («PyStruct is unsendable, but sent to another thread»).
+_modules: dict[Path, ModuleType] = {}
+
+
+def load(path: Path) -> ModuleType:
+    """Компиляция `path`. Глобал T (texts.slint) собирается из texts.toml во временный каталог, который
+    подключается как путь импорта: `import { T } from "texts.slint";`."""
+    if path not in _modules:
+        with tempfile.TemporaryDirectory(prefix="xrayhub-ui-") as tmp:
+            Path(tmp, "texts.slint").write_text(slint_source(), "utf-8")
+            _modules[path] = slint.load_file(path, style=_STYLE, include_paths=[Path(tmp)])
+    return _modules[path]
+
+
+def _to_slint(value: object) -> object:
+    """Массив Slint из Python — только модель: вложенные списки → ListModel."""
+    if isinstance(value, dict):
+        return {k: _to_slint(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return slint.ListModel([_to_slint(v) for v in value])
+    return value
+
+
+class Rows(slint.Model):
+    """Строки модели — dict (структура Slint), list (массив) или значение. Хранятся как есть (для сравнения),
+    вложенные списки становятся моделями при выдаче строки. `show` сообщает интерфейсу только об изменённых
+    строках: Slint пересчитывает привязки каждой строки, о которой ему сообщили."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list = []
+
+    def row_count(self) -> int:
+        return len(self.items)
+
+    def row_data(self, row: int) -> object:
+        return _to_slint(self.items[row]) if 0 <= row < len(self.items) else None
+
+    def show(self, items: list) -> None:
+        old, self.items = self.items, items
+        common = min(len(old), len(items))
+        for i in range(common):
+            if old[i] != items[i]:
+                self.notify_row_changed(i)
+        if len(old) > common:
+            self.notify_row_removed(common, len(old) - common)
+        elif len(items) > common:
+            self.notify_row_added(common, len(items) - common)
+
+    def put(self, row: int, item: object) -> None:
+        if self.items[row] != item:
+            self.items[row] = item
+            self.notify_row_changed(row)
+
+    def append(self, item: object) -> None:
+        self.items.append(item)
+        self.notify_row_added(len(self.items) - 1, 1)
+
+    def drop_first(self, count: int) -> None:
+        if count > 0:
+            del self.items[:count]
+            self.notify_row_removed(0, count)
+
+
+class Batch:
+    """Обновления интерфейса за такт: одинаковые вызовы (функция и аргументы) схлопываются, flush применяет
+    их по порядку. Исключение одного не отменяет остальные — его получает on_error."""
+
+    def __init__(self, on_error: Callable[[BaseException], None]) -> None:
+        self._on_error = on_error
+        self._calls: dict[tuple, None] = {}
+
+    def add(self, func: Callable, *args: object) -> None:
+        self._calls[(func, *args)] = None
+
+    def flush(self) -> None:
+        calls, self._calls = self._calls, {}
+        for func, *args in calls:
+            try:
+                func(*args)
+            except Exception as e:  # noqa: BLE001 — сбой одного обновления не останавливает остальные
+                self._on_error(e)
