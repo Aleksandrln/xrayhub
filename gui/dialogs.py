@@ -83,20 +83,6 @@ class Dialogs:
         self._close()
         self._on_save(sub)
 
-    # --- ссылки ---
-
-    def links(self, on_add: Callable[[str], int], initial: str = "") -> None:
-        """on_add(текст) → число добавленных серверов и подписок; 0 — диалог остаётся открытым."""
-        self._on_save = on_add
-        self._g.links = initial
-        self._open("links", T.links_dialog.title, T.dialog.add, self._on_links_ok)
-
-    def _on_links_ok(self) -> None:
-        if self._on_save(self._g.links):
-            self._close()
-        else:
-            self._error(T.links_dialog.nothing)
-
     # --- группа ---
 
     def group(self, group: Group, on_save: Callable[[str, str, list[str], int], str]) -> None:

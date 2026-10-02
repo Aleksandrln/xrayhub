@@ -12,7 +12,7 @@ _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
 # методы MainWindow.dialogs → индекс колбэка
-_DIALOGS = {"subscription": 0, "links": 0, "group": 1, "rule": 0}
+_DIALOGS = {"subscription": 0, "group": 1, "rule": 0}
 
 
 def _name(func: ast.expr) -> str:

@@ -1,4 +1,5 @@
 // Палитра, кегли и общие элементы. Нейтральные цвета — шкала Radix Colors slate (dark).
+import { LineEdit, TextEdit } from "std-widgets.slint";
 
 export global Theme {
     // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы
@@ -7,6 +8,8 @@ export global Theme {
     out property <color> card: #212225;
     out property <color> hover: #272a2d;
     out property <color> active: #0d2847;  // выбранная строка: Radix blue 3
+    out property <color> live: #152131;  // карточка работающей группы
+    out property <color> live-border: #2b4d6b;
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
     // Контраст текста на card, hover и active не ниже 4.5:1 (WCAG AA): у muted ~6.9, у grey ~4.7, у red ~5.9.
@@ -22,6 +25,8 @@ export global Theme {
     out property <length> body: 13px;
     out property <length> title: 15px;
     out property <length> page: 21px;
+    // Адреса, таймеры, скорости.
+    out property <string> mono: "Consolas";
 
     // Тон из Python (gui/kit/theme.py) → цвет.
     public pure function tone(name: string) -> color {
@@ -269,16 +274,19 @@ export component PowerButton inherits Rectangle {
     in property <color> tint: Theme.grey;
     in property <bool> on;
     in property <string> hint;
+    in property <length> size: 48px;
     callback clicked();
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
     border-width: 2px;
     border-color: tint;
     background: on ? tint.transparentize(0.8) : area.has-hover ? Theme.hover : Theme.badge;
+    drop-shadow-blur: on ? 16px : 0;
+    drop-shadow-color: tint.transparentize(0.65);
     Icon {
         source: @image-url("icons/power.svg");
-        size: 22px;
+        size: root.size / 2.2;
         tint: root.tint;
     }
     area := TouchArea {
@@ -293,6 +301,85 @@ export component PowerButton inherits Rectangle {
                 Hint.text = "";
             }
         }
+    }
+}
+
+// Плашка состояния: точка и текст цвета тона на его полупрозрачном фоне; серый тон — на фоне бейджа.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> tone;
+    property <color> c: tone == "grey" ? Theme.muted : Theme.tone(tone);
+    min-height: 20px;
+    preferred-width: label.preferred-width + 30px;
+    min-width: 40px;
+    Rectangle {
+        height: 20px;
+        border-radius: 10px;
+        background: root.tone == "grey" ? Theme.badge : root.c.transparentize(0.86);
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 5px;
+            Rectangle {
+                width: 6px;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.c;
+                }
+            }
+            label := Text {
+                text: root.text;
+                font-size: Theme.small;
+                color: root.c;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Сочетания полей ввода при кириллической раскладке. Slint узнаёт Ctrl+C/V/X/A/Z/Y по символу клавиши,
+// а при ЙЦУКЕН на тех же клавишах приходят «с», «м», «ч», «ф», «я», «н»: поле такое нажатие пропускает.
+global EditKeys {
+    public pure function action(e: KeyEvent) -> string {
+        if (!e.modifiers.control || e.modifiers.alt || e.modifiers.meta || e.modifiers.shift) {
+            return "";
+        }
+        return e.text == "с" || e.text == "С" ? "copy"
+            : e.text == "м" || e.text == "М" ? "paste"
+            : e.text == "ч" || e.text == "Ч" ? "cut"
+            : e.text == "ф" || e.text == "Ф" ? "select-all"
+            : e.text == "я" || e.text == "Я" ? "undo"
+            : e.text == "н" || e.text == "Н" ? "redo" : "";
+    }
+}
+
+// Поля ввода: LineEdit и TextEdit с сочетаниями из EditKeys. Других полей в разметке нет.
+export component TextLine inherits LineEdit {
+    key-pressed(e) => {
+        let a = EditKeys.action(e);
+        if (a == "copy") { self.copy(); }
+        else if (a == "paste") { self.paste(); }
+        else if (a == "cut") { self.cut(); }
+        else if (a == "select-all") { self.select-all(); }
+        else if (a == "undo") { self.undo(); }
+        else if (a == "redo") { self.redo(); }
+        else { return reject; }
+        accept
+    }
+}
+
+export component TextBox inherits TextEdit {
+    key-pressed(e) => {
+        let a = EditKeys.action(e);
+        if (a == "copy") { self.copy(); }
+        else if (a == "paste") { self.paste(); }
+        else if (a == "cut") { self.cut(); }
+        else if (a == "select-all") { self.select-all(); }
+        else { return reject; }  // undo/redo у TextEdit нет
+        accept
     }
 }
 

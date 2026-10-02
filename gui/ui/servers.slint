@@ -1,7 +1,7 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
-import { Button, LineEdit, ListView, CheckBox } from "std-widgets.slint";
+import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, SmallButton, Segmented, PageTitle, Pointer } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, SmallButton, Segmented, PageTitle, Pointer, TextLine } from "theme.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -15,7 +15,6 @@ export struct ServerRow {
     meta: string,
     collapsed: bool,
     sub: bool,
-    refresh: bool,
     // row
     name: string,
     proto: string,
@@ -41,7 +40,6 @@ export global Servers {
     callback alive-changed(bool);
     callback sort-by(string);
     callback add-sub();
-    callback add-links();
     callback refresh-all();
     callback ping-all();
     callback toggle(string);
@@ -112,7 +110,7 @@ component SectionHead inherits Rectangle {
             hint: T.hint.sub_ping;
             clicked => { Servers.head-ping(root.item.key); }
         }
-        if root.item.refresh: IconButton {
+        if root.item.sub: IconButton {
             icon: @image-url("icons/refresh.svg");
             hint: T.hint.sub_refresh;
             clicked => { Servers.head-refresh(root.item.key); }
@@ -271,10 +269,6 @@ export component ServersPage inherits Rectangle {
                 clicked => { Servers.add-sub(); }
             }
             Button {
-                text: T.subs.add_links;
-                clicked => { Servers.add-links(); }
-            }
-            Button {
                 text: T.subs.refresh;
                 icon: @image-url("icons/refresh.svg");
                 colorize-icon: true;
@@ -315,7 +309,7 @@ export component ServersPage inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 6px;
-            LineEdit {
+            TextLine {
                 placeholder-text: T.subs.search;
                 text <=> Servers.search;
                 edited(text) => { Servers.search-edited(text); }

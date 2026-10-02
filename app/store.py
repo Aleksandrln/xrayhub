@@ -191,7 +191,6 @@ class Store:
     def remove_group(self, group_id: str) -> None:
         self.groups = [g for g in self.groups if g.id != group_id]
         self.collapsed.discard(f"group:{group_id}")
-        self.view.expanded = [i for i in self.view.expanded if i != group_id]
 
     # --- правила ---
 
