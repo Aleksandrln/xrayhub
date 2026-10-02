@@ -225,9 +225,6 @@ class MainWindow:
         self.ui.copy_text(text)
         self.toast(T.app.copied, GREEN)
 
-    def read_clipboard(self) -> str:
-        return self.ui.read_clipboard()
-
     def on_set_routing(self, on: bool) -> None:
         """Переключатель «Маршрутизация». Без прав администратора sing-box запросит их через UAC."""
         self.ctrl.set_routing(on)

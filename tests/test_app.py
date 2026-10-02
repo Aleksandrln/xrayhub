@@ -23,20 +23,6 @@ def _ctrl(tmp_path, monkeypatch) -> Controller:
     return Controller(Store(tmp_path / "state.json"))
 
 
-def test_add_manual_subscriptions(tmp_path, monkeypatch):
-    c = _ctrl(tmp_path, monkeypatch)
-    text = ("happ://add/https://a.example.ru/aw_Bun\n"
-            "https://a.example.ru/aw_Bun\n"                 # та же подписка без happ://add/
-            "https://a.example.ru/sub/8Waj/\n"
-            "trojan://pass@h.com:443#tr\n")
-    assert c.add_manual(text) == 3
-    assert [(s.name, s.url) for s in c.store.subscriptions] == [
-        ("a.example.ru", "https://a.example.ru/aw_Bun"),
-        ("a.example.ru (2)", "https://a.example.ru/sub/8Waj/")]
-    assert [s.name for s in c.store.servers["manual"]] == ["tr"]
-    assert c.add_manual(text) == 0
-
-
 def test_collapsed_persists(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.add_subscription(Subscription("a", "https://a.example.ru/1"))
@@ -54,7 +40,7 @@ def test_collapsed_persists(tmp_path, monkeypatch):
 
 def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
-    c.add_manual("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")
+    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
     a, b = c.store.servers[MANUAL]
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
     applied = []
@@ -92,7 +78,7 @@ def test_parse_subscription_refusal():
 
 def _routing_ctrl(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
-    c.add_manual("trojan://pass@h.com:443#a\n")
+    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.servers[MANUAL]
     g = Group("g", [Member(MANUAL)], srv.id, srv.name, 10808, True)
     c.store.groups = [g]
@@ -195,7 +181,7 @@ def test_groups(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.add_subscription(Subscription("s", "https://a.example.ru/1"))
     sub = c.store.subscriptions[0]
-    c.add_manual("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")
+    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
     c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
     a, b = c.store.servers[MANUAL]
     x, y = c.store.servers[sub.id]
@@ -252,7 +238,7 @@ def test_connect(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.add_subscription(Subscription("s", "https://a.example.ru/1"))
     sub = c.store.subscriptions[0]
-    c.add_manual("trojan://pass@h.com:443#a\n")
+    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     c.store.set_servers(sub.id, parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0])
     (a,), (x, y) = c.store.servers[MANUAL], c.store.servers[sub.id]
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)
@@ -323,7 +309,7 @@ def test_group_members(tmp_path, monkeypatch):
     c.add_subscription(Subscription("a", "https://a.example.ru/1"))
     sub = c.store.subscriptions[0].id
     c.store.set_servers(sub, parse_text("trojan://p@h.com:1#a1\ntrojan://p@h.com:2#a2\n")[0])
-    c.add_manual("trojan://pass@h.com:443#m1\n")
+    c.store.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#m1\n")[0])
     a1, a2 = c.store.servers[sub]
     m1 = c.store.servers[MANUAL][0]
     g = c.add_group("g", [Member(sub, a2.id, a2.name), Member(MANUAL)], a2)

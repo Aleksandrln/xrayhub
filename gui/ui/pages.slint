@@ -1,7 +1,7 @@
 // Страницы «Соединения», «Лог», «Настройки».
-import { Button, ComboBox, LineEdit, ListView, StandardTableView, Switch } from "std-widgets.slint";
+import { Button, ComboBox, ListView, StandardTableView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, PageTitle } from "theme.slint";
+import { Theme, PageTitle, TextLine } from "theme.slint";
 
 export global Conns {
     in property <[[StandardListViewItem]]> rows;
@@ -178,7 +178,7 @@ export component SettingsPage inherits Rectangle {
                     hint: T.settings.xray_hint;
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit { text <=> Prefs.xray; }
+                        TextLine { text <=> Prefs.xray; }
                         if Prefs.can-browse: Button {
                             text: T.settings.browse;
                             clicked => { Prefs.browse-xray(); }
@@ -190,7 +190,7 @@ export component SettingsPage inherits Rectangle {
                     hint: T.settings.singbox_hint;
                     HorizontalLayout {
                         spacing: 6px;
-                        LineEdit { text <=> Prefs.singbox; }
+                        TextLine { text <=> Prefs.singbox; }
                         if Prefs.can-browse: Button {
                             text: T.settings.browse;
                             clicked => { Prefs.browse-singbox(); }
@@ -202,18 +202,18 @@ export component SettingsPage inherits Rectangle {
                     Field {
                         label: T.settings.clash_port;
                         hint: T.settings.clash_port_hint;
-                        LineEdit { text <=> Prefs.clash-port; }
+                        TextLine { text <=> Prefs.clash-port; }
                     }
                     Field {
                         label: T.settings.first_port;
                         hint: T.settings.first_port_hint;
-                        LineEdit { text <=> Prefs.first-port; }
+                        TextLine { text <=> Prefs.first-port; }
                     }
                 }
                 Field {
                     label: T.settings.probe_url;
                     hint: T.settings.probe_url_hint;
-                    LineEdit { text <=> Prefs.probe-url; }
+                    TextLine { text <=> Prefs.probe-url; }
                 }
                 Field {
                     label: T.settings.loglevel;

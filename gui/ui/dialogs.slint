@@ -1,7 +1,7 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme } from "theme.slint";
+import { Theme, TextLine, TextBox } from "theme.slint";
 
 export struct Check {
     text: string,
@@ -14,7 +14,7 @@ export struct Proc {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, links, group, rule; "" — закрыт
+    in-out property <string> open;  // sub, group, rule; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -24,8 +24,6 @@ export global Dialogs {
     in-out property <string> sub-name;
     in-out property <string> ua;
     in-out property <string> hwid;
-    // ссылки
-    in-out property <string> links;
     // группа
     in-out property <string> group-name;
     in-out property <string> port;
@@ -130,25 +128,25 @@ component SubscriptionForm inherits Card {
     title: Dialogs.title;
     init => { url.focus(); }
     Field {
-        label: T.sub_dialog.url;
-        hint: T.sub_dialog.url_hint;
-        url := LineEdit {
-            text <=> Dialogs.url;
+        label: T.sub_dialog.name;
+        hint: T.sub_dialog.name_hint;
+        TextLine {
+            text <=> Dialogs.sub-name;
             accepted => { Dialogs.ok(); }
         }
     }
     Field {
-        label: T.sub_dialog.name;
-        hint: T.sub_dialog.name_hint;
-        LineEdit {
-            text <=> Dialogs.sub-name;
+        label: T.sub_dialog.url;
+        hint: T.sub_dialog.url_hint;
+        url := TextLine {
+            text <=> Dialogs.url;
             accepted => { Dialogs.ok(); }
         }
     }
     Field {
         label: T.sub_dialog.ua;
         hint: T.sub_dialog.ua_hint;
-        LineEdit {
+        TextLine {
             text <=> Dialogs.ua;
             accepted => { Dialogs.ok(); }
         }
@@ -158,7 +156,7 @@ component SubscriptionForm inherits Card {
         hint: T.sub_dialog.hwid_hint;
         HorizontalLayout {
             spacing: 6px;
-            LineEdit {
+            TextLine {
                 text <=> Dialogs.hwid;
                 accepted => { Dialogs.ok(); }
             }
@@ -171,27 +169,12 @@ component SubscriptionForm inherits Card {
     Buttons { }
 }
 
-component LinksForm inherits Card {
-    title: Dialogs.title;
-    card-width: 600px;
-    init => { text.focus(); }
-    Field {
-        label: T.links_dialog.prompt;
-        text := TextEdit {
-            height: 260px;
-            text <=> Dialogs.links;
-            wrap: no-wrap;
-        }
-    }
-    Buttons { }
-}
-
 component GroupForm inherits Card {
     title: Dialogs.title;
     init => { name.focus(); }
     Field {
         label: T.group_dialog.name;
-        name := LineEdit {
+        name := TextLine {
             text <=> Dialogs.group-name;
             accepted => { Dialogs.ok(); }
         }
@@ -199,7 +182,7 @@ component GroupForm inherits Card {
     Field {
         label: T.group_dialog.port;
         hint: T.group_dialog.port_hint;
-        LineEdit {
+        TextLine {
             text <=> Dialogs.port;
             accepted => { Dialogs.ok(); }
         }
@@ -222,12 +205,12 @@ component RuleForm inherits Card {
     init => { name.focus(); }
     Field {
         label: T.rule_dialog.name;
-        name := LineEdit { text <=> Dialogs.rule-name; }
+        name := TextLine { text <=> Dialogs.rule-name; }
     }
     Field {
         label: T.rule_dialog.processes;
         hint: T.rule_dialog.processes_hint;
-        TextEdit {
+        TextBox {
             height: 96px;
             text <=> Dialogs.procs;
             wrap: no-wrap;
@@ -248,19 +231,19 @@ component RuleForm inherits Card {
     Field {
         label: T.rule_dialog.domains;
         hint: T.rule_dialog.domains_hint;
-        LineEdit { text <=> Dialogs.domains; }
+        TextLine { text <=> Dialogs.domains; }
     }
     HorizontalLayout {
         spacing: 12px;
         Field {
             label: T.rule_dialog.ip;
             hint: T.rule_dialog.ip_hint;
-            LineEdit { text <=> Dialogs.ip; }
+            TextLine { text <=> Dialogs.ip; }
         }
         Field {
             label: T.rule_dialog.ports;
             hint: T.rule_dialog.ports_hint;
-            LineEdit { text <=> Dialogs.ports; }
+            TextLine { text <=> Dialogs.ports; }
         }
     }
     HorizontalLayout {
@@ -289,7 +272,7 @@ component Picker inherits Card {
     title: T.proc_dialog.title;
     card-width: 520px;
     init => { search.focus(); }
-    search := LineEdit {
+    search := TextLine {
         placeholder-text: T.proc_dialog.search;
         text <=> Dialogs.picker-search;
         edited(text) => { Dialogs.picker-edited(text); }
@@ -376,7 +359,6 @@ export component DialogLayer inherits Rectangle {
         }
         Backdrop { }
         if Dialogs.open == "sub": SubscriptionForm { }
-        if Dialogs.open == "links": LinksForm { }
         if Dialogs.open == "group": GroupForm { }
         if Dialogs.open == "rule": RuleForm { }
     }
