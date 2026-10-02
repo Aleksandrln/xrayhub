@@ -5,7 +5,7 @@ import { T } from "texts.slint";
 import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
 
 // Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
-// sep — разделитель, head — заголовок подписки в панели серверов (right — число серверов).
+// sep — разделитель, head — заголовок подписки в панели серверов (right — число серверов, щелчок сворачивает).
 export struct TargetRow {
     kind: string,
     title: string,
@@ -18,6 +18,7 @@ export struct TargetRow {
     current: bool,
     note: string,  // пометка перед пингом: «закреплён», «свободный»
     disabled: bool,
+    collapsed: bool,  // head: подписка свёрнута
 }
 
 export struct Proc {
@@ -398,7 +399,7 @@ component TargetItem inherits Rectangle {
     height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" || t.kind == "head" ? 34px
         : t.detail == "" && t.has_flag ? 36px : 44px;
     border-radius: 4px;
-    background: t.kind == "head" ? Theme.badge : t.current || (t.kind == "more" && Dialogs.server-panel) ? Theme.active
+    background: t.kind == "head" ? (area.has-hover ? Theme.border : Theme.badge) : t.current || (t.kind == "more" && Dialogs.server-panel) ? Theme.active
         : (t.kind == "item" || t.kind == "more") && !t.disabled && area.has-hover ? Theme.hover : transparent;
     if t.kind == "sep": Rectangle {
         height: 1px;
@@ -416,7 +417,7 @@ component TargetItem inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
         Icon {
-            source: @image-url("icons/subs.svg");
+            source: t.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
             size: 14px;
             tint: Theme.accent;
         }
@@ -492,14 +493,14 @@ component TargetItem inherits Rectangle {
         }
     }
     area := TouchArea {
-        enabled: (root.t.kind == "item" || root.t.kind == "more") && !root.t.disabled;
+        enabled: (root.t.kind == "item" || root.t.kind == "more" || root.t.kind == "head") && !root.t.disabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
 // Панель серверов: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
-// Высота — по полному списку (server-height), поиск её не меняет.
+// Высота — по списку без поиска (server-height): поиск её не меняет, сворачивание подписок — меняет.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
     TouchArea {

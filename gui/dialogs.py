@@ -34,7 +34,8 @@ _HEAD_H, _SERVER_H = 34, 36  # высота строк панели «Все с�
 def _target_row(**fields: object) -> dict:
     """Строка TargetRow: по умолчанию — цель без пояснения."""
     return {"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY, "dot_tone": "",
-            "flag": flag(""), "has_flag": False, "current": False, "note": "", "disabled": False} | fields
+            "flag": flag(""), "has_flag": False, "current": False, "note": "", "disabled": False,
+            "collapsed": False} | fields
 
 
 def _split(text: str) -> list[str]:
@@ -56,7 +57,8 @@ class Dialogs:
         self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
         self._shown: list[tuple[str, str]] = []
         self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
-        self._panel: list[Server | None] = []             # панель серверов: сервер строки
+        self._panel: list[Server | str] = []              # панель серверов: сервер строки или id подписки заголовка
+        self._folded: set[str] = set()                    # панель: свёрнутые подписки (до выхода из приложения)
         self._marks: dict[tuple[str, str], dict] = {}     # панель: (подписка, id сервера) → поля его строки
         self._on_server: Callable[[Server], None] = self._on_target_server
         self._on_target: dict[str, Callable] = {}
@@ -255,7 +257,8 @@ class Dialogs:
             self._g.server_panel = True
 
     def _show_servers(self) -> int:
-        """Строки панели по поиску (имя, код страны, подписка); возвращает их высоту (0 — серверов нет)."""
+        """Строки панели по поиску (имя, код страны, подписка); возвращает их высоту (0 — серверов нет).
+        При поиске подписки развёрнуты: свёрнутая спрятала бы найденное."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         q = self._g.server_search.strip().lower()
         rows: list[dict] = []
@@ -267,11 +270,12 @@ class Dialogs:
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:
                 continue
-            self._panel.append(None)
-            rows.append(_target_row(kind="head", title=source_title(ctrl, sid),
+            folded = not q and sid in self._folded
+            self._panel.append(sid)
+            rows.append(_target_row(kind="head", title=source_title(ctrl, sid), collapsed=folded, disabled=bool(q),
                                     right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
             height += _HEAD_H
-            for srv in found:
+            for srv in [] if folded else found:
                 cc, name = split_flag(srv.name)
                 ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
                 self._panel.append(srv)
@@ -350,9 +354,15 @@ class Dialogs:
         self._show_servers()
 
     def _on_server_pick(self, index: int) -> None:
-        if 0 <= index < len(self._panel) and (srv := self._panel[index]):
-            self._close()
-            self._on_server(srv)
+        """Сервер — выбор; заголовок подписки — свернуть или развернуть её (высота панели — по новому списку)."""
+        if not 0 <= index < len(self._panel):
+            return
+        if isinstance(row := self._panel[index], str):
+            self._folded ^= {row}
+            self._g.server_height = self._show_servers()
+            return
+        self._close()
+        self._on_server(row)
 
     def _on_target_server(self, server: Server) -> None:
         self._on_target["server"](self._rule.id, server)
