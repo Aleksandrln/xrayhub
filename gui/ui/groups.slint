@@ -495,6 +495,12 @@ component Card inherits Rectangle {
                                 hint: T.hint.edit_port;
                                 clicked => { Groups.edit-port(root.card.id); }
                             }
+                            if !root.card.editing && root.card.has_port: IconButton {
+                                icon: @image-url("icons/copy.svg");
+                                size: 14px;
+                                hint: T.hint.copy;
+                                clicked => { Groups.copy(root.card.id); }
+                            }
                             if !root.card.editing && !root.card.has_port: Text {
                                 text: T.groups.no_port;
                                 font-size: Theme.small;

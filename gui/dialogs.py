@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import DEFAULT_UA, GROUP, Group, Rule, Subscription
+from app.models import AUTO_GROUP, DEFAULT_UA, GROUP, Group, Rule, Subscription
 from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url
@@ -49,7 +49,6 @@ class Dialogs:
         self._shown: list[tuple[str, str]] = []
         self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
         self._on_target: dict[str, Callable] = {}
-        self._all = False                                 # цель: показаны все серверы
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  browse=self._on_browse, running=self._on_running,
                  picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed,
@@ -160,15 +159,15 @@ class Dialogs:
                on_action: Callable[[str, str], None]) -> None:
         """Цель правила: группа (on_group(id правила, id группы)), отдельный сервер — его автогруппа
         (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
-        self._rule, self._all = rule, False
+        self._rule = rule
         self._on_target = {"group": on_group, "server": on_server, "action": on_action}
         self._g.target_search = ""
         self._show_targets()
         self._open("target", T.target.title.format(app=rule_title(rule)), "", self._close)
 
     def _show_targets(self) -> None:
-        """Без поиска: группы, серверы автогрупп и _FAST_SERVERS быстрых по пингу, «Все серверы…»;
-        с поиском или после «Все серверы…» — все подходящие серверы."""
+        """Без поиска: группы, серверы автогрупп, _FAST_SERVERS быстрых по пингу и «Все серверы…» (меню по
+        подпискам); с поиском — все подходящие серверы."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
         q = self._g.target_search.strip().lower()
         current = store.group(r.group_id) if r.action == GROUP else None
@@ -200,7 +199,7 @@ class Dialogs:
         taken = {(srv.source, srv.id) for _, srv in autos}
         servers = [s for sid in store.sources() for s in store.servers.get(sid, [])]
         pings = ctrl.pings.ms
-        if q or self._all:
+        if q:
             extra = [s for s in servers if q in s.name.lower() and (s.source, s.id) not in taken]
         else:
             alive = [s for s in servers if isinstance(pings.get(s.id), int) and pings[s.id] >= 0
@@ -218,12 +217,31 @@ class Dialogs:
             self._server_row(add, srv, note, g is current)
         for srv in extra:
             self._server_row(add, srv, "", False)
-        if not q and not self._all:
+        if not q:
             add(("all", ""), title=T.target.all_servers, kind="more")
         add(None, kind="sep")
         add(("action", DIRECT), title=action_name(DIRECT), current=r.action == DIRECT)
         add(("action", BLOCK), title=action_name(BLOCK), current=r.action == BLOCK)
         self._g.target_items = slint.ListModel(rows)
+
+    def _all_servers(self) -> None:
+        """Меню у «Все серверы…»: подписки, в каждой её серверы с пингом; одна подписка — сразу серверы."""
+        store, pings = self._win.ctrl.store, self._win.ctrl.pings.ms
+        current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
+        working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
+
+        def item(srv: Server) -> tuple:
+            name = split_flag(srv.name)[1] or srv.name
+            ms = pings.get(srv.id)
+            text = f"{name} · {ping_text(ms)[0]}" if isinstance(ms, int) and ms >= 0 else name
+            return text, lambda: self._on_target_server(srv), srv is working
+
+        subs = [(sid, [item(x) for x in store.servers.get(sid, [])]) for sid in store.sources()]
+        subs = [(sid, items) for sid, items in subs if items]
+        if len(subs) == 1:
+            self._win.menu(subs[0][1], source_title(self._win.ctrl, subs[0][0]))
+        else:
+            self._win.menu([(source_title(self._win.ctrl, sid), items) for sid, items in subs])
 
     def _server_row(self, add: Callable, srv: Server, note: str, current: bool) -> None:
         cc, name = split_flag(srv.name)
@@ -285,11 +303,14 @@ class Dialogs:
             return
         kind, value = action
         if kind == "all":
-            self._all = True
-            self._show_targets()
+            self._all_servers()
             return
         self._close()
         self._on_target[kind](self._rule.id, value)
+
+    def _on_target_server(self, srv: Server) -> None:
+        self._close()
+        self._on_target["server"](self._rule.id, srv)
 
     def _on_picker_pick(self, index: int) -> None:
         if 0 <= index < len(self._shown):

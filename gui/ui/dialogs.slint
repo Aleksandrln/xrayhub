@@ -1,7 +1,7 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
 import { Button, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
+import { Theme, Icon, Pic, Dot, TextLine, TextBox, Anchor } from "theme.slint";
 
 // Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
 // sep — разделитель.
@@ -353,7 +353,12 @@ component TargetForm inherits Card {
                 area := TouchArea {
                     enabled: t.kind != "label" && t.kind != "sep";
                     mouse-cursor: pointer;
-                    clicked => { Dialogs.target-pick(i); }
+                    clicked => {
+                        // меню «Все серверы…» открывается справа от строки
+                        Anchor.x = self.absolute-position.x + self.width + 8px;
+                        Anchor.y = self.absolute-position.y;
+                        Dialogs.target-pick(i);
+                    }
                 }
             }
         }
