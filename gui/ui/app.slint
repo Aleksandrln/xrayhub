@@ -125,17 +125,11 @@ export component MainWindow inherits Window {
         menu.show();
     }
 
-    // Буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
+    // Копирование в буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
     public function copy-text(text: string) {
         clip.text = text;
         clip.select-all();
         clip.copy();
-    }
-
-    public function read-clipboard() -> string {
-        clip.text = "";
-        clip.paste();
-        return clip.text;
     }
 
     public function scroll-log-end() {

@@ -76,7 +76,7 @@ def _ago(sec: float) -> str:
 def _row(**fields: object) -> dict:
     """Строка модели ServerRow: все поля структуры, заданы — fields."""
     return {"kind": "row", "key": "", "flag": flag(""), "has_flag": False, "title": "", "count": "", "meta": "",
-            "collapsed": False, "sub": False, "refresh": False, "name": "", "proto": "", "source": "", "ping": "",
+            "collapsed": False, "sub": False, "name": "", "proto": "", "source": "", "ping": "",
             "ping_tone": MUTED, "live": False, "target": "", "inside": False, "target_hint": "", "json": False,
             **fields}
 
@@ -101,7 +101,7 @@ class ServersPage:
         g.rows = self._rows
         g.grouping, g.alive, g.sort = view.grouping, view.alive, view.sort
         win.bind(g, search_edited=self._on_search, grouping_changed=self._on_grouping, alive_changed=self._on_alive,
-                 sort_by=self._on_sort, add_sub=self._on_add_subscription, add_links=self._on_add_links,
+                 sort_by=self._on_sort, add_sub=self._on_add_subscription,
                  refresh_all=self._on_refresh_all, ping_all=self._on_ping_all, toggle=self._on_toggle,
                  head_ping=self._on_head_ping, head_refresh=self._on_head_refresh, head_menu=self._on_head_menu,
                  connect=self._on_connect, add=self._on_add, ping=self._on_ping, copy=self._on_copy,
@@ -201,7 +201,7 @@ class ServersPage:
         count = str(len(shown)) if len(shown) == len(plan.servers) else \
             T.section.count.format(shown=len(shown), total=len(plan.servers))
         return _row(kind="head", key=plan.key, title=plan.title, count=count, meta=self._meta(plan.sub_id),
-                    collapsed=collapsed, sub=bool(plan.sub_id), refresh=bool(plan.sub_id) and plan.sub_id != MANUAL,
+                    collapsed=collapsed, sub=bool(plan.sub_id) and plan.sub_id != MANUAL,
                     flag=flag(plan.cc), has_flag=bool(plan.cc))
 
     def _meta(self, sub_id: str) -> str:
@@ -279,9 +279,6 @@ class ServersPage:
 
     def _head_menu(self, sub_id: str) -> None:
         win = self._win
-        if sub_id == MANUAL:
-            win.menu([(T.section.menu_add_links, self._on_add_links)])
-            return
         if not (sub := win.ctrl.store.subscription(sub_id)):
             return
         win.menu([
@@ -405,14 +402,6 @@ class ServersPage:
 
     def _on_delete_confirmed(self, sub: Subscription) -> None:
         self._win.ctrl.remove_subscription(sub.id)
-
-    def _on_add_links(self) -> None:
-        clip = self._win.read_clipboard()
-        initial = clip if "://" in clip or clip.strip().startswith(("{", "[")) else ""
-        self._win.dialogs.links(self._on_links, initial)
-
-    def _on_links(self, text: str) -> int:
-        return self._win.ctrl.add_manual(text)
 
     def _on_refresh_all(self) -> None:
         self._win.ctrl.refresh_all()

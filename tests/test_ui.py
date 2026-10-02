@@ -1,4 +1,5 @@
 """gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки (дисплей не нужен)."""
+import re
 from pathlib import Path
 
 import slint
@@ -74,3 +75,10 @@ def test_markup_compiles_once():
     module = ui.load(_APP)
     assert ui.load(_APP) is module
     assert hasattr(module, "MainWindow")
+
+
+def test_inputs_only_through_wrappers():
+    """LineEdit/TextEdit — только в theme.slint: обёртки TextLine/TextBox держат Ctrl+C/V/X при кириллице."""
+    used = [p.name for p in _APP.parent.glob("*.slint")
+            if p.name != "theme.slint" and re.search(r"\b(LineEdit|TextEdit)\b", p.read_text(encoding="utf-8"))]
+    assert not used
