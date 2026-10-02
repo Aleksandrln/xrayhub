@@ -96,7 +96,6 @@ class View:
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
-    enabled_groups: bool = False  # в колонке групп только включённые
 
 
 # Rule.action

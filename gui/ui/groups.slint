@@ -1,7 +1,7 @@
-// Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп (порт, рабочий сервер или участники, трафик).
+// Колонка «Группы»: плашка «включить/выключить все», карточки групп (порт, рабочий сервер или участники, трафик).
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, Pic, IconButton, Segmented, PowerButton, Pill, Pointer } from "theme.slint";
+import { Theme, Hint, Icon, Pic, IconButton, PowerButton, Pill, Pointer } from "theme.slint";
 
 export struct MemberRow {
     title: string,
@@ -26,7 +26,7 @@ export struct GroupCard {
     timer_tone: string,
     port: string,
     has_port: bool,
-    single: bool,  // один участник: кнопка выбора сервера вместо списка
+    single: bool,  // один участник: его сервер вместо списка
     server: string,
     server_tone: string,
     flag: image,
@@ -50,16 +50,13 @@ export global Groups {
     in property <bool> power_on;
     in property <string> up;
     in property <string> down;
-    in property <string> filter;
     callback power();
     callback add();
-    callback filter-changed(string);
     callback select(string);
     callback menu(string);
     callback switch(string, bool);
     callback copy(string);
     callback unbind(string);
-    callback servers(string);
     callback member-pick(string, int);
     callback member-menu(string, int);
 }
@@ -268,7 +265,7 @@ component Card inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                spacing: 2px;
+                spacing: 6px;
                 horizontal-stretch: 1;
                 HorizontalLayout {
                     spacing: 8px;
@@ -340,20 +337,13 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // рабочий сервер: клик — выбор из серверов группы
+        // рабочий сервер единственного участника
         if root.card.single: Rectangle {
             min-height: 44px;
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.border;
-            background: picker.has-hover ? Theme.badge : Theme.hover;
-            picker := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    Pointer.anchor(self.absolute-position.x, self.absolute-position.y, 0, self.height);
-                    Groups.servers(root.card.id);
-                }
-            }
+            background: Theme.hover;
             HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
@@ -387,10 +377,6 @@ component Card inherits Rectangle {
                     font-family: Theme.mono;
                     color: Theme.tone(root.card.ping_tone);
                     vertical-alignment: center;
-                }
-                Icon {
-                    source: @image-url("icons/caret.svg");
-                    size: 14px;
                 }
             }
         }
@@ -534,11 +520,6 @@ export component GroupsPanel inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
-            }
-            Segmented {
-                value: Groups.filter;
-                items: [{ key: "all", text: T.groups.all }, { key: "on", text: T.groups.enabled_only }];
-                picked(key) => { Groups.filter-changed(key); }
             }
         }
         if Groups.empty: Text {

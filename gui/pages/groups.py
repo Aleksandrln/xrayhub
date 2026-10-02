@@ -1,4 +1,4 @@
-"""Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп: порт, рабочий
+"""Колонка «Группы»: плашка «включить/выключить все», карточки групп: порт, рабочий
 сервер или участники, трафик."""
 from __future__ import annotations
 
@@ -28,10 +28,9 @@ class GroupsPanel:
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
         g = win.ui.Groups
         g.cards = self._cards
-        g.filter = "on" if win.ctrl.store.view.enabled_groups else "all"
-        win.bind(g, power=self._on_power, add=self._on_add, filter_changed=self._on_filter, select=self._on_select,
-                 menu=self._on_menu, switch=self._on_switch, copy=self._on_copy, unbind=self._on_unbind,
-                 servers=self._on_servers, member_pick=self._on_member_pick, member_menu=self._on_member_menu)
+        win.bind(g, power=self._on_power, add=self._on_add, select=self._on_select, menu=self._on_menu,
+                 switch=self._on_switch, copy=self._on_copy, unbind=self._on_unbind,
+                 member_pick=self._on_member_pick, member_menu=self._on_member_menu)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -42,9 +41,8 @@ class GroupsPanel:
         """Карточки по группам store: интерфейс получает только изменённые."""
         self._track()
         store = self._win.ctrl.store
-        groups = [g for g in store.groups if g.enabled or not store.view.enabled_groups]
         self._win.ui.Groups.empty = not store.groups
-        self._cards.show([self._card(g) for g in groups])
+        self._cards.show([self._card(g) for g in store.groups])
         self._show_power()
 
     def _card(self, g: Group) -> dict:
@@ -161,11 +159,6 @@ class GroupsPanel:
         ctrl = self._win.ctrl
         ctrl.set_all(not any(g.enabled for g in ctrl.store.groups))
 
-    def _on_filter(self, key: str) -> None:
-        self._win.ui.Groups.filter = key
-        self._win.ctrl.set_view(enabled_groups=key == "on")
-        self.refresh()
-
     def _on_add(self) -> None:
         self._win.ctrl.add_group(T.groups.default_name, [])
 
@@ -188,24 +181,6 @@ class GroupsPanel:
 
     def _on_unbind(self, group_id: str) -> None:
         self._win.ctrl.release_port(group_id)
-
-    def _on_servers(self, group_id: str) -> None:
-        """Меню выбора рабочего сервера: участник-подписка — вложенное меню её серверов."""
-        g = self._group(group_id)
-        if not g:
-            return
-        items = [it for m in g.members if (it := self._pick_item(g, m))]
-        if len(items) == 1 and isinstance(items[0][1], list):  # одна подписка — сразу её серверы
-            items = items[0][1]
-        self._win.menu(items, g.name)
-
-    def _pick_item(self, g: Group, m: Member) -> tuple | None:
-        """Пункт выбора рабочего сервера: участник-подписка — вложенное меню её серверов."""
-        if not m.server_id:
-            return T.groups.member_sub.format(name=source_title(self._win.ctrl, m.sub_id)), self._sub_servers(g, m)
-        if srv := self._win.ctrl.store.pick(g, m):
-            return plain(srv.name), lambda: self._on_choose(g, srv)
-        return None
 
     def _sub_servers(self, g: Group, m: Member) -> list:
         """Серверы участника-подписки: выбор рабочего."""
