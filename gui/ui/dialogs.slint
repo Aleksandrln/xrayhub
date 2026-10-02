@@ -4,7 +4,7 @@ import { T } from "texts.slint";
 import { Theme, Icon, Pic, Dot, TextLine, TextBox, Anchor } from "theme.slint";
 
 // Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
-// sep — разделитель.
+// sep — разделитель, head — заголовок подписки в панели серверов (right — число серверов).
 export struct TargetRow {
     kind: string,
     title: string,
@@ -48,6 +48,10 @@ export global Dialogs {
     // цель правила
     in-out property <string> target-search;
     in property <[TargetRow]> target-items;
+    // панель «Все серверы…»: серверы по подпискам, открывается у Anchor
+    in-out property <bool> server-panel;
+    in property <[TargetRow]> server-items;
+    in property <length> server-height;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-search;
@@ -66,6 +70,7 @@ export global Dialogs {
     callback confirmed();
     callback target-edited(string);
     callback target-pick(int);
+    callback server-pick(int);
 }
 
 component Backdrop inherits Rectangle {
@@ -271,6 +276,138 @@ component RuleForm inherits Card {
     Buttons { }
 }
 
+// Строка списка целей. Серверы без пояснения (панель «Все серверы…») — в одну строку.
+component TargetItem inherits Rectangle {
+    in property <TargetRow> t;
+    callback clicked();
+    height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" || t.kind == "head" ? 34px
+        : t.detail == "" && t.has_flag ? 36px : 44px;
+    border-radius: 4px;
+    background: t.kind == "head" ? Theme.badge : t.current || (t.kind == "more" && Dialogs.server-panel) ? Theme.active
+        : (t.kind == "item" || t.kind == "more") && area.has-hover ? Theme.hover : transparent;
+    if t.kind == "sep": Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    if t.kind == "label": Text {
+        x: 10px;
+        text: t.title;
+        font-size: Theme.tiny;
+        color: Theme.grey;
+        vertical-alignment: center;
+    }
+    if t.kind == "head": HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            source: @image-url("icons/subs.svg");
+            size: 14px;
+            tint: Theme.accent;
+        }
+        Text {
+            text: t.title;
+            font-size: Theme.body;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: t.right;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+    }
+    if t.kind == "item" || t.kind == "more": HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 20px;
+            if t.has_flag: Pic {
+                source: t.flag;
+                w: 20px;
+                h: 14px;
+            }
+            if t.dot_tone != "": Dot { tint: Theme.tone(t.dot_tone); }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: t.title;
+                font-size: Theme.body;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if t.detail != "": Text {
+                text: t.detail;
+                font-size: Theme.small;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: t.right;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.tone(t.right_tone);
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 14px;
+            if t.current: Icon {
+                source: @image-url("icons/check.svg");
+                size: 14px;
+                tint: Theme.accent;
+            }
+            if t.kind == "more": Icon {
+                source: @image-url("icons/caret-right.svg");
+                size: 14px;
+            }
+        }
+    }
+    area := TouchArea {
+        enabled: root.t.kind == "item" || root.t.kind == "more";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Панель «Все серверы…» у Anchor: серверы по подпискам. Щелчок мимо и Esc закрывают её.
+component ServerPanel inherits Rectangle {
+    property <length> panel-width: 360px;
+    TouchArea {
+        clicked => { Dialogs.server-panel = false; }
+    }
+    Rectangle {
+        x: max(8px, min(Anchor.x, root.width - root.panel-width - 8px));
+        y: max(8px, min(Anchor.y, root.height - self.height - 8px));
+        width: root.panel-width;
+        height: min(Dialogs.server-height + 8px, root.height - 16px);
+        background: Theme.panel;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000080;
+        TouchArea { }  // щелчок по панели её не закрывает
+        ListView {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            for t[i] in Dialogs.server-items: TargetItem {
+                t: t;
+                clicked => { Dialogs.server-pick(i); }
+            }
+        }
+    }
+}
+
 component TargetForm inherits Card {
     title: Dialogs.title;
     card-width: 400px;
@@ -285,80 +422,13 @@ component TargetForm inherits Card {
         background: Theme.card;
         border-radius: 6px;
         ListView {
-            for t[i] in Dialogs.target-items: Rectangle {
-                height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" ? 34px : 44px;
-                border-radius: 4px;
-                background: t.current ? Theme.active : t.kind != "label" && t.kind != "sep" && area.has-hover
-                    ? Theme.hover : transparent;
-                if t.kind == "sep": Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-                if t.kind == "label": Text {
-                    x: 10px;
-                    text: t.title;
-                    font-size: Theme.tiny;
-                    color: Theme.grey;
-                    vertical-alignment: center;
-                }
-                if t.kind == "item" || t.kind == "more": HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 10px;
-                    Rectangle {
-                        width: 20px;
-                        if t.has_flag: Pic {
-                            source: t.flag;
-                            w: 20px;
-                            h: 14px;
-                        }
-                        if t.dot_tone != "": Dot { tint: Theme.tone(t.dot_tone); }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: t.title;
-                            font-size: Theme.body;
-                            color: Theme.text;
-                            overflow: elide;
-                        }
-                        if t.detail != "": Text {
-                            text: t.detail;
-                            font-size: Theme.small;
-                            color: Theme.grey;
-                            overflow: elide;
-                        }
-                    }
-                    Text {
-                        text: t.right;
-                        font-size: Theme.small;
-                        font-family: Theme.mono;
-                        color: Theme.tone(t.right_tone);
-                        vertical-alignment: center;
-                    }
-                    Rectangle {
-                        width: 14px;
-                        if t.current: Icon {
-                            source: @image-url("icons/check.svg");
-                            size: 14px;
-                            tint: Theme.accent;
-                        }
-                        if t.kind == "more": Icon {
-                            source: @image-url("icons/caret-right.svg");
-                            size: 14px;
-                        }
-                    }
-                }
-                area := TouchArea {
-                    enabled: t.kind != "label" && t.kind != "sep";
-                    mouse-cursor: pointer;
-                    clicked => {
-                        // меню «Все серверы…» открывается справа от строки
-                        Anchor.x = self.absolute-position.x + self.width + 8px;
-                        Anchor.y = self.absolute-position.y;
-                        Dialogs.target-pick(i);
-                    }
+            for t[i] in Dialogs.target-items: TargetItem {
+                t: t;
+                clicked => {
+                    // панель «Все серверы…» открывается справа от строки
+                    Anchor.x = self.absolute-position.x + self.width + 8px;
+                    Anchor.y = self.absolute-position.y;
+                    Dialogs.target-pick(i);
                 }
             }
         }
@@ -466,6 +536,17 @@ export component DialogLayer inherits Rectangle {
         if Dialogs.open == "group": GroupForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
+    }
+    if Dialogs.server-panel: FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Dialogs.server-panel = false;
+                return accept;
+            }
+            reject
+        }
+        ServerPanel { }
     }
     if Dialogs.picker: FocusScope {
         key-pressed(e) => {

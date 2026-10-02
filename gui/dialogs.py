@@ -27,6 +27,13 @@ if TYPE_CHECKING:
 
 # Сколько быстрых по пингу серверов в выборе цели правила без поиска.
 _FAST_SERVERS = 3
+_HEAD_H, _SERVER_H = 34, 36  # высота строк панели «Все серверы…» (TargetItem в dialogs.slint)
+
+
+def _target_row(**fields: object) -> dict:
+    """Строка TargetRow: по умолчанию — цель без пояснения."""
+    return {"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY, "dot_tone": "",
+            "flag": flag(""), "has_flag": False, "current": False} | fields
 
 
 def _split(text: str) -> list[str]:
@@ -48,11 +55,13 @@ class Dialogs:
         self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
         self._shown: list[tuple[str, str]] = []
         self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
+        self._panel: list[Server | None] = []             # панель «Все серверы…»: сервер строки
         self._on_target: dict[str, Callable] = {}
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  browse=self._on_browse, running=self._on_running,
                  picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed,
-                 target_edited=self._on_target_edited, target_pick=self._on_target_pick)
+                 target_edited=self._on_target_edited, target_pick=self._on_target_pick,
+                 server_pick=self._on_server_pick)
 
     def _open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
         g = self._g
@@ -62,6 +71,7 @@ class Dialogs:
 
     def _close(self) -> None:
         self._g.open = ""
+        self._g.server_panel = False
 
     def _error(self, text: str) -> None:
         self._g.error = text
@@ -176,13 +186,11 @@ class Dialogs:
 
         def add(action: tuple | None, **fields: object) -> None:
             self._targets.append(action)
-            rows.append({"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY,
-                         "dot_tone": "", "flag": flag(""), "has_flag": False, "current": False} | fields)
+            rows.append(_target_row(**fields))
 
         def label(text: str) -> None:
             self._targets.append(None)
-            rows.append({"kind": "label", "title": text, "detail": "", "right": "", "right_tone": GREY,
-                         "dot_tone": "", "flag": flag(""), "has_flag": False, "current": False})
+            rows.append(_target_row(kind="label", title=text))
 
         groups = [g for g in store.manual_groups() if not q or q in group_title(g).lower()]
         if groups:
@@ -225,23 +233,31 @@ class Dialogs:
         self._g.target_items = slint.ListModel(rows)
 
     def _all_servers(self) -> None:
-        """Меню у «Все серверы…»: подписки, в каждой её серверы с пингом; одна подписка — сразу серверы."""
-        store, pings = self._win.ctrl.store, self._win.ctrl.pings.ms
+        """Панель у «Все серверы…»: заголовок подписки (число серверов), под ним её серверы с флагом и пингом."""
+        ctrl, store = self._win.ctrl, self._win.ctrl.store
         current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
         working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
-
-        def item(srv: Server) -> tuple:
-            name = split_flag(srv.name)[1] or srv.name
-            ms = pings.get(srv.id)
-            text = f"{name} · {ping_text(ms)[0]}" if isinstance(ms, int) and ms >= 0 else name
-            return text, lambda: self._on_target_server(srv), srv is working
-
-        subs = [(sid, [item(x) for x in store.servers.get(sid, [])]) for sid in store.sources()]
-        subs = [(sid, items) for sid, items in subs if items]
-        if len(subs) == 1:
-            self._win.menu(subs[0][1], source_title(self._win.ctrl, subs[0][0]))
-        else:
-            self._win.menu([(source_title(self._win.ctrl, sid), items) for sid, items in subs])
+        rows: list[dict] = []
+        self._panel = []
+        height = 0
+        for sid in store.sources():
+            if not (servers := store.servers.get(sid, [])):
+                continue
+            self._panel.append(None)
+            rows.append(_target_row(kind="head", title=source_title(ctrl, sid), right=str(len(servers))))
+            height += _HEAD_H
+            for srv in servers:
+                cc, name = split_flag(srv.name)
+                ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
+                self._panel.append(srv)
+                rows.append(_target_row(title=name or srv.name, right=ping, right_tone=tone, flag=flag(cc),
+                                        has_flag=True, current=srv is working))
+                height += _SERVER_H
+        if not rows:
+            return
+        self._g.server_items = slint.ListModel(rows)
+        self._g.server_height = height
+        self._g.server_panel = True
 
     def _server_row(self, add: Callable, srv: Server, note: str, current: bool) -> None:
         cc, name = split_flag(srv.name)
@@ -308,9 +324,10 @@ class Dialogs:
         self._close()
         self._on_target[kind](self._rule.id, value)
 
-    def _on_target_server(self, srv: Server) -> None:
-        self._close()
-        self._on_target["server"](self._rule.id, srv)
+    def _on_server_pick(self, index: int) -> None:
+        if 0 <= index < len(self._panel) and (srv := self._panel[index]):
+            self._close()
+            self._on_target["server"](self._rule.id, srv)
 
     def _on_picker_pick(self, index: int) -> None:
         if 0 <= index < len(self._shown):
