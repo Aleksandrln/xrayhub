@@ -1,7 +1,7 @@
 // Колонка «Группы»: плашка «включить/выключить все», фильтр, карточки групп с участниками.
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, Toggle, Dot, Segmented, PowerButton, Pointer } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, Toggle, Dot, Segmented, PowerButton, PageTitle, Pointer } from "theme.slint";
 
 export struct MemberRow {
     title: string,
@@ -308,21 +308,7 @@ export component GroupsPanel inherits Rectangle {
         padding: 16px;
         padding-right: 6px;
         spacing: 10px;
-        HorizontalLayout {
-            padding-right: 10px;
-            Text {
-                text: T.groups.title;
-                font-size: Theme.page;
-                font-weight: 700;
-                color: Theme.text;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: T.groups.add;
-                clicked => { Groups.add(); }
-            }
-        }
+        PageTitle { text: T.groups.title; }
         Rectangle {
             background: Theme.card;
             border-radius: 8px;
@@ -372,14 +358,19 @@ export component GroupsPanel inherits Rectangle {
         }
         HorizontalLayout {
             padding-right: 10px;
+            spacing: 8px;
             Text {
                 text: Groups.count;
                 font-size: Theme.small;
                 color: Theme.muted;
                 vertical-alignment: center;
                 overflow: elide;
-                horizontal-stretch: 1;
             }
+            Button {
+                text: T.groups.add;
+                clicked => { Groups.add(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
             Segmented {
                 value: Groups.filter;
                 items: [{ key: "all", text: T.groups.all }, { key: "on", text: T.groups.enabled_only }];
