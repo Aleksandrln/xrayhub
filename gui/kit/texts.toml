@@ -216,6 +216,8 @@ auto_only = "авто :{port}"
 auto_note = "авто :{port} · {apps}"
 auto_more = "авто :{port} · ещё {apps}"
 all_servers = "Все серверы…"
+server_search = "Поиск сервера"
+not_found = "Ничего не найдено"
 
 [conns]
 title = "Соединения"

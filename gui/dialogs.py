@@ -61,7 +61,7 @@ class Dialogs:
                  browse=self._on_browse, running=self._on_running,
                  picker_edited=self._on_picker_edited, picker_pick=self._on_picker_pick, confirmed=self._on_confirmed,
                  target_edited=self._on_target_edited, target_pick=self._on_target_pick,
-                 server_pick=self._on_server_pick)
+                 server_edited=self._on_server_edited, server_pick=self._on_server_pick)
 
     def _open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
         g = self._g
@@ -233,31 +233,39 @@ class Dialogs:
         self._g.target_items = slint.ListModel(rows)
 
     def _all_servers(self) -> None:
-        """Панель у «Все серверы…»: заголовок подписки (число серверов), под ним её серверы с флагом и пингом."""
+        """Панель у «Все серверы…»: поиск, заголовок подписки (число серверов), под ним её серверы с флагом
+        и пингом. Высота панели — по полному списку."""
+        self._g.server_search = ""
+        if height := self._show_servers():
+            self._g.server_height = height
+            self._g.server_panel = True
+
+    def _show_servers(self) -> int:
+        """Строки панели по поиску; возвращает их высоту (0 — серверов нет)."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
+        q = self._g.server_search.strip().lower()
         current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
         working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
         rows: list[dict] = []
         self._panel = []
         height = 0
         for sid in store.sources():
-            if not (servers := store.servers.get(sid, [])):
+            servers = store.servers.get(sid, [])
+            if not (found := [s for s in servers if q in s.name.lower()]):
                 continue
             self._panel.append(None)
-            rows.append(_target_row(kind="head", title=source_title(ctrl, sid), right=str(len(servers))))
+            rows.append(_target_row(kind="head", title=source_title(ctrl, sid),
+                                    right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
             height += _HEAD_H
-            for srv in servers:
+            for srv in found:
                 cc, name = split_flag(srv.name)
                 ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
                 self._panel.append(srv)
                 rows.append(_target_row(title=name or srv.name, right=ping, right_tone=tone, flag=flag(cc),
                                         has_flag=True, current=srv is working))
                 height += _SERVER_H
-        if not rows:
-            return
         self._g.server_items = slint.ListModel(rows)
-        self._g.server_height = height
-        self._g.server_panel = True
+        return height
 
     def _server_row(self, add: Callable, srv: Server, note: str, current: bool) -> None:
         cc, name = split_flag(srv.name)
@@ -323,6 +331,9 @@ class Dialogs:
             return
         self._close()
         self._on_target[kind](self._rule.id, value)
+
+    def _on_server_edited(self, _text: str) -> None:
+        self._show_servers()
 
     def _on_server_pick(self, index: int) -> None:
         if 0 <= index < len(self._panel) and (srv := self._panel[index]):

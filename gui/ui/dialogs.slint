@@ -50,6 +50,7 @@ export global Dialogs {
     in property <[TargetRow]> target-items;
     // панель «Все серверы…»: серверы по подпискам, открывается у Anchor
     in-out property <bool> server-panel;
+    in-out property <string> server-search;
     in property <[TargetRow]> server-items;
     in property <length> server-height;
     // выбор приложения
@@ -70,6 +71,7 @@ export global Dialogs {
     callback confirmed();
     callback target-edited(string);
     callback target-pick(int);
+    callback server-edited(string);
     callback server-pick(int);
 }
 
@@ -377,7 +379,8 @@ component TargetItem inherits Rectangle {
     }
 }
 
-// Панель «Все серверы…» у Anchor: серверы по подпискам. Щелчок мимо и Esc закрывают её.
+// Панель «Все серверы…» у Anchor: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
+// Высота — по полному списку (server-height), поиск её не меняет.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
     TouchArea {
@@ -387,7 +390,7 @@ component ServerPanel inherits Rectangle {
         x: max(8px, min(Anchor.x, root.width - root.panel-width - 8px));
         y: max(8px, min(Anchor.y, root.height - self.height - 8px));
         width: root.panel-width;
-        height: min(Dialogs.server-height + 8px, root.height - 16px);
+        height: min(Dialogs.server-height + 50px, root.height - 16px);
         background: Theme.panel;
         border-radius: 10px;
         border-width: 1px;
@@ -395,17 +398,31 @@ component ServerPanel inherits Rectangle {
         drop-shadow-blur: 16px;
         drop-shadow-color: #00000080;
         TouchArea { }  // щелчок по панели её не закрывает
-        ListView {
-            x: 4px;
-            y: 4px;
-            width: parent.width - 8px;
-            height: parent.height - 8px;
-            for t[i] in Dialogs.server-items: TargetItem {
-                t: t;
-                clicked => { Dialogs.server-pick(i); }
+        VerticalLayout {
+            padding: 6px;
+            spacing: 6px;
+            search := TextLine {
+                placeholder-text: T.target.server_search;
+                text <=> Dialogs.server-search;
+                edited(text) => { Dialogs.server-edited(text); }
+            }
+            if Dialogs.server-items.length == 0: Text {
+                text: T.target.not_found;
+                font-size: Theme.body;
+                color: Theme.muted;
+                vertical-stretch: 1;
+                horizontal-alignment: center;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for t[i] in Dialogs.server-items: TargetItem {
+                    t: t;
+                    clicked => { Dialogs.server-pick(i); }
+                }
             }
         }
     }
+    init => { search.focus(); }
 }
 
 component TargetForm inherits Card {
@@ -538,7 +555,6 @@ export component DialogLayer inherits Rectangle {
         if Dialogs.open == "target": TargetForm { }
     }
     if Dialogs.server-panel: FocusScope {
-        init => { self.focus(); }
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 Dialogs.server-panel = false;

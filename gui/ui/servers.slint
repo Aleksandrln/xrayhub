@@ -102,15 +102,15 @@ component SectionHead inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        IconButton {
-            icon: @image-url("icons/ping.svg");
-            hint: T.hint.sub_ping;
-            clicked => { Servers.head-ping(root.item.key); }
-        }
         if root.item.sub: IconButton {
             icon: @image-url("icons/refresh.svg");
             hint: T.hint.sub_refresh;
             clicked => { Servers.head-refresh(root.item.key); }
+        }
+        IconButton {
+            icon: @image-url("icons/ping.svg");
+            hint: T.hint.sub_ping;
+            clicked => { Servers.head-ping(root.item.key); }
         }
         if root.item.sub: IconButton {
             icon: @image-url("icons/more.svg");
