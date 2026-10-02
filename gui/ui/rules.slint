@@ -27,6 +27,7 @@ export global Rules {
     in property <string> status_tone;
     in property <string> default_text;
     in property <string> default_tone;
+    in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
     callback add();
     callback edit();
     callback duplicate();
@@ -40,6 +41,7 @@ export global Rules {
     callback menu(string);
     callback toggle(string, bool);
     callback route(string);
+    callback clear-filter();
 }
 
 global RuleColumns {
@@ -365,7 +367,36 @@ export component RulesPage inherits Rectangle {
                 horizontal-alignment: right;
             }
         }
-        DefaultLine { }
+        if Rules.filter != "": HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                height: 28px;
+                border-radius: 14px;
+                background: Theme.active;
+                border-width: 1px;
+                border-color: Theme.live-border;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 2px;
+                    spacing: 2px;
+                    Text {
+                        text: Rules.filter;
+                        font-size: Theme.small;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        max-width: 360px;
+                    }
+                    IconButton {
+                        icon: @image-url("icons/close.svg");
+                        size: 12px;
+                        hint: T.hint.clear_filter;
+                        clicked => { Rules.clear-filter(); }
+                    }
+                }
+            }
+        }
+        if Rules.filter == "": DefaultLine { }
         sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
@@ -376,7 +407,7 @@ export component RulesPage inherits Rectangle {
                 spacing: 8px;
                 for r in Rules.rows: RuleLine { r: r; }
                 if Rules.rows.length == 0: Text {
-                    text: T.rules.empty;
+                    text: Rules.filter != "" ? T.rules.filter_empty : T.rules.empty;
                     font-size: Theme.body;
                     color: Theme.muted;
                     wrap: word-wrap;

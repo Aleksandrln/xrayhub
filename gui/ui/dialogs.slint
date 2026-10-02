@@ -1,4 +1,5 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
+// Короткие диалоги (переименование, подтверждение) — Modal: 320px, кнопки в подвале, щелчок мимо — отмена.
 import { Button, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, Pic, Dot, TextLine, TextBox, Anchor } from "theme.slint";
@@ -15,6 +16,8 @@ export struct TargetRow {
     flag: image,
     has_flag: bool,
     current: bool,
+    note: string,  // пометка перед пингом: «закреплён», «свободный»
+    disabled: bool,
 }
 
 export struct Proc {
@@ -33,9 +36,8 @@ export global Dialogs {
     in-out property <string> sub-name;
     in-out property <string> ua;
     in-out property <string> hwid;
-    // группа
+    // переименование группы
     in-out property <string> group-name;
-    in-out property <string> port;
     // правило
     in-out property <string> rule-name;
     in-out property <string> procs;
@@ -48,8 +50,9 @@ export global Dialogs {
     // цель правила
     in-out property <string> target-search;
     in property <[TargetRow]> target-items;
-    // панель «Все серверы…»: серверы по подпискам, открывается у Anchor
+    // панель серверов по подпискам («Все серверы…», «Закрепить сервер»), открывается у Anchor
     in-out property <bool> server-panel;
+    in property <string> server-title;
     in-out property <string> server-search;
     in property <[TargetRow]> server-items;
     in property <length> server-height;
@@ -78,6 +81,111 @@ export global Dialogs {
 component Backdrop inherits Rectangle {
     background: #000000a0;
     TouchArea { }  // клики мимо карточки не доходят до окна
+}
+
+// Затемнение короткого диалога: щелчок по нему — отмена.
+component Veil inherits Rectangle {
+    callback clicked();
+    background: #00000073;
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Кнопка подвала короткого диалога: обычная, primary (акцент) или danger (красная).
+component FlatButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind;
+    callback clicked();
+    width: max(80px, label.preferred-width + 24px);
+    height: 32px;
+    border-radius: 4px;
+    border-width: root.kind == "" ? 1px : 0;
+    border-color: Theme.border;
+    background: root.kind == "danger" ? (area.has-hover ? Theme.danger.brighter(0.15) : Theme.danger)
+        : root.kind == "primary" ? (area.has-hover ? Theme.accent.brighter(0.1) : Theme.accent)
+        : area.has-hover ? Theme.border : Theme.badge;
+    label := Text {
+        text: root.text;
+        font-size: Theme.body;
+        font-weight: root.kind == "" ? 400 : 600;
+        color: root.kind == "danger" ? #ffffff : root.kind == "primary" ? Theme.bg : Theme.text;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Короткий диалог: заголовок, содержимое, подвал с кнопками «Отмена» и ok-text (ok-kind — вид кнопки).
+component Modal inherits Rectangle {
+    in property <string> title;
+    in property <string> ok-text;
+    in property <string> ok-kind;
+    callback ok();
+    callback cancel();
+    width: 320px;
+    height: body.preferred-height;
+    background: Theme.panel;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 40px;
+    drop-shadow-offset-y: 16px;
+    drop-shadow-color: #00000099;
+    TouchArea { }  // щелчок по диалогу его не закрывает
+    body := VerticalLayout {
+        VerticalLayout {
+            padding: 18px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            Text {
+                text: root.title;
+                font-size: Theme.title;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            @children
+        }
+        Rectangle {
+            height: 56px;
+            background: Theme.bg;
+            border-radius: 8px;
+            // скруглены только нижние углы: верх подвала закрыт полосой
+            Rectangle {
+                y: 0;
+                height: 8px;
+                background: Theme.bg;
+            }
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                alignment: end;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    FlatButton {
+                        text: T.dialog.cancel;
+                        clicked => { root.cancel(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    FlatButton {
+                        text: root.ok-text;
+                        kind: root.ok-kind;
+                        clicked => { root.ok(); }
+                    }
+                }
+            }
+        }
+    }
 }
 
 component Card inherits Rectangle {
@@ -188,25 +296,27 @@ component SubscriptionForm inherits Card {
     Buttons { }
 }
 
-component GroupForm inherits Card {
+component RenameForm inherits Modal {
     title: Dialogs.title;
-    init => { name.focus(); }
-    Field {
-        label: T.group_dialog.name;
-        name := TextLine {
-            text <=> Dialogs.group-name;
-            accepted => { Dialogs.ok(); }
-        }
+    ok-text: Dialogs.ok-text;
+    ok-kind: "primary";
+    ok => { Dialogs.ok(); }
+    cancel => { Dialogs.cancel(); }
+    init => {
+        name.focus();
+        name.select-all();
     }
-    Field {
-        label: T.group_dialog.port;
-        hint: T.group_dialog.port_hint;
-        TextLine {
-            text <=> Dialogs.port;
-            accepted => { Dialogs.ok(); }
-        }
+    name := TextLine {
+        text <=> Dialogs.group-name;
+        accepted => { Dialogs.ok(); }
+        edited => { Dialogs.error = ""; }
     }
-    Buttons { }
+    if Dialogs.error != "": Text {
+        text: Dialogs.error;
+        font-size: Theme.small;
+        color: Theme.red;
+        wrap: word-wrap;
+    }
 }
 
 component RuleForm inherits Card {
@@ -286,7 +396,7 @@ component TargetItem inherits Rectangle {
         : t.detail == "" && t.has_flag ? 36px : 44px;
     border-radius: 4px;
     background: t.kind == "head" ? Theme.badge : t.current || (t.kind == "more" && Dialogs.server-panel) ? Theme.active
-        : (t.kind == "item" || t.kind == "more") && area.has-hover ? Theme.hover : transparent;
+        : (t.kind == "item" || t.kind == "more") && !t.disabled && area.has-hover ? Theme.hover : transparent;
     if t.kind == "sep": Rectangle {
         height: 1px;
         background: Theme.border;
@@ -342,7 +452,7 @@ component TargetItem inherits Rectangle {
             Text {
                 text: t.title;
                 font-size: Theme.body;
-                color: Theme.text;
+                color: t.disabled ? Theme.grey : Theme.text;
                 overflow: elide;
             }
             if t.detail != "": Text {
@@ -351,6 +461,12 @@ component TargetItem inherits Rectangle {
                 color: Theme.grey;
                 overflow: elide;
             }
+        }
+        if t.note != "": Text {
+            text: t.note;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
         }
         Text {
             text: t.right;
@@ -373,13 +489,13 @@ component TargetItem inherits Rectangle {
         }
     }
     area := TouchArea {
-        enabled: root.t.kind == "item" || root.t.kind == "more";
+        enabled: (root.t.kind == "item" || root.t.kind == "more") && !root.t.disabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// Панель «Все серверы…» у Anchor: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
+// Панель серверов у Anchor: заголовок (если есть), поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
 // Высота — по полному списку (server-height), поиск её не меняет.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
@@ -390,7 +506,7 @@ component ServerPanel inherits Rectangle {
         x: max(8px, min(Anchor.x, root.width - root.panel-width - 8px));
         y: max(8px, min(Anchor.y, root.height - self.height - 8px));
         width: root.panel-width;
-        height: min(Dialogs.server-height + 50px, root.height - 16px);
+        height: min(Dialogs.server-height + 50px + (Dialogs.server-title != "" ? 26px : 0px), root.height - 16px);
         background: Theme.panel;
         border-radius: 10px;
         border-width: 1px;
@@ -401,6 +517,15 @@ component ServerPanel inherits Rectangle {
         VerticalLayout {
             padding: 6px;
             spacing: 6px;
+            if Dialogs.server-title != "": Text {
+                height: 20px;
+                x: 4px;
+                text: Dialogs.server-title;
+                font-size: Theme.small;
+                color: Theme.grey;
+                vertical-alignment: center;
+                overflow: elide;
+            }
             search := TextLine {
                 placeholder-text: T.target.server_search;
                 text <=> Dialogs.server-search;
@@ -514,27 +639,17 @@ component Picker inherits Card {
     }
 }
 
-component Confirm inherits Card {
+component Confirm inherits Modal {
     title: Dialogs.confirm-title;
-    card-width: 420px;
+    ok-text: Dialogs.confirm-ok;
+    ok-kind: "danger";
+    ok => { Dialogs.confirmed(); }
+    cancel => { Dialogs.confirm = ""; }
     Text {
         text: Dialogs.confirm;
         font-size: Theme.body;
-        color: Theme.text;
+        color: Theme.muted;
         wrap: word-wrap;
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: T.dialog.cancel;
-            clicked => { Dialogs.confirm = ""; }
-        }
-        Button {
-            text: Dialogs.confirm-ok;
-            primary: true;
-            clicked => { Dialogs.confirmed(); }
-        }
     }
 }
 
@@ -548,9 +663,12 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        Backdrop { }
+        if Dialogs.open != "rename": Backdrop { }
+        if Dialogs.open == "rename": Veil {
+            clicked => { Dialogs.cancel(); }
+        }
         if Dialogs.open == "sub": SubscriptionForm { }
-        if Dialogs.open == "group": GroupForm { }
+        if Dialogs.open == "rename": RenameForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
     }
@@ -588,7 +706,9 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        Backdrop { }
+        Veil {
+            clicked => { Dialogs.confirm = ""; }
+        }
         Confirm { }
     }
 }

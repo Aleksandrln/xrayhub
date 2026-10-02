@@ -15,6 +15,7 @@ from app.controller import Controller
 from common import winapi
 from .dialogs import Dialogs
 from .kit import ui
+from .kit.menu import Item, MenuHead, MenuItem, icon
 from .kit.texts import T
 from .kit.theme import GREEN, RED, plain
 from .pages.connections import ConnectionsPage
@@ -28,10 +29,8 @@ from .present import core_status, tun_status
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
 _TOAST = timedelta(seconds=6)
-
-# Пункт меню: (текст, действие) или (текст, действие, отмечен); действие — функция или список пунктов
-# (вложенное меню); (текст,) — пояснение мелким текстом; "-" — разделитель; ложное значение пропускается.
-type MenuItem = tuple | str | None | bool
+# Высоты меню (app.slint): пункт, разделитель, пояснение, заголовок, шапка с разделителем, отступы рамки.
+_ITEM_H, _SEP_H, _NOTE_H, _TITLE_H, _HEAD_H, _PAD_H = 30, 9, 62, 26, 57, 10
 
 
 class MainWindow:
@@ -54,7 +53,7 @@ class MainWindow:
             "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
-            "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
+            "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns, "fastest": self._on_fastest,
         }
         self.dialogs = Dialogs(self)
         self.servers = ServersPage(self)
@@ -112,34 +111,44 @@ class MainWindow:
         self.ui.Status.toast = text
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
 
-    def menu(self, items: list[MenuItem], title: str = "") -> None:
-        """Меню у точки Anchor (кнопка или правый клик, которые его открыли)."""
+    def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None) -> None:
+        """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title."""
         self._menu_actions = {}
         entries: list[dict] = []
         blank = {"text": "", "id": "", "separator": False, "submenu": False, "checked": False, "note": False,
-                 "tone": ""}
+                 "icon": icon(""), "has_icon": False, "hint": "", "danger": False, "mono": False}
         for item in items:
             if item == "-":
                 if entries and not entries[-1]["separator"]:
                     entries.append(blank | {"separator": True})
                 continue
-            if item and len(item) == 1:
+            if item and isinstance(item, tuple) and len(item) == 1:
                 entries.append(blank | {"text": item[0], "note": True})
                 continue
-            if not item or isinstance(item[1], list) and not item[1]:
+            if not item:
                 continue
-            text, action, *mark = item
+            if isinstance(item, tuple):
+                text, action, *mark = item
+                item = Item(text, action, checked=bool(mark and mark[0]))
+            if isinstance(item.action, list) and not item.action:
+                continue
             key = str(len(self._menu_actions))
-            self._menu_actions[key] = (text, action)
-            entries.append(blank | {"text": text, "id": key, "submenu": isinstance(action, list),
-                                    "checked": bool(mark and mark[0])})
+            self._menu_actions[key] = (item.text, item.action)
+            entries.append(blank | {"text": item.text, "id": key, "checked": item.checked, "hint": item.hint,
+                                    "submenu": item.panel or isinstance(item.action, list),
+                                    "icon": icon(item.icon), "has_icon": bool(item.icon), "danger": item.danger,
+                                    "mono": item.mono})
         while entries and entries[-1]["separator"]:
             entries.pop()
         if not entries:
             return
-        self.ui.Menu.title = title
-        self.ui.Menu.notes = sum(e["note"] for e in entries)
-        self.ui.Menu.items = slint.ListModel(entries)
+        m = self.ui.Menu
+        m.title = title
+        m.head_name, m.head_status, m.head_tone, m.head_detail = \
+            (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
+        m.height = (sum(_SEP_H if e["separator"] else _NOTE_H if e["note"] else _ITEM_H for e in entries)
+                    + (_HEAD_H if head else _TITLE_H if title else 0) + _PAD_H)
+        m.items = slint.ListModel(entries)
         self.ui.open_menu()
 
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
@@ -181,6 +190,11 @@ class MainWindow:
         if key == "conns":
             self._conns.poll()
 
+    def show_rules(self, group_id: str) -> None:
+        """Страница «Правила» с правилами группы."""
+        self._rules.show_group(group_id)
+        self._nav("rules")
+
     # --- окно и цикл событий ---
 
     def show(self) -> None:
@@ -219,6 +233,8 @@ class MainWindow:
             action()
 
     def _on_nav(self, key: str) -> None:
+        if key == "rules":
+            self._rules.show_group("")
         self._nav(key)
 
     def _on_restart_core(self) -> None:
@@ -299,6 +315,10 @@ class MainWindow:
         self.ui.Status.routing = self.ctrl.store.settings.routing_enabled
         self.ui.Status.tun_tone = tone
         self.ui.Status.tun = f"{T.tun.routing}: " + " · ".join(text.splitlines())
+
+    def _on_fastest(self, group_id: str) -> None:
+        """Пинг «Выбрать самый быстрый» закончен."""
+        self.ctrl.choose_fastest(group_id)
 
     def _on_ping(self, server_id: str) -> None:
         self.later(self.servers.update_ping, server_id)

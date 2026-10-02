@@ -107,11 +107,12 @@ def test_check(fake_xray, monkeypatch):
     events = []
     pings = probe.Pings(lambda *e: events.append(e))
     good, bad = _server("a"), _server("b", ok=False)
-    pings.check([good, bad], "xray", url="http://probe/204")
+    pings.check([good, bad], "xray", url="http://probe/204", done=lambda: events.append(("done",)))
     (config,) = fake_xray.configs
     (ib,) = config["inbounds"]
     assert pings.ms == {bad.id: None, good.id: ib["port"]}
     assert events.count(("ping", good.id)) == 2   # «идёт проверка», затем результат
+    assert events[-1] == ("done",)                 # после всех результатов
     assert config["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 

@@ -38,11 +38,13 @@ class Pings(ThreadPool):
         self.ms: dict[str, int | None] = {}
         self._parallel = parallel   # проверок одновременно во временном xray
 
-    def check(self, servers: list[Server], xray: str, url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
-        """Любые серверы, без привязки к портам: временный процесс xray, у каждого сервера свой порт."""
+    def check(self, servers: list[Server], xray: str, url: str = xrayconf.DEFAULT_PROBE_URL,
+              done: Callable[[], None] | None = None) -> None:
+        """Любые серверы, без привязки к портам: временный процесс xray, у каждого сервера свой порт.
+        done — в потоке пула после проверки всех серверов (и при сбое)."""
         for s in servers:
             self._set(s.id, _CHECKING)
-        self.submit(self._check_servers, list(servers), xray, url)
+        self.submit(self._check_servers, list(servers), xray, url, done)
 
     def check_port(self, server_id: str, port: int, url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
         """Сервер, поднятый на порту основного ядра."""
@@ -84,7 +86,14 @@ class Pings(ThreadPool):
     def _check_port(self, server_id: str, port: int, url: str) -> None:
         self._set(server_id, self._delay_ms(port, url))
 
-    def _check_servers(self, servers: list[Server], xray: str, url: str) -> None:
+    def _check_servers(self, servers: list[Server], xray: str, url: str, done: Callable[[], None] | None) -> None:
+        try:
+            self._check_all(servers, xray, url)
+        finally:
+            if done:
+                done()
+
+    def _check_all(self, servers: list[Server], xray: str, url: str) -> None:
         pairs = []
         for s in servers:
             try:
