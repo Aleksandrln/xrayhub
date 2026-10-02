@@ -540,7 +540,7 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // закреплённые, затем свободный слот
+        // свободный слот, затем закреплённые
         Rectangle {
             border-radius: 10px;
             border-width: 1px;
@@ -549,21 +549,10 @@ component Card inherits Rectangle {
             clip: true;
             VerticalLayout {
                 padding: 1px;
-                if root.card.pinned.length > 0: ListHead {
-                    icon: @image-url("icons/pin-filled.svg");
-                    text: root.card.pinned_title;
-                    ping: true;
-                }
-                for s[i] in root.card.pinned: SlotLine {
-                    group: root.card.id;
-                    s: s;
-                    last: i == root.card.pinned.length - 1;
-                }
                 ListHead {
                     icon: @image-url("icons/slot.svg");
                     text: T.groups.free;
-                    ping: root.card.pinned.length == 0;
-                    top-line: root.card.pinned.length > 0;
+                    ping: true;
                 }
                 if root.card.has_free: SlotLine {
                     group: root.card.id;
@@ -583,6 +572,16 @@ component Card inherits Rectangle {
                         vertical-alignment: center;
                         overflow: elide;
                     }
+                }
+                if root.card.pinned.length > 0: ListHead {
+                    icon: @image-url("icons/pin-filled.svg");
+                    text: root.card.pinned_title;
+                    top-line: true;
+                }
+                for s[i] in root.card.pinned: SlotLine {
+                    group: root.card.id;
+                    s: s;
+                    last: i == root.card.pinned.length - 1;
                 }
             }
         }
