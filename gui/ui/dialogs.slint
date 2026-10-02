@@ -2,7 +2,7 @@
 // Короткие диалоги (переименование, подтверждение) — Modal: 320px, кнопки в подвале, щелчок мимо — отмена.
 import { Button, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, Dot, TextLine, TextBox, Anchor } from "theme.slint";
+import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
 
 // Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
 // sep — разделитель, head — заголовок подписки в панели серверов (right — число серверов).
@@ -50,9 +50,12 @@ export global Dialogs {
     // цель правила
     in-out property <string> target-search;
     in property <[TargetRow]> target-items;
-    // панель серверов по подпискам («Все серверы…», «Закрепить сервер»), открывается у Anchor
+    // панель серверов по подпискам («Все серверы…», «Закрепить сервер»): справа от server-x, без места
+    // справа — слева от server-left; верх — server-y
     in-out property <bool> server-panel;
-    in property <string> server-title;
+    in-out property <length> server-x;
+    in-out property <length> server-left;
+    in-out property <length> server-y;
     in-out property <string> server-search;
     in property <[TargetRow]> server-items;
     in property <length> server-height;
@@ -495,7 +498,7 @@ component TargetItem inherits Rectangle {
     }
 }
 
-// Панель серверов у Anchor: заголовок (если есть), поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
+// Панель серверов: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
 // Высота — по полному списку (server-height), поиск её не меняет.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
@@ -503,10 +506,11 @@ component ServerPanel inherits Rectangle {
         clicked => { Dialogs.server-panel = false; }
     }
     Rectangle {
-        x: max(8px, min(Anchor.x, root.width - root.panel-width - 8px));
-        y: max(8px, min(Anchor.y, root.height - self.height - 8px));
+        x: Dialogs.server-x + root.panel-width <= root.width - 8px ? Dialogs.server-x
+            : max(8px, Dialogs.server-left - root.panel-width);
+        y: max(8px, min(Dialogs.server-y, root.height - self.height - 8px));
         width: root.panel-width;
-        height: min(Dialogs.server-height + 50px + (Dialogs.server-title != "" ? 26px : 0px), root.height - 16px);
+        height: min(Dialogs.server-height + 50px, root.height - 16px);
         background: Theme.panel;
         border-radius: 10px;
         border-width: 1px;
@@ -517,15 +521,6 @@ component ServerPanel inherits Rectangle {
         VerticalLayout {
             padding: 6px;
             spacing: 6px;
-            if Dialogs.server-title != "": Text {
-                height: 20px;
-                x: 4px;
-                text: Dialogs.server-title;
-                font-size: Theme.small;
-                color: Theme.grey;
-                vertical-alignment: center;
-                overflow: elide;
-            }
             search := TextLine {
                 placeholder-text: T.target.server_search;
                 text <=> Dialogs.server-search;
@@ -568,8 +563,9 @@ component TargetForm inherits Card {
                 t: t;
                 clicked => {
                     // панель «Все серверы…» открывается справа от строки
-                    Anchor.x = self.absolute-position.x + self.width + 8px;
-                    Anchor.y = self.absolute-position.y;
+                    Dialogs.server-x = self.absolute-position.x + self.width + 8px;
+                    Dialogs.server-left = self.absolute-position.x - 8px;
+                    Dialogs.server-y = self.absolute-position.y;
                     Dialogs.target-pick(i);
                 }
             }

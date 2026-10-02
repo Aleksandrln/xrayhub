@@ -120,12 +120,12 @@ class Dialogs:
             self._close()
 
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
-        """Панель «Закрепить сервер» у Anchor: закреплённые серверы группы неактивны, свободный подписан."""
+        """Панель «Закрепить сервер» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
         found = self._win.ctrl.store.locate(group)
         marks = {(srv.source, srv.id): {"note": T.target.free, "disabled": False} if r is group.free
                  else {"note": T.target.pinned, "disabled": True}
                  for r in group.refs if (srv := found.get(r.server_id))}
-        self._servers(T.groups.menu_pin, marks, on_pick)
+        self._servers(marks, on_pick)
 
     # --- правило ---
 
@@ -243,14 +243,13 @@ class Dialogs:
         store = self._win.ctrl.store
         current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
         working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
-        self._servers("", {(working.source, working.id): {"current": True}} if working else {},
-                      self._on_target_server)
+        self._servers({(working.source, working.id): {"current": True}} if working else {}, self._on_target_server)
 
-    def _servers(self, title: str, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None]) -> None:
+    def _servers(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None]) -> None:
         """Панель серверов: поиск, заголовок подписки (число серверов), под ним её серверы с флагом и пингом.
         marks — поля строк отдельных серверов. Высота панели — по полному списку."""
         self._marks, self._on_server = marks, on_pick
-        self._g.server_title, self._g.server_search = title, ""
+        self._g.server_search = ""
         if height := self._show_servers():
             self._g.server_height = height
             self._g.server_panel = True

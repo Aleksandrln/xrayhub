@@ -122,9 +122,27 @@ export component MainWindow inherits Window {
     property <length> menu-width: 320px;
     // длиннее 520px — прокрутка
     property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
+    property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
+    property <length> menu-y: Anchor.y + root.menu-height > root.height
+        ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
+    // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
+    // закрывает и меню.
+    property <bool> menu-open;
+    property <bool> server-panel: Dialogs.server-panel;
+    changed server-panel => {
+        if !self.server-panel {
+            root.close-menu();
+        }
+    }
 
     public function open-menu() {
-        menu.show();
+        root.menu-open = true;
+    }
+
+    function close-menu() {
+        root.menu-open = false;
+        Dialogs.server-panel = false;
     }
 
     // Копирование в буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
@@ -315,11 +333,32 @@ export component MainWindow inherits Window {
 
     DialogLayer { }
 
-    menu := PopupWindow {
-        x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
-        y: Anchor.y + root.menu-height > root.height ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    // щелчок мимо меню; при открытой панели серверов его ловит её слой
+    if root.menu-open && !Dialogs.server-panel: TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.close-menu();
+            }
+        }
+        scroll-event(e) => {
+            root.close-menu();
+            accept
+        }
+    }
+
+    if root.menu-open: FocusScope {
+        x: root.menu-x;
+        y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close-menu();
+                return accept;
+            }
+            reject
+        }
         Rectangle {
             background: Theme.badge;
             border-radius: 6px;
@@ -327,6 +366,7 @@ export component MainWindow inherits Window {
             border-color: Theme.border;
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000080;
+            TouchArea { }  // щелчок мимо пунктов меню не закрывает
             menu-scroll := ScrollView {
                 x: 5px;
                 y: 5px;
@@ -452,7 +492,17 @@ export component MainWindow inherits Window {
                         }
                         item-area := TouchArea {
                             enabled: !e.separator && !e.note;
-                            clicked => { Menu.picked(e.id); }
+                            clicked => {
+                                if e.panel {
+                                    // панель — справа от меню у пункта, без места справа — слева
+                                    Dialogs.server-x = root.menu-x + root.menu-width + 4px;
+                                    Dialogs.server-left = root.menu-x - 4px;
+                                    Dialogs.server-y = root.menu-y + menu-scroll.content-y + parent.y;
+                                } else {
+                                    root.close-menu();
+                                }
+                                Menu.picked(e.id);
+                            }
                         }
                     }
                 }

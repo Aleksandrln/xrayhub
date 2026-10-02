@@ -115,7 +115,8 @@ class MainWindow:
         """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title."""
         self._menu_actions = {}
         entries: list[dict] = []
-        blank = {"text": "", "id": "", "separator": False, "submenu": False, "checked": False, "note": False,
+        blank = {"text": "", "id": "", "separator": False, "submenu": False, "panel": False, "checked": False,
+                 "note": False,
                  "icon": icon(""), "has_icon": False, "hint": "", "danger": False, "mono": False}
         for item in items:
             if item == "-":
@@ -135,7 +136,7 @@ class MainWindow:
             key = str(len(self._menu_actions))
             self._menu_actions[key] = (item.text, item.action)
             entries.append(blank | {"text": item.text, "id": key, "checked": item.checked, "hint": item.hint,
-                                    "submenu": item.panel or isinstance(item.action, list),
+                                    "submenu": item.panel or isinstance(item.action, list), "panel": item.panel,
                                     "icon": icon(item.icon), "has_icon": bool(item.icon), "danger": item.danger,
                                     "mono": item.mono})
         while entries and entries[-1]["separator"]:
