@@ -234,16 +234,18 @@ component PortEditor inherits Rectangle {
     }
 }
 
-// «Отвязать»: освободить порт группы.
+// «Отвязать»: освободить порт группы. Ячейка постоянной ширины, кнопка в ней прижата вправо, к «…».
 component UnbindButton inherits Rectangle {
     callback clicked();
     width: 100px;
     min-height: 26px;
     face := Rectangle {
+        width: min(root.width, row.preferred-width);
+        x: root.width - self.width;
         height: 26px;
         border-radius: 8px;
         background: area.has-hover ? Theme.red.transparentize(0.9) : transparent;
-        HorizontalLayout {
+        row := HorizontalLayout {
             padding-left: 6px;
             padding-right: 8px;
             spacing: 6px;
