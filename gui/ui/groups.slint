@@ -1,7 +1,7 @@
 // Колонка «Группы»: плашка «включить/выключить все», карточки групп (порт, рабочий сервер или участники, трафик).
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, Pic, IconButton, PowerButton, Pill, PageTitle, Pointer } from "theme.slint";
+import { Theme, Hint, Icon, Pic, IconButton, PowerButton, Pill, PageTitle, Pointer, Dashed, TextLine } from "theme.slint";
 
 export struct MemberRow {
     title: string,
@@ -24,8 +24,12 @@ export struct GroupCard {
     status_tone: string,
     timer: string,
     timer_tone: string,
+    listen: string,  // «127.0.0.1:»
     port: string,
     has_port: bool,
+    editing: bool,  // правка порта в карточке
+    draft: string,
+    port_error: string,
     single: bool,  // один участник: его сервер вместо списка
     server: string,
     server_tone: string,
@@ -59,6 +63,159 @@ export global Groups {
     callback unbind(string);
     callback member-pick(string, int);
     callback member-menu(string, int);
+    callback edit-port(string);
+    callback save-port(string, string);
+    callback cancel-port();
+    callback port-typed(string);
+}
+
+// «+ Группа»: пунктирная кнопка.
+component AddButton inherits Rectangle {
+    callback clicked();
+    width: 88px;
+    height: 28px;
+    border-radius: 6px;
+    background: area.has-hover ? Theme.accent.transparentize(0.94) : transparent;
+    Dashed {
+        radius: 6px;
+        tint: area.has-hover ? Theme.accent : Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 6px;
+        Icon {
+            source: @image-url("icons/plus.svg");
+            size: 14px;
+            tint: area.has-hover ? Theme.accent : Theme.muted;
+        }
+        Text {
+            text: T.groups.add;
+            font-size: Theme.small;
+            color: area.has-hover ? Theme.accent : Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Номер порта: нажатие — правка в карточке.
+component PortButton inherits Rectangle {
+    in property <string> group;
+    in property <string> port;
+    width: 84px;
+    min-height: 28px;
+    face := Rectangle {
+        height: 28px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: area.has-hover ? Theme.border : transparent;
+        background: area.has-hover ? Theme.bg : transparent;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            Text {
+                text: root.port;
+                font-size: 14px;
+                font-weight: 600;
+                font-family: Theme.mono;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Icon {
+                source: @image-url("icons/pencil.svg");
+                size: 13px;
+                tint: area.has-hover ? Theme.accent : Theme.grey;
+            }
+        }
+        area := TouchArea {
+            mouse-cursor: text;
+            clicked => {
+                Hint.text = "";
+                Groups.edit-port(root.group);
+            }
+            changed has-hover => {
+                if (self.has-hover) {
+                    Hint.text = T.hint.edit_port;
+                    Hint.x = face.absolute-position.x;
+                    Hint.y = face.absolute-position.y + face.height + 4px;
+                } else if (Hint.text == T.hint.edit_port) {
+                    Hint.text = "";
+                }
+            }
+        }
+    }
+}
+
+// Правка порта: Enter и галочка сохраняют, Esc и крестик отменяют, ошибка — справа.
+component PortEditor inherits Rectangle {
+    in property <string> group;
+    in property <string> listen;
+    in property <string> draft;
+    in property <string> error;
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Groups.cancel-port();
+                return accept;
+            }
+            reject
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.listen;
+                font-size: 14px;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                vertical-alignment: center;
+            }
+            input := TextLine {
+                width: 100px;
+                font-size: 14px;
+                input-type: number;
+                text: root.draft;
+                init => {
+                    self.focus();
+                    self.select-all();
+                }
+                accepted(text) => { Groups.save-port(root.group, text); }
+                edited => {
+                    if (root.error != "") {
+                        Groups.port-typed(root.group);
+                    }
+                }
+            }
+            IconButton {
+                icon: @image-url("icons/check.svg");
+                size: 15px;
+                tint: Theme.accent;
+                hint: T.hint.save_port;
+                clicked => { Groups.save-port(root.group, input.text); }
+            }
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                size: 15px;
+                hint: T.hint.cancel;
+                clicked => { Groups.cancel-port(); }
+            }
+            Text {
+                text: root.error;
+                font-size: Theme.small;
+                color: Theme.red;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+    }
 }
 
 // «Отвязать»: освободить порт группы.
@@ -305,35 +462,50 @@ component Card inherits Rectangle {
             height: 38px;
             border-radius: 8px;
             border-width: 1px;
-            border-color: Theme.badge;
+            border-color: !root.card.editing ? Theme.badge : root.card.port_error != "" ? Theme.red : Theme.accent;
             background: Theme.bg;
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 4px;
-                spacing: 10px;
-                if root.card.has_port: Text {
-                    text: root.card.port;
+                spacing: 6px;
+                if root.card.editing: PortEditor {
+                    group: root.card.id;
+                    listen: root.card.listen;
+                    draft: root.card.draft;
+                    error: root.card.port_error;
+                }
+                if !root.card.editing && root.card.has_port: Text {
+                    text: root.card.listen;
                     font-size: 14px;
                     font-weight: 600;
                     font-family: Theme.mono;
                     color: Theme.text;
                     vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
                 }
-                if root.card.has_port: IconButton {
+                if !root.card.editing && root.card.has_port: PortButton {
+                    group: root.card.id;
+                    port: root.card.port;
+                }
+                if !root.card.editing && root.card.has_port: Rectangle { horizontal-stretch: 1; }
+                if !root.card.editing && root.card.has_port: IconButton {
                     icon: @image-url("icons/copy.svg");
                     size: 15px;
                     hint: T.hint.copy;
                     clicked => { Groups.copy(root.card.id); }
                 }
-                if !root.card.has_port: Text {
+                if !root.card.editing && !root.card.has_port: Text {
                     text: T.groups.no_port_hint;
                     font-size: Theme.small;
                     color: Theme.grey;
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
+                }
+                if !root.card.editing && !root.card.has_port: IconButton {
+                    icon: @image-url("icons/pencil.svg");
+                    size: 15px;
+                    hint: T.hint.set_port;
+                    clicked => { Groups.edit-port(root.card.id); }
                 }
             }
         }
@@ -420,9 +592,7 @@ component Card inherits Rectangle {
         }
         if !root.card.single && root.card.members.length == 0: Rectangle {
             height: 58px;
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: Theme.border;
+            Dashed { radius: 8px; }
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
@@ -497,21 +667,21 @@ export component GroupsPanel inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
+        VerticalLayout {
             padding-right: 10px;
             spacing: 8px;
+            HorizontalLayout {
+                AddButton {
+                    clicked => { Groups.add(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
             Text {
                 text: Groups.count;
                 font-size: Theme.small;
                 color: Theme.muted;
-                vertical-alignment: center;
                 overflow: elide;
             }
-            Button {
-                text: T.groups.add;
-                clicked => { Groups.add(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
         }
         if Groups.empty: Text {
             text: T.groups.empty;
