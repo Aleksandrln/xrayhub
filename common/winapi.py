@@ -65,6 +65,34 @@ if IS_WINDOWS:
     _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
     _JobObjectExtendedLimitInformation = 9
 
+    _u32 = ctypes.WinDLL("user32", use_last_error=True)
+    _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    _u32.EnumWindows.argtypes = (_WNDENUMPROC, wintypes.LPARAM)
+    _u32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    _u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    _u32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    _u32.IsIconic.argtypes = (wintypes.HWND,)
+    _u32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    _u32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    _u32.MessageBoxW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT)
+    _dwmapi = ctypes.WinDLL("dwmapi")
+    _dwmapi.DwmSetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD)
+
+    class _OPENFILENAMEW(ctypes.Structure):
+        _fields_ = [
+            ("lStructSize", wintypes.DWORD), ("hwndOwner", wintypes.HWND), ("hInstance", wintypes.HINSTANCE),
+            ("lpstrFilter", wintypes.LPCWSTR), ("lpstrCustomFilter", wintypes.LPWSTR),
+            ("nMaxCustFilter", wintypes.DWORD), ("nFilterIndex", wintypes.DWORD), ("lpstrFile", wintypes.LPWSTR),
+            ("nMaxFile", wintypes.DWORD), ("lpstrFileTitle", wintypes.LPWSTR), ("nMaxFileTitle", wintypes.DWORD),
+            ("lpstrInitialDir", wintypes.LPCWSTR), ("lpstrTitle", wintypes.LPCWSTR), ("Flags", wintypes.DWORD),
+            ("nFileOffset", wintypes.WORD), ("nFileExtension", wintypes.WORD), ("lpstrDefExt", wintypes.LPCWSTR),
+            ("lCustData", wintypes.LPARAM), ("lpfnHook", wintypes.LPVOID), ("lpTemplateName", wintypes.LPCWSTR),
+            ("pvReserved", wintypes.LPVOID), ("dwReserved", wintypes.DWORD), ("FlagsEx", wintypes.DWORD)]
+
+    _comdlg32 = ctypes.WinDLL("comdlg32")
+    _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OPENFILENAMEW),)
+    _comdlg32.GetOpenFileNameW.restype = wintypes.BOOL
+
 _job_handle = None
 
 
@@ -161,27 +189,60 @@ def _proc_linux() -> list[tuple[str, str]]:
     return out
 
 
-def dpi_aware() -> None:
-    """Вызывать до создания окон. Иначе Windows растягивает окно картинкой и текст получается мыльным.
-    Tk берёт DPI экрана при запуске и сам масштабирует шрифты в пунктах; смену DPI на лету не отслеживает."""
+def message_box(title: str, text: str, error: bool = False) -> None:
+    """Сообщение до создания окна приложения. Не Windows — в stderr."""
     if not IS_WINDOWS:
+        sys.stderr.write(f"{title}: {text}\n")
         return
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # PROCESS_SYSTEM_DPI_AWARE
-    except (OSError, AttributeError):
-        pass
+    _u32.MessageBoxW(None, text, title, 0x10 if error else 0x40)  # MB_ICONERROR / MB_ICONINFORMATION
 
 
-def dark_title_bar(tk_window) -> None:
+def pick_file(title: str, filters: list[tuple[str, str]]) -> str:
+    """Диалог выбора файла; filters — (описание, маски через «;»). "" — отмена или не Windows.
+    Блокирует поток до закрытия диалога: вызывать не из потока интерфейса."""
+    if not IS_WINDOWS:
+        return ""
+    ctypes.WinDLL("ole32").CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED: диалог использует COM
+    spec = ctypes.create_unicode_buffer("".join(f"{d}\0{m}\0" for d, m in filters) + "\0")
+    path = ctypes.create_unicode_buffer(1024)
+    ofn = _OPENFILENAMEW()
+    ofn.lStructSize = ctypes.sizeof(ofn)
+    ofn.lpstrFilter = ctypes.cast(spec, wintypes.LPCWSTR)
+    ofn.lpstrFile = ctypes.cast(path, wintypes.LPWSTR)
+    ofn.nMaxFile = len(path)
+    ofn.lpstrTitle = title
+    ofn.Flags = 0x1000 | 0x800 | 0x8  # OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+    return path.value if _comdlg32.GetOpenFileNameW(ctypes.byref(ofn)) else ""
+
+
+def _own_windows() -> list[int]:
+    """Видимые окна верхнего уровня этого процесса (окно трея скрыто и сюда не попадает)."""
+    pid, found = os.getpid(), []
+
+    def on_window(hwnd, _param):
+        owner = wintypes.DWORD()
+        _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and _u32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    _u32.EnumWindows(_WNDENUMPROC(on_window), 0)
+    return found
+
+
+def style_windows(front: bool = False) -> None:
+    """Тёмный заголовок у окон процесса; front — развернуть свёрнутое и вывести на передний план.
+    Вызывать после показа окна: до него окна нет."""
     if not IS_WINDOWS:
         return
-    try:
-        tk_window.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(tk_window.winfo_id())
-        value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value))
-    except (OSError, AttributeError):
-        pass
+    dark = ctypes.c_int(1)
+    for hwnd in _own_windows():
+        # 20 — DWMWA_USE_IMMERSIVE_DARK_MODE
+        _dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+        if front:
+            if _u32.IsIconic(hwnd):
+                _u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            _u32.SetForegroundWindow(hwnd)
 
 
 class Tray:

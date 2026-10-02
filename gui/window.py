@@ -1,162 +1,149 @@
-"""Главное окно: навигация, страницы, события контроллера, тосты, трей."""
+"""Главное окно: разметка Slint, навигация, строка состояния, события контроллера, тосты, меню, трей."""
 from __future__ import annotations
 
 import queue
 import sys
-import tkinter as tk
+import threading
 import traceback
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
+
+import slint
 
 from app.controller import Controller
 from common import winapi
-from .kit.cache import Batch, Cache
-from .kit.icons import icon
+from .dialogs import Dialogs
+from .kit import ui
 from .kit.texts import T
-from .kit.theme import ACCENT, BADGE, BG, GREEN, GREY, MUTED, PANEL, RED, ROW_HOVER, TEXT, plain, px, setup
-from .kit.widgets import Line, bind_tree, button, edit_bindings, frame, label, switch
+from .kit.theme import GREEN, RED, plain
 from .pages.connections import ConnectionsPage
 from .pages.groups import GroupsPanel
 from .pages.log import LogPage
 from .pages.rules import RulesPage
+from .pages.servers import ServersPage
 from .pages.settings import SettingsPage
-from .pages.subscriptions import SubscriptionsView
 from .present import core_status, tun_status
 
+_UI = Path(__file__).resolve().parent / "ui" / "app.slint"
+_POLL = timedelta(milliseconds=100)
+_TOAST = timedelta(seconds=6)
 
-class _StatusBar(tk.Frame):
-    """Нижняя строка окна: ядро xray слева, маршрутизация (sing-box) справа."""
-
-    def __init__(self, master, win: "MainWindow") -> None:
-        super().__init__(master, bg=PANEL, height=px(34))
-        self.win = win
-        self.cache = Cache()
-        self.routing = tk.BooleanVar()
-        self.build()
-
-    def build(self) -> None:
-        self.pack_propagate(False)
-        frame(self, ROW_HOVER, height=px(1)).pack(fill="x")
-        bar = frame(self)
-        bar.pack(fill="both", expand=True, padx=px(16, 12))
-        bar.rowconfigure(0, weight=1)
-        bar.columnconfigure(1, weight=3)
-        bar.columnconfigure(4, weight=2)
-        self.core_dot = label(bar, "●", 9, GREY)
-        self.core_dot.grid(row=0, column=0, padx=px(0, 6))
-        self.core = Line(bar, "", 9, MUTED)
-        self.core.grid(row=0, column=1, sticky="ew")
-        button(bar, "", self.on_restart_core, "tool", "refresh", T.hint.restart_core).grid(row=0, column=2,
-                                                                                          padx=px(6, 18))
-        self.tun_dot = label(bar, "●", 9, GREY)
-        self.tun_dot.grid(row=0, column=3, padx=px(0, 6))
-        self.tun = Line(bar, "", 9, MUTED)
-        self.tun.grid(row=0, column=4, sticky="ew")
-        switch(bar, self.routing, self.on_routing).grid(row=0, column=5, padx=px(8, 0))
-
-    def show_core(self, text: str, color: str) -> None:
-        """text — состояние, ниже версия или причина сбоя: в строке через «·»."""
-        self.cache.set(self.core_dot, fg=color)
-        self.core.show(" · ".join(text.splitlines()))
-
-    def show_tun(self, text: str, color: str) -> None:
-        if self.routing.get() != (on := self.win.ctrl.store.settings.routing_enabled):
-            self.routing.set(on)
-        self.cache.set(self.tun_dot, fg=color)
-        self.tun.show(f"{T.tun.routing}: " + " · ".join(text.splitlines()))
-
-    # --- обработчики ---
-
-    def on_restart_core(self) -> None:
-        self.win.ctrl.restart_core()
-
-    def on_routing(self) -> None:
-        self.win.on_set_routing(self.routing.get())
+# Пункт меню: (текст, действие) или (текст, действие, отмечен); действие — функция или список пунктов
+# (вложенное меню); "-" — разделитель; ложное значение пропускается.
+type MenuItem = tuple | str | None | bool
 
 
-class MainWindow(tk.Tk):
+class MainWindow:
     def __init__(self, ctrl: Controller) -> None:
-        super().__init__()
-        setup(self)
-        self.configure(bg=BG)
         self.ctrl = ctrl
         self.tray = None
+        self.ui = ui.load(_UI).MainWindow()
+        self.visible = False
+        self._quitting = False
         self._sys_stats: dict = {}
         self._version = ""
-        self._toast_job = None
         self._tray_tip = ""
-        self._props = Cache()
+        self._menu_actions: dict[str, tuple[str, Callable | list]] = {}
+        self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
+        self._toast_timer = slint.Timer()
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
-        self._redraw = Batch(self._on_redraw_error)
+        self._redraw = ui.Batch(self._report)
         self._events = {
             "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
             "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns,
         }
-        self._build()
-        self._on_nav("subs")
-        self.subs.rebuild()
+        self.dialogs = Dialogs(self)
+        self.servers = ServersPage(self)
+        self.groups = GroupsPanel(self)
+        self._rules = RulesPage(self)
+        self._conns = ConnectionsPage(self)
+        self._log = LogPage(self)
+        SettingsPage(self)
+        self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
+                  routing_changed=self.on_set_routing)
+        self.bind(self.ui.Menu, picked=self._on_menu_picked)
+        self.servers.rebuild()
         self.groups.rebuild()
         self._rules.rebuild()
         self._show_tun()
-        self._rules.refresh()
-        self.after(100, self._on_poll)
-        self.after(300, self._on_startup)
-
-    # --- построение ---
-
-    def _build(self) -> None:
-        self.title(T.app.name)
-        self.geometry("%dx%d" % px(1440, 860))
-        self.minsize(*px(1100, 600))
-        winapi.dark_title_bar(self)
-        edit_bindings(self)
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-
-        self._statusbar = _StatusBar(self, self)
-        self._statusbar.pack(side="bottom", fill="x")
-        self._build_nav()
-        content = frame(self)
-        content.pack(side="left", fill="both", expand=True)
-        subs = frame(content)
-        self.groups = GroupsPanel(subs, self)
-        self.groups.pack(side="right", fill="y")
-        self.subs = SubscriptionsView(subs, self)
-        self.subs.pack(side="left", fill="both", expand=True)
-        self._log = LogPage(content)
-        self._rules = RulesPage(content, self)
-        self._conns = ConnectionsPage(content, self)
-        self._pages = {"subs": subs, "rules": self._rules, "conns": self._conns, "log": self._log,
-                       "settings": SettingsPage(content, self)}
-        self._toast = label(self, "", 10, BG, bold=True, bg=RED, padx=px(12), pady=px(6), wraplength=px(700),
-                            justify="left")
-
-    def _build_nav(self) -> None:
-        nav = frame(self, PANEL, width=px(92))
-        nav.pack(side="left", fill="y")
-        nav.pack_propagate(False)
-        label(nav, T.nav.logo, 16, ACCENT, bold=True).pack(pady=px(16, 18))
-        self._nav_items = {}
-        for key, caption in (("subs", T.nav.subs), ("rules", T.nav.rules), ("conns", T.nav.conns),
-                             ("log", T.nav.log), ("settings", T.nav.settings)):
-            item = frame(nav, cursor="hand2")
-            item.pack(fill="x", padx=px(6), pady=px(3))
-            label(item).pack(pady=px(8, 2))
-            label(item, caption, 9).pack(pady=px(0, 8))
-            bind_tree(item, "<Button-1>", lambda _e, k=key: self._on_nav(k))
-            self._nav_items[key] = item
+        self._poll = slint.Timer()
+        self._poll.start(slint.TimerMode.Repeated, _POLL, self._on_poll)
+        slint.Timer.single_shot(timedelta(milliseconds=300), self._on_startup)
 
     # --- общее для страниц ---
 
-    def toast(self, text: str, color: str = RED) -> None:
-        self._toast.configure(text=text, bg=color)
-        self._toast.place(relx=0.5, rely=1.0, y=-px(16), anchor="s")
-        self._toast.lift()
-        if self._toast_job:
-            self.after_cancel(self._toast_job)
-        self._toast_job = self.after(6000, self._on_toast_timeout)
+    def bind(self, target, **handlers: Callable) -> None:
+        """Колбэки глобала или компонента Slint. Исключение обработчика → лог и тост, а не только stderr."""
+        for name, handler in handlers.items():
+            setattr(target, name, self._guard(handler))
 
-    def _on_toast_timeout(self) -> None:
-        self._toast.place_forget()
+    def _guard(self, handler: Callable) -> Callable:
+        def call(*args):
+            try:
+                return handler(*args)
+            except Exception as e:  # noqa: BLE001 — сбой обработчика не должен ронять приложение
+                self._report(e)
+        return call
+
+    def _report(self, e: BaseException) -> None:
+        """Исключение в обработчике → лог и тост (под pythonw stderr нет)."""
+        text = "".join(traceback.format_exception(e))
+        if sys.stderr:
+            sys.stderr.write(text)
+        try:
+            self._log.append(T.app.log_crash + text.rstrip())
+            self.toast(T.app.crash.format(error=f"{type(e).__name__}: {e}"))
+        except Exception:  # noqa: BLE001 — окно уже разрушено
+            pass
+
+    def later(self, func: Callable, *args: object) -> None:
+        """Обновление интерфейса в конце такта опроса; одинаковые вызовы схлопываются."""
+        self._redraw.add(func, *args)
+
+    def toast(self, text: str, tone: str = RED) -> None:
+        self.ui.Status.toast_tone = tone
+        self.ui.Status.toast = text
+        self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
+
+    def menu(self, items: list[MenuItem], title: str = "") -> None:
+        """Меню у точки Anchor (кнопка или правый клик, которые его открыли)."""
+        self._menu_actions = {}
+        entries: list[dict] = []
+        for item in items:
+            if item == "-":
+                if entries and not entries[-1]["separator"]:
+                    entries.append({"text": "", "id": "", "separator": True, "submenu": False, "checked": False,
+                                    "tone": ""})
+                continue
+            if not item or isinstance(item[1], list) and not item[1]:
+                continue
+            text, action, *mark = item
+            key = str(len(self._menu_actions))
+            self._menu_actions[key] = (text, action)
+            entries.append({"text": text, "id": key, "separator": False, "submenu": isinstance(action, list),
+                            "checked": bool(mark and mark[0]), "tone": ""})
+        while entries and entries[-1]["separator"]:
+            entries.pop()
+        if not entries:
+            return
+        self.ui.Menu.title = title
+        self.ui.Menu.items = slint.ListModel(entries)
+        self.ui.open_menu()
+
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
+        self.dialogs.confirm(title, text, on_yes)
+
+    def pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
+        """Системный диалог выбора файла в отдельном потоке: окно Slint продолжает отрисовку.
+        on_pick получает путь в потоке интерфейса; отмена — не вызывается."""
+        threading.Thread(target=self._pick_file, args=(title, filters, on_pick), name="pick", daemon=True).start()
+
+    def _pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
+        if path := winapi.pick_file(title, filters):
+            self._calls.put((on_pick, path))
 
     def check_xray(self) -> tuple[bool, str]:
         """Проверка xray; версия идёт в строку состояния ядра."""
@@ -166,8 +153,9 @@ class MainWindow(tk.Tk):
         return ok, msg
 
     def _update_core(self) -> None:
-        text, color = core_status(self.ctrl, self._sys_stats, self._version)
-        self._statusbar.show_core(text, color)
+        text, tone = core_status(self.ctrl, self._sys_stats, self._version)
+        self.ui.Status.core_tone = tone
+        self.ui.Status.core = " · ".join(text.splitlines())
         tip = T.app.tooltip.format(status=text.splitlines()[0])
         if self.tray and tip != self._tray_tip:
             self._tray_tip = tip
@@ -176,35 +164,69 @@ class MainWindow(tk.Tk):
     def attach_tray(self, tray) -> None:
         self.tray = tray
 
-    def report_callback_exception(self, exc, val, tb) -> None:
-        """Исключения в обработчиках Tk → лог и тост (под pythonw stderr нет)."""
-        text = "".join(traceback.format_exception(exc, val, tb))
-        if sys.stderr:
-            sys.stderr.write(text)
-        try:
-            self._log.append(T.app.log_crash + text.rstrip())
-            self.toast(T.app.crash.format(error=f"{exc.__name__}: {val}"))
-        except Exception:  # noqa: BLE001 — окно уже разрушено
-            pass
+    def page(self) -> str:
+        return self.ui.Status.page
 
-    # --- обработчики интерфейса ---
+    def _nav(self, key: str) -> None:
+        self.ui.Status.page = key
+        if key == "conns":
+            self._conns.poll()
+
+    # --- окно и цикл событий ---
+
+    def show(self) -> None:
+        self.ui.show()
+        self.visible = True
+        slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
+
+    def run(self) -> None:
+        """Цикл событий. Закрытие окна крестиком завершает цикл: с треем и «Закрывать в трей» окно остаётся
+        скрытым, а цикл запускается снова; выход — из меню трея."""
+        while True:
+            slint.run_event_loop()
+            if self._quitting or not (self.tray and self.ctrl.store.settings.close_to_tray):
+                break
+            self.visible = False
+
+    def _quit(self) -> None:
+        self._quitting = True
+        if self.tray:
+            self.tray.close()
+        slint.quit_event_loop()
+
+    # --- обработчики ---
+
+    def _on_shown(self) -> None:
+        winapi.style_windows()
+
+    def _on_toast_timeout(self) -> None:
+        self.ui.Status.toast = ""
 
     def _on_nav(self, key: str) -> None:
-        for k, page in self._pages.items():
-            if k != key:
-                page.pack_forget()
-            item, on = self._nav_items[k], k == key
-            glyph, caption = item.winfo_children()
-            bg = BADGE if on else PANEL
-            self._props.set(item, bg=bg)
-            self._props.set(glyph, bg=bg, image=icon(k, 22, ACCENT if on else MUTED))
-            self._props.set(caption, bg=bg, fg=TEXT if on else MUTED)
-        self._pages[key].pack(fill="both", expand=True)
+        self._nav(key)
+
+    def _on_restart_core(self) -> None:
+        self.ctrl.restart_core()
+
+    def _on_menu_picked(self, key: str) -> None:
+        if not (entry := self._menu_actions.get(key)):
+            return
+        text, action = entry
+        if isinstance(action, list):
+            # закрытие текущего меню ещё не обработано: вложенное открывается следующим тактом
+            slint.Timer.single_shot(timedelta(0), lambda: self._on_submenu(action, text))
+        else:
+            action()
+
+    def _on_submenu(self, items: list[MenuItem], title: str) -> None:
+        self.menu(items, title)
 
     def on_copy(self, text: str) -> None:
-        self.clipboard_clear()
-        self.clipboard_append(text)
-        self.toast(T.app.copied, color=GREEN)
+        self.ui.copy_text(text)
+        self.toast(T.app.copied, GREEN)
+
+    def read_clipboard(self) -> str:
+        return self.ui.read_clipboard()
 
     def on_set_routing(self, on: bool) -> None:
         """Переключатель «Маршрутизация». Без прав администратора sing-box запросит их через UAC."""
@@ -214,77 +236,69 @@ class MainWindow(tk.Tk):
         ok, msg = self.check_xray()
         if not ok:
             self.toast(msg)
-            self._on_nav("settings")
+            self._nav("settings")
         self.ctrl.sync()
-
-    def _on_close(self) -> None:
-        if self.tray and self.ctrl.store.settings.close_to_tray:
-            self.withdraw()
-        else:
-            self._quit()
-
-    def _quit(self) -> None:
-        self.ctrl.shutdown()
-        if self.tray:
-            self.tray.close()
-        self.destroy()
 
     # --- события контроллера ---
 
     def _on_poll(self) -> None:
-        try:
-            for _ in range(500):
+        for _ in range(500):
+            try:
                 kind, *args = self.ctrl.events.get_nowait()
-                try:
-                    self._events[kind](*args)
-                except Exception:  # noqa: BLE001 — опрос не должен останавливаться
-                    self.report_callback_exception(*sys.exc_info())
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            try:
+                self._events[kind](*args)
+            except Exception as e:  # noqa: BLE001 — опрос не должен останавливаться
+                self._report(e)
+        while not self._calls.empty():
+            func, arg = self._calls.get_nowait()
+            try:
+                func(arg)
+            except Exception as e:  # noqa: BLE001 — опрос не должен останавливаться
+                self._report(e)
         self._redraw.flush()
-        self.after(100, self._on_poll)
-
-    def _on_redraw_error(self) -> None:
-        self.report_callback_exception(*sys.exc_info())
 
     def _on_subs(self) -> None:
-        self._redraw.add(self.subs.rebuild)
+        self.later(self.servers.rebuild)
 
     def _on_sub(self, sub_id: str) -> None:
-        self._redraw.add(self.subs.rebuild_section, sub_id)
+        self.later(self.servers.rebuild_section, sub_id)
 
     def _on_groups(self) -> None:
-        self._redraw.add(self.subs.refresh_groups)
-        self._redraw.add(self.groups.rebuild)
-        self._redraw.add(self._rules.refresh)
+        self.later(self.servers.refresh_groups)
+        self.later(self.groups.rebuild)
+        self.later(self._rules.refresh)
 
     def _on_rules(self) -> None:
-        self._redraw.add(self._rules.rebuild)
+        self.later(self._rules.rebuild)
 
     def _on_conns(self) -> None:
-        self._redraw.add(self._conns.show)
+        self.later(self._conns.show)
 
     def _on_tun(self) -> None:
-        self._redraw.add(self._show_tun)
-        self._redraw.add(self._rules.refresh)
+        self.later(self._show_tun)
+        self.later(self._rules.refresh)
 
     def _show_tun(self) -> None:
-        text, color = tun_status(self.ctrl)
-        self._statusbar.show_tun(text, color)
+        text, tone = tun_status(self.ctrl)
+        self.ui.Status.routing = self.ctrl.store.settings.routing_enabled
+        self.ui.Status.tun_tone = tone
+        self.ui.Status.tun = f"{T.tun.routing}: " + " · ".join(text.splitlines())
 
     def _on_ping(self, server_id: str) -> None:
-        self._redraw.add(self.subs.update_ping, server_id)
-        self._redraw.add(self.groups.refresh)
+        self.later(self.servers.update_ping, server_id)
+        self.later(self.groups.refresh)
 
     def _on_stats(self, sys_stats: dict) -> None:
         self._sys_stats = sys_stats
-        self._redraw.add(self.groups.refresh)
-        self._redraw.add(self._update_core)
+        self.later(self.groups.refresh)
+        self.later(self._update_core)
 
     def _on_core(self) -> None:
-        self._redraw.add(self._update_core)
-        self._redraw.add(self.subs.refresh_groups)
-        self._redraw.add(self.groups.refresh)
+        self.later(self._update_core)
+        self.later(self.servers.refresh_groups)
+        self.later(self.groups.refresh)
 
     def _on_log(self, line: str) -> None:
         self._log.append(line)
@@ -294,20 +308,22 @@ class MainWindow(tk.Tk):
         self._log.append(T.app.log_error + plain(text))
 
     def _on_info(self, text: str) -> None:
-        self.toast(plain(text), color=GREEN)
+        self.toast(plain(text), GREEN)
         self._log.append(plain(text))
 
     def _on_busy(self, sub_id: str, busy: bool) -> None:
-        self.subs.set_busy(sub_id, busy)
+        self.servers.set_busy(sub_id, busy)
 
     def _on_tray(self, action: str) -> None:
         if action == "show":
-            self.deiconify()
-            self.lift()
-            self.focus_force()
+            self.show()
+            slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
         elif action == "start_all":
             self.ctrl.set_all(True)
         elif action == "stop_all":
             self.ctrl.set_all(False)
         elif action == "exit":
             self._quit()
+
+    def _on_front(self) -> None:
+        winapi.style_windows(front=True)

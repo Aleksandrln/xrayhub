@@ -1,0 +1,321 @@
+// Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
+import { ScrollView } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Anchor, Hint, Menu, MenuEntry } from "theme.slint";
+import { Servers, ServersPage } from "servers.slint";
+import { Groups, GroupsPanel } from "groups.slint";
+import { Rules, RulesPage } from "rules.slint";
+import { Conns, ConnectionsPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
+import { Dialogs, DialogLayer } from "dialogs.slint";
+
+export { Servers, Groups, Rules, Conns, Log, Prefs, Dialogs, Menu }
+
+export global Status {
+    in property <string> core;
+    in property <string> core_tone;
+    in property <string> tun;
+    in property <string> tun_tone;
+    in property <bool> routing;
+    in-out property <string> page: "subs";
+    in property <string> toast;
+    in property <string> toast_tone;
+    callback nav(string);
+    callback restart-core();
+    callback routing-changed(bool);
+}
+
+component NavItem inherits Rectangle {
+    in property <string> key;
+    in property <string> text;
+    in property <image> icon;
+    property <bool> on: Status.page == key;
+    height: 58px;
+    border-radius: 8px;
+    background: on ? Theme.badge : area.has-hover ? Theme.hover : transparent;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 22px;
+                tint: root.on ? Theme.accent : Theme.muted;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Theme.small;
+            color: root.on ? Theme.text : Theme.muted;
+            horizontal-alignment: center;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";  // кнопка с подсказкой уходит вместе со страницей
+            Status.nav(root.key);
+        }
+    }
+}
+
+component StatusBar inherits Rectangle {
+    height: 34px;
+    background: Theme.panel;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.hover;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 6px;
+        Dot {
+            tint: Theme.tone(Status.core_tone);
+        }
+        Text {
+            text: Status.core;
+            font-size: Theme.small;
+            color: Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 3;
+        }
+        IconButton {
+            icon: @image-url("icons/refresh.svg");
+            size: 14px;
+            hint: T.hint.restart_core;
+            clicked => { Status.restart-core(); }
+        }
+        Rectangle { width: 12px; }
+        Dot {
+            tint: Theme.tone(Status.tun_tone);
+        }
+        Text {
+            text: Status.tun;
+            font-size: Theme.small;
+            color: Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 2;
+        }
+        Toggle {
+            checked: Status.routing;
+            toggled(on) => { Status.routing-changed(on); }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: T.app.name;
+    icon: @image-url("../../assets/xrayhub.png");
+    preferred-width: 1440px;
+    preferred-height: 860px;
+    min-width: 1100px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-size: Theme.body;
+
+    property <length> menu-width: 300px;
+    // высота по числу пунктов: разделители ниже пунктов, у меню с ними внизу остаётся немного места
+    property <length> menu-height: min(Menu.items.length * 30px + (Menu.title != "" ? 26px : 0px) + 10px, 440px);
+
+    public function open-menu() {
+        menu.show();
+    }
+
+    // Буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
+    public function copy-text(text: string) {
+        clip.text = text;
+        clip.select-all();
+        clip.copy();
+    }
+
+    public function read-clipboard() -> string {
+        clip.text = "";
+        clip.paste();
+        return clip.text;
+    }
+
+    public function scroll-log-end() {
+        log.scroll-end();
+    }
+
+    clip := TextInput {
+        visible: false;
+        single-line: false;
+        width: 0;
+        height: 0;
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: 92px;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding: 6px;
+                    padding-top: 16px;
+                    spacing: 6px;
+                    alignment: start;
+                    Text {
+                        text: T.nav.logo;
+                        font-size: Theme.page;
+                        font-weight: 800;
+                        color: Theme.accent;
+                        horizontal-alignment: center;
+                        height: 40px;
+                    }
+                    NavItem {
+                        key: "subs";
+                        text: T.nav.subs;
+                        icon: @image-url("icons/subs.svg");
+                    }
+                    NavItem {
+                        key: "rules";
+                        text: T.nav.rules;
+                        icon: @image-url("icons/rules.svg");
+                    }
+                    NavItem {
+                        key: "conns";
+                        text: T.nav.conns;
+                        icon: @image-url("icons/conns.svg");
+                    }
+                    NavItem {
+                        key: "log";
+                        text: T.nav.log;
+                        icon: @image-url("icons/log.svg");
+                    }
+                    NavItem {
+                        key: "settings";
+                        text: T.nav.settings;
+                        icon: @image-url("icons/settings.svg");
+                    }
+                }
+            }
+            // Страницы живут всё время (поиск, прокрутка, поля не сбрасываются), видна одна.
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    visible: Status.page == "subs";
+                    HorizontalLayout {
+                        ServersPage { horizontal-stretch: 1; }
+                        GroupsPanel { width: 440px; }
+                    }
+                }
+                RulesPage { visible: Status.page == "rules"; }
+                ConnectionsPage { visible: Status.page == "conns"; }
+                log := LogPage { visible: Status.page == "log"; }
+                SettingsPage { visible: Status.page == "settings"; }
+            }
+        }
+        StatusBar { }
+    }
+
+    if Status.toast != "": Rectangle {
+        y: parent.height - self.height - 50px;
+        width: min(toast-text.preferred-width + 24px, 720px);
+        height: toast-text.preferred-height + 12px;
+        border-radius: 6px;
+        background: Theme.tone(Status.toast_tone);
+        toast-text := Text {
+            width: parent.width - 24px;
+            text: Status.toast;
+            font-size: Theme.body;
+            font-weight: 700;
+            color: Theme.bg;
+            wrap: word-wrap;
+        }
+    }
+
+    if Hint.text != "": Rectangle {
+        x: min(Hint.x, root.width - self.width - 4px);
+        y: Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
+        width: hint-text.preferred-width + 16px;
+        height: 24px;
+        border-radius: 4px;
+        background: Theme.badge;
+        border-width: 1px;
+        border-color: Theme.border;
+        hint-text := Text {
+            text: Hint.text;
+            font-size: Theme.small;
+            color: Theme.text;
+        }
+    }
+
+    DialogLayer { }
+
+    menu := PopupWindow {
+        x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
+        y: Anchor.y + root.menu-height > root.height ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+        width: root.menu-width;
+        height: root.menu-height;
+        Rectangle {
+            background: Theme.badge;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000080;
+            menu-scroll := ScrollView {
+                x: 5px;
+                y: 5px;
+                width: parent.width - 10px;
+                height: parent.height - 10px;
+                content-width: self.visible-width;
+                content-height: menu-list.preferred-height;
+                menu-list := VerticalLayout {
+                    width: menu-scroll.visible-width;
+                    alignment: start;
+                    if Menu.title != "": Text {
+                        height: 26px;
+                        x: 8px;
+                        text: Menu.title;
+                        font-size: Theme.small;
+                        color: Theme.grey;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    for e in Menu.items: Rectangle {
+                        height: e.separator ? 9px : 30px;
+                        border-radius: 4px;
+                        background: !e.separator && item-area.has-hover ? Theme.border : transparent;
+                        if e.separator: Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        if !e.separator: HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            Text {
+                                text: e.text;
+                                font-size: Theme.body;
+                                color: e.tone == "" ? Theme.text : Theme.tone(e.tone);
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if e.checked: Icon {
+                                source: @image-url("icons/check.svg");
+                                size: 14px;
+                                tint: Theme.accent;
+                            }
+                            if e.submenu: Icon {
+                                source: @image-url("icons/caret-right.svg");
+                                size: 14px;
+                            }
+                        }
+                        item-area := TouchArea {
+                            enabled: !e.separator;
+                            clicked => { Menu.picked(e.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

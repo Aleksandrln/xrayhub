@@ -1,10 +1,14 @@
-"""gui/kit/texts.toml ↔ код: каждый T.раздел.ключ есть в файле, в файле нет неиспользуемых ключей."""
+"""gui/kit/texts.toml ↔ код: каждый T.раздел.ключ есть в файле, в файле нет неиспользуемых ключей.
+Ключи ищутся в Python (`T.a.b`) и в разметке Slint (`T.a.b`, `-` в имени равен `_`)."""
 import ast
+import re
 import tomllib
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 _FILES = sorted((_ROOT / "gui").rglob("*.py")) + [_ROOT / "run.pyw"]
+_SLINT = sorted((_ROOT / "gui").rglob("*.slint"))
+_SLINT_KEY = re.compile(r"\bT\.([\w-]+)\.([\w-]+)")
 
 
 def _used() -> set[tuple[str, str]]:
@@ -14,6 +18,8 @@ def _used() -> set[tuple[str, str]]:
             if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Attribute)
                     and isinstance(n.value.value, ast.Name) and n.value.value.id == "T"):
                 out.add((n.value.attr, n.attr))
+    for f in _SLINT:
+        out.update((a.replace("-", "_"), b.replace("-", "_")) for a, b in _SLINT_KEY.findall(f.read_text("utf-8")))
     return out
 
 

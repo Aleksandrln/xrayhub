@@ -1,8 +1,7 @@
-"""Обработчики виджетов в gui/ — функции и методы `on_*` / `_on_*`; lambda только передаёт им аргументы
-или шлёт виртуальное событие Tk (`event_generate`). "" в bind — снятие привязки.
+"""Обработчики событий в gui/ — функции и методы `on_*` / `_on_*`; lambda только передаёт им аргументы.
 
-Проверяются колбэки button, switch, radio, toggle, choice, header, popup, bind, bind_all, bind_class, bind_tree,
-after, protocol.
+Проверяются колбэки Slint (`bind(цель, имя=обработчик)`), таймеры (`Timer.start`, `Timer.single_shot`), пункты
+меню (`menu`), выбор файла (`pick_file`), подтверждение (`confirm`) и колбэки диалогов (`dialogs.*`).
 """
 import ast
 import re
@@ -11,8 +10,9 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
-_POSITIONS = {"button": 2, "switch": 2, "radio": 3, "toggle": 3, "choice": 3, "bind": 1, "bind_all": 1, "bind_class": 2,
-              "bind_tree": 2, "after": 1, "protocol": 1}
+_POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
+# методы MainWindow.dialogs → индекс колбэка
+_DIALOGS = {"subscription": 0, "links": 0, "group": 1, "rule": 0}
 
 
 def _name(func: ast.expr) -> str:
@@ -20,41 +20,44 @@ def _name(func: ast.expr) -> str:
 
 
 def _is_handler(node: ast.expr) -> bool:
-    if isinstance(node, ast.Constant) and node.value == "":
-        return True
     if isinstance(node, ast.Lambda):
         node = node.body.func if isinstance(node.body, ast.Call) else node.body
-    name = _name(node)
-    return bool(_HANDLER.fullmatch(name)) or name == "event_generate"
+    return bool(_HANDLER.fullmatch(_name(node)))
 
 
 def _items(node: ast.expr):
-    """Пункты `(текст, команда)` из списка popup/header; `cond and (…)` — последний операнд;
-    `(текст, [пункты])` — подменю."""
+    """Действия пунктов `(текст, действие[, отмечен])` из списка menu; `cond and (…)` — последний операнд;
+    `(текст, [пункты])` — вложенное меню."""
     if isinstance(node, ast.BoolOp):
         node = node.values[-1]
     if isinstance(node, ast.Tuple) and len(node.elts) > 1:
         sub = node.elts[1]
-        if isinstance(sub, (ast.List, ast.ListComp)):
-            for e in sub.elts if isinstance(sub, ast.List) else [sub.elt]:
+        if isinstance(sub, ast.List):
+            for e in sub.elts:
                 yield from _items(e)
-        else:
-            yield sub
+        elif isinstance(sub, ast.ListComp):
+            yield from _items(sub.elt)
+        elif not isinstance(sub, (ast.Call, ast.Name)) or _name(sub).startswith(("_on_", "on_")):
+            yield sub  # список пунктов из функции или переменной проверяется там, где он собран
 
 
 def _callbacks(tree: ast.AST):
     for n in ast.walk(tree):
+        if (isinstance(n, ast.ListComp) and isinstance(n.elt, ast.Tuple) and len(n.elt.elts) > 1
+                and isinstance(n.elt.elts[1], (ast.Lambda, ast.List, ast.ListComp))):
+            yield from _items(n.elt)  # пункты меню, собранные генератором
         if not isinstance(n, ast.Call):
             continue
         name = _name(n.func)
-        if (i := _POSITIONS.get(name)) is not None and len(n.args) > i:
+        if name == "bind":
+            yield from (kw.value for kw in n.keywords)
+        elif (i := _POSITIONS.get(name)) is not None and len(n.args) > i:
             yield n.args[i]
-        elif name == "header":
-            for a in n.args[2:]:
-                yield from _items(a)
-        elif name == "popup" and len(n.args) > 1 and isinstance(n.args[1], (ast.List, ast.ListComp)):
-            elts = n.args[1].elts if isinstance(n.args[1], ast.List) else [n.args[1].elt]
-            for e in elts:
+        elif (name in _DIALOGS and isinstance(n.func, ast.Attribute) and _name(n.func.value) == "dialogs"
+              and len(n.args) > _DIALOGS[name]):
+            yield n.args[_DIALOGS[name]]
+        elif name == "menu" and n.args and isinstance(n.args[0], ast.List):
+            for e in n.args[0].elts:
                 yield from _items(e)
 
 
@@ -65,3 +68,9 @@ def test_callbacks_are_on_handlers():
             if not _is_handler(cb):
                 bad.append(f"{f.relative_to(_ROOT).as_posix()}:{cb.lineno} {ast.unparse(cb)}")
     assert not bad, "колбэк не через on_*:\n" + "\n".join(bad)
+
+
+def test_checks_something():
+    """Проверка не пустая: шаблоны находят колбэки в коде."""
+    found = sum(1 for f in (_ROOT / "gui").rglob("*.py") for _ in _callbacks(ast.parse(f.read_text("utf-8"))))
+    assert found > 100
