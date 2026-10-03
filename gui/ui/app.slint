@@ -370,7 +370,7 @@ export component MainWindow inherits Window {
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000080;
             TouchArea { }  // щелчок мимо пунктов меню не закрывает
-            // поиск над пунктами — вне прокрутки; высота с отступом — _SEARCH_H в MainWindow.menu
+            // поиск над пунктами — вне прокрутки; высота с отступом — _SEARCH_H в MenuLayer (menu_layer.py)
             if Menu.search: TextLine {
                 x: 5px;
                 y: 5px;
@@ -391,7 +391,7 @@ export component MainWindow inherits Window {
                 menu-list := VerticalLayout {
                     width: menu-scroll.visible-width;
                     alignment: start;
-                    // высоты шапки, заголовка и строк — как в MainWindow.menu (_HEAD_H и др.)
+                    // высоты шапки, заголовка и строк — как в MenuLayer (_HEAD_H и др.)
                     if Menu.head-name != "": VerticalLayout {
                         height: 57px;
                         VerticalLayout {

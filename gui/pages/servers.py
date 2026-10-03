@@ -231,7 +231,7 @@ class ServersPage:
 
     def _target_group(self) -> Group | None:
         """Цель клика по серверу: раскрытая автогруппа на вкладке «Автогруппы», иначе выбранная группа."""
-        return self._win.groups.auto_target() or self._win.ctrl.store.selected_group()
+        return self._win.groups.autos.target() or self._win.ctrl.store.selected_group()
 
     def _find_state(self) -> None:
         """Серверы цели клика: один проход на все строки."""
@@ -326,8 +326,8 @@ class ServersPage:
         заменённый свободный можно вернуть из тоста."""
         if not (server := self._servers.get(server_id)):
             return
-        if self._win.groups.auto_target():
-            self._win.groups.connect_auto(server)
+        if self._win.groups.autos.target():
+            self._win.groups.autos.connect(server)
         elif change := self._win.ctrl.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
             self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
