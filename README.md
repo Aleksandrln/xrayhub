@@ -24,7 +24,7 @@ pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 
-Файлы сборки — в `deploy/` (`run_build.bash` — те же команды из любого каталога), `build\` и `dist\` создаются в корне. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — там же, где у `run.pyw` (`%APPDATA%\XrayHub`). Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
+Файлы сборки — в `deploy/` (`run_build.bat` — те же команды из любого каталога), `build\` и `dist\` создаются в корне. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — там же, где у `run.pyw` (`%APPDATA%\XrayHub`). Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
 
 ## Как пользоваться
 
