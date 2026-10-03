@@ -1,5 +1,6 @@
-"""Модальные диалоги (ui/dialogs.slint): подписка, ссылки, группа, правило; поверх них — выбор запущенного
-приложения и подтверждение. Открыт один диалог: кнопка «OK» и Esc идут в его обработчики."""
+"""Модальные диалоги (ui/dialogs.slint): подписка, переименование группы, правило, цель правила; поверх них —
+панель серверов, выбор запущенного приложения и подтверждение. Открыт один диалог: кнопка «OK» и Esc идут в его
+обработчики."""
 from __future__ import annotations
 
 import re
@@ -33,7 +34,8 @@ _HEAD_H, _SERVER_H = 34, 36  # высота строк панели «Все с�
 def _target_row(**fields: object) -> dict:
     """Строка TargetRow: по умолчанию — цель без пояснения."""
     return {"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY, "dot_tone": "",
-            "flag": flag(""), "has_flag": False, "current": False} | fields
+            "flag": flag(""), "has_flag": False, "current": False, "note": "", "disabled": False,
+            "collapsed": False} | fields
 
 
 def _split(text: str) -> list[str]:
@@ -55,7 +57,10 @@ class Dialogs:
         self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
         self._shown: list[tuple[str, str]] = []
         self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
-        self._panel: list[Server | None] = []             # панель «Все серверы…»: сервер строки
+        self._panel: list[Server | str] = []              # панель серверов: сервер строки или id подписки заголовка
+        self._folded: set[str] = set()                    # панель: свёрнутые подписки (до выхода из приложения)
+        self._marks: dict[tuple[str, str], dict] = {}     # панель: (подписка, id сервера) → поля его строки
+        self._on_server: Callable[[Server], None] = self._on_target_server
         self._on_target: dict[str, Callable] = {}
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  browse=self._on_browse, running=self._on_running,
@@ -104,22 +109,25 @@ class Dialogs:
 
     # --- группа ---
 
-    def group(self, group: Group, on_save: Callable[[str, str, int], str]) -> None:
-        """Имя и порт. on_save(id, имя, порт) → '' или ошибка."""
-        g = self._g
+    def rename(self, group: Group, on_save: Callable[[str, str], str]) -> None:
+        """on_save(id, имя) → '' или ошибка (под полем)."""
         self._group, self._on_save = group, on_save
-        g.group_name, g.port = group.name, str(group.port or "")
-        self._open("group", T.group_dialog.title, T.dialog.save, self._on_group_ok)
+        self._g.group_name = group.name
+        self._open("rename", T.rename_dialog.title, T.dialog.save, self._on_rename_ok)
 
-    def _on_group_ok(self) -> None:
-        text = self._g.port.strip()
-        if text and not text.isdigit():
-            self._error(T.group_dialog.port_error)
-            return
-        if err := self._on_save(self._group.id, self._g.group_name.strip(), int(text or 0)):
+    def _on_rename_ok(self) -> None:
+        if err := self._on_save(self._group.id, self._g.group_name):
             self._error(err)
         else:
             self._close()
+
+    def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
+        """Панель «Закрепить сервер» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
+        found = self._win.ctrl.store.locate(group)
+        marks = {(srv.source, srv.id): {"note": T.target.free, "disabled": False} if r is group.free
+                 else {"note": T.target.pinned, "disabled": True}
+                 for r in group.refs if (srv := found.get(r.server_id))}
+        self._servers(marks, on_pick)
 
     # --- правило ---
 
@@ -233,36 +241,46 @@ class Dialogs:
         self._g.target_items = slint.ListModel(rows)
 
     def _all_servers(self) -> None:
-        """Панель у «Все серверы…»: поиск, заголовок подписки (число серверов), под ним её серверы с флагом
-        и пингом. Высота панели — по полному списку."""
+        """Панель у «Все серверы…»; сервер автогруппы правила отмечен."""
+        store = self._win.ctrl.store
+        current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
+        working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
+        self._servers({(working.source, working.id): {"current": True}} if working else {}, self._on_target_server)
+
+    def _servers(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None]) -> None:
+        """Панель серверов: поиск, заголовок подписки (число серверов), под ним её серверы с флагом и пингом.
+        marks — поля строк отдельных серверов. Высота панели — по полному списку."""
+        self._marks, self._on_server = marks, on_pick
         self._g.server_search = ""
         if height := self._show_servers():
             self._g.server_height = height
             self._g.server_panel = True
 
     def _show_servers(self) -> int:
-        """Строки панели по поиску; возвращает их высоту (0 — серверов нет)."""
+        """Строки панели по поиску (имя, код страны, подписка); возвращает их высоту (0 — серверов нет).
+        При поиске подписки развёрнуты: свёрнутая спрятала бы найденное."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         q = self._g.server_search.strip().lower()
-        current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
-        working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
         rows: list[dict] = []
         self._panel = []
         height = 0
         for sid in store.sources():
             servers = store.servers.get(sid, [])
-            if not (found := [s for s in servers if q in s.name.lower()]):
+            whole = q in source_title(ctrl, sid).lower()
+            found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
+            if not found:
                 continue
-            self._panel.append(None)
-            rows.append(_target_row(kind="head", title=source_title(ctrl, sid),
+            folded = not q and sid in self._folded
+            self._panel.append(sid)
+            rows.append(_target_row(kind="head", title=source_title(ctrl, sid), collapsed=folded, disabled=bool(q),
                                     right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
             height += _HEAD_H
-            for srv in found:
+            for srv in [] if folded else found:
                 cc, name = split_flag(srv.name)
                 ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
                 self._panel.append(srv)
                 rows.append(_target_row(title=name or srv.name, right=ping, right_tone=tone, flag=flag(cc),
-                                        has_flag=True, current=srv is working))
+                                        has_flag=True) | self._marks.get((srv.source, srv.id), {}))
                 height += _SERVER_H
         self._g.server_items = slint.ListModel(rows)
         return height
@@ -336,9 +354,18 @@ class Dialogs:
         self._show_servers()
 
     def _on_server_pick(self, index: int) -> None:
-        if 0 <= index < len(self._panel) and (srv := self._panel[index]):
-            self._close()
-            self._on_target["server"](self._rule.id, srv)
+        """Сервер — выбор; заголовок подписки — свернуть или развернуть её (высота панели — по новому списку)."""
+        if not 0 <= index < len(self._panel):
+            return
+        if isinstance(row := self._panel[index], str):
+            self._folded ^= {row}
+            self._g.server_height = self._show_servers()
+            return
+        self._close()
+        self._on_server(row)
+
+    def _on_target_server(self, server: Server) -> None:
+        self._on_target["server"](self._rule.id, server)
 
     def _on_picker_pick(self, index: int) -> None:
         if 0 <= index < len(self._shown):

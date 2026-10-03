@@ -109,8 +109,8 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
 
     del c.ports.errors[10808]
-    c.update_group(g.id, g.name, 0)                                                     # порт снят
-    assert not g.enabled and applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    c.set_group_enabled(g.id, False)                                                    # порт выключен
+    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
     c.store.rules[0].group_id = "nope"                                                  # группы нет
     c._sync_routing()
     assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
@@ -267,20 +267,54 @@ def test_ports(tmp_path, monkeypatch):
     g = c.new_group(x)
     g2 = c.new_group(y)
     assert (g.port, g2.port) == (10808, 10810)
-    assert c.update_group(g.id, "  новое ", 10810) == "порт 10810 уже у группы «y»"
-    assert c.update_group(g.id, "x", 70000) == "порт должен быть от 1024 до 65535"
+    assert c.set_port(g.id, 10810) == "порт 10810 уже у группы «y»"
+    assert c.set_port(g.id, 70000) == "порт должен быть от 1024 до 65535"
     assert c.set_port(g.id, 80) == "порт должен быть от 1024 до 65535"
     assert c.set_port(g.id, 0) == "порт должен быть от 1024 до 65535"
-    assert g.name == "x"                                       # ошибка — ничего не меняется
-    assert c.update_group(g.id, "  новое ", 2000) == ""
-    assert (g.name, g.port, g.enabled) == ("новое", 2000, True)
-    c.update_group(g.id, "новое", 0)                           # пустое поле снимает порт
-    assert (g.port, g.enabled) == (0, False)
+    assert g.port == 10808                                     # ошибка — ничего не меняется
+    assert c.set_port(g.id, 2000) == ""
+    assert (g.port, g.enabled) == (2000, True)
+    g3 = c.add_group("p")
+    c.add_pinned(g3.id, z)
     c.set_all(True)                                            # группы без порта не включаются
-    assert (g.enabled, g2.enabled) == (False, True)
+    assert (g.enabled, g2.enabled, g3.enabled) == (True, True, False)
     assert c.set_port(g2.id, 10811) == "" and g2.port == 10811
     c.remove_group(g2.id)
     assert c.free_port() == 10808                              # наибольший порт ушёл — снова с первого
+
+
+def test_rename_and_remove_selected(tmp_path, monkeypatch):
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g, g2 = c.new_group(x), c.new_group(y)
+    assert c.rename_group(g.id, "  ") == "введите название"
+    assert c.rename_group(g.id, " y ") == "группа «y» уже есть"
+    assert c.rename_group(g.id, " y2 ") == "" and g.name == "y2"
+    assert c.rename_group(g.id, "y2") == ""                    # своё же имя
+    assert c.store.selected == g2.id
+    c.remove_group(g2.id)                                      # выбранной становится первая оставшаяся
+    assert c.store.selected == g.id
+    c.remove_group(g.id)
+    assert c.store.selected == ""
+
+
+def test_choose_fastest(tmp_path, monkeypatch):
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.new_group(x)
+    for s in (y, z):
+        c.add_pinned(g.id, s)
+    c.pings.ms.update({x.id: None, y.id: 120, z.id: 80})
+    c.choose_fastest(g.id)
+    assert g.working == z.id
+    c.pings.ms.update({y.id: 40, z.id: -1})                    # z ещё проверяется — не в счёт
+    c.choose_fastest(g.id)
+    assert g.working == y.id
+    c.pings.ms.update({x.id: None, y.id: None, z.id: None})    # все недоступны — рабочий прежний
+    c.choose_fastest(g.id)
+    assert g.working == y.id
+    events = []
+    while not c.events.empty():
+        events.append(c.events.get())
+    assert ("info", f"Рабочий: {z.name} · 80 мс") in events and events[-1] == ("error", "Нет доступных серверов")
 
 
 def test_auto_groups(tmp_path, monkeypatch):

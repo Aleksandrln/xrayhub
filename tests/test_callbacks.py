@@ -12,7 +12,7 @@ _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
 # методы MainWindow.dialogs → индексы колбэков
-_DIALOGS = {"subscription": (0,), "group": (1,), "rule": (0,), "target": (1, 2, 3)}
+_DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "rule": (0,), "target": (1, 2, 3)}
 
 
 def _name(func: ast.expr) -> str:
@@ -25,13 +25,21 @@ def _is_handler(node: ast.expr) -> bool:
     return bool(_HANDLER.fullmatch(_name(node)))
 
 
+def _action(node: ast.expr) -> ast.expr | None:
+    """Действие пункта: второй элемент `(текст, действие[, отмечен])` или аргумент `Item(текст, действие, …)`."""
+    if isinstance(node, ast.Tuple) and len(node.elts) > 1:
+        return node.elts[1]
+    if isinstance(node, ast.Call) and _name(node.func) == "Item":
+        return node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "action"),
+                                                             None)
+    return None
+
+
 def _items(node: ast.expr):
-    """Действия пунктов `(текст, действие[, отмечен])` из списка menu; `cond and (…)` — последний операнд;
-    `(текст, [пункты])` — вложенное меню."""
+    """Действия пунктов из списка menu; `cond and (…)` — последний операнд; действие-список — вложенное меню."""
     if isinstance(node, ast.BoolOp):
         node = node.values[-1]
-    if isinstance(node, ast.Tuple) and len(node.elts) > 1:
-        sub = node.elts[1]
+    if (sub := _action(node)) is not None:
         if isinstance(sub, ast.List):
             for e in sub.elts:
                 yield from _items(e)
@@ -43,8 +51,7 @@ def _items(node: ast.expr):
 
 def _callbacks(tree: ast.AST):
     for n in ast.walk(tree):
-        if (isinstance(n, ast.ListComp) and isinstance(n.elt, ast.Tuple) and len(n.elt.elts) > 1
-                and isinstance(n.elt.elts[1], (ast.Lambda, ast.List, ast.ListComp))):
+        if (isinstance(n, ast.ListComp) and isinstance(_action(n.elt), (ast.Lambda, ast.List, ast.ListComp))):
             yield from _items(n.elt)  # пункты меню, собранные генератором
         if not isinstance(n, ast.Call):
             continue

@@ -11,6 +11,7 @@ import slint
 from app.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
+from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed, fmt_traffic, ping_text,
                            plain, split_flag)
@@ -19,6 +20,12 @@ from gui.present import group_status, group_title, rule_title, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
+
+_LOOPBACK = "127.0.0.1"  # адрес порта в меню и при копировании: с этой машины, даже когда порт слушает 0.0.0.0
+
+
+def _pinned_text(n: int) -> str:
+    return (T.groups.head_pinned_one if n % 10 == 1 and n % 100 != 11 else T.groups.head_pinned).format(n=n)
 
 
 class GroupsPanel:
@@ -131,42 +138,50 @@ class GroupsPanel:
         ui.up = T.groups.up.format(speed=fmt_speed(up)) if stats else ""
         ui.down = T.groups.down.format(speed=fmt_speed(down)) if stats else ""
 
+    def _head(self, g: Group, *parts: str) -> MenuHead:
+        """Шапка меню: имя, состояние как на карточке, адрес порта и parts."""
+        status, tone = group_status(self._win.ctrl, g)
+        where = f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
+        return MenuHead(group_title(g), status, tone, " · ".join(x for x in (where, *parts) if x))
+
     def _group_menu(self, g: Group) -> None:
-        socks, http = f"socks5://127.0.0.1:{g.port}", f"http://127.0.0.1:{g.port}"
-        on = g.enabled
+        store = self._win.ctrl.store
+        socks, http = f"socks5://{_LOOPBACK}:{g.port}", f"http://{_LOOPBACK}:{g.port}"
+        servers = " + ".join(x for x in (g.pinned and _pinned_text(len(g.pinned)), g.free and T.groups.head_free)
+                             if x) or T.status.empty
         self._win.menu([
-            (T.groups.menu_edit, lambda: self._on_edit(g)),
-            (T.groups.menu_disable if on else T.groups.menu_enable, lambda: self._on_set_enabled(g, not on)),
-            (T.groups.menu_add_server, self._server_items(g)),
-            (T.groups.ping_all, lambda: self._on_ping_all(g)),
-            g.port and (T.groups.menu_copy.format(url=socks), lambda: self._win.on_copy(socks)),
-            g.port and (T.groups.menu_copy.format(url=http), lambda: self._win.on_copy(http)),
+            Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
+            len(store.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
+            Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             "-",
-            (T.groups.menu_delete, lambda: self._on_delete(g)),
-        ], group_title(g))
+            g.port and Item(T.groups.menu_copy_addr, [
+                Item(T.groups.copy_socks.format(addr=f"{_LOOPBACK}:{g.port}"), lambda: self._win.on_copy(socks),
+                     mono=True),
+                Item(T.groups.copy_http.format(addr=f"{_LOOPBACK}:{g.port}"), lambda: self._win.on_copy(http),
+                     mono=True),
+            ], "copy"),
+            Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._on_edit_port(g.id), "pencil",
+                 str(g.port or "")),
+            Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename"),
+            "-",
+            Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
+                 T.groups.apps_hint.format(n=len(store.rules_of(g)))),
+            "-",
+            Item(T.groups.menu_delete, lambda: self._on_delete(g), "trash", danger=True),
+        ], head=self._head(g, servers))
 
     def _auto_menu(self, g: Group) -> None:
-        store = self._win.ctrl.store
-        socks = f"socks5://127.0.0.1:{g.port}"
+        socks = f"socks5://{_LOOPBACK}:{g.port}"
         self._win.menu([
-            (T.groups.menu_port, lambda: self._on_edit_port(g.id)),
-            (T.groups.menu_make, lambda: self._on_make_group(g)),
-            (T.groups.menu_move_apps, [(group_title(x), lambda x=x: self._on_move_apps(g, x))
-                                       for x in store.manual_groups()]),
-            (T.section.check_ping, lambda: self._on_ping_all(g)),
+            Item(T.groups.menu_port, lambda: self._on_edit_port(g.id), "pencil", str(g.port or "")),
+            Item(T.groups.menu_make, lambda: self._on_make_group(g), "plus"),
+            Item(T.groups.menu_move_apps, [Item(group_title(x), lambda x=x: self._on_move_apps(g, x))
+                                           for x in self._win.ctrl.store.manual_groups()], "apps"),
+            Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
             "-",
-            g.port and (T.groups.menu_copy.format(url=socks), lambda: self._win.on_copy(socks)),
+            g.port and Item(T.groups.menu_copy.format(url=socks), lambda: self._win.on_copy(socks), "copy"),
             (T.groups.auto_note,),
-        ], T.groups.auto_title.format(name=group_title(g), port=g.port))
-
-    def _server_items(self, g: Group) -> list:
-        """Серверы, которых нет среди закреплённых, по подпискам."""
-        store = self._win.ctrl.store
-        have = {r.server_id for r in g.pinned}
-        store.locate(g)
-        return [(source_title(self._win.ctrl, sid), [(plain(s.name), lambda s=s: self._on_add_server(g, s))
-                                                     for s in store.servers.get(sid, []) if s.id not in have])
-                for sid in store.sources()]
+        ], head=self._head(g, T.groups.head_auto))
 
     def _group(self, group_id: str) -> Group | None:
         return self._win.ctrl.store.group(group_id)
@@ -205,7 +220,7 @@ class GroupsPanel:
 
     def _on_copy(self, group_id: str) -> None:
         if g := self._group(group_id):
-            self._win.on_copy(f"socks5://127.0.0.1:{g.port}")
+            self._win.on_copy(f"socks5://{_LOOPBACK}:{g.port}")
 
     def _on_edit_port(self, group_id: str) -> None:
         """Правка порта в карточке или строке автогруппы; у группы без порта черновик — свободный порт."""
@@ -283,7 +298,13 @@ class GroupsPanel:
     def _on_ping_all(self, g: Group) -> None:
         self._win.ctrl.ping_group(g)
 
-    def _on_add_server(self, g: Group, server: Server) -> None:
+    def _on_fastest(self, g: Group) -> None:
+        self._win.ctrl.fastest(g.id)
+
+    def _on_pin_panel(self, g: Group) -> None:
+        self._win.dialogs.pin_server(g, lambda s: self._on_pin_server(g, s))
+
+    def _on_pin_server(self, g: Group, server: Server) -> None:
         self._win.ctrl.add_pinned(g.id, server)
 
     def _on_make_group(self, g: Group) -> None:
@@ -294,20 +315,19 @@ class GroupsPanel:
     def _on_move_apps(self, g: Group, to: Group) -> None:
         self._win.ctrl.move_apps(g.id, to.id)
 
-    def _on_edit(self, g: Group) -> None:
-        self._win.dialogs.group(g, self._on_save_edited)
+    def _on_rename(self, g: Group) -> None:
+        self._win.dialogs.rename(g, self._on_save_name)
 
-    def _on_save_edited(self, group_id: str, name: str, port: int) -> str:
-        return self._win.ctrl.update_group(group_id, name, port)
+    def _on_save_name(self, group_id: str, name: str) -> str:
+        return self._win.ctrl.rename_group(group_id, name)
 
-    def _on_set_enabled(self, g: Group, on: bool) -> None:
-        self._win.ctrl.set_group_enabled(g.id, on)
+    def _on_apps(self, g: Group) -> None:
+        self._win.show_rules(g.id)
 
     def _on_delete(self, g: Group) -> None:
-        apps = len(self._win.ctrl.store.rules_of(g))
-        text = T.groups.delete_ask_apps.format(name=group_title(g), n=apps) if apps else \
-            T.groups.delete_ask.format(name=group_title(g))
-        self._win.confirm(T.groups.delete_title, text, lambda: self._on_delete_confirmed(g))
+        text = (T.groups.delete_port.format(port=g.port) if g.port else "") + T.groups.delete_apps
+        self._win.confirm(T.groups.delete_title.format(name=group_title(g)), text,
+                          lambda: self._on_delete_confirmed(g))
 
     def _on_delete_confirmed(self, g: Group) -> None:
         self._win.ctrl.remove_group(g.id)

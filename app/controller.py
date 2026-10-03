@@ -237,17 +237,17 @@ class Controller:
         g.working = g.working or server.id
         self._groups_changed()
 
-    def update_group(self, group_id: str, name: str, port: int) -> str:
-        """Имя и порт обычной группы (0 — без порта: группа неактивна). '' или текст ошибки."""
+    def rename_group(self, group_id: str, name: str) -> str:
+        """Имя обычной группы. '' или текст ошибки: пустое имя и имя другой группы не принимаются."""
         g = self.store.group(group_id)
+        name = name.strip()
         if not g:
             return ""
-        if err := self._check_port(g, port):
-            return err
-        if name.strip() and name.strip() != g.name:
-            g.name = self.store.unique_name(name.strip())
-        g.port = port
-        g.enabled = g.enabled and bool(port)
+        if not name:
+            return "введите название"
+        if any(x.name == name for x in self.store.manual_groups() if x is not g):
+            return f"группа «{name}» уже есть"
+        g.name = name
         self._groups_changed()
         return ""
 
@@ -276,11 +276,14 @@ class Controller:
             self.store.save()
 
     def remove_group(self, group_id: str) -> None:
-        """Приложения группы переходят в «Все остальные»: их правила удаляются."""
+        """Приложения группы переходят в «Все остальные»: их правила удаляются. Вместо выбранной выбирается
+        первая оставшаяся обычная группа."""
         if g := self.store.group(group_id):
             gone = {r.id for r in self.store.rules_of(g)}
             self.store.rules = [r for r in self.store.rules if r.id not in gone]
             self.store.remove_group(group_id)
+            if self.store.selected == group_id:
+                self.store.selected = next((x.id for x in self.store.manual_groups()), "")
             self.emit("rules")
             self._groups_changed()
 
@@ -388,6 +391,33 @@ class Controller:
             rest = [s for s in rest if s.id != srv.id]
         if rest:
             self.ping(rest)
+
+    def fastest(self, group_id: str) -> None:
+        """«Выбрать самый быстрый»: пинг всех серверов группы, по его окончании — событие fastest
+        (GUI вызывает choose_fastest в своём потоке)."""
+        if not (g := self.store.group(group_id)):
+            return
+        ok, msg = self.xray_ok()
+        if not ok:
+            self.emit("error", msg)
+            return
+        s = self.store.settings
+        self.pings.check(self.store.servers_of(g), s.xray_path, s.probe_url, lambda: self.emit("fastest", group_id))
+
+    def choose_fastest(self, group_id: str) -> None:
+        """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний."""
+        if not (g := self.store.group(group_id)):
+            return
+        ms = self.pings.ms
+        alive = [(ms[s.id], s) for s in self.store.servers_of(g)
+                 if isinstance(ms.get(s.id), int) and ms[s.id] >= 0]
+        if not alive:
+            self.emit("error", "Нет доступных серверов")
+            return
+        delay, best = min(alive, key=lambda x: x[0])
+        g.working = best.id
+        self._groups_changed()
+        self.emit("info", f"Рабочий: {best.name} · {delay} мс")
 
     # --- маршрутизация по приложениям ---
 

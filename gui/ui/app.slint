@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, Anchor, Hint, Menu, MenuEntry } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint, Menu, MenuEntry } from "theme.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -119,13 +119,30 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    property <length> menu-width: 300px;
-    // высота по числу пунктов: разделители ниже пунктов, у меню с ними внизу остаётся немного места
-    property <length> menu-height: min(Menu.items.length * 30px + Menu.notes * 32px + (Menu.title != "" ? 26px : 0px)
-        + 10px, 440px);
+    property <length> menu-width: 320px;
+    // длиннее 520px — прокрутка
+    property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
+    property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
+    property <length> menu-y: Anchor.y + root.menu-height > root.height
+        ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
+    // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
+    // закрывает и меню.
+    property <bool> menu-open;
+    property <bool> server-panel: Dialogs.server-panel;
+    changed server-panel => {
+        if !self.server-panel {
+            root.close-menu();
+        }
+    }
 
     public function open-menu() {
-        menu.show();
+        root.menu-open = true;
+    }
+
+    function close-menu() {
+        root.menu-open = false;
+        Dialogs.server-panel = false;
     }
 
     // Копирование в буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
@@ -316,11 +333,32 @@ export component MainWindow inherits Window {
 
     DialogLayer { }
 
-    menu := PopupWindow {
-        x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
-        y: Anchor.y + root.menu-height > root.height ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    // щелчок мимо меню; при открытой панели серверов его ловит её слой
+    if root.menu-open && !Dialogs.server-panel: TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.close-menu();
+            }
+        }
+        scroll-event(e) => {
+            root.close-menu();
+            accept
+        }
+    }
+
+    if root.menu-open: FocusScope {
+        x: root.menu-x;
+        y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close-menu();
+                return accept;
+            }
+            reject
+        }
         Rectangle {
             background: Theme.badge;
             border-radius: 6px;
@@ -328,6 +366,7 @@ export component MainWindow inherits Window {
             border-color: Theme.border;
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000080;
+            TouchArea { }  // щелчок мимо пунктов меню не закрывает
             menu-scroll := ScrollView {
                 x: 5px;
                 y: 5px;
@@ -338,7 +377,50 @@ export component MainWindow inherits Window {
                 menu-list := VerticalLayout {
                     width: menu-scroll.visible-width;
                     alignment: start;
-                    if Menu.title != "": Text {
+                    // высоты шапки, заголовка и строк — как в MainWindow.menu (_HEAD_H и др.)
+                    if Menu.head-name != "": VerticalLayout {
+                        height: 57px;
+                        VerticalLayout {
+                            height: 48px;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-top: 6px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                height: 20px;
+                                spacing: 8px;
+                                Text {
+                                    text: Menu.head-name;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                Pill {
+                                    text: Menu.head-status;
+                                    tone: Menu.head-tone;
+                                    horizontal-stretch: 0;
+                                }
+                            }
+                            Text {
+                                text: Menu.head-detail;
+                                font-size: Theme.small;
+                                font-family: Theme.mono;
+                                color: Theme.grey;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle {
+                            height: 9px;
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                        }
+                    }
+                    if Menu.head-name == "" && Menu.title != "": Text {
                         height: 26px;
                         x: 8px;
                         text: Menu.title;
@@ -368,14 +450,35 @@ export component MainWindow inherits Window {
                         if !e.separator && !e.note: HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
-                            spacing: 6px;
-                            Text {
+                            spacing: 10px;
+                            if e.has_icon: Icon {
+                                source: e.icon;
+                                size: 15px;
+                                tint: e.danger ? Theme.red : Theme.muted;
+                            }
+                            if !e.mono: Text {
                                 text: e.text;
                                 font-size: Theme.body;
-                                color: e.tone == "" ? Theme.text : Theme.tone(e.tone);
+                                color: e.danger ? Theme.red : Theme.text;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
+                            }
+                            if e.mono: Text {
+                                text: e.text;
+                                font-size: Theme.body;
+                                font-family: Theme.mono;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if e.hint != "": Text {
+                                text: e.hint;
+                                font-size: Theme.small;
+                                color: Theme.grey;
+                                vertical-alignment: center;
+                                horizontal-stretch: 0;
                             }
                             if e.checked: Icon {
                                 source: @image-url("icons/check.svg");
@@ -389,7 +492,17 @@ export component MainWindow inherits Window {
                         }
                         item-area := TouchArea {
                             enabled: !e.separator && !e.note;
-                            clicked => { Menu.picked(e.id); }
+                            clicked => {
+                                if e.panel {
+                                    // панель — справа от меню у пункта, без места справа — слева
+                                    Dialogs.server-x = root.menu-x + root.menu-width + 4px;
+                                    Dialogs.server-left = root.menu-x - 4px;
+                                    Dialogs.server-y = root.menu-y + menu-scroll.content-y + parent.y;
+                                } else {
+                                    root.close-menu();
+                                }
+                                Menu.picked(e.id);
+                            }
                         }
                     }
                 }

@@ -1,17 +1,17 @@
 """Страница «Правила»: приложения и куда идёт их трафик (группа, отдельный сервер — автогруппа, напрямую, блок),
-маршрутизация через sing-box — переключатель, статус."""
+маршрутизация через sing-box — переключатель, статус. Фильтр — правила одной группы («Приложения группы»)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.models import Rule
+from app.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import GREY, RED, fmt_speed
 from gui.kit.ui import Rows
-from gui.present import action_name, exe_name, rule_target, rule_title, tun_status
+from gui.present import action_name, exe_name, group_title, rule_target, rule_title, tun_status
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -32,16 +32,19 @@ class RulesPage:
         self._win = win
         self._rows = Rows()
         self._selected: str | None = None
+        self._group = ""  # фильтр: id группы, "" — все правила
         win.ui.Rules.rows = self._rows
         win.bind(win.ui.Rules, add=self._on_add, edit=self._on_edit, duplicate=self._on_duplicate,
                  remove=self._on_delete, up=self._on_up, down=self._on_down, routing_changed=win.on_set_routing,
                  default_menu=self._on_default_menu, select=self._on_select, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route)
+                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter)
+
+    def show_group(self, group_id: str) -> None:
+        """Только правила группы group_id; "" — все."""
+        self._group = group_id
+        self.refresh()
 
     def rebuild(self) -> None:
-        rules = self._win.ctrl.store.rules
-        if self._selected not in {r.id for r in rules}:
-            self._selected = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -52,9 +55,15 @@ class RulesPage:
         g.default_text = action_name(s.default_action)
         g.default_tone = RED if s.default_action == BLOCK else GREY
         g.status, g.status_tone = tun_status(ctrl)
+        group = ctrl.store.group(self._group) if self._group else None
+        self._group = group.id if group else ""
+        g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
+        rules = [r for r in ctrl.store.rules if not group or r.action == GROUP and r.group_id == group.id]
+        if self._selected not in {r.id for r in rules}:
+            self._selected = None
         down = self._speeds()
         rows = []
-        for r in ctrl.store.rules:
+        for r in rules:
             t = rule_target(ctrl, r)
             title = rule_title(r)
             # пути и имена exe — если заголовок не они сами
@@ -85,6 +94,9 @@ class RulesPage:
         return self._win.ctrl.store.rule(self._selected) if self._selected else None
 
     # --- обработчики ---
+
+    def _on_clear_filter(self) -> None:
+        self.show_group("")
 
     def _on_select(self, rule_id: str) -> None:
         self._selected = rule_id

@@ -21,6 +21,7 @@ export global Theme {
     out property <color> yellow: #e8b95a;
     out property <color> red: #ff7f76;
     out property <color> grey: #8e939b;
+    out property <color> danger: #c4423a;  // заливка красной кнопки: белый текст на ней 4.9:1
     // Кегли: таймер под кнопкой питания, вторичный текст, основной, заголовки секций и карточек, заголовок страницы.
     out property <length> tiny: 11px;
     out property <length> small: 12px;
@@ -50,21 +51,33 @@ export global Hint {
     in-out property <length> y;
 }
 
-// Пункт меню: id — ключ действия в Python (MainWindow.menu), submenu — пункт открывает вложенное меню.
+// Пункт меню: id — ключ действия в Python (MainWindow.menu), submenu — пункт открывает вложенное меню или панель,
+// panel — панель серверов рядом с меню.
 export struct MenuEntry {
     text: string,
     id: string,
     separator: bool,
     submenu: bool,
+    panel: bool,
     checked: bool,
     note: bool,  // пояснение мелким текстом, не нажимается
-    tone: string,
+    icon: image,
+    has_icon: bool,
+    hint: string,  // серый текст справа
+    danger: bool,
+    mono: bool,
 }
 
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними). height — высота
+// содержимого, её считает Python по пунктам.
 export global Menu {
     in-out property <string> title;
+    in-out property <string> head-name;
+    in-out property <string> head-status;
+    in-out property <string> head-tone;
+    in-out property <string> head-detail;
     in-out property <[MenuEntry]> items;
-    in-out property <int> notes;  // число пояснений: они выше пунктов
+    in-out property <length> height;
     callback picked(string);
 }
 
