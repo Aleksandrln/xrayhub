@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
@@ -18,7 +19,7 @@ from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, YELLOW, app_hue, fmt_clock, fmt_speed, fmt_traffic,
-                           ping_text, plain, split_flag)
+                           ping_text, plain, plural, split_flag)
 from gui.kit.ui import Rows
 from gui.present import (ago, apps_text, group_status, group_title, rule_speeds, rule_target, rule_title,
                          source_title)
@@ -29,8 +30,16 @@ if TYPE_CHECKING:
 _LOOPBACK = "127.0.0.1"  # адрес порта в меню и при копировании: с этой машины, даже когда порт слушает 0.0.0.0
 
 
-def _pinned_text(n: int) -> str:
-    return (T.groups.head_pinned_one if n % 10 == 1 and n % 100 != 11 else T.groups.head_pinned).format(n=n)
+def _address(g: Group) -> str:
+    return f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
+
+
+@dataclass
+class _PortEdit:
+    """Правка порта в карточке или строке автогруппы."""
+    group_id: str
+    draft: str
+    error: str = ""
 
 
 class GroupsPanel:
@@ -38,12 +47,11 @@ class GroupsPanel:
         self._win = win
         self._cards = Rows()
         self._autos = Rows()
-        self._tab = "groups"
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
-        self._port_edit: dict | None = None  # правка порта: id группы, черновик, ошибка
+        self._port_edit: _PortEdit | None = None
         self._open = ""  # id раскрытой автогруппы
         g = win.ui.Groups
-        g.cards, g.autos, g.tab = self._cards, self._autos, self._tab
+        g.cards, g.autos, g.tab = self._cards, self._autos, "groups"
         win.bind(g, power=self._on_power, add=self._on_add, select=self._on_select, menu=self._on_menu,
                  switch=self._on_switch, copy=self._on_copy, edit_port=self._on_edit_port,
                  save_port=self._on_save_port, cancel_port=self._on_cancel_port, port_typed=self._on_port_typed,
@@ -53,14 +61,11 @@ class GroupsPanel:
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
-    def rebuild(self) -> None:
-        self.refresh()
-
     def refresh(self) -> None:
         """Карточки и строки автогрупп по store: интерфейс получает только изменённые."""
         self._track()
         store, ui = self._win.ctrl.store, self._win.ui.Groups
-        if self._port_edit and not store.group(self._port_edit["id"]):
+        if self._port_edit and not store.group(self._port_edit.group_id):
             self._port_edit = None
         manual, auto = store.manual_groups(), store.auto_groups()
         ui.empty = not manual
@@ -79,15 +84,15 @@ class GroupsPanel:
             return T.groups.auto_missing, RED
         return group_status(self._win.ctrl, g)
 
-    def _common(self, g: Group) -> dict:
-        """Поля карточки и строки автогруппы: питание, состояние, правка порта."""
+    def _common(self, g: Group) -> tuple[dict, str, str]:
+        """Поля карточки и строки автогруппы (питание, правка порта), состояние и его тон."""
         status, tone = self._row_status(g)
-        edit = self._port_edit if self._port_edit and self._port_edit["id"] == g.id else None
+        edit = self._port_edit if self._port_edit and self._port_edit.group_id == g.id else None
         return {
             "id": g.id, "name": group_title(g), "live": tone == GREEN, "enabled": g.enabled,
             "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
             "port": str(g.port) if g.port else "", "editing": bool(edit),
-            "draft": edit["draft"] if edit else "", "port_error": edit["error"] if edit else "",
+            "draft": edit.draft if edit else "", "port_error": edit.error if edit else "",
         }, status, tone
 
     def _card(self, g: Group) -> dict:
@@ -135,7 +140,7 @@ class GroupsPanel:
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
             "power_tone": RED if missing else common["power_tone"], "expanded": g.id == self._open,
             "status": status, "status_tone": tone, "source": source, "listen": f"{_LOOPBACK}:",
-            "address": f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port, "ping": ping, "ping_tone": ping_tone,
+            "address": _address(g), "ping": ping, "ping_tone": ping_tone,
             "chips": apps[:2], "apps": apps, "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
             "traffic": T.groups.down.format(speed=fmt_speed(stats["down"])) if stats else "",
         }
@@ -175,14 +180,13 @@ class GroupsPanel:
     def _head(self, g: Group, *parts: str) -> MenuHead:
         """Шапка меню: имя, состояние как на карточке, адрес порта и parts."""
         status, tone = self._row_status(g)
-        where = f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
-        return MenuHead(group_title(g), status, tone, " · ".join(x for x in (where, *parts) if x))
+        return MenuHead(group_title(g), status, tone, " · ".join(x for x in (_address(g), *parts) if x))
 
     def _copy_addr(self, g: Group) -> Item | None:
         """«Копировать адрес ▸»: socks5 и http."""
         if not g.port:
             return None
-        addr = f"{_LOOPBACK}:{g.port}"
+        addr = _address(g)
         socks, http = f"socks5://{addr}", f"http://{addr}"
         return Item(T.groups.menu_copy_addr, [
             Item(T.groups.copy_socks.format(addr=addr), lambda: self._win.on_copy(socks), mono=True),
@@ -191,8 +195,9 @@ class GroupsPanel:
 
     def _group_menu(self, g: Group) -> None:
         store = self._win.ctrl.store
-        servers = " + ".join(x for x in (g.pinned and _pinned_text(len(g.pinned)), g.free and T.groups.head_free)
-                             if x) or T.status.empty
+        n = len(g.pinned)
+        pinned = plural(n, T.groups.head_pinned_one, T.groups.head_pinned, T.groups.head_pinned).format(n=n)
+        servers = " + ".join(x for x in (g.pinned and pinned, g.free and T.groups.head_free) if x) or T.status.empty
         self._win.menu([
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
             len(store.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
@@ -243,7 +248,7 @@ class GroupsPanel:
         self._win.ctrl.add_group(T.groups.default_name)
 
     def _on_show_tab(self, key: str) -> None:
-        self._tab = self._win.ui.Groups.tab = key
+        self._win.ui.Groups.tab = key
 
     def _on_select(self, group_id: str) -> None:
         self._win.ctrl.select_group(group_id)
@@ -259,13 +264,13 @@ class GroupsPanel:
         self.refresh()  # группу без сервера не включить: кнопка остаётся выключенной
 
     def _on_copy(self, group_id: str) -> None:
-        if g := self._group(group_id):
-            self._win.on_copy(f"socks5://{_LOOPBACK}:{g.port}")
+        if (g := self._group(group_id)) and g.port:
+            self._win.on_copy(f"socks5://{_address(g)}")
 
     def _on_edit_port(self, group_id: str) -> None:
         """Правка порта в карточке или строке автогруппы; у группы без порта черновик — свободный порт."""
         if g := self._group(group_id):
-            self._port_edit = {"id": g.id, "draft": str(g.port or self._win.ctrl.free_port()), "error": ""}
+            self._port_edit = _PortEdit(g.id, str(g.port or self._win.ctrl.free_port()))
             self.refresh()
 
     def _on_save_port(self, group_id: str, text: str) -> None:
@@ -275,7 +280,7 @@ class GroupsPanel:
         was_auto, old = bool(g and g.auto), g.port if g else 0
         err = self._win.ctrl.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
         if err:
-            self._port_edit = {"id": group_id, "draft": text, "error": err}
+            self._port_edit = _PortEdit(group_id, text, err)
         else:
             self._port_edit = None
             if was_auto:
@@ -297,8 +302,8 @@ class GroupsPanel:
 
     def _on_port_typed(self, group_id: str) -> None:
         """Ввод после ошибки: рамка и текст ошибки снимаются."""
-        if self._port_edit and self._port_edit["id"] == group_id:
-            self._port_edit["error"] = ""
+        if self._port_edit and self._port_edit.group_id == group_id:
+            self._port_edit.error = ""
             self.refresh()
 
     def _on_slot_pick(self, group_id: str, server_id: str) -> None:
@@ -459,8 +464,8 @@ class GroupsPanel:
         if g.auto:
             n = len(self._win.ctrl.store.rules_of(g))
             title = T.groups.delete_auto_title.format(name=group_title(g))
-            text = port + T.groups.delete_auto_apps.format(n=n, apps=T.groups.of_app if n % 10 == 1 and n % 100 != 11
-                                                           else T.groups.of_apps)
+            apps = plural(n, T.groups.of_app, T.groups.of_apps, T.groups.of_apps)
+            text = port + T.groups.delete_auto_apps.format(n=n, apps=apps)
         else:
             title, text = T.groups.delete_title.format(name=group_title(g)), port + T.groups.delete_apps
         self._win.confirm(title, text, lambda: self._on_delete_confirmed(g))

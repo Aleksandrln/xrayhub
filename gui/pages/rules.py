@@ -38,9 +38,6 @@ class RulesPage:
         self._group = group_id
         self.refresh()
 
-    def rebuild(self) -> None:
-        self.refresh()
-
     def refresh(self) -> None:
         """Состояние sing-box, куда сейчас идёт трафик каждого приложения и его скорость."""
         ctrl, g = self._win.ctrl, self._win.ui.Rules
@@ -68,7 +65,7 @@ class RulesPage:
                          "enabled": r.enabled, "selected": r.id == self._selected, "target": t["target"],
                          "detail": t["detail"], "detail_tone": t["detail_tone"], "dot_tone": t["dot_tone"],
                          "auto": t["auto"], "flag": flag(t["cc"]),
-                         "traffic": f"↓ {fmt_speed(down[r.id])}" if r.id in down else ""})
+                         "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""})
         self._rows.show(rows)
 
     def _current(self) -> Rule | None:
@@ -133,11 +130,10 @@ class RulesPage:
     def _on_delete(self) -> None:
         if rule := self._current():
             self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
-                              self._on_delete_confirmed)
+                              lambda: self._on_delete_confirmed(rule.id))
 
-    def _on_delete_confirmed(self) -> None:
-        if rule := self._current():
-            self._win.ctrl.remove_rule(rule.id)
+    def _on_delete_confirmed(self, rule_id: str) -> None:
+        self._win.ctrl.remove_rule(rule_id)
 
     def _on_up(self) -> None:
         if rule := self._current():

@@ -163,7 +163,7 @@ export component SettingsPage inherits Rectangle {
     VerticalLayout {
         x: 16px;
         y: 16px;
-        width: min(root.width - 32px, 760px);
+        width: root.width - 32px;
         height: self.preferred-height;
         spacing: 12px;
         PageTitle { text: T.settings.title; }
@@ -209,6 +209,12 @@ export component SettingsPage inherits Rectangle {
                         hint: T.settings.first_port_hint;
                         TextLine { text <=> Prefs.first-port; }
                     }
+                }
+                Text {
+                    text: T.settings.ports_note;
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    wrap: word-wrap;
                 }
                 Field {
                     label: T.settings.probe_url;

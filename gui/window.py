@@ -66,8 +66,8 @@ class MainWindow:
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.bind(self.ui.Menu, picked=self._on_menu_picked)
         self.servers.rebuild()
-        self.groups.rebuild()
-        self._rules.rebuild()
+        self.groups.refresh()
+        self._rules.refresh()
         self._show_tun()
         self._poll = slint.Timer()
         self._poll.start(slint.TimerMode.Repeated, _POLL, self._on_poll)
@@ -297,11 +297,11 @@ class MainWindow:
 
     def _on_groups(self) -> None:
         self.later(self.servers.refresh_groups)
-        self.later(self.groups.rebuild)
+        self.later(self.groups.refresh)
         self.later(self._rules.refresh)
 
     def _on_rules(self) -> None:
-        self.later(self._rules.rebuild)
+        self.later(self._rules.refresh)
 
     def _on_conns(self) -> None:
         self.later(self._conns.show)

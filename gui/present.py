@@ -9,7 +9,10 @@ from app.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, split_flag
+from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, plural, split_flag
+
+# Тон состояния ядра и sing-box; остальные — GREY.
+_STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
 
 
 def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
@@ -52,9 +55,7 @@ def ago(sec: float) -> str:
 
 def apps_text(n: int) -> str:
     """«1 приложение», «3 приложения», «5 приложений»."""
-    if n % 10 == 1 and n % 100 != 11:
-        return T.groups.apps_one.format(n=n)
-    return (T.groups.apps_few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else T.groups.apps_many).format(n=n)
+    return plural(n, T.groups.apps_one, T.groups.apps_few, T.groups.apps_many).format(n=n)
 
 
 def source_title(ctrl: Controller, sub_id: str) -> str:
@@ -68,7 +69,7 @@ def source_title(ctrl: Controller, sub_id: str) -> str:
 def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, str]:
     """Первая строка — состояние; ниже — версия или причина сбоя."""
     st, detail = ctrl.ports.status.state, ctrl.ports.status.detail
-    color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
+    color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.core.running, State.STARTING: T.core.starting, State.RESTARTING: T.core.restarting,
             State.FAILED: T.core.failed, State.STOPPED: T.core.stopped}[st]
     if st == State.RUNNING and sys_stats:
@@ -84,7 +85,7 @@ def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, s
 def tun_status(ctrl: Controller) -> tuple[str, str]:
     """Состояние sing-box; при ошибке — вторая строка с причиной."""
     st = ctrl.tun.status.state
-    color = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}.get(st, GREY)
+    color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
             State.FAILED: T.tun.failed, State.STOPPED: T.tun.stopped}[st]
     if st == State.FAILED and (lines := ctrl.tun.status.detail.strip().splitlines()):
