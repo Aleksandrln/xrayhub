@@ -62,16 +62,21 @@ class Store:
             return
         d = json.loads(self.path.read_text("utf-8"))
         self.settings = _known(Settings, d.get("settings", {}))
-        if d.get("version") != _VERSION:
+        version = d.get("version")
+        if version != _VERSION:
             backup = self.path.with_name(self.path.name + ".bak")
             backup.write_bytes(self.path.read_bytes())
-            if d.get("version") != _VERSION - 1:
+            if version != _VERSION - 1:
                 self.backup = backup
                 return
+        self._from_json(d, migrate=version != _VERSION)
+
+    def _from_json(self, d: dict, migrate: bool) -> None:
+        """Всё, кроме настроек; migrate — группы предыдущей версии формата."""
         self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
         self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
         self.servers.setdefault(MANUAL, [])
-        self.groups = [_load_group(g) if d.get("version") == _VERSION else self._migrate(g) for g in d.get("groups", [])]
+        self.groups = [self._migrate(g) if migrate else _load_group(g) for g in d.get("groups", [])]
         self.rules = [Rule(**r) for r in d.get("rules", [])]
         self.collapsed = set(d.get("collapsed", []))
         self.selected = d.get("selected", "")
@@ -102,24 +107,28 @@ class Store:
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
-        подменялся бы посреди чужой записи. Коллекции сначала копируются целиком (list/dict/sorted — одна
-        операция под GIL): обход живого dict или set, который меняет другой поток, падает."""
+        подменялся бы посреди чужой записи."""
         with self._save_lock:
-            data = {
-                "version": _VERSION,
-                "settings": asdict(self.settings),
-                "subscriptions": [asdict(s) for s in list(self.subscriptions)],
-                "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
-                "groups": [asdict(g) for g in list(self.groups)],
-                "rules": [asdict(r) for r in list(self.rules)],
-                "collapsed": sorted(self.collapsed),
-                "selected": self.selected,
-                "view": asdict(self.view),
-            }
+            text = json.dumps(self._to_json(), ensure_ascii=False, indent=1)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+            tmp.write_text(text, "utf-8")
             tmp.replace(self.path)
+
+    def _to_json(self) -> dict:
+        """Снимок состояния. Коллекции сначала копируются целиком (list/dict/sorted — одна операция под GIL):
+        обход живого dict или set, который меняет другой поток, падает."""
+        return {
+            "version": _VERSION,
+            "settings": asdict(self.settings),
+            "subscriptions": [asdict(s) for s in list(self.subscriptions)],
+            "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
+            "groups": [asdict(g) for g in list(self.groups)],
+            "rules": [asdict(r) for r in list(self.rules)],
+            "collapsed": sorted(self.collapsed),
+            "selected": self.selected,
+            "view": asdict(self.view),
+        }
 
     # --- выборки ---
 
