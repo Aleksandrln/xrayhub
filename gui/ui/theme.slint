@@ -10,6 +10,8 @@ export global Theme {
     out property <color> active: #0d2847;  // выбранная строка: Radix blue 3
     out property <color> live: #152131;  // карточка работающей группы
     out property <color> live-border: #2b4d6b;
+    out property <color> bad: #211717;  // строка автогруппы, сервера которой нет в подписке
+    out property <color> bad-border: #6b3330;
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
     out property <color> line: #5a6169;  // пунктир: Radix slate 8
@@ -35,6 +37,13 @@ export global Theme {
     public pure function tone(name: string) -> color {
         return name == "green" ? green : name == "red" ? red : name == "yellow" ? yellow : name == "accent" ? accent
             : name == "muted" ? muted : name == "grey" ? grey : text;
+    }
+
+    // Фон значка приложения (буква на цветном квадрате): i — хеш имени (gui/kit/theme.py, app_hue).
+    // Контраст text к каждому не ниже 4.5:1.
+    public pure function app(i: int) -> color {
+        return i == 0 ? #2f6db0 : i == 1 ? #5b5bd6 : i == 2 ? #8a48c2 : i == 3 ? #b4407a : i == 4 ? #b83d0a
+            : i == 5 ? #985500 : i == 6 ? #2b7a4b : #0c7373;
     }
 }
 

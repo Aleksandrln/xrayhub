@@ -361,11 +361,68 @@ def test_auto_groups(tmp_path, monkeypatch):
     c.demote(auto.id, port)                                    # отмена сливает её приложения в прежнюю
     assert c.store.auto_group(y) is auto and c.store.group(twin.id) is None
     assert c.store.rules_of(auto) == [discord, tg]
-    c.move_apps(auto.id, manual.id)                            # «Перевести приложения в группу»
+    for r in c.store.rules_of(auto):                           # «Перевести в группу» по одному приложению
+        c.route_to_group(r.id, manual.id)
     assert c.store.group(auto.id) is None and c.store.rules_of(manual) == [discord, steam, tg]
 
     c.remove_group(manual.id)                                  # приложения группы — в «Все остальные»
     assert [r.name for r in c.store.rules] == []
+
+
+def test_auto_server_change(tmp_path, monkeypatch):
+    """Смена сервера автогруппы всем приложениям, объединение с автогруппой сервера, «Вернуть»."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    for name in ("tg", "discord", "steam"):
+        c.save_rule(Rule(name, [f"{name}.exe"]))
+    tg, discord, steam = c.store.rules
+    c.route_to_server(tg.id, x)
+    c.route_to_server(discord.id, x)
+    c.route_to_server(steam.id, y)
+    ax, ay = c.store.auto_group(x), c.store.auto_group(y)
+    c.set_group_enabled(ax.id, False)
+    assert c.set_auto_server(ax.id, x) is None                 # тот же сервер — ничего
+
+    change = c.set_auto_server(ax.id, z)                       # сервер меняется всем, порт и включение те же
+    assert (c.store.resolve(ax), ax.name, ax.port, ax.enabled) == (z, "z", 10808, False)
+    assert c.store.rules_of(ax) == [tg, discord] and c.store.auto_group(x) is None
+    c.revert_auto(change)
+    assert (c.store.resolve(ax), ax.name) == (x, "x")
+
+    change = c.set_auto_server(ax.id, y)                       # у y есть автогруппа — объединение
+    assert c.store.group(ax.id) is None and c.store.rules_of(ay) == [tg, discord, steam]
+    assert ay.enabled and [g.port for g in c.store.groups] == [10810]  # порт 10808 освободился
+    c.revert_auto(change)                                      # автогруппа и порт вернулись, приложения — в неё
+    ax = c.store.group(ax.id)
+    assert (c.store.resolve(ax), ax.port, ax.enabled) == (x, 10808, False)
+    assert c.store.rules_of(ax) == [tg, discord] and c.store.rules_of(ay) == [steam]
+    assert c.store.auto_groups() == [ax, ay]
+
+    change = c.set_auto_server(ax.id, y)
+    monkeypatch.setattr(loopback, "port_free", lambda port: port not in (10808, 10809))
+    c.revert_auto(change)                                      # прежний порт занят другой программой — новый
+    assert c.store.group(ax.id).port == 10811
+
+    change = c.remove_app(steam.id)                            # последнее приложение — автогруппа удалена
+    assert c.store.rule(steam.id) is None and c.store.group(ay.id) is None
+    c.revert_auto(change)                                      # правило и автогруппа на прежних местах
+    assert c.store.rules == [tg, discord, steam] and c.store.rules_of(c.store.group(ay.id)) == [steam]
+    assert c.remove_app(steam.id) and c.remove_app(tg.id) and c.store.rules == [discord]
+
+
+def test_add_app(tmp_path, monkeypatch):
+    """«+ Приложение»: своё правило приложения перенаправляется, общее — новое правило перед ним."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    c.save_rule(Rule("tg", ["C:\\Apps\\Telegram.exe"], enabled=False))
+    c.save_rule(Rule("chat", ["slack.exe", "zoom.exe"]))
+    tg, chat = c.store.rules
+    c.route_to_server(chat.id, y)
+    g = c.store.auto_group(y)
+    assert c.app_rule("telegram.exe") is tg and c.app_rule("zoom.exe") is chat and c.app_rule("x.exe") is None
+    assert c.add_app(g.id, "telegram.exe") is tg and (tg.action, tg.group_id, tg.enabled) == (GROUP, g.id, True)
+    zoom = c.add_app(g.id, "zoom.exe")
+    assert c.store.rules == [tg, zoom, chat] and zoom.processes == ["zoom.exe"]
+    new = c.add_app(g.id, "steam.exe")
+    assert c.store.rules[-1] is new and c.store.rules_of(g) == [tg, zoom, chat, new]
 
 
 def test_server_key_survives_update(tmp_path, monkeypatch):

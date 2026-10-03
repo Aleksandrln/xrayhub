@@ -19,6 +19,7 @@ export struct TargetRow {
     note: string,  // пометка перед пингом: «закреплён», «свободный»
     disabled: bool,
     collapsed: bool,  // head: подписка свёрнута
+    warn: string,  // плашка внизу панели серверов при наведении на строку
 }
 
 export struct Proc {
@@ -60,6 +61,7 @@ export global Dialogs {
     in-out property <string> server-search;
     in property <[TargetRow]> server-items;
     in property <length> server-height;
+    in-out property <string> server-warn;  // плашка строки под курсором
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-search;
@@ -395,11 +397,12 @@ component RuleForm inherits Card {
 // Строка списка целей. Серверы без пояснения (панель «Все серверы…») — в одну строку.
 component TargetItem inherits Rectangle {
     in property <TargetRow> t;
+    in property <bool> in-panel;  // строка панели серверов: «Все серверы…» там не подсвечивается открытой панелью
     callback clicked();
     height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" || t.kind == "head" ? 34px
         : t.detail == "" && t.has_flag ? 36px : 44px;
     border-radius: 4px;
-    background: t.kind == "head" ? (area.has-hover ? Theme.border : Theme.badge) : t.current || (t.kind == "more" && Dialogs.server-panel) ? Theme.active
+    background: t.kind == "head" ? (area.has-hover ? Theme.border : Theme.badge) : t.current || (t.kind == "more" && !in-panel && Dialogs.server-panel) ? Theme.active
         : (t.kind == "item" || t.kind == "more") && !t.disabled && area.has-hover ? Theme.hover : transparent;
     if t.kind == "sep": Rectangle {
         height: 1px;
@@ -496,11 +499,19 @@ component TargetItem inherits Rectangle {
         enabled: (root.t.kind == "item" || root.t.kind == "more" || root.t.kind == "head") && !root.t.disabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) {
+                Dialogs.server-warn = root.t.warn;
+            } else if (Dialogs.server-warn == root.t.warn) {
+                Dialogs.server-warn = "";
+            }
+        }
     }
 }
 
-// Панель серверов: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
-// Высота — по списку без поиска (server-height): поиск её не меняет, сворачивание подписок — меняет.
+// Панель серверов: поиск и серверы по подпискам или быстрые (выбор сервера автогруппы). Щелчок мимо и Esc
+// закрывают её. Высота — по списку без поиска (server-height, с местом под плашку server-warn): поиск её
+// не меняет, сворачивание подписок — меняет.
 // Верх ставится при открытии и дальше не двигается: сворачивание меняет только низ, заголовок остаётся под курсором.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
@@ -540,7 +551,22 @@ component ServerPanel inherits Rectangle {
                 vertical-stretch: 1;
                 for t[i] in Dialogs.server-items: TargetItem {
                     t: t;
+                    in-panel: true;
                     clicked => { Dialogs.server-pick(i); }
+                }
+            }
+            if Dialogs.server-warn != "": Rectangle {
+                height: 56px;
+                border-radius: 6px;
+                background: Theme.accent.transparentize(0.92);
+                Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text: Dialogs.server-warn;
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
                 }
             }
         }

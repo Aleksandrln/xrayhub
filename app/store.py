@@ -145,8 +145,12 @@ class Store:
 
     def auto_group(self, server: Server) -> Group | None:
         """Автогруппа сервера: на сервер — не больше одной."""
-        return next((g for g in self.auto_groups() if g.pinned and (s := self.find(g.pinned[0]))
-                     and (s.source, s.id) == (server.source, server.id)), None)
+        return next(iter(self.auto_groups_of(server)), None)
+
+    def auto_groups_of(self, server: Server) -> list[Group]:
+        """Автогруппы сервера: больше одной бывает только посреди отмены, которая их сливает."""
+        return [g for g in self.auto_groups() if g.pinned and (s := self.find(g.pinned[0]))
+                and (s.source, s.id) == (server.source, server.id)]
 
     def rules_of(self, g: Group) -> list[Rule]:
         """Правила (приложения), которые отправляют трафик в группу."""

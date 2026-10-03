@@ -1,22 +1,27 @@
 """Панель «Группы»: плашка «включить/выключить все», вкладки «Группы» (карточки: порт, закреплённые серверы
-и свободный, трафик) и «Автогруппы» (строки: сервер, приложения, порт)."""
+и свободный, трафик) и «Автогруппы» (строки: выбор сервера, состояние и адрес, приложения; раскрытая — приложения
+с трафиком и их меню)."""
 from __future__ import annotations
 
 import time
 from datetime import timedelta
+from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import Group, Ref
+from app.controller import AutoChange
+from app.models import Group, Ref, Rule
+from common import winapi
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
-from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed, fmt_traffic, ping_text,
-                           plain, split_flag)
+from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, YELLOW, app_hue, fmt_clock, fmt_speed, fmt_traffic,
+                           ping_text, plain, split_flag)
 from gui.kit.ui import Rows
-from gui.present import group_status, group_title, rule_title, source_title
+from gui.present import (ago, apps_text, group_status, group_title, rule_speeds, rule_target, rule_title,
+                         source_title)
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -36,13 +41,15 @@ class GroupsPanel:
         self._tab = "groups"
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
         self._port_edit: dict | None = None  # правка порта: id группы, черновик, ошибка
+        self._open = ""  # id раскрытой автогруппы
         g = win.ui.Groups
         g.cards, g.autos, g.tab = self._cards, self._autos, self._tab
         win.bind(g, power=self._on_power, add=self._on_add, select=self._on_select, menu=self._on_menu,
                  switch=self._on_switch, copy=self._on_copy, edit_port=self._on_edit_port,
                  save_port=self._on_save_port, cancel_port=self._on_cancel_port, port_typed=self._on_port_typed,
                  show_tab=self._on_show_tab, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
-                 slot_menu=self._on_slot_menu)
+                 slot_menu=self._on_slot_menu, change_server=self._on_change_server, toggle=self._on_toggle,
+                 app_menu=self._on_app_menu, add_app=self._on_add_app, open_rules=self._on_open_rules)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -62,12 +69,19 @@ class GroupsPanel:
         ui.auto_count = T.groups.auto_count.format(n=len(auto), on=sum(g.enabled for g in auto))
         ui.port_editing = self._port_edit is not None
         self._cards.show([self._card(g) for g in manual])
-        self._autos.show([self._auto(g) for g in auto])
+        speeds = rule_speeds(self._win.ctrl)
+        self._autos.show([self._auto(g, speeds) for g in auto])
         self._show_power()
+
+    def _row_status(self, g: Group) -> tuple[str, str]:
+        """Состояние группы; у автогруппы, сервера которой нет в подписке, — это, а не состояние порта."""
+        if g.auto and g.pinned and self._win.ctrl.store.resolve(g) is None:
+            return T.groups.auto_missing, RED
+        return group_status(self._win.ctrl, g)
 
     def _common(self, g: Group) -> dict:
         """Поля карточки и строки автогруппы: питание, состояние, правка порта."""
-        status, tone = group_status(self._win.ctrl, g)
+        status, tone = self._row_status(g)
         edit = self._port_edit if self._port_edit and self._port_edit["id"] == g.id else None
         return {
             "id": g.id, "name": group_title(g), "live": tone == GREEN, "enabled": g.enabled,
@@ -102,16 +116,36 @@ class GroupsPanel:
                 "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing, "flag": flag(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
-    def _auto(self, g: Group) -> dict:
+    def _auto(self, g: Group, speeds: dict[str, float]) -> dict:
+        """Строка автогруппы. Сервера нет в подписке — красная строка, вместо адреса — когда обновлялась
+        подписка, справа — «Сменить сервер»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         common, status, tone = self._common(g)
         srv = store.resolve(g)
-        cc, name = split_flag(srv.name if srv else g.pinned[0].name if g.pinned else g.name)
+        ref = g.pinned[0] if g.pinned else Ref("", "", "", g.name)
+        cc, name = split_flag(srv.name if srv else ref.name)
+        missing = srv is None
+        source = source_title(ctrl, ref.sub_id)
+        if missing and (sub := store.subscription(ref.sub_id)) and sub.updated:
+            source = T.groups.sub_updated.format(sub=source, ago=ago(time.time() - sub.updated))
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
-        apps = ", ".join(rule_title(r) for r in store.rules_of(g))
-        detail, detail_tone = (apps, GREY) if tone in (GREEN, GREY) else (status, tone)
-        return common | {"name": name or g.name, "flag": flag(cc), "detail": detail, "detail_tone": detail_tone,
-                         "ping": ping, "ping_tone": ping_tone}
+        apps = [self._app(r, speeds) for r in store.rules_of(g)]
+        stats = ctrl.ports.stats.get(g.port) if common["live"] else None
+        return common | {
+            "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
+            "power_tone": RED if missing else common["power_tone"], "expanded": g.id == self._open,
+            "status": status, "status_tone": tone, "source": source, "listen": f"{_LOOPBACK}:",
+            "address": f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port, "ping": ping, "ping_tone": ping_tone,
+            "chips": apps[:2], "apps": apps, "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
+            "traffic": T.groups.down.format(speed=fmt_speed(stats["down"])) if stats else "",
+        }
+
+    @staticmethod
+    def _app(r: Rule, speeds: dict[str, float]) -> dict:
+        title = rule_title(r)
+        return {"key": r.id, "name": title, "letter": title[:1].upper(), "hue": app_hue(title),
+                "traffic": T.groups.down.format(speed=fmt_speed(speeds[r.id])) if r.id in speeds
+                else T.groups.no_traffic}
 
     def _track(self) -> None:
         ctrl, now = self._win.ctrl, time.monotonic()
@@ -140,13 +174,23 @@ class GroupsPanel:
 
     def _head(self, g: Group, *parts: str) -> MenuHead:
         """Шапка меню: имя, состояние как на карточке, адрес порта и parts."""
-        status, tone = group_status(self._win.ctrl, g)
+        status, tone = self._row_status(g)
         where = f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
         return MenuHead(group_title(g), status, tone, " · ".join(x for x in (where, *parts) if x))
 
+    def _copy_addr(self, g: Group) -> Item | None:
+        """«Копировать адрес ▸»: socks5 и http."""
+        if not g.port:
+            return None
+        addr = f"{_LOOPBACK}:{g.port}"
+        socks, http = f"socks5://{addr}", f"http://{addr}"
+        return Item(T.groups.menu_copy_addr, [
+            Item(T.groups.copy_socks.format(addr=addr), lambda: self._win.on_copy(socks), mono=True),
+            Item(T.groups.copy_http.format(addr=addr), lambda: self._win.on_copy(http), mono=True),
+        ], "copy")
+
     def _group_menu(self, g: Group) -> None:
         store = self._win.ctrl.store
-        socks, http = f"socks5://{_LOOPBACK}:{g.port}", f"http://{_LOOPBACK}:{g.port}"
         servers = " + ".join(x for x in (g.pinned and _pinned_text(len(g.pinned)), g.free and T.groups.head_free)
                              if x) or T.status.empty
         self._win.menu([
@@ -154,12 +198,7 @@ class GroupsPanel:
             len(store.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             "-",
-            g.port and Item(T.groups.menu_copy_addr, [
-                Item(T.groups.copy_socks.format(addr=f"{_LOOPBACK}:{g.port}"), lambda: self._win.on_copy(socks),
-                     mono=True),
-                Item(T.groups.copy_http.format(addr=f"{_LOOPBACK}:{g.port}"), lambda: self._win.on_copy(http),
-                     mono=True),
-            ], "copy"),
+            self._copy_addr(g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._on_edit_port(g.id), "pencil",
                  str(g.port or "")),
             Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename"),
@@ -171,17 +210,18 @@ class GroupsPanel:
         ], head=self._head(g, servers))
 
     def _auto_menu(self, g: Group) -> None:
-        socks = f"socks5://{_LOOPBACK}:{g.port}"
+        n = len(self._win.ctrl.store.rules_of(g))
         self._win.menu([
-            Item(T.groups.menu_port, lambda: self._on_edit_port(g.id), "pencil", str(g.port or "")),
-            Item(T.groups.menu_make, lambda: self._on_make_group(g), "plus"),
-            Item(T.groups.menu_move_apps, [Item(group_title(x), lambda x=x: self._on_move_apps(g, x))
-                                           for x in self._win.ctrl.store.manual_groups()], "apps"),
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
+            Item(T.groups.change_server, lambda: self._on_server_panel(g), "swap", T.groups.for_all.format(n=n),
+                 panel=True),
             "-",
-            g.port and Item(T.groups.menu_copy.format(url=socks), lambda: self._win.on_copy(socks), "copy"),
-            (T.groups.auto_note,),
-        ], head=self._head(g, T.groups.head_auto))
+            self._copy_addr(g),
+            Item(T.groups.menu_port, lambda: self._on_edit_port(g.id), "pencil", str(g.port or "")),
+            Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin"),
+            "-",
+            Item(T.groups.menu_delete_auto, lambda: self._on_delete(g), "trash", danger=True),
+        ], head=self._head(g, T.groups.head_auto, apps_text(n)))
 
     def _group(self, group_id: str) -> Group | None:
         return self._win.ctrl.store.group(group_id)
@@ -308,12 +348,102 @@ class GroupsPanel:
         self._win.ctrl.add_pinned(g.id, server)
 
     def _on_make_group(self, g: Group) -> None:
+        """Новая группа выбрана и видна на вкладке «Группы»."""
         old = g.port
         self._win.ctrl.make_group(g.id)
+        self._on_show_tab("groups")
+        self._win.servers.refresh_groups()
         self._promoted(g, old)
 
-    def _on_move_apps(self, g: Group, to: Group) -> None:
-        self._win.ctrl.move_apps(g.id, to.id)
+    # --- автогруппы: сервер, приложения ---
+
+    def _on_toggle(self, group_id: str) -> None:
+        """Раскрыта одна автогруппа: раскрытие другой сворачивает прежнюю."""
+        self._open = "" if self._open == group_id else group_id
+        self.refresh()
+
+    def _on_change_server(self, group_id: str) -> None:
+        """Выбор сервера под кнопкой строки: место панели задала разметка (Dialogs.server-*)."""
+        if g := self._group(group_id):
+            self._on_server_panel(g)
+
+    def _on_server_panel(self, g: Group) -> None:
+        self._win.dialogs.auto_server(g, lambda s: self._on_auto_server(g.id, s), True)
+
+    def _on_auto_server(self, group_id: str, server: Server) -> None:
+        """Тост: «старый → новый» или «Объединено с …», у обоих «Вернуть»."""
+        ctrl = self._win.ctrl
+        old = group_title(g) if (g := self._group(group_id)) else ""
+        if not (change := ctrl.set_auto_server(group_id, server)):
+            return
+        new = split_flag(server.name)[1] or server.name
+        if ctrl.store.group(group_id):
+            text = T.groups.server_changed.format(old=old, new=new)
+        else:
+            text = T.groups.merged.format(name=new, port=ctrl.store.auto_group(server).port)
+        self._win.toast(plain(text), GREEN, (T.section.revert, lambda: self._on_revert_auto(change)))
+
+    def _on_revert_auto(self, change: AutoChange) -> None:
+        self._win.ctrl.revert_auto(change)
+
+    def _on_app_menu(self, group_id: str, rule_id: str) -> None:
+        store = self._win.ctrl.store
+        if not (g := self._group(group_id)) or not (r := store.rule(rule_id)):
+            return
+        groups = []
+        for x in store.manual_groups():
+            srv = store.resolve(x)
+            hint = " · ".join(v for v in (split_flag(srv.name)[1] if srv else "", f":{x.port}" if x.port else "") if v)
+            groups.append(Item(plain(group_title(x)), lambda x=x: self._on_app_group(rule_id, x.id), hint=plain(hint)))
+        self._win.menu([
+            Item(T.groups.app_server, lambda: self._on_app_panel(g, rule_id), "swap", panel=True),
+            Item(T.groups.app_group, groups, "apps"),
+            "-",
+            Item(T.groups.app_remove, lambda: self._on_app_remove(rule_id), "close", T.groups.app_remove_hint,
+                 danger=True),
+        ], rule_title(r))
+
+    def _on_app_panel(self, g: Group, rule_id: str) -> None:
+        self._win.dialogs.auto_server(g, lambda s: self._on_app_server(rule_id, s), False)
+
+    def _on_app_server(self, rule_id: str, server: Server) -> None:
+        self._win.ctrl.route_to_server(rule_id, server)
+
+    def _on_app_group(self, rule_id: str, group_id: str) -> None:
+        self._win.ctrl.route_to_group(rule_id, group_id)
+
+    def _on_app_remove(self, rule_id: str) -> None:
+        """Без подтверждения: тост с «Вернуть»."""
+        r = self._win.ctrl.store.rule(rule_id)
+        if r and (change := self._win.ctrl.remove_app(rule_id)):
+            self._win.toast(T.groups.app_removed.format(app=rule_title(r)), GREEN,
+                            (T.section.revert, lambda: self._on_revert_auto(change)))
+
+    def _on_add_app(self, group_id: str) -> None:
+        """«+ Приложение»: из запущенных или файл exe (на Windows)."""
+        self._win.menu([
+            Item(T.rule_dialog.running, lambda: self._on_pick_running(group_id), "apps"),
+            winapi.IS_WINDOWS and Item(T.rule_dialog.browse, lambda: self._on_browse_exe(group_id), "plus"),
+        ])
+
+    def _on_pick_running(self, group_id: str) -> None:
+        self._win.dialogs.pick_app(lambda exe: self._on_app_picked(group_id, exe))
+
+    def _on_browse_exe(self, group_id: str) -> None:
+        self._win.pick_file(T.groups.add_app, [(T.rule_dialog.exe_files, "*.exe"), (T.settings.all_files, "*.*")],
+                            lambda path: self._on_app_picked(group_id, PureWindowsPath(path).name))
+
+    def _on_app_picked(self, group_id: str, exe: str) -> None:
+        """Правило у приложения уже было — тост «exe: было → автогруппа»."""
+        ctrl = self._win.ctrl
+        old = ctrl.app_rule(exe)
+        before = rule_target(ctrl, old)["target"] if old else ""
+        if (rule := ctrl.add_app(group_id, exe)) and old:
+            new = rule_target(ctrl, rule)["target"]
+            self._win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
+
+    def _on_open_rules(self) -> None:
+        self._win.show_rules("")
 
     def _on_rename(self, g: Group) -> None:
         self._win.dialogs.rename(g, self._on_save_name)
@@ -325,9 +455,15 @@ class GroupsPanel:
         self._win.show_rules(g.id)
 
     def _on_delete(self, g: Group) -> None:
-        text = (T.groups.delete_port.format(port=g.port) if g.port else "") + T.groups.delete_apps
-        self._win.confirm(T.groups.delete_title.format(name=group_title(g)), text,
-                          lambda: self._on_delete_confirmed(g))
+        port = T.groups.delete_port.format(port=g.port) if g.port else ""
+        if g.auto:
+            n = len(self._win.ctrl.store.rules_of(g))
+            title = T.groups.delete_auto_title.format(name=group_title(g))
+            text = port + T.groups.delete_auto_apps.format(n=n, apps=T.groups.of_app if n % 10 == 1 and n % 100 != 11
+                                                           else T.groups.of_apps)
+        else:
+            title, text = T.groups.delete_title.format(name=group_title(g)), port + T.groups.delete_apps
+        self._win.confirm(title, text, lambda: self._on_delete_confirmed(g))
 
     def _on_delete_confirmed(self, g: Group) -> None:
         self._win.ctrl.remove_group(g.id)

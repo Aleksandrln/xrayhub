@@ -26,16 +26,27 @@ if TYPE_CHECKING:
     from .window import MainWindow
 
 
-# Сколько быстрых по пингу серверов в выборе цели правила без поиска.
+# Сколько быстрых по пингу серверов без поиска: в выборе цели правила и в выборе сервера автогруппы.
 _FAST_SERVERS = 3
-_HEAD_H, _SERVER_H = 34, 36  # высота строк панели «Все серверы…» (TargetItem в dialogs.slint)
+_FAST_AUTO = 4
+_WARN_H = 62  # плашка внизу панели серверов с отступом (ServerPanel в dialogs.slint)
+_ALL = "*"    # строка «Все серверы» в панели серверов
 
 
 def _target_row(**fields: object) -> dict:
     """Строка TargetRow: по умолчанию — цель без пояснения."""
     return {"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY, "dot_tone": "",
             "flag": flag(""), "has_flag": False, "current": False, "note": "", "disabled": False,
-            "collapsed": False} | fields
+            "collapsed": False, "warn": ""} | fields
+
+
+def _row_height(row: dict) -> int:
+    """Высота строки TargetItem (dialogs.slint)."""
+    if row["kind"] in ("label", "sep"):
+        return 26 if row["kind"] == "label" else 9
+    if row["kind"] in ("more", "head"):
+        return 34
+    return 36 if not row["detail"] and row["has_flag"] else 44
 
 
 def _split(text: str) -> list[str]:
@@ -57,10 +68,15 @@ class Dialogs:
         self._procs: list[tuple[str, str]] = []           # запущенные приложения: (имя, путь)
         self._shown: list[tuple[str, str]] = []
         self._targets: list[tuple | None] = []            # цель: (вид, значение) строки списка
-        self._panel: list[Server | str] = []              # панель серверов: сервер строки или id подписки заголовка
+        # панель серверов: сервер строки, id подписки заголовка, _ALL или None (подпись)
+        self._panel: list[Server | str | None] = []
         self._folded: set[str] = set()                    # панель: свёрнутые подписки (до выхода из приложения)
         self._marks: dict[tuple[str, str], dict] = {}     # панель: (подписка, id сервера) → поля его строки
+        self._quick: Group | None = None                  # панель: выбор сервера этой автогруппы
+        self._merge = False                               # панель: плашка о слиянии с автогруппой сервера
+        self._wide = False                                # панель: быстрые сменились списком по подпискам
         self._on_server: Callable[[Server], None] = self._on_target_server
+        self._on_proc: Callable[[str], None] = self._add_process  # выбор запущенного приложения
         self._on_target: dict[str, Callable] = {}
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  browse=self._on_browse, running=self._on_running,
@@ -77,6 +93,7 @@ class Dialogs:
     def _close(self) -> None:
         self._g.open = ""
         self._g.server_panel = False
+        self._g.server_warn = ""
 
     def _error(self, text: str) -> None:
         self._g.error = text
@@ -128,6 +145,12 @@ class Dialogs:
                  else {"note": T.target.pinned, "disabled": True}
                  for r in group.refs if (srv := found.get(r.server_id))}
         self._servers(marks, on_pick)
+
+    def auto_server(self, group: Group, on_pick: Callable[[Server], None], merge: bool) -> None:
+        """Выбор сервера автогруппы: текущий и быстрые по пингу, «Все серверы» — по подпискам, поиск — плоский
+        список. Сервер другой автогруппы подписан её портом и приложениями; merge — при наведении на него
+        плашка о слиянии."""
+        self._servers({}, on_pick, group, merge)
 
     # --- правило ---
 
@@ -247,43 +270,85 @@ class Dialogs:
         working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
         self._servers({(working.source, working.id): {"current": True}} if working else {}, self._on_target_server)
 
-    def _servers(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None]) -> None:
+    def _servers(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None],
+                 quick: Group | None = None, merge: bool = False) -> None:
         """Панель серверов: поиск, заголовок подписки (число серверов), под ним её серверы с флагом и пингом.
-        marks — поля строк отдельных серверов. Высота панели — по полному списку."""
+        marks — поля строк отдельных серверов; quick — сначала быстрые для автогруппы. Высота панели — по
+        списку без поиска."""
         self._marks, self._on_server = marks, on_pick
+        self._quick, self._merge, self._wide = quick, merge, False
         self._g.server_search = ""
+        self._g.server_warn = ""
         if height := self._show_servers():
             self._g.server_height = height
             self._g.server_panel = True
 
     def _show_servers(self) -> int:
         """Строки панели по поиску (имя, код страны, подписка); возвращает их высоту (0 — серверов нет).
-        При поиске подписки развёрнуты: свёрнутая спрятала бы найденное."""
+        При поиске подписки развёрнуты: свёрнутая спрятала бы найденное; у автогруппы — без заголовков."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         q = self._g.server_search.strip().lower()
         rows: list[dict] = []
         self._panel = []
-        height = 0
-        for sid in store.sources():
+
+        def add(entry: Server | str | None, row: dict) -> None:
+            self._panel.append(entry)
+            rows.append(row)
+
+        if self._quick and not self._wide and not q:
+            self._quick_rows(add)
+        for sid in [] if self._quick and not self._wide and not q else store.sources():
             servers = store.servers.get(sid, [])
             whole = q in source_title(ctrl, sid).lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:
                 continue
             folded = not q and sid in self._folded
-            self._panel.append(sid)
-            rows.append(_target_row(kind="head", title=source_title(ctrl, sid), collapsed=folded, disabled=bool(q),
-                                    right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
-            height += _HEAD_H
+            if not (self._quick and q):
+                add(sid, _target_row(kind="head", title=source_title(ctrl, sid), collapsed=folded, disabled=bool(q),
+                                     right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
             for srv in [] if folded else found:
-                cc, name = split_flag(srv.name)
-                ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
-                self._panel.append(srv)
-                rows.append(_target_row(title=name or srv.name, right=ping, right_tone=tone, flag=flag(cc),
-                                        has_flag=True) | self._marks.get((srv.source, srv.id), {}))
-                height += _SERVER_H
+                add(srv, self._panel_row(srv) | self._marks.get((srv.source, srv.id), {}) | self._auto_marks(srv))
         self._g.server_items = slint.ListModel(rows)
-        return height
+        return sum(map(_row_height, rows)) + (_WARN_H if any(r["warn"] for r in rows) else 0)
+
+    def _quick_rows(self, add: Callable[[Server | str | None, dict], None]) -> None:
+        """Текущий сервер автогруппы, _FAST_AUTO быстрых по пингу и «Все серверы»."""
+        ctrl, store, g = self._win.ctrl, self._win.ctrl.store, self._quick
+        cur = store.resolve(g)
+        add(None, _target_row(kind="label", title=T.target.quick))
+        if cur:
+            add(cur, self._panel_row(cur, T.target.current.format(sub=source_title(ctrl, cur.source)))
+                | {"current": True})
+        pings = ctrl.pings.ms
+        alive = [s for sid in store.sources() for s in store.servers.get(sid, [])
+                 if isinstance(pings.get(s.id), int) and pings[s.id] >= 0 and s is not cur]
+        for srv in sorted(alive, key=lambda s: pings[s.id])[:_FAST_AUTO]:
+            other = store.auto_group(srv)
+            detail = T.target.auto_detail.format(sub=source_title(ctrl, srv.source), port=other.port,
+                                                 apps=", ".join(rule_title(r) for r in store.rules_of(other))) \
+                if other else source_title(ctrl, srv.source)
+            add(srv, self._panel_row(srv, detail) | self._auto_marks(srv))
+        add(_ALL, _target_row(kind="more", title=T.target.all_servers))
+
+    def _auto_marks(self, srv: Server) -> dict:
+        """Выбор сервера автогруппы: текущий отмечен; у сервера другой автогруппы — плашка о слиянии."""
+        store, g = self._win.ctrl.store, self._quick
+        if not g:
+            return {}
+        if store.resolve(g) is srv:
+            return {"current": True}
+        other = store.auto_group(srv)
+        if not (self._merge and other):
+            return {}
+        return {"warn": T.target.merge.format(server=split_flag(srv.name)[1] or srv.name, port=other.port,
+                                              current=g.port)}
+
+    def _panel_row(self, srv: Server, detail: str = "") -> dict:
+        cc, name = split_flag(srv.name)
+        ping, tone = ping_text(self._win.ctrl.pings.ms.get(srv.id, False))
+        return _target_row(title=name or srv.name, detail=detail, right=ping, right_tone=tone, flag=flag(cc),
+                           has_flag=True)
 
     def _server_row(self, add: Callable, srv: Server, note: str, current: bool) -> None:
         cc, name = split_flag(srv.name)
@@ -292,6 +357,11 @@ class Dialogs:
             right=ping, right_tone=tone, flag=flag(cc), has_flag=True, current=current)
 
     # --- выбор запущенного приложения ---
+
+    def pick_app(self, on_pick: Callable[[str], None]) -> None:
+        """Список запущенных приложений; on_pick получает имя exe."""
+        self._on_proc = on_pick
+        self._show_running()
 
     def _show_procs(self) -> None:
         q = self._g.picker_search.strip().lower()
@@ -325,6 +395,10 @@ class Dialogs:
         self._add_process(PureWindowsPath(path).name)
 
     def _on_running(self) -> None:
+        self._on_proc = self._add_process
+        self._show_running()
+
+    def _show_running(self) -> None:
         found: dict[str, tuple[str, str]] = {}  # имя в нижнем регистре → (имя, путь)
         for name, path in winapi.processes():
             if name and (name.lower() not in found or path and not found[name.lower()][1]):
@@ -355,9 +429,13 @@ class Dialogs:
 
     def _on_server_pick(self, index: int) -> None:
         """Сервер — выбор; заголовок подписки — свернуть или развернуть её (высота панели — по новому списку)."""
-        if not 0 <= index < len(self._panel):
+        if not 0 <= index < len(self._panel) or (row := self._panel[index]) is None:
             return
-        if isinstance(row := self._panel[index], str):
+        if row == _ALL:
+            self._wide = True
+            self._g.server_height = self._show_servers()
+            return
+        if isinstance(row, str):
             self._folded ^= {row}
             self._g.server_height = self._show_servers()
             return
@@ -368,9 +446,9 @@ class Dialogs:
         self._on_target["server"](self._rule.id, server)
 
     def _on_picker_pick(self, index: int) -> None:
-        if 0 <= index < len(self._shown):
-            self._add_process(self._shown[index][0])
         self._g.picker = False
+        if 0 <= index < len(self._shown):
+            self._on_proc(self._shown[index][0])
 
     def _on_confirmed(self) -> None:
         self._g.confirm = ""
