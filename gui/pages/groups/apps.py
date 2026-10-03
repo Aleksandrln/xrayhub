@@ -9,7 +9,7 @@ from app.controller import AutoChange
 from app.models import Group
 from common import winapi
 from common.parser.models import Server
-from gui.kit.menu import Item, Label, MenuItem
+from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, plain
 from gui.present import apps_text, group_title, rule_target, rule_title
@@ -18,7 +18,7 @@ from .shared import auto_entry, group_entry, undo_auto
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_SEARCH_FROM = 7  # автогрупп в меню переноса, с которых над ними поле поиска
+_SEARCH_FROM = 7  # автогрупп в меню «В автогруппу», с которых над ними поле поиска
 
 
 class Apps:
@@ -40,34 +40,36 @@ class Apps:
         """Режим выбора выключен; перерисовку делает вызывающий."""
         self._picked = None
 
-    def _move_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
-        """Куда перенести приложения: автогруппы (кроме skip; с поиском — подходящие под query),
+    def _move_items(self, rule_ids: list[str], skip: str) -> list[MenuItem]:
+        """Куда перенести приложения: «В автогруппу ▸» (кроме skip; от _SEARCH_FROM — с поиском),
         «Другой сервер… ▸», «В обычную группу ▸»."""
         ctrl = self._win.ctrl
-        autos = [g for g in ctrl.store.auto_groups() if g.id != skip]
-        shown = [g for g in autos if query.strip().lower() in group_title(g).lower()]
+        many = sum(g.id != skip for g in ctrl.store.auto_groups()) >= _SEARCH_FROM
         groups = [Item(**group_entry(ctrl, g, False), action=lambda g=g: self._on_move(rule_ids, g.id))
                   for g in ctrl.store.manual_groups()]
         return [
-            bool(autos) and Label(T.groups.to_auto),
-            *[Item(**auto_entry(ctrl, g, True), action=lambda g=g: self._on_move(rule_ids, g.id)) for g in shown],
+            Item(T.groups.to_auto, self._auto_items(rule_ids, skip), "server",
+                 search=(lambda q: self._on_auto_search(rule_ids, skip, q)) if many else None),
             Item(T.groups.other_server, lambda: self._on_move_panel(rule_ids, skip), "swap", panel=True),
             Item(T.groups.to_group, groups, "grid"),
         ]
 
-    def _app_items(self, group_id: str, rule_id: str, query: str = "") -> list[MenuItem]:
-        """Меню приложения: другие автогруппы — перенос в один клик, затем выбор нескольких и «Убрать правило»."""
+    def _auto_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
+        """Автогруппы, кроме skip; с поиском — подходящие под query."""
+        ctrl = self._win.ctrl
+        return [Item(**auto_entry(ctrl, g, True), action=lambda g=g: self._on_move(rule_ids, g.id))
+                for g in ctrl.store.auto_groups()
+                if g.id != skip and query.strip().lower() in group_title(g).lower()]
+
+    def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
+        """Меню приложения: перенос, затем выбор нескольких и «Убрать правило»."""
         return [
-            *self._move_items([rule_id], group_id, query),
+            *self._move_items([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(rule_id), "select"),
             Item(T.groups.app_remove, lambda: self._on_app_remove(rule_id), "close", T.groups.app_remove_hint,
                  danger=True),
         ]
-
-    def _searchable(self, skip: str) -> bool:
-        """Автогрупп в меню столько, что над ними нужен поиск."""
-        return sum(g.id != skip for g in self._win.ctrl.store.auto_groups()) >= _SEARCH_FROM
 
     def _moved(self, change: AutoChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
@@ -92,11 +94,10 @@ class Apps:
         store = self._win.ctrl.store
         if not store.group(group_id) or not (r := store.rule(rule_id)):
             return
-        search = (lambda q: self._on_app_search(group_id, rule_id, q)) if self._searchable(group_id) else None
-        self._win.menu(self._app_items(group_id, rule_id), rule_title(r), search=search)
+        self._win.menu(self._app_items(group_id, rule_id), rule_title(r))
 
-    def _on_app_search(self, group_id: str, rule_id: str, query: str) -> list[MenuItem]:
-        return self._app_items(group_id, rule_id, query)
+    def _on_auto_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:
+        return self._auto_items(rule_ids, skip, query)
 
     def _on_move_panel(self, rule_ids: list[str], group_id: str) -> None:
         """«Другой сервер…»: у одной автогруппы — сначала быстрые, без неё — серверы по подпискам."""
@@ -144,16 +145,12 @@ class Apps:
         self._win.groups.refresh()
 
     def _on_select_move(self) -> None:
-        """«Перенести в ▾»: все автогруппы, «Другой сервер… ▸», «В обычную группу ▸»; приложения, уже стоящие
-        в цели, пропускаются."""
+        """«Перенести в ▾»: «В автогруппу ▸» (все), «Другой сервер… ▸», «В обычную группу ▸»; приложения, уже
+        стоящие в цели, пропускаются."""
         if not self._picked:
             return
         ids = [r.id for r in self._win.ctrl.store.rules if r.id in self._picked]
-        search = (lambda q: self._on_select_search(ids, q)) if self._searchable("") else None
-        self._win.menu(self._move_items(ids, ""), search=search)
-
-    def _on_select_search(self, rule_ids: list[str], query: str) -> list[MenuItem]:
-        return self._move_items(rule_ids, "", query)
+        self._win.menu(self._move_items(ids, ""))
 
     # --- обработчики: добавление и удаление ---
 

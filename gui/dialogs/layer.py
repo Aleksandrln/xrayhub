@@ -96,8 +96,8 @@ class Dialogs:
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
         """Панель «Закрепить сервер» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
         found = self._win.ctrl.store.locate(group)
-        marks = {(srv.source, srv.id): {"note": T.target.free, "disabled": False} if r is group.free
-                 else {"note": T.target.pinned, "disabled": True}
+        marks = {(srv.source, srv.id): {"hint": T.target.free} if r is group.free
+                 else {"hint": T.target.pinned, "disabled": True}
                  for r in group.refs if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick)
 

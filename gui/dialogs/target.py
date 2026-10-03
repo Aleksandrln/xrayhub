@@ -4,15 +4,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-import slint
-
 from app.models import AUTO_GROUP, GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
+from gui.kit.menu import Item, ItemList, Label, MenuItem
 from gui.kit.texts import T
-from gui.kit.theme import GREEN, GREY, split_flag
+from gui.kit.theme import GREEN, GREY, RED, split_flag
 from gui.present import action_name, group_title, rule_title, source_title
-from .rows import fastest, server_row, target_row
+from .rows import fastest, server_entry
 from .servers import ServerPanel
 
 if TYPE_CHECKING:
@@ -22,48 +21,49 @@ if TYPE_CHECKING:
 _FAST_TARGETS = 3  # быстрых по пингу серверов без поиска
 
 
+def _ignore(*_args: object) -> None:
+    pass
+
+
 class TargetDialog:
     def __init__(self, win: MainWindow, layer: Dialogs, panel: ServerPanel) -> None:
         self._win = win
         self._g = win.ui.Dialogs
         self._layer = layer
         self._panel = panel
+        self._list = ItemList(self._g, "target_")
         self._rule = Rule()
-        self._handlers: dict[str, Callable] = {}  # вид цели → обработчик
-        self._targets: list[tuple | None] = []   # (вид, значение) строк списка
-        win.bind(self._g, target_edited=self._on_edited, target_pick=self._on_pick)
+        self._group: Callable[[str, str], None] = _ignore
+        self._server: Callable[[str, Server], None] = _ignore
+        self._action: Callable[[str, str], None] = _ignore
+        win.bind(self._g, target_picked=self._list.on_pick, target_searched=self._list.on_search)
 
     def open(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
              on_action: Callable[[str, str], None]) -> None:
         self._rule = rule
-        self._handlers = {"group": on_group, "server": on_server, "action": on_action}
-        self._g.target_search = ""
-        self._show()
+        self._group, self._server, self._action = on_group, on_server, on_action
+        self._list.show(self._items)
         self._layer.open("target", T.target.title.format(app=rule_title(rule)), "", self._layer.close)
 
-    def _show(self) -> None:
-        """Без поиска: группы, серверы автогрупп, _FAST_TARGETS быстрых по пингу и «Все серверы…» (меню по подпискам);
-        с поиском — все подходящие серверы."""
+    def _items(self, query: str) -> list[MenuItem]:
+        """Без поиска: группы, серверы автогрупп, _FAST_TARGETS быстрых по пингу и «Все серверы…» (панель по
+        подпискам); с поиском — все подходящие серверы."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
-        q = self._g.target_search.strip().lower()
+        q = query.strip().lower()
         current = store.group(r.group_id) if r.action == GROUP else None
-        rows: list[dict] = []
-        self._targets = []
-
-        def add(action: tuple | None, row: dict) -> None:
-            self._targets.append(action)
-            rows.append(row)
+        items: list[MenuItem] = []
 
         groups = [g for g in store.manual_groups() if not q or q in group_title(g).lower()]
         if groups:
-            add(None, target_row(kind="label", title=T.target.groups))
+            items.append(Label(T.target.groups))
         for g in groups:
             srv = store.resolve(g)
             detail = split_flag(srv.name)[1] if srv else T.status.empty
             if not g.enabled:
                 detail = f"{detail} · {T.status.off}"
-            add(("group", g.id), target_row(title=group_title(g), detail=detail, right=f":{g.port}" if g.port else "",
-                                            dot_tone=GREEN if ctrl.group_up(g) else GREY, current=g is current))
+            items.append(Item(group_title(g), lambda g=g: self._on_group(g.id), detail=detail,
+                              right=f":{g.port}" if g.port else "", right_tone=GREY,
+                              dot=GREEN if ctrl.group_up(g) else GREY, checked=g is current))
 
         autos = [(g, srv) for g in store.auto_groups() if (srv := store.resolve(g))]
         taken = {(srv.source, srv.id) for _, srv in autos}
@@ -74,45 +74,42 @@ class TargetDialog:
             extra = fastest(ctrl, _FAST_TARGETS, lambda s: (s.source, s.id) in taken)
         autos = [(g, srv) for g, srv in autos if not q or q in srv.name.lower()]
         if autos or extra or not q:
-            add(None, target_row(kind="label", title=T.target.server))
+            items.append(Label(T.target.server))
         for g, srv in autos:
             others = [rule_title(x) for x in store.rules_of(g) if x.id != r.id]
             note = T.target.auto_note.format(port=g.port, apps=", ".join(others)) if others else \
                 T.target.auto_only.format(port=g.port)
             if g is current and others:
                 note = T.target.auto_more.format(port=g.port, apps=", ".join(others))
-            add(("server", srv), server_row(ctrl, srv, note, current=g is current))
-        for srv in extra:
-            add(("server", srv), server_row(ctrl, srv, source_title(ctrl, srv.source)))
+            items.append(Item(**server_entry(ctrl, srv, note), checked=g is current,
+                              action=lambda srv=srv: self._on_server(srv)))
+        items += [Item(**server_entry(ctrl, srv, source_title(ctrl, srv.source)),
+                       action=lambda srv=srv: self._on_server(srv)) for srv in extra]
         if not q:
-            add(("all", ""), target_row(title=T.target.all_servers, kind="more"))
-        add(None, target_row(kind="sep"))
-        add(("action", DIRECT), target_row(title=action_name(DIRECT), current=r.action == DIRECT))
-        add(("action", BLOCK), target_row(title=action_name(BLOCK), current=r.action == BLOCK))
-        self._g.target_items = slint.ListModel(rows)
+            items.append(Item(T.target.all_servers, self._on_all_servers, "server", panel=True))
+        return items + [
+            "-",
+            Item(action_name(DIRECT), lambda: self._on_action(DIRECT), dot=GREY, checked=r.action == DIRECT),
+            Item(action_name(BLOCK), lambda: self._on_action(BLOCK), dot=RED, checked=r.action == BLOCK),
+        ]
 
-    def _all_servers(self) -> None:
+    # --- обработчики ---
+
+    def _on_all_servers(self) -> None:
         """Панель у «Все серверы…»; сервер автогруппы правила отмечен."""
         store = self._win.ctrl.store
         current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
         working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
-        self._panel.open({(working.source, working.id): {"current": True}} if working else {}, self._on_server)
+        self._panel.open({(working.source, working.id): {"checked": True}} if working else {}, self._on_server)
 
-    # --- обработчики ---
-
-    def _on_edited(self, _text: str) -> None:
-        self._show()
-
-    def _on_pick(self, index: int) -> None:
-        if not 0 <= index < len(self._targets) or not (action := self._targets[index]):
-            return
-        kind, value = action
-        if kind == "all":
-            self._all_servers()
-            return
+    def _on_group(self, group_id: str) -> None:
         self._layer.close()
-        self._handlers[kind](self._rule.id, value)
+        self._group(self._rule.id, group_id)
 
     def _on_server(self, server: Server) -> None:
         self._layer.close()
-        self._handlers["server"](self._rule.id, server)
+        self._server(self._rule.id, server)
+
+    def _on_action(self, action: str) -> None:
+        self._layer.close()
+        self._action(self._rule.id, action)

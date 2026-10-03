@@ -19,10 +19,14 @@ _VERSION = 2
 
 def _app_dir() -> Path:
     if sys.platform == "win32":
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        if getattr(sys, 'frozen', False):
+            # Запущено из PyInstaller
+            base_dir = Path(sys.executable).parent
+        else:
+            base_dir = Path(os.getcwd())
     else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "XrayHub"
+        base_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base_dir / "xray_config"
 
 
 def _known[D](cls: type[D], d: dict) -> D:

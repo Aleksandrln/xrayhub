@@ -1,27 +1,10 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
 // Короткие диалоги (переименование, объединение автогрупп, подтверждение) — Modal: 320px (объединение — 380px),
 // кнопки в подвале, щелчок мимо — отмена.
-import { Button, ComboBox, ListView } from "std-widgets.slint";
+import { Button, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
-
-// Строка выбора цели правила. kind: label — заголовок раздела, item — цель, more — «Все серверы…»,
-// sep — разделитель, head — заголовок подписки в панели серверов (right — число серверов, щелчок сворачивает).
-export struct TargetRow {
-    kind: string,
-    title: string,
-    detail: string,
-    right: string,  // порт группы или пинг сервера
-    right_tone: string,
-    dot_tone: string,  // точка состояния группы; "" — нет
-    flag: image,
-    has_flag: bool,
-    current: bool,
-    note: string,  // пометка перед пингом: «закреплён», «свободный»
-    disabled: bool,
-    collapsed: bool,  // head: подписка свёрнута
-    warn: string,  // плашка внизу панели серверов при наведении на строку
-}
+import { Theme, Icon, Pic, TextLine, TextBox } from "theme.slint";
+import { ListRow, ItemList } from "list.slint";
 
 // Автогруппа в окне объединения: флаг, сервер, «:порт · состояние · пинг».
 export struct MergeOption {
@@ -29,11 +12,6 @@ export struct MergeOption {
     detail: string,
     flag: image,
     has_flag: bool,
-}
-
-export struct Proc {
-    name: string,
-    path: string,
 }
 
 export global Dialogs {
@@ -59,18 +37,17 @@ export global Dialogs {
     in-out property <int> action;
     in-out property <int> down;      // 0 — Block, 1 — Direct
     // цель правила
-    in-out property <string> target-search;
-    in property <[TargetRow]> target-items;
+    in-out property <string> target-query;
+    in property <[ListRow]> target-items;
     // панель серверов по подпискам («Все серверы…», «Закрепить сервер»): справа от server-x, без места
     // справа — слева от server-left; верх — server-y
     in-out property <bool> server-panel;
     in-out property <length> server-x;
     in-out property <length> server-left;
     in-out property <length> server-y;
-    in-out property <string> server-search;
-    in property <[TargetRow]> server-items;
-    in property <length> server-height;
-    in-out property <string> server-warn;  // плашка строки под курсором
+    in-out property <string> server-query;
+    in property <[ListRow]> server-items;
+    in property <length> server-height;  // список с полем поиска и плашкой
     // объединение автогрупп: какую оставить (merge-pick), сводка — что куда уйдёт, какой порт освободится
     in property <[MergeOption]> merge-options;
     in property <int> merge-pick;
@@ -79,8 +56,8 @@ export global Dialogs {
     in property <string> merge-port;
     // выбор приложения
     in-out property <bool> picker;
-    in-out property <string> picker-search;
-    in property <[Proc]> picker-items;
+    in-out property <string> picker-query;
+    in property <[ListRow]> picker-items;
     // подтверждение
     in property <string> confirm-title;
     in-out property <string> confirm;  // текст; "" — закрыто
@@ -90,13 +67,13 @@ export global Dialogs {
     callback generate-hwid();
     callback browse();
     callback running();
-    callback picker-edited(string);
-    callback picker-pick(int);
+    callback picker-searched(string);
+    callback picker-picked(string);
     callback confirmed();
-    callback target-edited(string);
-    callback target-pick(int);
-    callback server-edited(string);
-    callback server-pick(int);
+    callback target-searched(string);
+    callback target-picked(string);
+    callback server-searched(string);
+    callback server-picked(string);
     callback merge-picked(int);
 }
 
@@ -411,124 +388,8 @@ component RuleForm inherits Card {
     Buttons { }
 }
 
-// Строка списка целей. Серверы без пояснения (панель «Все серверы…») — в одну строку.
-component TargetItem inherits Rectangle {
-    in property <TargetRow> t;
-    in property <bool> in-panel;  // строка панели серверов: «Все серверы…» там не подсвечивается открытой панелью
-    callback clicked();
-    height: t.kind == "label" ? 26px : t.kind == "sep" ? 9px : t.kind == "more" || t.kind == "head" ? 34px
-        : t.detail == "" && t.has_flag ? 36px : 44px;
-    border-radius: 4px;
-    background: t.kind == "head" ? (area.has-hover ? Theme.border : Theme.badge) : t.current || (t.kind == "more" && !in-panel && Dialogs.server-panel) ? Theme.active
-        : (t.kind == "item" || t.kind == "more") && !t.disabled && area.has-hover ? Theme.hover : transparent;
-    if t.kind == "sep": Rectangle {
-        height: 1px;
-        background: Theme.border;
-    }
-    if t.kind == "label": Text {
-        x: 10px;
-        text: t.title;
-        font-size: Theme.tiny;
-        color: Theme.grey;
-        vertical-alignment: center;
-    }
-    if t.kind == "head": HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Icon {
-            source: t.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
-            size: 14px;
-            tint: Theme.accent;
-        }
-        Text {
-            text: t.title;
-            font-size: Theme.body;
-            font-weight: 700;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: t.right;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-        }
-    }
-    if t.kind == "item" || t.kind == "more": HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Rectangle {
-            width: 20px;
-            if t.has_flag: Pic {
-                source: t.flag;
-                w: 20px;
-                h: 14px;
-            }
-            if t.dot_tone != "": Dot { tint: Theme.tone(t.dot_tone); }
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: t.title;
-                font-size: Theme.body;
-                color: t.disabled ? Theme.grey : Theme.text;
-                overflow: elide;
-            }
-            if t.detail != "": Text {
-                text: t.detail;
-                font-size: Theme.small;
-                color: Theme.grey;
-                overflow: elide;
-            }
-        }
-        if t.note != "": Text {
-            text: t.note;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-        }
-        Text {
-            text: t.right;
-            font-size: Theme.small;
-            font-family: Theme.mono;
-            color: Theme.tone(t.right_tone);
-            vertical-alignment: center;
-        }
-        Rectangle {
-            width: 14px;
-            if t.current: Icon {
-                source: @image-url("icons/check.svg");
-                size: 14px;
-                tint: Theme.accent;
-            }
-            if t.kind == "more": Icon {
-                source: @image-url("icons/caret-right.svg");
-                size: 14px;
-            }
-        }
-    }
-    area := TouchArea {
-        enabled: (root.t.kind == "item" || root.t.kind == "more" || root.t.kind == "head") && !root.t.disabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-        changed has-hover => {
-            if (self.has-hover) {
-                Dialogs.server-warn = root.t.warn;
-            } else if (Dialogs.server-warn == root.t.warn) {
-                Dialogs.server-warn = "";
-            }
-        }
-    }
-}
-
 // Панель серверов: поиск и серверы по подпискам или быстрые (выбор сервера автогруппы). Щелчок мимо и Esc
-// закрывают её. Высота — по списку без поиска (server-height, с местом под плашку server-warn): поиск её
-// не меняет, сворачивание подписок — меняет.
+// закрывают её. Высота — по списку без поиска (server-height): поиск её не меняет, сворачивание подписок — меняет.
 // Верх ставится при открытии и дальше не двигается: сворачивание меняет только низ, заголовок остаётся под курсором.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
@@ -541,7 +402,7 @@ component ServerPanel inherits Rectangle {
             : max(8px, Dialogs.server-left - root.panel-width);
         y: root.top;
         width: root.panel-width;
-        height: min(Dialogs.server-height + 50px, root.height - root.top - 8px);
+        height: min(Dialogs.server-height + 12px, root.height - root.top - 8px);
         background: Theme.panel;
         border-radius: 10px;
         border-width: 1px;
@@ -549,76 +410,41 @@ component ServerPanel inherits Rectangle {
         drop-shadow-blur: 16px;
         drop-shadow-color: #00000080;
         TouchArea { }  // щелчок по панели её не закрывает
-        VerticalLayout {
+        ItemList {
             padding: 6px;
-            spacing: 6px;
-            search := TextLine {
-                placeholder-text: T.target.server_search;
-                text <=> Dialogs.server-search;
-                edited(text) => { Dialogs.server-edited(text); }
-            }
-            if Dialogs.server-items.length == 0: Text {
-                text: T.target.not_found;
-                font-size: Theme.body;
-                color: Theme.muted;
-                vertical-stretch: 1;
-                horizontal-alignment: center;
-            }
-            ListView {
-                vertical-stretch: 1;
-                for t[i] in Dialogs.server-items: TargetItem {
-                    t: t;
-                    in-panel: true;
-                    clicked => { Dialogs.server-pick(i); }
-                }
-            }
-            if Dialogs.server-warn != "": Rectangle {
-                height: 56px;
-                border-radius: 6px;
-                background: Theme.accent.transparentize(0.92);
-                Text {
-                    x: 10px;
-                    width: parent.width - 20px;
-                    text: Dialogs.server-warn;
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                }
-            }
+            items: Dialogs.server-items;
+            search: true;
+            placeholder: T.target.server_search;
+            query <=> Dialogs.server-query;
+            empty: T.target.not_found;
+            picked(e) => { Dialogs.server-picked(e.id); }
+            searched(text) => { Dialogs.server-searched(text); }
         }
     }
     init => {
-        root.top = max(8px, min(Dialogs.server-y, root.height - Dialogs.server-height - 58px));
-        search.focus();
+        root.top = max(8px, min(Dialogs.server-y, root.height - Dialogs.server-height - 20px));
     }
 }
 
 component TargetForm inherits Card {
     title: Dialogs.title;
     card-width: 400px;
-    init => { search.focus(); }
-    search := TextLine {
-        placeholder-text: T.target.search;
-        text <=> Dialogs.target-search;
-        edited(text) => { Dialogs.target-edited(text); }
-    }
-    Rectangle {
-        height: 420px;
-        background: Theme.card;
-        border-radius: 6px;
-        ListView {
-            for t[i] in Dialogs.target-items: TargetItem {
-                t: t;
-                clicked => {
-                    // панель «Все серверы…» открывается справа от строки
-                    Dialogs.server-x = self.absolute-position.x + self.width + 8px;
-                    Dialogs.server-left = self.absolute-position.x - 8px;
-                    Dialogs.server-y = self.absolute-position.y;
-                    Dialogs.target-pick(i);
-                }
-            }
+    ItemList {
+        height: 458px;
+        items: Dialogs.target-items;
+        search: true;
+        placeholder: T.target.search;
+        query <=> Dialogs.target-query;
+        beside: Dialogs.server-panel;
+        list-background: Theme.card;
+        picked(e, top) => {
+            // панель «Все серверы…» открывается справа от строки
+            Dialogs.server-x = self.absolute-position.x + self.width + 8px;
+            Dialogs.server-left = self.absolute-position.x - 8px;
+            Dialogs.server-y = top;
+            Dialogs.target-picked(e.id);
         }
+        searched(text) => { Dialogs.target-searched(text); }
     }
     HorizontalLayout {
         alignment: end;
@@ -632,48 +458,16 @@ component TargetForm inherits Card {
 component Picker inherits Card {
     title: T.proc_dialog.title;
     card-width: 520px;
-    init => { search.focus(); }
-    search := TextLine {
-        placeholder-text: T.proc_dialog.search;
-        text <=> Dialogs.picker-search;
-        edited(text) => { Dialogs.picker-edited(text); }
-    }
-    Rectangle {
-        height: 360px;
-        background: Theme.card;
-        border-radius: 6px;
-        if Dialogs.picker-items.length == 0: Text {
-            text: T.proc_dialog.empty;
-            font-size: Theme.small;
-            color: Theme.muted;
-        }
-        ListView {
-            for p[i] in Dialogs.picker-items: Rectangle {
-                height: 40px;
-                background: area.has-hover ? Theme.hover : transparent;
-                VerticalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    alignment: center;
-                    Text {
-                        text: p.name;
-                        font-size: Theme.body;
-                        color: Theme.text;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: p.path == "" ? "—" : p.path;
-                        font-size: Theme.small;
-                        color: Theme.muted;
-                        overflow: elide;
-                    }
-                }
-                area := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Dialogs.picker-pick(i); }
-                }
-            }
-        }
+    ItemList {
+        height: 398px;
+        items: Dialogs.picker-items;
+        search: true;
+        placeholder: T.proc_dialog.search;
+        query <=> Dialogs.picker-query;
+        empty: T.proc_dialog.empty;
+        list-background: Theme.card;
+        picked(e) => { Dialogs.picker-picked(e.id); }
+        searched(text) => { Dialogs.picker-searched(text); }
     }
     HorizontalLayout {
         alignment: end;

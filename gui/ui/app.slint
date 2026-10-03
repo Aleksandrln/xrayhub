@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
-import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Pic, Toggle, Dot, Pill, Anchor, Hint, Menu, MenuEntry, TextLine } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint } from "theme.slint";
+import { Menu, ListRow, ItemList } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -109,6 +109,44 @@ component StatusBar inherits Rectangle {
     }
 }
 
+// Рамка меню и вложенного списка, Esc. Шапка или заголовок и список — дети компонента (высоты шапки, заголовка
+// и отступов рамки — _HEAD_H, _TITLE_H, _PAD_H в menu_layer.py).
+component MenuPane inherits FocusScope {
+    in property <bool> search;  // фокус — у поля поиска списка
+    in property <bool> covered;  // рядом открыт вложенный список или панель: после закрытия фокус (Esc) — снова здесь
+    callback escape();
+    init => {
+        if !root.search {
+            self.focus();
+        }
+    }
+    changed covered => {
+        if !self.covered {
+            self.focus();
+        }
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            root.escape();
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        background: Theme.badge;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        TouchArea { }  // щелчок мимо пунктов меню не закрывает
+        VerticalLayout {
+            padding: 5px;
+            @children
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: T.app.name;
     icon: @image-url("../../assets/xrayhub.png");
@@ -125,23 +163,51 @@ export component MainWindow inherits Window {
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
     property <length> menu-y: Anchor.y + root.menu-height > root.height
         ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    property <length> sub-width: 320px;
+    property <length> sub-height: min(Menu.sub-height, 520px, root.height - 8px);
     // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
     // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
-    // закрывает и меню. Открыто — Menu.shown.
+    // закрывает и меню, кроме перехода к вложенному списку другого пункта. Открыто — Menu.shown.
+    property <string> panel-of;  // id пункта, открывшего панель серверов
     property <bool> server-panel: Dialogs.server-panel;
     changed server-panel => {
-        if !self.server-panel {
+        if !self.server-panel && Menu.active == root.panel-of {
             root.close-menu();
         }
     }
 
     public function open-menu() {
+        Menu.active = "";
+        Menu.sub-shown = false;
+        root.panel-of = "";
         Menu.shown = true;
     }
 
     function close-menu() {
         Menu.shown = false;
+        Menu.sub-shown = false;
         Dialogs.server-panel = false;
+    }
+
+    // Пункт основного меню: вложенный список или панель серверов открываются рядом с ним (справа от меню, без
+    // места — слева), меню остаётся.
+    function pick(e: ListRow, top: length) {
+        if e.submenu {
+            Menu.active = e.id;
+            Menu.sub-y = top;
+            Menu.sub-shown = false;
+            Dialogs.server-x = root.menu-x + root.menu-width + 4px;
+            Dialogs.server-left = root.menu-x - 4px;
+            Dialogs.server-y = top;
+            if e.panel {
+                root.panel-of = e.id;
+            } else {
+                Dialogs.server-panel = false;
+            }
+        } else {
+            root.close-menu();
+        }
+        Menu.picked(e.id);
     }
 
     // Копирование в буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
@@ -345,210 +411,95 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Menu.shown: FocusScope {
+    if Menu.shown: MenuPane {
         x: root.menu-x;
         y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
-        init => {
-            if !Menu.search {
-                self.focus();
-            }
-        }
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.close-menu();
-                return accept;
-            }
-            reject
-        }
-        Rectangle {
-            background: Theme.badge;
-            border-radius: 6px;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 12px;
-            drop-shadow-color: #00000080;
-            TouchArea { }  // щелчок мимо пунктов меню не закрывает
-            // поиск над пунктами — вне прокрутки; высота с отступом — _SEARCH_H в MenuLayer (menu_layer.py)
-            if Menu.search: TextLine {
-                x: 5px;
-                y: 5px;
-                width: parent.width - 10px;
-                height: 32px;
-                placeholder-text: T.groups.menu_search;
-                text <=> Menu.query;
-                init => { self.focus(); }
-                edited(text) => { Menu.searched(text); }
-            }
-            menu-scroll := ScrollView {
-                x: 5px;
-                y: Menu.search ? 43px : 5px;
-                width: parent.width - 10px;
-                height: parent.height - self.y - 5px;
-                content-width: self.visible-width;
-                content-height: menu-list.preferred-height;
-                menu-list := VerticalLayout {
-                    width: menu-scroll.visible-width;
-                    alignment: start;
-                    // высоты шапки, заголовка и строк — как в MenuLayer (_HEAD_H и др.)
-                    if Menu.head-name != "": VerticalLayout {
-                        height: 57px;
-                        VerticalLayout {
-                            height: 48px;
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            padding-top: 6px;
-                            spacing: 4px;
-                            HorizontalLayout {
-                                height: 20px;
-                                spacing: 8px;
-                                Text {
-                                    text: Menu.head-name;
-                                    font-size: 14px;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                }
-                                Pill {
-                                    text: Menu.head-status;
-                                    tone: Menu.head-tone;
-                                    horizontal-stretch: 0;
-                                }
-                            }
-                            Text {
-                                text: Menu.head-detail;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.grey;
-                                overflow: elide;
-                            }
-                        }
-                        Rectangle {
-                            height: 9px;
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.border;
-                            }
-                        }
-                    }
-                    if Menu.head-name == "" && Menu.title != "": Text {
-                        height: 26px;
-                        x: 8px;
-                        text: Menu.title;
-                        font-size: Theme.small;
-                        color: Theme.grey;
+        covered: Menu.sub-shown || Dialogs.server-panel;
+        escape => { root.close-menu(); }
+        // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
+        if Menu.head-name != "": VerticalLayout {
+            height: 57px;
+            VerticalLayout {
+                height: 48px;
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 6px;
+                spacing: 4px;
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 8px;
+                    Text {
+                        text: Menu.head-name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
                         vertical-alignment: center;
                         overflow: elide;
+                        horizontal-stretch: 1;
                     }
-                    for e in Menu.items: Rectangle {
-                        height: e.separator ? 9px : e.note ? 62px : e.label ? 24px : e.detail != "" ? 42px : 30px;
-                        border-radius: 4px;
-                        background: e.note ? Theme.accent.transparentize(0.92)
-                            : !e.separator && !e.label && item-area.has-hover ? Theme.border : transparent;
-                        if e.separator: Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-                        if e.note: Text {
-                            x: 10px;
-                            width: parent.width - 20px;
-                            text: e.text;
-                            font-size: Theme.small;
-                            color: Theme.muted;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                        }
-                        if e.label: Text {
-                            x: 10px;
-                            y: 6px;
-                            width: parent.width - 20px;
-                            height: parent.height - 6px;
-                            text: e.text;
-                            font-size: Theme.tiny;
-                            color: Theme.grey;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        if !e.separator && !e.note && !e.label: HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 8px;
-                            spacing: 10px;
-                            if e.has_flag: Pic {
-                                source: e.flag;
-                                w: 20px;
-                                h: 14px;
-                            }
-                            if !e.has_flag && e.dot != "": Rectangle {
-                                width: 20px;
-                                Dot { tint: Theme.tone(e.dot); }
-                            }
-                            if !e.has_flag && e.dot == "" && e.has_icon: Icon {
-                                source: e.icon;
-                                size: 15px;
-                                tint: e.danger ? Theme.red : Theme.muted;
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: e.text;
-                                    font-size: Theme.body;
-                                    font-family: e.mono ? Theme.mono : "";
-                                    color: e.danger ? Theme.red : Theme.text;
-                                    overflow: elide;
-                                }
-                                if e.detail != "": Text {
-                                    text: e.detail;
-                                    font-size: Theme.small;
-                                    color: Theme.grey;
-                                    overflow: elide;
-                                }
-                            }
-                            if e.right != "": Text {
-                                text: e.right;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.tone(e.right_tone);
-                                vertical-alignment: center;
-                                horizontal-stretch: 0;
-                            }
-                            if e.hint != "": Text {
-                                text: e.hint;
-                                font-size: Theme.small;
-                                color: Theme.grey;
-                                vertical-alignment: center;
-                                horizontal-stretch: 0;
-                            }
-                            if e.checked: Icon {
-                                source: @image-url("icons/check.svg");
-                                size: 14px;
-                                tint: Theme.accent;
-                            }
-                            if e.submenu: Icon {
-                                source: @image-url("icons/caret-right.svg");
-                                size: 14px;
-                            }
-                        }
-                        item-area := TouchArea {
-                            enabled: !e.separator && !e.note && !e.label;
-                            clicked => {
-                                if e.panel {
-                                    // панель — справа от меню у пункта, без места справа — слева
-                                    Dialogs.server-x = root.menu-x + root.menu-width + 4px;
-                                    Dialogs.server-left = root.menu-x - 4px;
-                                    Dialogs.server-y = root.menu-y + menu-scroll.y + menu-scroll.content-y + parent.y;
-                                } else {
-                                    root.close-menu();
-                                }
-                                Menu.picked(e.id);
-                            }
-                        }
+                    Pill {
+                        text: Menu.head-status;
+                        tone: Menu.head-tone;
+                        horizontal-stretch: 0;
                     }
                 }
+                Text {
+                    text: Menu.head-detail;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: Theme.grey;
+                    overflow: elide;
+                }
             }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+        }
+        if Menu.head-name == "" && Menu.title != "": HorizontalLayout {
+            height: 26px;
+            padding-left: 8px;
+            Text {
+                text: Menu.title;
+                font-size: Theme.small;
+                color: Theme.grey;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        ItemList {
+            items: Menu.items;
+            hover: Theme.border;
+            beside: Menu.sub-shown || Dialogs.server-panel;
+            picked(e, top) => { root.pick(e, top); }
+        }
+    }
+
+    // вложенный список — у пункта, справа от меню, без места — слева
+    if Menu.shown && Menu.sub-shown: MenuPane {
+        x: root.menu-x + root.menu-width + 4px + root.sub-width <= root.width - 4px
+            ? root.menu-x + root.menu-width + 4px : max(0px, root.menu-x - 4px - root.sub-width);
+        y: max(0px, min(Menu.sub-y - 5px, root.height - root.sub-height - 4px));
+        width: root.sub-width;
+        height: root.sub-height;
+        search: Menu.sub-search;
+        escape => { Menu.sub-shown = false; }
+        ItemList {
+            items: Menu.sub-items;
+            search: Menu.sub-search;
+            placeholder: T.groups.menu_search;
+            query <=> Menu.sub-query;
+            hover: Theme.border;
+            picked(e, top) => {
+                root.close-menu();
+                Menu.sub-picked(e.id);
+            }
+            searched(text) => { Menu.sub-searched(text); }
         }
     }
 }
