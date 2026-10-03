@@ -283,10 +283,13 @@ class GroupsPanel:
         self._win.ctrl.add_group(T.groups.default_name)
 
     def _on_show_tab(self, key: str) -> None:
-        """Смена вкладки завершает режим выбора и меняет цель клика по списку серверов."""
+        """Смена вкладки завершает режим выбора и сворачивает автогруппу: клик по списку серверов снова — `connect`."""
         self._win.ui.Groups.tab = key
         if self._picked is not None:
             self._on_select_cancel()
+        if self._open:
+            self._open = ""
+            self.refresh()
         self._win.servers.refresh_groups()
 
     def _on_select(self, group_id: str) -> None:
