@@ -163,7 +163,7 @@ export component SettingsPage inherits Rectangle {
     VerticalLayout {
         x: 16px;
         y: 16px;
-        width: min(root.width - 32px, 760px);
+        width: root.width - 32px;
         height: self.preferred-height;
         spacing: 12px;
         PageTitle { text: T.settings.title; }
