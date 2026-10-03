@@ -42,7 +42,7 @@ def _load_group(d: dict) -> Group:
 
 @dataclass
 class _State:
-    """Содержимое state.json."""
+    """Содержимое state.json. Имена полей — как у Store: load переносит их через vars."""
     settings: Settings
     subscriptions: list[Subscription]
     servers: dict[str, list[Server]]
@@ -82,17 +82,8 @@ class Store:
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
-        if not self.path.exists():
-            return
-        st = _parse(json.loads(self.path.read_text("utf-8")))
-        self.settings = st.settings
-        self.subscriptions = st.subscriptions
-        self.servers = st.servers
-        self.groups = st.groups
-        self.rules = st.rules
-        self.collapsed = st.collapsed
-        self.selected = st.selected
-        self.view = st.view
+        if self.path.exists():
+            vars(self).update(vars(_parse(json.loads(self.path.read_text("utf-8")))))
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
