@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from app import ports, tun
 from app.conns import _Traffic, _Totals
 from app.controller import Controller
-from app.models import AUTO_GROUP, GROUP, Group, Ref, Rule, Settings, Subscription
+from app.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
 from app.store import MANUAL, Store
 from common import loopback
 from app.subs import _parse_answer
@@ -488,56 +488,6 @@ def test_server_key_survives_update(tmp_path, monkeypatch):
     assert c.store.resolve(g) is None and g.free.server_id == y2.id
 
 
-def test_migration_v1(tmp_path):
-    """Группы версии 1: отдельные серверы — закреплённые, рабочий из подписки целиком — свободный."""
-    servers = parse_text("trojan://p@x.com:443#x\ntrojan://p@x.com:444#y\n")[0]
-    x, y = servers
-    (m,) = parse_text("trojan://pass@h.com:443#a\n")[0]
-    old = {"version": 1, "subscriptions": [{"name": "s", "url": "https://x/1", "id": "s1"}],
-           "servers": {"s1": [s.to_dict() | {"source": "s1"} for s in servers], MANUAL: [m.to_dict()]},
-           "groups": [{"name": "g", "id": "g1", "port": 1080, "enabled": True, "sub_id": "s1",
-                       "members": [{"sub_id": "s1"}, {"sub_id": MANUAL, "server_id": m.id, "server_name": "a"}],
-                       "server_id": y.id, "server_name": "y"},
-                      {"name": "h", "id": "g2", "members": [{"sub_id": MANUAL, "server_id": m.id}],
-                       "server_id": m.id}],
-           "rules": [{"name": "r", "action": GROUP, "group_id": "g1"}], "selected": "g1"}
-    path = tmp_path / "state.json"
-    path.write_text(json.dumps(old), "utf-8")
-    s = Store(path)
-    s.load()
-    g, h = s.groups
-    assert s.backup is None and (tmp_path / "state.json.bak").exists()
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working, g.port, g.enabled) == \
-        ([m.id], y.id, y.id, 1080, True)
-    assert g.free == Ref("s1", y.id, y.key, "y") and s.resolve(g).name == "y"
-    assert (h.pinned[0].server_id, h.free, h.working) == (m.id, None, m.id)
-    assert s.rules[0].group_id == "g1" and s.selected_group() is g
-    s.save()
-    again = Store(path)
-    again.load()
-    assert again.groups == s.groups and json.loads(path.read_text("utf-8"))["version"] == 2
-
-
-def test_state_version(tmp_path):
-    """Файл другой версии: только настройки, прежний — в state.json.bak."""
-    old = {"settings": {"first_port": 2000, "unknown": 1}, "subscriptions": [{"name": "s", "url": "https://x/1"}],
-           "bindings": [{"port": 1080, "sub_id": "s1", "enabled": True}]}
-    path = tmp_path / "state.json"
-    path.write_text(json.dumps(old), "utf-8")
-    s = Store(path)
-    s.load()
-    assert s.settings == Settings(first_port=2000, clash_api_secret=s.settings.clash_api_secret)
-    assert not s.subscriptions and not s.groups and s.backup == tmp_path / "state.json.bak"
-    assert json.loads(s.backup.read_text("utf-8")) == old
-
-    s.groups = [Group("g", [Ref(MANUAL, "id1", "k", "a")], Ref(MANUAL, "id2"), "id2", 1080, True)]
-    s.rules = [Rule("r", action=GROUP, group_id=s.groups[0].id)]
-    s.save()
-    again = Store(path)
-    again.load()
-    assert again.backup is None and again.groups == s.groups and again.rules == s.rules
-
-
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     """Файл без вида окна и времени загрузки подписки читается без сброса: новые поля — по умолчанию."""
     path = tmp_path / "state.json"
@@ -545,7 +495,7 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
                                 "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
     s = Store(path)
     s.load()
-    assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub" and not s.backup
+    assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub"
     c = Controller(s)
     c.set_view(grouping="country", sort="ping", alive=True)
     c.set_collapsed("country:DE", True)

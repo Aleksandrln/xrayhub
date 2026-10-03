@@ -32,8 +32,6 @@ def _main() -> None:
         store.load()
     except (OSError, ValueError, TypeError) as e:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
-    if store.backup:
-        winapi.message_box(T.app.name, T.app.state_reset.format(path=store.path, backup=store.backup))
     ctrl = Controller(store)
     win = MainWindow(ctrl)
     try:
