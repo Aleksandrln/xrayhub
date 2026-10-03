@@ -81,6 +81,20 @@ minutes = "{n} мин назад"
 hours = "{n} ч назад"
 days = "{n} дн назад"
 
+[units]
+bytes = "Б"
+kb = "КБ"
+mb = "МБ"
+gb = "ГБ"
+size = "{n} {unit}"
+speed = "{size}/с"
+traffic = "↑ {up}  ↓ {down} {unit}/с"
+sec = "{n} с"
+min = "{n} мин"
+hours = "{h} ч {m} мин"
+ms = "{n} мс"
+no_ping = "n/a"
+
 [groups]
 add = "Группа"
 tab_groups = "Группы"

@@ -68,7 +68,7 @@ class RulesPage:
                          "enabled": r.enabled, "selected": r.id == self._selected, "target": t["target"],
                          "detail": t["detail"], "detail_tone": t["detail_tone"], "dot_tone": t["dot_tone"],
                          "auto": t["auto"], "flag": flag(t["cc"]),
-                         "traffic": f"↓ {fmt_speed(down[r.id])}" if r.id in down else ""})
+                         "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""})
         self._rows.show(rows)
 
     def _current(self) -> Rule | None:

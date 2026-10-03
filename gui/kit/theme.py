@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 import zlib
 
+from .texts import T
+
 # Тона: имя цвета, которое разметка переводит в цвет (Theme.tone). В строках моделей — строкой, чтобы
 # сравнение строк при обновлении (ui.Rows) не зависело от объектов цвета.
 MUTED = "muted"
@@ -41,24 +43,29 @@ def plain(text: str) -> str:
 
 
 def fmt_speed(bps: float) -> str:
-    return fmt_bytes(bps) + "/с"
+    return T.units.speed.format(size=fmt_bytes(bps))
+
+
+def _units() -> tuple[str, ...]:
+    return T.units.bytes, T.units.kb, T.units.mb, T.units.gb
 
 
 def fmt_traffic(up: float, down: float) -> str:
     """«↑ 0.9  ↓ 6.1 МБ/с»: единица одна на оба числа — по большему."""
-    scale, unit = 1, "Б"
-    for unit in ("Б", "КБ", "МБ", "ГБ"):
-        if max(up, down) < 1024 * scale or unit == "ГБ":
+    scale, units = 1, _units()
+    for unit in units:
+        if max(up, down) < 1024 * scale or unit == units[-1]:
             break
         scale *= 1024
-    digits = 0 if unit == "Б" else 1
-    return f"↑ {up / scale:.{digits}f}  ↓ {down / scale:.{digits}f} {unit}/с"
+    digits = 0 if unit == units[0] else 1
+    return T.units.traffic.format(up=f"{up / scale:.{digits}f}", down=f"{down / scale:.{digits}f}", unit=unit)
 
 
 def fmt_bytes(n: float) -> str:
-    for unit in ("Б", "КБ", "МБ", "ГБ"):
-        if n < 1024 or unit == "ГБ":
-            return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
+    units = _units()
+    for unit in units:
+        if n < 1024 or unit == units[-1]:
+            return T.units.size.format(n=f"{n:.0f}" if unit == units[0] else f"{n:.1f}", unit=unit)
         n /= 1024
     return ""
 
@@ -70,10 +77,10 @@ def fmt_clock(sec: float) -> str:
 
 def fmt_uptime(sec: int) -> str:
     if sec < 60:
-        return f"{sec} с"
+        return T.units.sec.format(n=sec)
     if sec < 3600:
-        return f"{sec // 60} мин"
-    return f"{sec // 3600} ч {sec % 3600 // 60} мин"
+        return T.units.min.format(n=sec // 60)
+    return T.units.hours.format(h=sec // 3600, m=sec % 3600 // 60)
 
 
 def ping_text(ms: int | None | bool) -> tuple[str, str]:
@@ -83,5 +90,5 @@ def ping_text(ms: int | None | bool) -> tuple[str, str]:
     if ms == -1:
         return "…", MUTED
     if ms is None:
-        return "n/a", RED
-    return f"{ms} мс", GREEN if ms < 300 else YELLOW if ms < 800 else RED
+        return T.units.no_ping, RED
+    return T.units.ms.format(n=ms), GREEN if ms < 300 else YELLOW if ms < 800 else RED
