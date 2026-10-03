@@ -13,7 +13,18 @@ python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
 ```
 
-Ядро: `xray.exe` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`). Всё содержимое архива распаковывается в `core\` рядом с `run.pyw`. Путь можно поменять в настройках. `geoip.dat` и `geosite.dat` должны лежать рядом с `xray.exe`.
+Ядро: `xray.exe` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`). Всё содержимое архива распаковывается в `core\` рядом с `run.pyw` (или `XrayHub.exe`). Путь можно поменять в настройках. `geoip.dat` и `geosite.dat` должны лежать рядом с `xray.exe`.
+
+### Сборка exe
+
+PyInstaller в режиме onedir (папка `XrayHub\` с `XrayHub.exe` и `_internal\`): onefile при каждом запуске распаковывается во временный каталог, в том числе посредник sing-box под UAC, и чаще ловит ложные срабатывания антивирусов.
+
+```
+pip install -r requirements-build.txt
+pyinstaller --noconfirm xrayhub.spec     # → dist\XrayHub\
+```
+
+Собирается только под ту ОС, на которой запущен PyInstaller. Windows-сборка — workflow `build` (GitHub Actions: вручную, тег `v*`, PR с изменением файлов сборки), артефакт `XrayHub-win64`. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — там же, где у `run.pyw` (`%APPDATA%\XrayHub`). Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
 
 ## Как пользоваться
 

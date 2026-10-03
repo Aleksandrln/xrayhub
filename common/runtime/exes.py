@@ -44,7 +44,9 @@ def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[b
 
 
 def spawn_helper(args: list[str]) -> bool:
-    """Посредник sing-box — этот же run.pyw под pythonw (без консоли) с правами администратора."""
+    """Посредник sing-box — этот же run.pyw под pythonw (без консоли) или собранный exe, с правами администратора."""
+    if getattr(sys, "frozen", False):  # PyInstaller: sys.executable — сам XrayHub.exe
+        return winapi.run_as_admin(sys.executable, args)
     exe = Path(sys.executable)
     if (pythonw := exe.with_name("pythonw.exe")).is_file():
         exe = pythonw
