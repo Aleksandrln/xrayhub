@@ -96,28 +96,24 @@ class Store:
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
-        подменялся бы посреди чужой записи."""
+        подменялся бы посреди чужой записи. Коллекции сначала копируются целиком (list/dict/sorted — одна
+        операция под GIL): обход живого dict или set, который меняет другой поток, падает."""
         with self._save_lock:
-            text = json.dumps(self._to_json(), ensure_ascii=False, indent=1)
+            data = {
+                "version": _VERSION,
+                "settings": asdict(self.settings),
+                "subscriptions": [asdict(s) for s in list(self.subscriptions)],
+                "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
+                "groups": [asdict(g) for g in list(self.groups)],
+                "rules": [asdict(r) for r in list(self.rules)],
+                "collapsed": sorted(self.collapsed),
+                "selected": self.selected,
+                "view": asdict(self.view),
+            }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(text, "utf-8")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
             tmp.replace(self.path)
-
-    def _to_json(self) -> dict:
-        """Снимок состояния. Коллекции сначала копируются целиком (list/dict/sorted — одна операция под GIL):
-        обход живого dict или set, который меняет другой поток, падает."""
-        return {
-            "version": _VERSION,
-            "settings": asdict(self.settings),
-            "subscriptions": [asdict(s) for s in list(self.subscriptions)],
-            "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
-            "groups": [asdict(g) for g in list(self.groups)],
-            "rules": [asdict(r) for r in list(self.rules)],
-            "collapsed": sorted(self.collapsed),
-            "selected": self.selected,
-            "view": asdict(self.view),
-        }
 
     # --- выборки ---
 
