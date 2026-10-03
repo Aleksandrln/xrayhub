@@ -18,7 +18,7 @@ from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
 from gui.kit.theme import (ACCENT, GREEN, GREY, MUTED, RED, YELLOW, app_hue, fmt_clock, fmt_speed, fmt_traffic,
-                           ping_text, plain, split_flag)
+                           ping_text, plain, plural, split_flag)
 from gui.kit.ui import Rows
 from gui.present import (ago, apps_text, group_status, group_title, rule_speeds, rule_target, rule_title,
                          source_title)
@@ -27,10 +27,6 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _LOOPBACK = "127.0.0.1"  # адрес порта в меню и при копировании: с этой машины, даже когда порт слушает 0.0.0.0
-
-
-def _pinned_text(n: int) -> str:
-    return (T.groups.head_pinned_one if n % 10 == 1 and n % 100 != 11 else T.groups.head_pinned).format(n=n)
 
 
 class GroupsPanel:
@@ -191,8 +187,9 @@ class GroupsPanel:
 
     def _group_menu(self, g: Group) -> None:
         store = self._win.ctrl.store
-        servers = " + ".join(x for x in (g.pinned and _pinned_text(len(g.pinned)), g.free and T.groups.head_free)
-                             if x) or T.status.empty
+        n = len(g.pinned)
+        pinned = plural(n, T.groups.head_pinned_one, T.groups.head_pinned, T.groups.head_pinned).format(n=n)
+        servers = " + ".join(x for x in (g.pinned and pinned, g.free and T.groups.head_free) if x) or T.status.empty
         self._win.menu([
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
             len(store.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
@@ -459,8 +456,8 @@ class GroupsPanel:
         if g.auto:
             n = len(self._win.ctrl.store.rules_of(g))
             title = T.groups.delete_auto_title.format(name=group_title(g))
-            text = port + T.groups.delete_auto_apps.format(n=n, apps=T.groups.of_app if n % 10 == 1 and n % 100 != 11
-                                                           else T.groups.of_apps)
+            apps = plural(n, T.groups.of_app, T.groups.of_apps, T.groups.of_apps)
+            text = port + T.groups.delete_auto_apps.format(n=n, apps=apps)
         else:
             title, text = T.groups.delete_title.format(name=group_title(g)), port + T.groups.delete_apps
         self._win.confirm(title, text, lambda: self._on_delete_confirmed(g))

@@ -42,6 +42,13 @@ def plain(text: str) -> str:
     return _ASTRAL.sub("", text)
 
 
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """Форма слова при числе n: one — 1, 21; few — 2–4, 22–24; many — остальные."""
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    return few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
+
+
 def fmt_speed(bps: float) -> str:
     return T.units.speed.format(size=fmt_bytes(bps))
 

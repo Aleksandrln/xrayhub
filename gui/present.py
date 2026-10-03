@@ -9,7 +9,7 @@ from app.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, split_flag
+from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, plural, split_flag
 
 
 def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
@@ -52,9 +52,7 @@ def ago(sec: float) -> str:
 
 def apps_text(n: int) -> str:
     """«1 приложение», «3 приложения», «5 приложений»."""
-    if n % 10 == 1 and n % 100 != 11:
-        return T.groups.apps_one.format(n=n)
-    return (T.groups.apps_few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else T.groups.apps_many).format(n=n)
+    return plural(n, T.groups.apps_one, T.groups.apps_few, T.groups.apps_many).format(n=n)
 
 
 def source_title(ctrl: Controller, sub_id: str) -> str:
