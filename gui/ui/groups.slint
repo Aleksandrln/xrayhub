@@ -125,7 +125,8 @@ export global Groups {
     callback open-rules();
     // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — автогруппа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
-    // drag-x/y — курсор в окне, drag-over — автогруппа под курсором. Бросок — drop(правило, автогруппа или "").
+    // drag-x/y — курсор в окне, drag-over — автогруппа под курсором, drag-new — курсор на пустом месте под
+    // автогруппами. Бросок — drop(правило, автогруппа или ""), на пустое место — drop-new(правило).
     in-out property <string> drag-app;
     in-out property <string> drag-from;
     in-out property <string> drag-name;
@@ -135,7 +136,9 @@ export global Groups {
     in-out property <length> drag-x;
     in-out property <length> drag-y;
     in-out property <string> drag-over;
+    in-out property <bool> drag-new;
     callback drop(string, string);
+    callback drop-new(string);
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
     // Режим выбора: автогруппы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
     in property <bool> selecting;
@@ -686,7 +689,11 @@ component AppGrip inherits TouchArea {
         } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
             if Groups.drag-app == root.app.key {
                 Groups.drag-app = "";
-                Groups.drop(root.app.key, Groups.drag-over);
+                if Groups.drag-over == "" && Groups.drag-new {
+                    Groups.drop-new(root.app.key);
+                } else {
+                    Groups.drop(root.app.key, Groups.drag-over);
+                }
             } else if root.moving {
                 // перетаскивание отменено Esc
             } else if Groups.selecting {
@@ -709,6 +716,7 @@ component AppGrip inherits TouchArea {
             Groups.drag-hue = root.app.hue;
             Groups.drag-gone = root.auto.apps.length == 1 ? root.auto.name : "";
             Groups.drag-over = "";
+            Groups.drag-new = false;
             Groups.drag-app = root.app.key;
         }
         if Groups.drag-app == root.app.key {
@@ -1035,6 +1043,77 @@ component AppLine inherits Rectangle {
         y: parent.height - 1px;
         height: 1px;
         background: Theme.badge;
+    }
+}
+
+// «Новая автогруппа»: место под автогруппами, пока тянут приложение. Курсор ниже последней автогруппы —
+// Groups.drag-new (вид — по нему, как у AutoLine), панель серверов откроется у карточки.
+component NewAuto inherits Rectangle {
+    in property <length> bottom;  // низ списка автогрупп в окне
+    property <bool> hit: Groups.drag-app != ""
+        && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
+        && Groups.drag-y >= root.absolute-position.y - 8px && Groups.drag-y < root.bottom;
+    property <bool> over: Groups.drag-app != "" && Groups.drag-new;
+    changed hit => {
+        Groups.drag-new = self.hit;
+        if self.hit {
+            Dialogs.server-x = root.absolute-position.x;
+            Dialogs.server-left = root.absolute-position.x + root.width;
+            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+        }
+    }
+    border-radius: 12px;
+    background: over ? Theme.drop : transparent;
+    Dashed {
+        radius: 12px;
+        stroke: root.over ? 2px : 1px;
+        tint: root.over ? Theme.accent : Theme.line;
+    }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            Icon {
+                source: @image-url("icons/plus.svg");
+                size: 14px;
+                tint: root.over ? Theme.accent : Theme.muted;
+            }
+            Text {
+                text: T.groups.drop_new;
+                font-size: Theme.body;
+                color: root.over ? Theme.accent : Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: T.groups.drop_new_hint;
+                font-size: Theme.small;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        if root.over && Groups.drag-gone != "": HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            Text {
+                text: Groups.drag-gone;
+                font-size: Theme.small;
+                color: Theme.yellow;
+                overflow: elide;
+                horizontal-stretch: 0;
+            }
+            Text {
+                text: T.groups.drop_gone;
+                font-size: Theme.small;
+                color: Theme.yellow;
+                horizontal-stretch: 0;
+            }
+        }
     }
 }
 
@@ -1562,6 +1641,7 @@ export component GroupsPanel inherits Rectangle {
                 spacing: 8px;
                 alignment: start;
                 for row in Groups.autos: AutoLine { it: row; }
+                if Groups.drag-app != "": NewAuto { bottom: av.absolute-position.y + av.height; }
             }
             // перетаскивание у верхнего или нижнего края списка (40px) прокручивает его
             Timer {
@@ -1640,6 +1720,7 @@ export component GroupsPanel inherits Rectangle {
             if e.text == Key.Escape && Groups.drag-app != "" {
                 Groups.drag-app = "";
                 Groups.drag-over = "";
+                Groups.drag-new = false;
                 return accept;
             }
             if e.text == Key.Escape && Groups.selecting {

@@ -61,7 +61,7 @@ class GroupsPanel:
                  show_tab=self._on_show_tab, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
                  slot_menu=self._on_slot_menu, change_server=self._on_change_server, toggle=self._on_toggle,
                  app_menu=self._on_app_menu, add_app=self._on_add_app, open_rules=self._on_open_rules,
-                 drop=self._on_drop, pick_app=self._on_pick_app, select_cancel=self._on_select_cancel,
+                 drop=self._on_drop, drop_new=self._on_drop_new, pick_app=self._on_pick_app, select_cancel=self._on_select_cancel,
                  select_move=self._on_select_move)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
@@ -270,14 +270,24 @@ class GroupsPanel:
         ctrl = self._win.ctrl
         ctrl.set_all(not any(g.enabled for g in ctrl.store.groups))
 
+    def auto_target(self) -> Group | None:
+        """Раскрытая автогруппа на открытой вкладке «Автогруппы»: клик по списку серверов меняет её сервер."""
+        g = self._group(self._open)
+        return g if g and g.auto and self._win.ui.Groups.tab == "auto" else None
+
+    def connect_auto(self, server: Server) -> None:
+        if g := self.auto_target():
+            self._on_auto_server(g.id, server)
+
     def _on_add(self) -> None:
         self._win.ctrl.add_group(T.groups.default_name)
 
     def _on_show_tab(self, key: str) -> None:
-        """Смена вкладки завершает режим выбора."""
+        """Смена вкладки завершает режим выбора и меняет цель клика по списку серверов."""
         self._win.ui.Groups.tab = key
         if self._picked is not None:
             self._on_select_cancel()
+        self._win.servers.refresh_groups()
 
     def _on_select(self, group_id: str) -> None:
         self._win.ctrl.select_group(group_id)
@@ -394,6 +404,7 @@ class GroupsPanel:
     def _on_toggle(self, group_id: str) -> None:
         """Раскрыта одна автогруппа: раскрытие другой сворачивает прежнюю."""
         self._open = "" if self._open == group_id else group_id
+        self._win.servers.refresh_groups()
         self.refresh()
 
     def _on_change_server(self, group_id: str) -> None:
@@ -414,7 +425,10 @@ class GroupsPanel:
         if ctrl.store.group(group_id):
             text = T.groups.server_changed.format(old=old, new=new)
         else:
-            text = T.groups.merged.format(name=new, port=ctrl.store.auto_group(server).port)
+            twin = ctrl.store.auto_group(server)
+            text = T.groups.merged.format(name=new, port=twin.port)
+            if self._open == group_id:
+                self._open = twin.id
         self._win.toast(plain(text), GREEN, (T.section.revert, lambda: self._on_revert_auto(change)))
 
     def _on_revert_auto(self, change: AutoChange) -> None:
@@ -505,6 +519,12 @@ class GroupsPanel:
             self._on_move([rule_id], group_id)
         else:
             self.refresh()  # строки не обновлялись, пока тянули
+
+    def _on_drop_new(self, rule_id: str) -> None:
+        """Бросок на пустое место: выбор сервера, приложение — в его автогруппу (новую, если её нет)."""
+        self.refresh()
+        if self._win.ctrl.store.rule(rule_id):
+            self._win.dialogs.auto_server(None, lambda s: self._on_move_server([rule_id], s), False)
 
     def _moved(self, change: AutoChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
