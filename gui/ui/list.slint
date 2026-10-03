@@ -1,0 +1,264 @@
+// Список пунктов: общий у меню, вложенного списка, панели серверов, «Через» и выбора приложения. Строки строит
+// ItemList (gui/kit/menu.py), высоты строк — там же (_*_H).
+import { ListView } from "std-widgets.slint";
+import { Theme, Icon, Pic, Dot, TextLine } from "theme.slint";
+
+// Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
+// note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов).
+// Пункт: значок, флаг или точка состояния (тон dot) слева, вторая строка (detail), справа hint и right тоном
+// right_tone; submenu — стрелка: рядом откроется вложенный список, panel — панель серверов.
+export struct ListRow {
+    kind: string,
+    id: string,
+    text: string,
+    detail: string,
+    icon: image,
+    has_icon: bool,
+    flag: image,
+    has_flag: bool,
+    dot: string,
+    hint: string,
+    right: string,
+    right_tone: string,
+    checked: bool,
+    submenu: bool,
+    panel: bool,
+    danger: bool,
+    mono: bool,
+    disabled: bool,
+    folded: bool,
+    warn: string,  // плашка под списком, пока строка под курсором
+}
+
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними). height — высота
+// содержимого, её считает Python по пунктам. shown — меню открыто: по нему подсвечивается то, что его открыло.
+// sub-* — вложенный список рядом с пунктом active (sub-y — верх строки пункта в окне).
+export global Menu {
+    in-out property <string> title;
+    in-out property <string> head-name;
+    in-out property <string> head-status;
+    in-out property <string> head-tone;
+    in-out property <string> head-detail;
+    in-out property <[ListRow]> items;
+    in-out property <length> height;
+    in-out property <bool> shown;
+    in-out property <string> active;
+    in-out property <bool> sub-shown;
+    in-out property <[ListRow]> sub-items;
+    in-out property <length> sub-height;
+    in-out property <length> sub-y;
+    in-out property <bool> sub-search;
+    in-out property <string> sub-query;
+    callback picked(string);
+    callback sub-picked(string);
+    callback sub-searched(string);
+}
+
+// Строка списка. hover — фон под курсором (зависит от фона списка), active — рядом открыт её список или панель.
+component ListItem inherits Rectangle {
+    in property <ListRow> e;
+    in property <bool> active;
+    in property <color> hover;
+    callback clicked();
+    callback hovered(bool);
+    property <bool> live: (e.kind == "item" || e.kind == "fold") && !e.disabled;
+    height: e.kind == "sep" ? 9px : e.kind == "label" ? 24px : e.kind == "note" ? 62px : e.kind == "fold" ? 34px
+        : e.detail != "" ? 42px : 30px;
+    border-radius: 4px;
+    background: e.kind == "note" ? Theme.accent.transparentize(0.92)
+        : e.kind == "fold" ? (area.has-hover ? Theme.border : Theme.badge)
+        : e.checked ? Theme.active
+        : root.live && (area.has-hover || root.active) ? root.hover : transparent;
+    if e.kind == "sep": Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    if e.kind == "note": Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.e.text;
+        font-size: Theme.small;
+        color: Theme.muted;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    if e.kind == "label": Text {
+        x: 10px;
+        y: 6px;
+        width: parent.width - 20px;
+        height: parent.height - 6px;
+        text: root.e.text;
+        font-size: Theme.tiny;
+        color: Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if e.kind == "fold": HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            source: root.e.folded ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            size: 14px;
+            tint: Theme.accent;
+        }
+        Text {
+            text: root.e.text;
+            font-size: Theme.body;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.e.right;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+    }
+    if e.kind == "item": HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 10px;
+        if root.e.has_flag || root.e.dot != "" || root.e.has_icon: Rectangle {
+            width: 20px;
+            if root.e.has_flag: Pic {
+                source: root.e.flag;
+                w: 20px;
+                h: 14px;
+            }
+            if !root.e.has_flag && root.e.dot != "": Dot { tint: Theme.tone(root.e.dot); }
+            if !root.e.has_flag && root.e.dot == "": Icon {
+                x: 2px;
+                source: root.e.icon;
+                size: 15px;
+                tint: root.e.danger ? Theme.red : Theme.muted;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.e.text;
+                font-size: Theme.body;
+                font-family: root.e.mono ? Theme.mono : "";
+                color: root.e.danger ? Theme.red : root.e.disabled ? Theme.grey : Theme.text;
+                overflow: elide;
+            }
+            if root.e.detail != "": Text {
+                text: root.e.detail;
+                font-size: Theme.small;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+        if root.e.hint != "": Text {
+            text: root.e.hint;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        if root.e.right != "": Text {
+            text: root.e.right;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.tone(root.e.right_tone);
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        // столбец галочки и стрелки; у строк с пингом — всегда, чтобы пинги стояли ровно
+        if root.e.checked || root.e.submenu || root.e.right != "": Rectangle {
+            width: 14px;
+            if root.e.checked: Icon {
+                source: @image-url("icons/check.svg");
+                size: 14px;
+                tint: Theme.accent;
+            }
+            if root.e.submenu: Icon {
+                source: @image-url("icons/caret-right.svg");
+                size: 14px;
+            }
+        }
+    }
+    area := TouchArea {
+        enabled: root.live;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hovered(self.has-hover); }
+    }
+}
+
+// Поле поиска (search) и строки под ним; без строк — текст empty, под строками — плашка warn строки под курсором.
+// Высота поля с отступом и плашки — _SEARCH_H и _WARN_H в gui/kit/menu.py. picked — строка и верх её строки
+// в окне. Строка со стрелкой, по которой щёлкнули, подсвечена, пока рядом открыт её список или панель (beside).
+export component ItemList inherits VerticalLayout {
+    in property <[ListRow]> items;
+    in property <bool> search;
+    in property <string> placeholder;
+    in-out property <string> query;
+    in property <string> empty;
+    in property <bool> beside;
+    in property <color> hover: Theme.hover;
+    in property <color> list-background: transparent;
+    property <string> opened;  // строка со стрелкой, по которой щёлкнули
+    property <string> warn;
+    callback picked(ListRow, length);
+    callback searched(string);
+    spacing: 6px;
+    if root.search: TextLine {
+        height: 32px;
+        placeholder-text: root.placeholder;
+        text <=> root.query;
+        init => { self.focus(); }
+        edited(text) => { root.searched(text); }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        background: root.list-background;
+        border-radius: 6px;
+        if root.items.length == 0: Text {
+            text: root.empty;
+            font-size: Theme.small;
+            color: Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        ListView {
+            for e in root.items: ListItem {
+                e: e;
+                hover: root.hover;
+                active: root.beside && e.id == root.opened;
+                clicked => {
+                    if e.submenu {
+                        root.opened = e.id;
+                    }
+                    root.picked(e, self.absolute-position.y);
+                }
+                hovered(on) => {
+                    if on {
+                        root.warn = e.warn;
+                    } else if root.warn == e.warn {
+                        root.warn = "";
+                    }
+                }
+            }
+        }
+    }
+    if root.warn != "": Rectangle {
+        height: 56px;
+        border-radius: 6px;
+        background: Theme.accent.transparentize(0.92);
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            text: root.warn;
+            font-size: Theme.small;
+            color: Theme.muted;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}

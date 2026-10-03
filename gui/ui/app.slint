@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
-import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Pic, Toggle, Dot, Pill, Anchor, Hint, Menu, MenuEntry, TextLine } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint } from "theme.slint";
+import { Menu, ListRow, ItemList } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -109,115 +109,11 @@ component StatusBar inherits Rectangle {
     }
 }
 
-// Строка меню; высоты — как в MenuLayer (_ITEM_H и др., menu_layer.py).
-component MenuRow inherits Rectangle {
-    in property <MenuEntry> e;
-    in property <bool> active;  // рядом открыт её вложенный список или панель
-    callback clicked();
-    height: root.e.separator ? 9px : root.e.note ? 62px : root.e.label ? 24px : root.e.detail != "" ? 42px : 30px;
-    border-radius: 4px;
-    background: root.e.note ? Theme.accent.transparentize(0.92)
-        : !root.e.separator && !root.e.label && (area.has-hover || root.active) ? Theme.border : transparent;
-    if root.e.separator: Rectangle {
-        height: 1px;
-        background: Theme.border;
-    }
-    if root.e.note: Text {
-        x: 10px;
-        width: parent.width - 20px;
-        text: root.e.text;
-        font-size: Theme.small;
-        color: Theme.muted;
-        wrap: word-wrap;
-        vertical-alignment: center;
-    }
-    if root.e.label: Text {
-        x: 10px;
-        y: 6px;
-        width: parent.width - 20px;
-        height: parent.height - 6px;
-        text: root.e.text;
-        font-size: Theme.tiny;
-        color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    if !root.e.separator && !root.e.note && !root.e.label: HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 8px;
-        spacing: 10px;
-        if root.e.has_flag: Pic {
-            source: root.e.flag;
-            w: 20px;
-            h: 14px;
-        }
-        if !root.e.has_flag && root.e.dot != "": Rectangle {
-            width: 20px;
-            Dot { tint: Theme.tone(root.e.dot); }
-        }
-        if !root.e.has_flag && root.e.dot == "" && root.e.has_icon: Icon {
-            source: root.e.icon;
-            size: 15px;
-            tint: root.e.danger ? Theme.red : Theme.muted;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.e.text;
-                font-size: Theme.body;
-                font-family: root.e.mono ? Theme.mono : "";
-                color: root.e.danger ? Theme.red : Theme.text;
-                overflow: elide;
-            }
-            if root.e.detail != "": Text {
-                text: root.e.detail;
-                font-size: Theme.small;
-                color: Theme.grey;
-                overflow: elide;
-            }
-        }
-        if root.e.right != "": Text {
-            text: root.e.right;
-            font-size: Theme.small;
-            font-family: Theme.mono;
-            color: Theme.tone(root.e.right_tone);
-            vertical-alignment: center;
-            horizontal-stretch: 0;
-        }
-        if root.e.hint != "": Text {
-            text: root.e.hint;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-            horizontal-stretch: 0;
-        }
-        if root.e.checked: Icon {
-            source: @image-url("icons/check.svg");
-            size: 14px;
-            tint: Theme.accent;
-        }
-        if root.e.submenu: Icon {
-            source: @image-url("icons/caret-right.svg");
-            size: 14px;
-        }
-    }
-    area := TouchArea {
-        enabled: !root.e.separator && !root.e.note && !root.e.label;
-        clicked => { root.clicked(); }
-    }
-}
-
-// Список пунктов меню в рамке. Поиск над пунктами — вне прокрутки (высота с отступом — _SEARCH_H в MenuLayer),
-// шапка или заголовок — дети компонента, над пунктами. picked — пункт и верх его строки в окне.
+// Рамка меню и вложенного списка, Esc. Шапка или заголовок и список — дети компонента (высоты шапки, заголовка
+// и отступов рамки — _HEAD_H, _TITLE_H, _PAD_H в menu_layer.py).
 component MenuPane inherits FocusScope {
-    in property <[MenuEntry]> items;
-    in property <bool> search;
-    in-out property <string> query;
-    in property <string> active;  // id пункта, рядом с которым открыт вложенный список или панель
-    in property <bool> covered;  // открыт вложенный список: после его закрытия фокус (Esc) — снова здесь
-    callback picked(MenuEntry, length);
-    callback searched(string);
+    in property <bool> search;  // фокус — у поля поиска списка
+    in property <bool> covered;  // рядом открыт вложенный список или панель: после закрытия фокус (Esc) — снова здесь
     callback escape();
     init => {
         if !root.search {
@@ -244,33 +140,9 @@ component MenuPane inherits FocusScope {
         drop-shadow-blur: 12px;
         drop-shadow-color: #00000080;
         TouchArea { }  // щелчок мимо пунктов меню не закрывает
-        if root.search: TextLine {
-            x: 5px;
-            y: 5px;
-            width: parent.width - 10px;
-            height: 32px;
-            placeholder-text: T.groups.menu_search;
-            text <=> root.query;
-            init => { self.focus(); }
-            edited(text) => { root.searched(text); }
-        }
-        scroll := ScrollView {
-            x: 5px;
-            y: root.search ? 43px : 5px;
-            width: parent.width - 10px;
-            height: parent.height - self.y - 5px;
-            content-width: self.visible-width;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                width: scroll.visible-width;
-                alignment: start;
-                @children
-                for e in root.items: MenuRow {
-                    e: e;
-                    active: e.id != "" && e.id == root.active;
-                    clicked => { root.picked(e, self.absolute-position.y); }
-                }
-            }
+        VerticalLayout {
+            padding: 5px;
+            @children
         }
     }
 }
@@ -319,7 +191,7 @@ export component MainWindow inherits Window {
 
     // Пункт основного меню: вложенный список или панель серверов открываются рядом с ним (справа от меню, без
     // места — слева), меню остаётся.
-    function pick(e: MenuEntry, top: length) {
+    function pick(e: ListRow, top: length) {
         if e.submenu {
             Menu.active = e.id;
             Menu.sub-y = top;
@@ -544,13 +416,7 @@ export component MainWindow inherits Window {
         y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
-        items: Menu.items;
-        search: Menu.search;
-        query <=> Menu.query;
-        active: Menu.sub-shown || Dialogs.server-panel ? Menu.active : "";
-        covered: Menu.sub-shown;
-        picked(e, top) => { root.pick(e, top); }
-        searched(text) => { Menu.searched(text); }
+        covered: Menu.sub-shown || Dialogs.server-panel;
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
@@ -595,14 +461,22 @@ export component MainWindow inherits Window {
                 }
             }
         }
-        if Menu.head-name == "" && Menu.title != "": Text {
+        if Menu.head-name == "" && Menu.title != "": HorizontalLayout {
             height: 26px;
-            x: 8px;
-            text: Menu.title;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-            overflow: elide;
+            padding-left: 8px;
+            Text {
+                text: Menu.title;
+                font-size: Theme.small;
+                color: Theme.grey;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        ItemList {
+            items: Menu.items;
+            hover: Theme.border;
+            beside: Menu.sub-shown || Dialogs.server-panel;
+            picked(e, top) => { root.pick(e, top); }
         }
     }
 
@@ -613,14 +487,19 @@ export component MainWindow inherits Window {
         y: max(0px, min(Menu.sub-y - 5px, root.height - root.sub-height - 4px));
         width: root.sub-width;
         height: root.sub-height;
-        items: Menu.sub-items;
         search: Menu.sub-search;
-        query <=> Menu.sub-query;
-        picked(e, top) => {
-            root.close-menu();
-            Menu.sub-picked(e.id);
-        }
-        searched(text) => { Menu.sub-searched(text); }
         escape => { Menu.sub-shown = false; }
+        ItemList {
+            items: Menu.sub-items;
+            search: Menu.sub-search;
+            placeholder: T.groups.menu_search;
+            query <=> Menu.sub-query;
+            hover: Theme.border;
+            picked(e, top) => {
+                root.close-menu();
+                Menu.sub-picked(e.id);
+            }
+            searched(text) => { Menu.sub-searched(text); }
+        }
     }
 }

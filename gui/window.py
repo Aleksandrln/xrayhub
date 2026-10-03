@@ -109,12 +109,9 @@ class MainWindow:
         self.ui.Status.toast = text
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
 
-    def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None,
-             search: Callable[[str], list[MenuItem]] | None = None) -> None:
-        """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title.
-        search — поле поиска над пунктами: по введённому тексту даёт новые пункты; высота меню — по пунктам
-        без поиска."""
-        self._menu.show(items, title, head, search)
+    def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None) -> None:
+        """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title."""
+        self._menu.show(items, title, head)
 
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         self.dialogs.confirm(title, text, on_yes)

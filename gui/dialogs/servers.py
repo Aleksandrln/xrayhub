@@ -4,21 +4,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-import slint
-
 from app.models import Group
 from common.parser.models import Server
+from gui.kit.menu import Fold, Item, ItemList, Label, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import split_flag
 from gui.present import rule_title, source_title
-from .rows import fastest, row_height, server_row, target_row
+from .rows import fastest, server_entry
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _FAST_AUTO = 4      # быстрых по пингу серверов в выборе сервера автогруппы
-_WARN_H = 62   # плашка внизу панели с отступом (ServerPanel в dialogs.slint)
-_ALL = "*"     # строка «Все серверы»
 
 
 class ServerPanel:
@@ -27,47 +24,37 @@ class ServerPanel:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._g = win.ui.Dialogs
+        self._list = ItemList(self._g, "server_")
         self._pick: Callable[[Server], None] | None = None
-        self._rows: list[Server | str | None] = []    # сервер строки, id подписки заголовка, _ALL или None (подпись)
         self._folded: set[str] = set()                # свёрнутые подписки (до выхода из приложения)
-        self._marks: dict[tuple[str, str], dict] = {}  # (подписка, id сервера) → поля его строки
+        self._marks: dict[tuple[str, str], dict] = {}  # (подписка, id сервера) → поля его пункта
         self._quick: Group | None = None              # выбор сервера этой автогруппы
         self._merge = False                           # плашка о слиянии с автогруппой сервера
         self._wide = False                            # быстрые сменились списком по подпискам
-        win.bind(self._g, server_edited=self._on_edited, server_pick=self._on_pick)
+        win.bind(self._g, server_picked=self._list.on_pick, server_searched=self._list.on_search)
 
     def open(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None],
              quick: Group | None = None, merge: bool = False) -> None:
-        """marks — поля строк отдельных серверов; quick — сначала быстрые для автогруппы. Высота панели — по
-        списку без поиска."""
+        """marks — поля пунктов отдельных серверов (Item); quick — сначала быстрые для автогруппы. Высота панели —
+        по списку без поиска."""
         self._marks, self._pick = marks, on_pick
         self._quick, self._merge, self._wide = quick, merge, False
-        self._g.server_search = ""
-        self._g.server_warn = ""
-        if height := self._show():
+        if height := self._list.show(self._items):
             self._g.server_height = height
             self._g.server_panel = True
 
     def close(self) -> None:
         self._g.server_panel = False
-        self._g.server_warn = ""
 
-    def _show(self) -> int:
-        """Строки по поиску (имя, код страны, подписка); возвращает их высоту (0 — серверов нет).
-        При поиске подписки развёрнуты: свёрнутая спрятала бы найденное; у автогруппы — без заголовков."""
+    def _items(self, query: str) -> list[MenuItem]:
+        """Пункты по поиску (имя, код страны, подписка). При поиске подписки развёрнуты: свёрнутая спрятала бы
+        найденное; у автогруппы — без заголовков."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
-        q = self._g.server_search.strip().lower()
-        rows: list[dict] = []
-        self._rows = []
-
-        def add(entry: Server | str | None, row: dict) -> None:
-            self._rows.append(entry)
-            rows.append(row)
-
-        quick = self._quick and not self._wide and not q
-        if quick:
-            self._quick_rows(add)
-        for sid in [] if quick else store.sources():
+        q = query.strip().lower()
+        if self._quick and not self._wide and not q:
+            return self._quick_items()
+        items: list[MenuItem] = []
+        for sid in store.sources():
             servers = store.servers.get(sid, [])
             whole = q in source_title(ctrl, sid).lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
@@ -75,27 +62,30 @@ class ServerPanel:
                 continue
             folded = not q and sid in self._folded
             if not (self._quick and q):
-                add(sid, target_row(kind="head", title=source_title(ctrl, sid), collapsed=folded, disabled=bool(q),
-                                    right=f"{len(found)} / {len(servers)}" if q else str(len(servers))))
-            for srv in [] if folded else found:
-                add(srv, server_row(ctrl, srv) | self._marks.get((srv.source, srv.id), {}) | self._auto_marks(srv))
-        self._g.server_items = slint.ListModel(rows)
-        return sum(map(row_height, rows)) + (_WARN_H if any(r["warn"] for r in rows) else 0)
+                items.append(Fold(source_title(ctrl, sid), lambda sid=sid: self._on_fold(sid),
+                                  f"{len(found)} / {len(servers)}" if q else str(len(servers)), folded, bool(q)))
+            items += [] if folded else [self._server(srv) for srv in found]
+        return items
 
-    def _quick_rows(self, add: Callable[[Server | str | None, dict], None]) -> None:
+    def _quick_items(self) -> list[MenuItem]:
         """Текущий сервер автогруппы, _FAST_AUTO быстрых по пингу и «Все серверы»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         cur = store.resolve(self._quick)
-        add(None, target_row(kind="label", title=T.target.quick))
+        items: list[MenuItem] = [Label(T.target.quick)]
         if cur:
-            add(cur, server_row(ctrl, cur, T.target.current.format(sub=source_title(ctrl, cur.source)), current=True))
+            items.append(self._server(cur, T.target.current.format(sub=source_title(ctrl, cur.source))))
         for srv in fastest(ctrl, _FAST_AUTO, lambda s: s is cur):
             other = store.auto_group(srv)
             detail = T.target.auto_detail.format(sub=source_title(ctrl, srv.source), port=other.port,
                                                  apps=", ".join(rule_title(r) for r in store.rules_of(other))) \
                 if other else source_title(ctrl, srv.source)
-            add(srv, server_row(ctrl, srv, detail) | self._auto_marks(srv))
-        add(_ALL, target_row(kind="more", title=T.target.all_servers))
+            items.append(self._server(srv, detail))
+        items.append(Item(T.target.all_servers, self._on_wide, "server", panel=True))
+        return items
+
+    def _server(self, srv: Server, detail: str = "") -> Item:
+        fields = server_entry(self._win.ctrl, srv, detail) | self._marks.get((srv.source, srv.id), {})
+        return Item(**fields | self._auto_marks(srv), action=lambda: self._on_pick(srv))
 
     def _auto_marks(self, srv: Server) -> dict:
         """Выбор сервера автогруппы: текущий отмечен; у сервера другой автогруппы — плашка о слиянии."""
@@ -103,7 +93,7 @@ class ServerPanel:
         if not g:
             return {}
         if store.resolve(g) is srv:
-            return {"current": True}
+            return {"checked": True}
         other = store.auto_group(srv)
         if not (self._merge and other):
             return {}
@@ -112,21 +102,17 @@ class ServerPanel:
 
     # --- обработчики ---
 
-    def _on_edited(self, _text: str) -> None:
-        self._show()
-
-    def _on_pick(self, index: int) -> None:
-        """Сервер — выбор; заголовок подписки — свернуть или развернуть её (высота панели — по новому списку)."""
-        if not 0 <= index < len(self._rows) or (row := self._rows[index]) is None:
-            return
-        if row == _ALL:
-            self._wide = True
-            self._g.server_height = self._show()
-            return
-        if isinstance(row, str):
-            self._folded ^= {row}
-            self._g.server_height = self._show()
-            return
+    def _on_pick(self, server: Server) -> None:
         self.close()
         if self._pick:
-            self._pick(row)
+            self._pick(server)
+
+    def _on_fold(self, sub_id: str) -> None:
+        """Свернуть или развернуть подписку: высота панели — по новому списку."""
+        self._folded ^= {sub_id}
+        self._g.server_height = self._list.refresh()
+
+    def _on_wide(self) -> None:
+        """«Все серверы»: вместо быстрых — серверы по подпискам."""
+        self._wide = True
+        self._g.server_height = self._list.refresh()

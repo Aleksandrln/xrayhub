@@ -1,39 +1,22 @@
-"""Строки списков целей и серверов (TargetRow в dialogs.slint)."""
+"""Пункты серверов в списках целей и панели серверов."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from common.parser.models import Server
-from gui.kit.flags import flag
-from gui.kit.theme import GREY, ping_text, split_flag
+from gui.kit.theme import ping_text, split_flag
 
 if TYPE_CHECKING:
     from app.controller import Controller
 
 
-def target_row(**fields: object) -> dict:
-    """Строка TargetRow: по умолчанию — цель без пояснения."""
-    return {"kind": "item", "title": "", "detail": "", "right": "", "right_tone": GREY, "dot_tone": "",
-            "flag": flag(""), "has_flag": False, "current": False, "note": "", "disabled": False,
-            "collapsed": False, "warn": ""} | fields
-
-
-def server_row(ctrl: Controller, srv: Server, detail: str = "", **fields: object) -> dict:
-    """Строка сервера: флаг, имя, пинг."""
+def server_entry(ctrl: Controller, srv: Server, detail: str = "") -> dict:
+    """Поля пункта сервера: флаг (без страны — глобус), имя, пояснение, пинг справа."""
     cc, name = split_flag(srv.name)
     ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False))
-    return target_row(title=name or srv.name, detail=detail, right=ping, right_tone=tone, flag=flag(cc),
-                      has_flag=True, **fields)
-
-
-def row_height(row: dict) -> int:
-    """Высота строки TargetItem (dialogs.slint)."""
-    if row["kind"] in ("label", "sep"):
-        return 26 if row["kind"] == "label" else 9
-    if row["kind"] in ("more", "head"):
-        return 34
-    return 36 if not row["detail"] and row["has_flag"] else 44
+    return {"text": name or srv.name, "flag": cc, "icon": "" if cc else "globe", "detail": detail, "right": ping,
+            "right_tone": tone}
 
 
 def fastest(ctrl: Controller, n: int, skip: Callable[[Server], bool]) -> list[Server]:

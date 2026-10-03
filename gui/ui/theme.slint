@@ -61,59 +61,6 @@ export global Hint {
     in-out property <length> y;
 }
 
-// Пункт меню: id — ключ действия в Python (MenuLayer), submenu — пункт открывает рядом вложенный список или
-// панель, panel — панель серверов. Строка группы или сервера: флаг или точка состояния вместо значка,
-// вторая строка (detail), справа — right тоном right_tone.
-export struct MenuEntry {
-    text: string,
-    id: string,
-    separator: bool,
-    submenu: bool,
-    panel: bool,
-    checked: bool,
-    note: bool,  // пояснение мелким текстом, не нажимается
-    label: bool,  // заголовок раздела
-    icon: image,
-    has_icon: bool,
-    hint: string,  // серый текст справа
-    danger: bool,
-    mono: bool,
-    flag: image,
-    has_flag: bool,
-    dot: string,  // тон точки состояния; "" — нет
-    detail: string,
-    right: string,
-    right_tone: string,
-}
-
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними), search — поле поиска
-// над пунктами (текст — query, ввод — searched). height — высота содержимого, её считает Python по пунктам.
-// shown — меню открыто: по нему подсвечивается то, что его открыло. sub-* — вложенный список рядом с пунктом
-// active (sub-y — верх строки пункта в окне).
-export global Menu {
-    in-out property <string> title;
-    in-out property <string> head-name;
-    in-out property <string> head-status;
-    in-out property <string> head-tone;
-    in-out property <string> head-detail;
-    in-out property <bool> search;
-    in-out property <string> query;
-    in-out property <[MenuEntry]> items;
-    in-out property <length> height;
-    in-out property <bool> shown;
-    in-out property <string> active;
-    in-out property <bool> sub-shown;
-    in-out property <[MenuEntry]> sub-items;
-    in-out property <length> sub-height;
-    in-out property <length> sub-y;
-    in-out property <bool> sub-search;
-    in-out property <string> sub-query;
-    callback picked(string);
-    callback searched(string);
-    callback sub-picked(string);
-    callback sub-searched(string);
-}
-
 export struct Choice {
     key: string,
     text: string,
