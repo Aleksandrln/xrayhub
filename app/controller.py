@@ -42,11 +42,10 @@ class FreeChange:
 
 @dataclass(frozen=True)
 class AutoChange:
-    """Смена сервера автогруппы или удаление правила её приложения: прежнее состояние для «Вернуть».
-    group — копия автогруппы, index — её место в списке групп, targets — (id правила, action, group_id) её
-    приложений, removed — (место, правило) удалённых правил."""
-    group: Group
-    index: int
+    """Смена сервера автогруппы, перенос приложений или удаление правила приложения: прежнее состояние для
+    «Вернуть». groups — (место в списке групп, копия) затронутых автогрупп, targets — (id правила, action,
+    group_id) приложений, removed — (место, правило) удалённых правил."""
+    groups: tuple[tuple[int, Group], ...]
     targets: tuple[tuple[str, str, str], ...]
     removed: tuple[tuple[int, Rule], ...] = ()
 
@@ -386,31 +385,69 @@ class Controller:
         self._rules_changed()
         return change
 
+    def move_apps(self, rule_ids: list[str], group_id: str) -> AutoChange | None:
+        """Перенос приложений (правил) в группу или автогруппу: её сервер, порт и включение не меняются,
+        приложения, уже стоящие в ней, пропускаются, опустевшие автогруппы удаляются. Один перенос — одно
+        применение конфига. None — переносить нечего."""
+        rules = [r for i in rule_ids if (r := self.store.rule(i)) and (r.action, r.group_id) != (GROUP, group_id)]
+        if not self.store.group(group_id) or not rules:
+            return None
+        change = self._rules_change(rules)
+        for r in rules:
+            r.action, r.group_id = GROUP, group_id
+        self._rules_changed()
+        return change
+
+    def move_to_server(self, rule_ids: list[str], server: Server) -> AutoChange | None:
+        """«Другой сервер…»: приложения — в автогруппу сервера; её нет — создаётся со свободным портом
+        и включается. Остальные приложения прежних групп остаются на месте."""
+        g = self.store.auto_group(server)
+        if not g and any(self.store.rule(i) for i in rule_ids):
+            g = Group(server.name, [self.store.ref(server)], working=server.id, port=self.free_port(),
+                      enabled=True, kind=AUTO_GROUP)
+            self.store.groups.append(g)
+        return self.move_apps(rule_ids, g.id) if g else None
+
     def _auto_change(self, g: Group) -> AutoChange:
-        return AutoChange(copy.deepcopy(g), self.store.groups.index(g),
+        return AutoChange(((self.store.groups.index(g), copy.deepcopy(g)),),
                           tuple((r.id, r.action, r.group_id) for r in self.store.rules_of(g)))
 
-    def revert_auto(self, change: AutoChange) -> None:
-        """«Вернуть»: прежний сервер автогруппы; удалённая автогруппа возвращается с прежним портом, если он
-        свободен, иначе с новым; приложения и удалённые правила — на прежние места."""
-        old = change.group
-        if g := self.store.group(old.id):
-            if not g.auto:
-                return
-            g.pinned, g.working, g.name = copy.deepcopy(old.pinned), old.working, old.name
-        else:
-            g = copy.deepcopy(old)
-            if not self._port_reusable(g.port):
-                g.port = self.free_port()
-            self.store.groups.insert(min(change.index, len(self.store.groups)), g)
+    def _rules_change(self, rules: list[Rule]) -> AutoChange:
+        """Цели правил и копии автогрупп, из которых они уходят: опустевшие удалятся."""
+        sources = {r.group_id for r in rules if r.action == GROUP}
+        return AutoChange(tuple((i, copy.deepcopy(g)) for i, g in enumerate(self.store.groups)
+                                if g.auto and g.id in sources),
+                          tuple((r.id, r.action, r.group_id) for r in rules))
+
+    def revert_auto(self, change: AutoChange) -> list[tuple[Group, int]]:
+        """«Вернуть»: приложения и удалённые правила — на прежние места, у автогрупп — прежний сервер; удалённая
+        автогруппа возвращается с прежним портом, если он свободен, иначе с новым. Возвращает (автогруппа,
+        прежний порт) тех, чей порт сменился."""
+        if any((g := self.store.group(old.id)) and not g.auto for _, old in change.groups):
+            return []
         for rule_id, action, group_id in change.targets:
             if r := self.store.rule(rule_id):
                 r.action, r.group_id = action, group_id
         for i, rule in change.removed:
             if not self.store.rule(rule.id):
                 self.store.rules.insert(min(i, len(self.store.rules)), rule)
-        self._absorb_twins(g)
+        self._drop_empty_autos()  # автогруппа, созданная переносом, освобождает порт до возврата прежних
+        restored, moved = [], []
+        for i, old in change.groups:
+            if g := self.store.group(old.id):
+                g.pinned, g.working, g.name = copy.deepcopy(old.pinned), old.working, old.name
+            else:
+                g = copy.deepcopy(old)
+                if not self._port_reusable(g.port):
+                    moved.append((g, g.port))
+                    g.port = self.free_port()
+                self.store.groups.insert(min(i, len(self.store.groups)), g)
+            restored.append(g)
+        for g in restored:
+            if self.store.group(g.id):
+                self._absorb_twins(g)
         self._rules_changed()
+        return moved
 
     def _port_reusable(self, port: int) -> bool:
         """Порт удалённой группы: не у другой группы и не занят другой программой (ядро может ещё держать его)."""
@@ -569,19 +606,6 @@ class Controller:
             r.action, r.group_id = GROUP, group_id
             self._rules_changed()
 
-    def route_to_server(self, rule_id: str, server: Server) -> None:
-        """«Отдельный сервер»: приложение уходит в автогруппу сервера; её нет — создаётся со свободным портом
-        и включается. Остальные приложения прежней группы остаются на месте."""
-        if not (r := self.store.rule(rule_id)):
-            return
-        g = self.store.auto_group(server)
-        if not g:
-            g = Group(server.name, [self.store.ref(server)], working=server.id, port=self.free_port(),
-                      enabled=True, kind=AUTO_GROUP)
-            self.store.groups.append(g)
-        r.action, r.group_id = GROUP, g.id
-        self._rules_changed()
-
     def route_direct(self, rule_id: str, action: str) -> None:
         """DIRECT или BLOCK."""
         if r := self.store.rule(rule_id):
@@ -611,12 +635,15 @@ class Controller:
         return rule
 
     def _rules_changed(self) -> None:
+        self._drop_empty_autos()
+        self.emit("rules")
+        self._groups_changed()
+
+    def _drop_empty_autos(self) -> None:
         """Автогруппа без приложений удаляется, её порт освобождается."""
         for g in self.store.auto_groups():
             if not self.store.rules_of(g):
                 self.store.remove_group(g.id)
-        self.emit("rules")
-        self._groups_changed()
 
     # --- соединения (Clash API) ---
 

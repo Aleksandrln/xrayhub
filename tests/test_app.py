@@ -324,8 +324,8 @@ def test_auto_groups(tmp_path, monkeypatch):
     for name in ("tg", "discord", "steam"):
         c.save_rule(Rule(name, [f"{name}.exe"]))
     tg, discord, steam = c.store.rules
-    c.route_to_server(tg.id, y)
-    c.route_to_server(discord.id, y)
+    c.move_to_server([tg.id], y)
+    c.move_to_server([discord.id], y)
     (auto,) = c.store.auto_groups()
     assert (auto.kind, auto.name, [r.server_id for r in auto.pinned], auto.free, auto.working) == \
         (AUTO_GROUP, "y", [y.id], None, y.id)
@@ -335,10 +335,10 @@ def test_auto_groups(tmp_path, monkeypatch):
     c.connect(z)                                               # клик по списку автогруппы не меняет
     assert c.store.selected_group() is manual and auto.free is None and manual.free.server_id == z.id
 
-    c.route_to_server(steam.id, x)                             # сервер в обычной группе и в автогруппе — допустимо
+    c.move_to_server([steam.id], x)                            # сервер в обычной группе и в автогруппе — допустимо
     ax = c.store.auto_group(x)
     assert ax is not manual and ax.port == 10811
-    c.route_to_server(tg.id, x)                                # смена сервера: другие приложения остаются
+    c.move_to_server([tg.id], x)                               # смена сервера: другие приложения остаются
     assert c.store.rules_of(auto) == [discord] and c.store.rules_of(ax) == [tg, steam]
     c.route_direct(discord.id, BLOCK)                          # последнее приложение ушло — автогруппа удалена
     assert c.store.group(auto.id) is None and (discord.action, discord.group_id) == (BLOCK, "")
@@ -347,7 +347,7 @@ def test_auto_groups(tmp_path, monkeypatch):
     assert not c.store.auto_groups() and c.free_port() == 10810
 
     c.save_rule(tg)                                            # правило вернулось, в конец списка
-    c.route_to_server(tg.id, y)
+    c.move_to_server([tg.id], y)
     auto = c.store.auto_group(y)
     port = auto.port
     assert c.set_port(auto.id, 10900) == ""                    # новый порт — обычная группа, сразу
@@ -355,7 +355,7 @@ def test_auto_groups(tmp_path, monkeypatch):
     c.demote(auto.id, port)                                    # «Отменить»
     assert (auto.kind, auto.port) == (AUTO_GROUP, port)
     c.make_group(auto.id)                                      # «Сделать группой»
-    c.route_to_server(discord.id, y)                           # у сервера снова нет автогруппы — новая
+    c.move_to_server([discord.id], y)                          # у сервера снова нет автогруппы — новая
     twin = c.store.auto_group(y)
     assert twin is not auto
     c.demote(auto.id, port)                                    # отмена сливает её приложения в прежнюю
@@ -375,9 +375,9 @@ def test_auto_server_change(tmp_path, monkeypatch):
     for name in ("tg", "discord", "steam"):
         c.save_rule(Rule(name, [f"{name}.exe"]))
     tg, discord, steam = c.store.rules
-    c.route_to_server(tg.id, x)
-    c.route_to_server(discord.id, x)
-    c.route_to_server(steam.id, y)
+    c.move_to_server([tg.id], x)
+    c.move_to_server([discord.id], x)
+    c.move_to_server([steam.id], y)
     ax, ay = c.store.auto_group(x), c.store.auto_group(y)
     c.set_group_enabled(ax.id, False)
     assert c.set_auto_server(ax.id, x) is None                 # тот же сервер — ничего
@@ -409,13 +409,58 @@ def test_auto_server_change(tmp_path, monkeypatch):
     assert c.remove_app(steam.id) and c.remove_app(tg.id) and c.store.rules == [discord]
 
 
+def test_move_apps(tmp_path, monkeypatch):
+    """Перенос приложений между автогруппами и в группу, объединение, «Вернуть»: одно применение на действие."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    manual = c.new_group(a)
+    for name in ("tg", "discord", "steam", "zoom"):
+        c.save_rule(Rule(name, [f"{name}.exe"]))
+    tg, discord, steam, zoom = c.store.rules
+    c.move_to_server([tg.id, discord.id], x)
+    c.move_to_server([steam.id], y)
+    ax, ay = c.store.auto_group(x), c.store.auto_group(y)
+    c.set_group_enabled(ay.id, False)
+    syncs = []
+    monkeypatch.setattr(c, "sync", lambda: syncs.append(1))
+
+    assert c.move_apps([steam.id], ay.id) is None              # уже в цели — ничего
+    change = c.move_apps([tg.id], ay.id)                       # цель выключена — перенос разрешён, она не меняется
+    assert c.store.rules_of(ay) == [tg, steam] and (ay.port, ay.enabled, c.store.resolve(ay)) == (10811, False, y)
+    assert c.store.rules_of(ax) == [discord] and len(syncs) == 1
+    c.revert_auto(change)
+    assert c.store.rules_of(ax) == [tg, discord] and c.store.rules_of(ay) == [steam]
+
+    change = c.move_apps([discord.id, tg.id, steam.id], ay.id)  # несколько: источник опустел и удалён
+    assert c.store.group(ax.id) is None and c.store.rules_of(ay) == [tg, discord, steam] and len(syncs) == 3
+    assert c.revert_auto(change) == []                         # автогруппа вернулась с портом и сервером
+    ax = c.store.group(ax.id)
+    assert (ax.port, c.store.resolve(ax), c.store.rules_of(ax)) == (10810, x, [tg, discord])
+    assert c.store.auto_groups() == [ax, ay]
+
+    change = c.move_apps([r.id for r in c.store.rules_of(ax)], manual.id)  # «Объединить с» обычной группой
+    assert c.store.group(ax.id) is None and c.store.rules_of(manual) == [tg, discord]
+    assert (manual.port, manual.working) == (10808, a.id)
+    c.new_group(z)                                             # прежний порт автогруппы занят
+    c.store.groups[-1].port = 10810
+    (moved,) = c.revert_auto(change)
+    assert moved == (c.store.group(ax.id), 10810) and c.store.group(ax.id).port == 10812
+
+    change = c.move_to_server([steam.id, zoom.id], z)          # «Другой сервер…» нескольким: новая автогруппа
+    az = c.store.auto_group(z)
+    assert c.store.rules_of(az) == [steam, zoom] and c.store.group(ay.id) is None and az.enabled
+    c.revert_auto(change)                                      # новая удалена, прежняя вернулась, zoom — без группы
+    assert c.store.auto_group(z) is None and c.store.rules_of(c.store.group(ay.id)) == [steam]
+    assert (zoom.action, zoom.group_id) == (DIRECT, "")
+    assert c.move_to_server(["nope"], z) is None and c.store.auto_group(z) is None
+
+
 def test_add_app(tmp_path, monkeypatch):
     """«+ Приложение»: своё правило приложения перенаправляется, общее — новое правило перед ним."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     c.save_rule(Rule("tg", ["C:\\Apps\\Telegram.exe"], enabled=False))
     c.save_rule(Rule("chat", ["slack.exe", "zoom.exe"]))
     tg, chat = c.store.rules
-    c.route_to_server(chat.id, y)
+    c.move_to_server([chat.id], y)
     g = c.store.auto_group(y)
     assert c.app_rule("telegram.exe") is tg and c.app_rule("zoom.exe") is chat and c.app_rule("x.exe") is None
     assert c.add_app(g.id, "telegram.exe") is tg and (tg.action, tg.group_id, tg.enabled) == (GROUP, g.id, True)

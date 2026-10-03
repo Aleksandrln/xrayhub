@@ -23,7 +23,9 @@ def icon(name: str) -> slint.Image:
 class Item:
     """Пункт меню. action — функция или список пунктов (вложенное меню); panel — функция открывает панель
     серверов рядом с меню (меню остаётся), у пункта стрелка, как у вложенного. icon — значок из ui/icons, hint —
-    серый текст справа, danger — красный пункт, mono — моноширинный текст."""
+    серый текст справа, danger — красный пункт, mono — моноширинный текст. Строка группы или сервера: flag — код
+    страны (флаг вместо значка), dot — тон точки состояния, detail — вторая строка (пункт выше), right — текст
+    справа тоном right_tone (пинг)."""
     text: str
     action: Callable[[], None] | list
     icon: str = ""
@@ -32,6 +34,17 @@ class Item:
     panel: bool = False
     danger: bool = False
     mono: bool = False
+    flag: str = ""
+    dot: str = ""
+    detail: str = ""
+    right: str = ""
+    right_tone: str = ""
+
+
+@dataclass(frozen=True)
+class Label:
+    """Заголовок раздела меню: мелкий серый текст."""
+    text: str
 
 
 @dataclass(frozen=True)
@@ -44,5 +57,5 @@ class MenuHead:
 
 
 # Пункт меню: Item, (текст, действие) или (текст, действие, отмечен); (текст,) — пояснение мелким текстом;
-# "-" — разделитель; ложное значение пропускается.
-type MenuItem = Item | tuple | str | None | bool
+# Label — заголовок раздела; "-" — разделитель; ложное значение пропускается.
+type MenuItem = Item | Label | tuple | str | None | bool

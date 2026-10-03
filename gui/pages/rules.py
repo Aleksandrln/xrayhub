@@ -95,7 +95,7 @@ class RulesPage:
         self._win.ctrl.route_to_group(rule_id, group_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
-        self._win.ctrl.route_to_server(rule_id, server)
+        self._win.ctrl.move_to_server([rule_id], server)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.route_direct(rule_id, action)

@@ -83,7 +83,7 @@ class ServersPage:
         self._servers: dict[str, Server] = {}   # id сервера → сервер из показанных строк
         self._filter = ""
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
-        self._target: Group | None = None  # выбранная группа: её серверы помечены, рабочий выделен
+        self._target: Group | None = None  # цель клика (_target_group): её серверы помечены, рабочий выделен
         self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
         self._members: tuple = ()  # состав групп, по которому построены разделы группировки по группам
         view, g = win.ctrl.store.view, win.ui.Servers
@@ -229,10 +229,14 @@ class ServersPage:
         store = self._win.ctrl.store
         return tuple((g.id, g.name, tuple(s.id for s in store.servers_of(g))) for g in store.groups)
 
+    def _target_group(self) -> Group | None:
+        """Цель клика по серверу: раскрытая автогруппа на вкладке «Автогруппы», иначе выбранная группа."""
+        return self._win.groups.autos.target() or self._win.ctrl.store.selected_group()
+
     def _find_state(self) -> None:
-        """Серверы выбранной группы: один проход на все строки."""
+        """Серверы цели клика: один проход на все строки."""
         store = self._win.ctrl.store
-        self._target, self._marks = store.selected_group(), {}
+        self._target, self._marks = self._target_group(), {}
         if g := self._target:
             store.locate(g)  # уточняет id ссылок
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
@@ -243,8 +247,8 @@ class ServersPage:
         """Меню сервера: правая кнопка по строке и «⋯»."""
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
-        target = store.selected_group()
-        ref = target and store.ref_of(target, server)
+        target = self._target_group()
+        ref = target and not target.auto and store.ref_of(target, server)
         pin_to = [g for g in store.manual_groups() if all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
@@ -318,8 +322,13 @@ class ServersPage:
         self._head_menu(sub_id)
 
     def _on_connect(self, server_id: str) -> None:
-        """Клик по серверу: свободный слот выбранной группы; заменённый свободный можно вернуть из тоста."""
-        if (server := self._servers.get(server_id)) and (change := self._win.ctrl.connect(server)):
+        """Клик по серверу: сервер раскрытой автогруппы на её вкладке, иначе свободный слот выбранной группы;
+        заменённый свободный можно вернуть из тоста."""
+        if not (server := self._servers.get(server_id)):
+            return
+        if self._win.groups.autos.target():
+            self._win.groups.autos.connect(server)
+        elif change := self._win.ctrl.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
             self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
                             (T.section.revert, lambda: self._on_revert(change)))

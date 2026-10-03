@@ -13,13 +13,14 @@ import slint
 
 from app.controller import Controller
 from common import winapi
-from .dialogs import Dialogs
+from .dialogs.layer import Dialogs
 from .kit import ui
-from .kit.menu import Item, MenuHead, MenuItem, icon
+from .kit.menu import MenuHead, MenuItem
 from .kit.texts import T
 from .kit.theme import GREEN, RED, plain
+from .menu_layer import MenuLayer
 from .pages.connections import ConnectionsPage
-from .pages.groups import GroupsPanel
+from .pages.groups.panel import GroupsPanel
 from .pages.log import LogPage
 from .pages.rules import RulesPage
 from .pages.servers import ServersPage
@@ -29,8 +30,6 @@ from .present import core_status, tun_status
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
 _TOAST = timedelta(seconds=6)
-# Высоты меню (app.slint): пункт, разделитель, пояснение, заголовок, шапка с разделителем, отступы рамки.
-_ITEM_H, _SEP_H, _NOTE_H, _TITLE_H, _HEAD_H, _PAD_H = 30, 9, 62, 26, 57, 10
 
 
 class MainWindow:
@@ -43,7 +42,6 @@ class MainWindow:
         self._sys_stats: dict = {}
         self._version = ""
         self._tray_tip = ""
-        self._menu_actions: dict[str, tuple[str, Callable | list]] = {}
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
         self._toast_timer = slint.Timer()
         self._toast_action: Callable[[], None] | None = None
@@ -55,6 +53,7 @@ class MainWindow:
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns, "fastest": self._on_fastest,
         }
+        self._menu = MenuLayer(self)
         self.dialogs = Dialogs(self)
         self.servers = ServersPage(self)
         self.groups = GroupsPanel(self)
@@ -64,7 +63,6 @@ class MainWindow:
         SettingsPage(self)
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
-        self.bind(self.ui.Menu, picked=self._on_menu_picked)
         self.servers.rebuild()
         self.groups.refresh()
         self._rules.refresh()
@@ -111,46 +109,12 @@ class MainWindow:
         self.ui.Status.toast = text
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
 
-    def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None) -> None:
-        """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title."""
-        self._menu_actions = {}
-        entries: list[dict] = []
-        blank = {"text": "", "id": "", "separator": False, "submenu": False, "panel": False, "checked": False,
-                 "note": False,
-                 "icon": icon(""), "has_icon": False, "hint": "", "danger": False, "mono": False}
-        for item in items:
-            if item == "-":
-                if entries and not entries[-1]["separator"]:
-                    entries.append(blank | {"separator": True})
-                continue
-            if item and isinstance(item, tuple) and len(item) == 1:
-                entries.append(blank | {"text": item[0], "note": True})
-                continue
-            if not item:
-                continue
-            if isinstance(item, tuple):
-                text, action, *mark = item
-                item = Item(text, action, checked=bool(mark and mark[0]))
-            if isinstance(item.action, list) and not item.action:
-                continue
-            key = str(len(self._menu_actions))
-            self._menu_actions[key] = (item.text, item.action)
-            entries.append(blank | {"text": item.text, "id": key, "checked": item.checked, "hint": item.hint,
-                                    "submenu": item.panel or isinstance(item.action, list), "panel": item.panel,
-                                    "icon": icon(item.icon), "has_icon": bool(item.icon), "danger": item.danger,
-                                    "mono": item.mono})
-        while entries and entries[-1]["separator"]:
-            entries.pop()
-        if not entries:
-            return
-        m = self.ui.Menu
-        m.title = title
-        m.head_name, m.head_status, m.head_tone, m.head_detail = \
-            (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
-        m.height = (sum(_SEP_H if e["separator"] else _NOTE_H if e["note"] else _ITEM_H for e in entries)
-                    + (_HEAD_H if head else _TITLE_H if title else 0) + _PAD_H)
-        m.items = slint.ListModel(entries)
-        self.ui.open_menu()
+    def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None,
+             search: Callable[[str], list[MenuItem]] | None = None) -> None:
+        """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title.
+        search — поле поиска над пунктами: по введённому тексту даёт новые пункты; высота меню — по пунктам
+        без поиска."""
+        self._menu.show(items, title, head, search)
 
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         self.dialogs.confirm(title, text, on_yes)
@@ -240,19 +204,6 @@ class MainWindow:
 
     def _on_restart_core(self) -> None:
         self.ctrl.restart_core()
-
-    def _on_menu_picked(self, key: str) -> None:
-        if not (entry := self._menu_actions.get(key)):
-            return
-        text, action = entry
-        if isinstance(action, list):
-            # закрытие текущего меню ещё не обработано: вложенное открывается следующим тактом
-            slint.Timer.single_shot(timedelta(0), lambda: self._on_submenu(action, text))
-        else:
-            action()
-
-    def _on_submenu(self, items: list[MenuItem], title: str) -> None:
-        self.menu(items, title)
 
     def on_copy(self, text: str) -> None:
         self.ui.copy_text(text)

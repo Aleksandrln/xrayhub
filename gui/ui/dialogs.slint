@@ -1,5 +1,6 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (переименование, подтверждение) — Modal: 320px, кнопки в подвале, щелчок мимо — отмена.
+// Короткие диалоги (переименование, объединение автогрупп, подтверждение) — Modal: 320px (объединение — 380px),
+// кнопки в подвале, щелчок мимо — отмена.
 import { Button, ComboBox, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, Pic, Dot, TextLine, TextBox } from "theme.slint";
@@ -22,13 +23,21 @@ export struct TargetRow {
     warn: string,  // плашка внизу панели серверов при наведении на строку
 }
 
+// Автогруппа в окне объединения: флаг, сервер, «:порт · состояние · пинг».
+export struct MergeOption {
+    name: string,
+    detail: string,
+    flag: image,
+    has_flag: bool,
+}
+
 export struct Proc {
     name: string,
     path: string,
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, group, rule, target; "" — закрыт
+    in-out property <string> open;  // sub, rename, rule, target, merge; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -62,6 +71,12 @@ export global Dialogs {
     in property <[TargetRow]> server-items;
     in property <length> server-height;
     in-out property <string> server-warn;  // плашка строки под курсором
+    // объединение автогрупп: какую оставить (merge-pick), сводка — что куда уйдёт, какой порт освободится
+    in property <[MergeOption]> merge-options;
+    in property <int> merge-pick;
+    in property <string> merge-move;
+    in property <string> merge-stay;
+    in property <string> merge-port;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-search;
@@ -82,6 +97,7 @@ export global Dialogs {
     callback target-pick(int);
     callback server-edited(string);
     callback server-pick(int);
+    callback merge-picked(int);
 }
 
 component Backdrop inherits Rectangle {
@@ -128,9 +144,10 @@ component Modal inherits Rectangle {
     in property <string> title;
     in property <string> ok-text;
     in property <string> ok-kind;
+    in property <length> card-width: 320px;
     callback ok();
     callback cancel();
-    width: 320px;
+    width: card-width;
     height: body.preferred-height;
     background: Theme.panel;
     border-radius: 8px;
@@ -667,6 +684,121 @@ component Picker inherits Card {
     }
 }
 
+// Карточка-радиокнопка окна объединения.
+component MergeCard inherits Rectangle {
+    in property <MergeOption> option;
+    in property <bool> on;
+    callback clicked();
+    height: 54px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent : area.has-hover ? Theme.line : Theme.border;
+    background: root.on ? Theme.active : Theme.card;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        // радиокнопка
+        Rectangle {
+            width: 16px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: root.on ? Theme.accent : Theme.grey;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.on ? Theme.accent : transparent;
+                }
+            }
+        }
+        if root.option.has_flag: Pic {
+            source: root.option.flag;
+            w: 20px;
+            h: 14px;
+        }
+        if !root.option.has_flag: Icon {
+            source: @image-url("icons/globe.svg");
+            size: 15px;
+            tint: Theme.grey;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.option.name;
+                font-size: Theme.body;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.option.detail;
+                font-size: Theme.small;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// «Объединить автогруппы»: какую оставить и что произойдёт. Enter — объединить.
+component MergeForm inherits Modal {
+    title: Dialogs.title;
+    ok-text: Dialogs.ok-text;
+    ok-kind: "primary";
+    card-width: 380px;
+    ok => { Dialogs.ok(); }
+    cancel => { Dialogs.cancel(); }
+    Text {
+        text: T.merge_dialog.text;
+        font-size: Theme.body;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+    for o[i] in Dialogs.merge-options: MergeCard {
+        option: o;
+        on: i == Dialogs.merge-pick;
+        clicked => { Dialogs.merge-picked(i); }
+    }
+    Rectangle {
+        border-radius: 6px;
+        background: Theme.card;
+        VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            Text {
+                text: Dialogs.merge-move;
+                font-size: Theme.small;
+                color: Theme.muted;
+                overflow: elide;
+            }
+            Text {
+                text: Dialogs.merge-stay;
+                font-size: Theme.small;
+                color: Theme.muted;
+                overflow: elide;
+            }
+            Text {
+                text: Dialogs.merge-port;
+                font-size: Theme.small;
+                color: Theme.yellow;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 component Confirm inherits Modal {
     title: Dialogs.confirm-title;
     ok-text: Dialogs.confirm-ok;
@@ -691,14 +823,25 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        if Dialogs.open != "rename": Backdrop { }
-        if Dialogs.open == "rename": Veil {
+        if Dialogs.open != "rename" && Dialogs.open != "merge": Backdrop { }
+        if Dialogs.open == "rename" || Dialogs.open == "merge": Veil {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
         if Dialogs.open == "rename": RenameForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
+        if Dialogs.open == "merge": FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if (e.text == Key.Return) {
+                    Dialogs.ok();
+                    return accept;
+                }
+                reject
+            }
+            MergeForm { }
+        }
     }
     if Dialogs.server-panel: FocusScope {
         key-pressed(e) => {
