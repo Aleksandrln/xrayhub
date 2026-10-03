@@ -16,7 +16,7 @@ from app.store import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import GREEN, MUTED, ping_text, plain, split_flag
+from gui.kit.theme import GREEN, MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title
 
@@ -323,11 +323,14 @@ class ServersPage:
 
     def _on_connect(self, server_id: str) -> None:
         """Клик по серверу: сервер раскрытой автогруппы на её вкладке, иначе свободный слот выбранной группы;
-        заменённый свободный можно вернуть из тоста."""
+        заменённый свободный можно вернуть из тоста. Цели нет, а группы есть — подсказка."""
         if not (server := self._servers.get(server_id)):
             return
+        store = self._win.ctrl.store
         if self._win.groups.autos.target():
             self._win.groups.autos.connect(server)
+        elif not store.selected_group() and store.manual_groups():
+            self._win.toast(T.section.no_target, YELLOW)
         elif change := self._win.ctrl.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
             self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,

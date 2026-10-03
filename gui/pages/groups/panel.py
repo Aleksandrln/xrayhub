@@ -93,10 +93,12 @@ class GroupsPanel:
         ctrl.set_all(not any(g.enabled for g in ctrl.store.groups))
 
     def on_show_tab(self, key: str) -> None:
-        """Смена вкладки завершает режим выбора и сворачивает автогруппу: клик по списку серверов снова — `connect`."""
+        """Смена вкладки завершает режим выбора, сворачивает автогруппу и снимает выбор группы: у клика по списку
+        серверов цели нет, пока её не выберут."""
         self._win.ui.Groups.tab = key
         self._apps.stop()
         self.autos.collapse()
+        self._win.ctrl.select_group("")
         self.refresh()
         self._win.servers.refresh_groups()
 

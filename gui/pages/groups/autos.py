@@ -144,8 +144,8 @@ class Autos:
     def _on_make_group(self, g: Group) -> None:
         """Новая группа выбрана и видна на вкладке «Группы»."""
         old = g.port
-        self._win.ctrl.make_group(g.id)
         self._win.groups.on_show_tab("groups")
+        self._win.ctrl.make_group(g.id)
         promoted(self._win, g, old)
 
     def _on_merge_auto(self, source: Group, target: Group) -> None:

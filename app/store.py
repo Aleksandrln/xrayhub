@@ -139,9 +139,9 @@ class Store:
         return [g for g in self.groups if g.auto]
 
     def selected_group(self) -> Group | None:
-        """Выбранная обычная группа; если её нет — первая обычная. Автогруппы не выбираются."""
+        """Выбранная обычная группа или None. Автогруппы не выбираются."""
         g = self.group(self.selected)
-        return g if g and not g.auto else next(iter(self.manual_groups()), None)
+        return g if g and not g.auto else None
 
     def auto_group(self, server: Server) -> Group | None:
         """Автогруппа сервера: на сервер — не больше одной."""

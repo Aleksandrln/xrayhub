@@ -179,10 +179,12 @@ class Controller:
     def connect(self, server: Server) -> FreeChange | None:
         """Клик по серверу в общем списке: он рабочий в выбранной обычной группе (закреплённый остаётся на месте,
         остальные ставятся в свободный слот вместо прежнего), порт группы включается. Обычных групп нет —
-        новая группа. FreeChange — замена прежнего свободного, её можно отменить (revert_free)."""
+        новая группа, есть, но ни одна не выбрана — ничего. FreeChange — замена прежнего свободного, её можно
+        отменить (revert_free)."""
         g = self.store.selected_group()
         if not g:
-            self.new_group(server)
+            if not self.store.manual_groups():
+                self.new_group(server)
             return None
         change = None
         if ref := self.store.ref_of(g, server):
@@ -281,9 +283,9 @@ class Controller:
         return port
 
     def select_group(self, group_id: str) -> None:
-        """Обычная группа, в которую клик по серверу ставит его свободным."""
+        """Обычная группа, в которую клик по серверу ставит его свободным; '' — снять выбор."""
         g = self.store.group(group_id)
-        if g and not g.auto:
+        if not group_id or g and not g.auto:
             self.store.selected = group_id
             self.store.save()
 
