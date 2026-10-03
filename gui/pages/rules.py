@@ -130,11 +130,10 @@ class RulesPage:
     def _on_delete(self) -> None:
         if rule := self._current():
             self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
-                              self._on_delete_confirmed)
+                              lambda: self._on_delete_confirmed(rule.id))
 
-    def _on_delete_confirmed(self) -> None:
-        if rule := self._current():
-            self._win.ctrl.remove_rule(rule.id)
+    def _on_delete_confirmed(self, rule_id: str) -> None:
+        self._win.ctrl.remove_rule(rule_id)
 
     def _on_up(self) -> None:
         if rule := self._current():
