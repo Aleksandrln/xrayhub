@@ -501,17 +501,19 @@ component TargetItem inherits Rectangle {
 
 // Панель серверов: поиск и серверы по подпискам. Щелчок мимо и Esc закрывают её.
 // Высота — по списку без поиска (server-height): поиск её не меняет, сворачивание подписок — меняет.
+// Верх ставится при открытии и дальше не двигается: сворачивание меняет только низ, заголовок остаётся под курсором.
 component ServerPanel inherits Rectangle {
     property <length> panel-width: 360px;
+    property <length> top;
     TouchArea {
         clicked => { Dialogs.server-panel = false; }
     }
     Rectangle {
         x: Dialogs.server-x + root.panel-width <= root.width - 8px ? Dialogs.server-x
             : max(8px, Dialogs.server-left - root.panel-width);
-        y: max(8px, min(Dialogs.server-y, root.height - self.height - 8px));
+        y: root.top;
         width: root.panel-width;
-        height: min(Dialogs.server-height + 50px, root.height - 16px);
+        height: min(Dialogs.server-height + 50px, root.height - root.top - 8px);
         background: Theme.panel;
         border-radius: 10px;
         border-width: 1px;
@@ -543,7 +545,10 @@ component ServerPanel inherits Rectangle {
             }
         }
     }
-    init => { search.focus(); }
+    init => {
+        root.top = max(8px, min(Dialogs.server-y, root.height - Dialogs.server-height - 58px));
+        search.focus();
+    }
 }
 
 component TargetForm inherits Card {
