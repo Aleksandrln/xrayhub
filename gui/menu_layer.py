@@ -24,7 +24,7 @@ _BLANK = {"text": "", "id": "", "separator": False, "submenu": False, "panel": F
 class MenuLayer:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
-        self._actions: dict[str, tuple[str, Callable | list]] = {}  # id строки → (текст, действие)
+        self._actions: dict[str, Item] = {}  # id строки → пункт
         self._search: Callable[[str], list[MenuItem]] | None = None
         win.bind(win.ui.Menu, picked=self._on_picked, searched=self._on_searched)
 
@@ -69,7 +69,7 @@ class MenuLayer:
             if isinstance(item.action, list) and not item.action:
                 continue
             key = str(len(self._actions))
-            self._actions[key] = (item.text, item.action)
+            self._actions[key] = item
             entries.append(blank | {"text": item.text, "id": key, "checked": item.checked, "hint": item.hint,
                                     "submenu": item.panel or isinstance(item.action, list), "panel": item.panel,
                                     "icon": icon(item.icon), "has_icon": bool(item.icon), "danger": item.danger,
@@ -83,17 +83,16 @@ class MenuLayer:
     # --- обработчики ---
 
     def _on_picked(self, key: str) -> None:
-        if not (entry := self._actions.get(key)):
+        if not (item := self._actions.get(key)):
             return
-        text, action = entry
-        if isinstance(action, list):
+        if isinstance(item.action, list):
             # закрытие текущего меню ещё не обработано: вложенное открывается следующим тактом
-            slint.Timer.single_shot(timedelta(0), lambda: self._on_submenu(action, text))
+            slint.Timer.single_shot(timedelta(0), lambda: self._on_submenu(item))
         else:
-            action()
+            item.action()
 
-    def _on_submenu(self, items: list[MenuItem], title: str) -> None:
-        self.show(items, title, None, None)
+    def _on_submenu(self, item: Item) -> None:
+        self.show(item.action, item.text, None, item.search)
 
     def _on_searched(self, query: str) -> None:
         if self._search:
