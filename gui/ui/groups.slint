@@ -62,6 +62,7 @@ export struct AutoRow {
     enabled: bool,
     power_tone: string,
     live: bool,
+    selected: bool,  // цель клика по списку серверов
     expanded: bool,
     status: string,
     status_tone: string,
@@ -117,7 +118,7 @@ export global Groups {
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
-    // автогруппы: выбор сервера (место — Dialogs.server-*), раскрытие, меню приложения, «+ Приложение»
+    // автогруппы: выбор сервера (место — Dialogs.server-*), выбор и раскрытие, меню приложения, «+ Приложение»
     callback change-server(string);
     callback toggle(string);
     callback app-menu(string, string);
@@ -1118,8 +1119,9 @@ component NewAuto inherits Rectangle {
 }
 
 // Строка автогруппы: сервер, состояние, приложения. Рамка: работает — сплошная, выключена — пунктир, сервера нет
-// в подписке — красная, раскрыта — акцентная, под перетаскиваемым приложением — акцентный пунктир 2px с плашкой
-// о последствиях. Щелчок по пустому месту раскрывает и сворачивает (не в режиме выбора).
+// в подписке — красная, выбрана — акцентная, под перетаскиваемым приложением — акцентный пунктир 2px с плашкой
+// о последствиях. Щелчок по пустому месту выбирает и раскрывает, по выбранной — раскрывает и сворачивает (не в
+// режиме выбора).
 component AutoLine inherits Rectangle {
     in property <AutoRow> it;
     // Курсор над строкой другой автогруппы — она цель (Groups.drag-over). Вид строки зависит от drag-over, а не
@@ -1137,9 +1139,9 @@ component AutoLine inherits Rectangle {
     }
     border-radius: 12px;
     background: over ? Theme.drop : it.missing ? Theme.bad : it.live ? Theme.live : Theme.card;
-    border-width: !over && (it.expanded || it.missing || it.live) ? 1px : 0;
-    border-color: it.expanded ? Theme.accent : it.missing ? Theme.bad-border : Theme.live-border;
-    if !root.over && !root.it.expanded && !root.it.missing && !root.it.live: Dashed { radius: 12px; }
+    border-width: !over && (it.selected || it.missing || it.live) ? 1px : 0;
+    border-color: it.selected ? Theme.accent : it.missing ? Theme.bad-border : Theme.live-border;
+    if !root.over && !root.it.selected && !root.it.missing && !root.it.live: Dashed { radius: 12px; }
     if root.over: Dashed {
         radius: 12px;
         stroke: 2px;
