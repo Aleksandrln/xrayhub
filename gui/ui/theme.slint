@@ -61,8 +61,8 @@ export global Hint {
     in-out property <length> y;
 }
 
-// Пункт меню: id — ключ действия в Python (MenuLayer), submenu — пункт открывает вложенное меню или панель,
-// panel — панель серверов рядом с меню. Строка группы или сервера: флаг или точка состояния вместо значка,
+// Пункт меню: id — ключ действия в Python (MenuLayer), submenu — пункт открывает рядом вложенный список или
+// панель, panel — панель серверов. Строка группы или сервера: флаг или точка состояния вместо значка,
 // вторая строка (detail), справа — right тоном right_tone.
 export struct MenuEntry {
     text: string,
@@ -88,7 +88,8 @@ export struct MenuEntry {
 
 // Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними), search — поле поиска
 // над пунктами (текст — query, ввод — searched). height — высота содержимого, её считает Python по пунктам.
-// shown — меню открыто: по нему подсвечивается то, что его открыло.
+// shown — меню открыто: по нему подсвечивается то, что его открыло. sub-* — вложенный список рядом с пунктом
+// active (sub-y — верх строки пункта в окне).
 export global Menu {
     in-out property <string> title;
     in-out property <string> head-name;
@@ -100,8 +101,17 @@ export global Menu {
     in-out property <[MenuEntry]> items;
     in-out property <length> height;
     in-out property <bool> shown;
+    in-out property <string> active;
+    in-out property <bool> sub-shown;
+    in-out property <[MenuEntry]> sub-items;
+    in-out property <length> sub-height;
+    in-out property <length> sub-y;
+    in-out property <bool> sub-search;
+    in-out property <string> sub-query;
     callback picked(string);
     callback searched(string);
+    callback sub-picked(string);
+    callback sub-searched(string);
 }
 
 export struct Choice {
