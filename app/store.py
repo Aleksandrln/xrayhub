@@ -7,13 +7,13 @@ import sys
 import threading
 from dataclasses import asdict, fields, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from common.parser.models import Server
 from .models import GROUP, Group, Ref, Rule, Settings, Subscription, View
 
 MANUAL = "manual"
-# Формат state.json. Файл предыдущей версии переводится в текущую (_migrate), остальных — из него читаются
-# только настройки.
+# Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
 _VERSION = 2
 
 
@@ -41,6 +41,33 @@ def _load_group(d: dict) -> Group:
                               "free": Ref(**free) if free else None})
 
 
+class _State(NamedTuple):
+    """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
+    settings: Settings
+    subscriptions: list[Subscription]
+    servers: dict[str, list[Server]]
+    groups: list[Group]
+    rules: list[Rule]
+    collapsed: set[str]
+    selected: str
+    view: View
+
+
+def _parse(d: dict) -> _State:
+    servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
+    servers.setdefault(MANUAL, [])
+    return _State(
+        settings=_known(Settings, d.get("settings", {})),
+        subscriptions=[Subscription(**s) for s in d.get("subscriptions", [])],
+        servers=servers,
+        groups=[_load_group(g) for g in d.get("groups", [])],
+        rules=[Rule(**r) for r in d.get("rules", [])],
+        collapsed=set(d.get("collapsed", [])),
+        selected=d.get("selected", ""),
+        view=_known(View, d.get("view", {})),
+    )
+
+
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _app_dir() / "state.json"
@@ -52,53 +79,12 @@ class Store:
         self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
         self.selected = ""                 # id выбранной обычной группы: клик по серверу ставит его в неё
         self.view = View()
-        self.backup: Path | None = None    # куда сохранён файл другой версии формата
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
-        """Файл другой версии формата копируется в state.json.bak; предыдущая версия переводится в текущую,
-        из остальных берутся только настройки."""
-        if not self.path.exists():
-            return
-        d = json.loads(self.path.read_text("utf-8"))
-        self.settings = _known(Settings, d.get("settings", {}))
-        if d.get("version") != _VERSION:
-            backup = self.path.with_name(self.path.name + ".bak")
-            backup.write_bytes(self.path.read_bytes())
-            if d.get("version") != _VERSION - 1:
-                self.backup = backup
-                return
-        self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
-        self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
-        self.servers.setdefault(MANUAL, [])
-        self.groups = [_load_group(g) if d.get("version") == _VERSION else self._migrate(g) for g in d.get("groups", [])]
-        self.rules = [Rule(**r) for r in d.get("rules", [])]
-        self.collapsed = set(d.get("collapsed", []))
-        self.selected = d.get("selected", "")
-        self.view = _known(View, d.get("view", {}))
-
-    def _migrate(self, d: dict) -> Group:
-        """Группа версии 1 (участники: подписка целиком или один сервер): отдельные серверы — закреплённые,
-        рабочий сервер из подписки-участника — свободный, остальные серверы такой подписки в группу не входят."""
-        pinned = [self._ref(m["sub_id"], m["server_id"], m.get("server_name", ""))
-                  for m in d.get("members", []) if m.get("server_id")]
-        wid, wname = d.get("server_id", ""), d.get("server_name", "")
-        g = Group(d["name"], pinned, port=d.get("port", 0), enabled=d.get("enabled", False), id=d["id"])
-        if working := next((r for r in pinned if r.server_id == wid or not wid and r.name == wname), None):
-            g.working = working.server_id
-        elif wid or wname:
-            whole = [m["sub_id"] for m in d.get("members", []) if not m.get("server_id")]
-            sub = next((sid for sid in whole for s in self.servers.get(sid, []) if s.id == wid), None) \
-                or next((sid for sid in whole for s in self.servers.get(sid, []) if s.name == wname), None) \
-                or next(iter(whole), None)
-            if sub:
-                g.free = self._ref(sub, wid, wname)
-                g.working = g.free.server_id
-        return g
-
-    def _ref(self, sub_id: str, server_id: str, name: str) -> Ref:
-        srv = self._find(Ref(sub_id, server_id, "", name))
-        return self.ref(srv) if srv else Ref(sub_id, server_id, "", name)
+        if self.path.exists():
+            (self.settings, self.subscriptions, self.servers, self.groups, self.rules, self.collapsed,
+             self.selected, self.view) = _parse(json.loads(self.path.read_text("utf-8")))
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
