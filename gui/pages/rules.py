@@ -38,9 +38,6 @@ class RulesPage:
         self._group = group_id
         self.refresh()
 
-    def rebuild(self) -> None:
-        self.refresh()
-
     def refresh(self) -> None:
         """Состояние sing-box, куда сейчас идёт трафик каждого приложения и его скорость."""
         ctrl, g = self._win.ctrl, self._win.ui.Rules

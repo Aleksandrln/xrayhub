@@ -49,9 +49,6 @@ class GroupsPanel:
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
-    def rebuild(self) -> None:
-        self.refresh()
-
     def refresh(self) -> None:
         """Карточки и строки автогрупп по store: интерфейс получает только изменённые."""
         self._track()
