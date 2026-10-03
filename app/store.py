@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import threading
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
@@ -40,6 +40,34 @@ def _load_group(d: dict) -> Group:
                               "free": Ref(**free) if free else None})
 
 
+@dataclass
+class _State:
+    """Содержимое state.json."""
+    settings: Settings
+    subscriptions: list[Subscription]
+    servers: dict[str, list[Server]]
+    groups: list[Group]
+    rules: list[Rule]
+    collapsed: set[str]
+    selected: str
+    view: View
+
+
+def _parse(d: dict) -> _State:
+    servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
+    servers.setdefault(MANUAL, [])
+    return _State(
+        settings=_known(Settings, d.get("settings", {})),
+        subscriptions=[Subscription(**s) for s in d.get("subscriptions", [])],
+        servers=servers,
+        groups=[_load_group(g) for g in d.get("groups", [])],
+        rules=[Rule(**r) for r in d.get("rules", [])],
+        collapsed=set(d.get("collapsed", [])),
+        selected=d.get("selected", ""),
+        view=_known(View, d.get("view", {})),
+    )
+
+
 class Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _app_dir() / "state.json"
@@ -54,19 +82,17 @@ class Store:
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
-        if self.path.exists():
-            self._from_json(json.loads(self.path.read_text("utf-8")))
-
-    def _from_json(self, d: dict) -> None:
-        self.settings = _known(Settings, d.get("settings", {}))
-        self.subscriptions = [Subscription(**s) for s in d.get("subscriptions", [])]
-        self.servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
-        self.servers.setdefault(MANUAL, [])
-        self.groups = [_load_group(g) for g in d.get("groups", [])]
-        self.rules = [Rule(**r) for r in d.get("rules", [])]
-        self.collapsed = set(d.get("collapsed", []))
-        self.selected = d.get("selected", "")
-        self.view = _known(View, d.get("view", {}))
+        if not self.path.exists():
+            return
+        st = _parse(json.loads(self.path.read_text("utf-8")))
+        self.settings = st.settings
+        self.subscriptions = st.subscriptions
+        self.servers = st.servers
+        self.groups = st.groups
+        self.rules = st.rules
+        self.collapsed = st.collapsed
+        self.selected = st.selected
+        self.view = st.view
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
