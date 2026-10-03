@@ -20,11 +20,11 @@ pythonw run.pyw --minimized  # сразу в трей
 PyInstaller в режиме onedir (папка `XrayHub\` с `XrayHub.exe` и `_internal\`): onefile при каждом запуске распаковывается во временный каталог, в том числе посредник sing-box под UAC, и чаще ловит ложные срабатывания антивирусов.
 
 ```
-pip install -r requirements-build.txt
-pyinstaller --noconfirm xrayhub.spec     # → dist\XrayHub\
+pip install -r deploy/requirements-build.txt
+pyinstaller --noconfirm deploy/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 
-Собирается только под ту ОС, на которой запущен PyInstaller. Windows-сборка — workflow `build` (GitHub Actions: вручную, тег `v*`, PR с изменением файлов сборки), артефакт `XrayHub-win64`. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — там же, где у `run.pyw` (`%APPDATA%\XrayHub`). Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
+Файлы сборки — в `deploy/` (`run_build.bash` — те же команды из любого каталога), `build\` и `dist\` создаются в корне. Собирается только под ту ОС, на которой запущен PyInstaller. Windows-сборка — workflow `build` (GitHub Actions: вручную, тег `v*`, PR с изменением файлов сборки), артефакт `XrayHub-win64`. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — там же, где у `run.pyw` (`%APPDATA%\XrayHub`). Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
 
 ## Как пользоваться
 
