@@ -12,6 +12,12 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 
+def _port_number(text: str) -> int:
+    """Номер порта 1–65535 или 0."""
+    text = text.strip()
+    return int(text) if text.isdigit() and 1 <= int(text) <= 65535 else 0
+
+
 class SettingsPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
@@ -39,13 +45,11 @@ class SettingsPage:
 
     def _on_save(self) -> None:
         p, win = self._win.ui.Prefs, self._win
-        try:
-            first_port = int(p.first_port)
-        except ValueError:
+        first_port, clash_port = _port_number(p.first_port), _port_number(p.clash_port)
+        if not first_port:
             win.toast(T.settings.first_port_error)
             return
-        clash_port = p.clash_port.strip()
-        if not clash_port.isdigit() or not 1 <= int(clash_port) <= 65535:
+        if not clash_port:
             win.toast(T.settings.clash_port_error)
             return
         ctrl = win.ctrl
@@ -53,6 +57,6 @@ class SettingsPage:
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=int(clash_port)))
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port))
         ok, msg = win.check_xray()
         win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)
