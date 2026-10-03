@@ -6,8 +6,10 @@ self.events (queue) и читает состояние частей из сво�
 """
 from __future__ import annotations
 
+import copy
 import queue
 from dataclasses import dataclass, replace
+from pathlib import PureWindowsPath
 from typing import Protocol
 
 from common import loopback
@@ -36,6 +38,17 @@ class FreeChange:
     enabled: bool
     old_name: str
     new_name: str
+
+
+@dataclass(frozen=True)
+class AutoChange:
+    """Смена сервера автогруппы или удаление правила её приложения: прежнее состояние для «Вернуть».
+    group — копия автогруппы, index — её место в списке групп, targets — (id правила, action, group_id) её
+    приложений, removed — (место, правило) удалённых правил."""
+    group: Group
+    index: int
+    targets: tuple[tuple[str, str, str], ...]
+    removed: tuple[tuple[int, Rule], ...] = ()
 
 
 class Emit(Protocol):
@@ -313,29 +326,96 @@ class Controller:
         return ""
 
     def make_group(self, group_id: str) -> None:
-        """«Сделать группой»: автогруппа становится обычной, порт и приложения остаются."""
+        """«Сделать группой»: автогруппа становится обычной и выбранной, порт и приложения остаются."""
         if (g := self.store.group(group_id)) and g.auto:
             self._promote(g)
+            self.store.selected = g.id
             self._groups_changed()
 
     def _promote(self, g: Group) -> None:
         g.kind, g.name, g.free = MANUAL_GROUP, self.store.unique_name(g.name), None
 
     def demote(self, group_id: str, port: int) -> None:
-        """Отмена make_group и set_port автогруппы: снова автогруппа с прежним портом. Если за это время у её
-        сервера появилась другая автогруппа, её приложения переходят сюда."""
+        """Отмена make_group и set_port автогруппы: снова автогруппа с прежним портом."""
         g = self.store.group(group_id)
         if not g or g.auto or len(g.pinned) != 1 or g.free:
             return
         srv = self.store.find(g.pinned[0])
-        if twin := srv and self.store.auto_group(srv):
-            for r in self.store.rules_of(twin):
-                r.group_id = g.id
-            self.store.remove_group(twin.id)
         g.kind, g.name = AUTO_GROUP, srv.name if srv else g.pinned[0].name
         g.port = port
+        self._absorb_twins(g)
         self.emit("rules")
         self._groups_changed()
+
+    def _absorb_twins(self, g: Group) -> None:
+        """Приложения других автогрупп сервера g переходят в g, те удаляются: на сервер — одна автогруппа."""
+        if not (srv := self.store.find(g.pinned[0])):
+            return
+        for twin in self.store.auto_groups_of(srv):
+            if twin is not g:
+                for r in self.store.rules_of(twin):
+                    r.group_id = g.id
+                self.store.remove_group(twin.id)
+
+    def set_auto_server(self, group_id: str, server: Server) -> AutoChange | None:
+        """Сервер автогруппы для всех её приложений; порт и включение остаются. У нового сервера уже есть
+        автогруппа — приложения переходят в неё, эта удаляется, её порт освобождается. None — сервер тот же."""
+        g = self.store.group(group_id)
+        cur = self.store.resolve(g) if g and g.auto else None
+        if not g or not g.auto or cur and (cur.source, cur.id) == (server.source, server.id):
+            return None
+        change = self._auto_change(g)
+        if twin := self.store.auto_group(server):
+            for r in self.store.rules_of(g):
+                r.group_id = twin.id
+            self.store.remove_group(g.id)
+        else:
+            g.pinned, g.working, g.name = [self.store.ref(server)], server.id, server.name
+        self._rules_changed()
+        return change
+
+    def remove_app(self, rule_id: str) -> AutoChange | None:
+        """«Убрать правило» приложения автогруппы: оно идёт через «Все остальные». Последнее приложение ушло —
+        автогруппа удаляется; «Вернуть» восстанавливает и её."""
+        r = self.store.rule(rule_id)
+        g = self.store.group(r.group_id) if r and r.action == GROUP else None
+        if not g or not g.auto:
+            return None
+        change = replace(self._auto_change(g), removed=((self.store.rules.index(r), r),))
+        self.store.remove_rule(rule_id)
+        self._rules_changed()
+        return change
+
+    def _auto_change(self, g: Group) -> AutoChange:
+        return AutoChange(copy.deepcopy(g), self.store.groups.index(g),
+                          tuple((r.id, r.action, r.group_id) for r in self.store.rules_of(g)))
+
+    def revert_auto(self, change: AutoChange) -> None:
+        """«Вернуть»: прежний сервер автогруппы; удалённая автогруппа возвращается с прежним портом, если он
+        свободен, иначе с новым; приложения и удалённые правила — на прежние места."""
+        old = change.group
+        if g := self.store.group(old.id):
+            if not g.auto:
+                return
+            g.pinned, g.working, g.name = copy.deepcopy(old.pinned), old.working, old.name
+        else:
+            g = copy.deepcopy(old)
+            if not self._port_reusable(g.port):
+                g.port = self.free_port()
+            self.store.groups.insert(min(change.index, len(self.store.groups)), g)
+        for rule_id, action, group_id in change.targets:
+            if r := self.store.rule(rule_id):
+                r.action, r.group_id = action, group_id
+        for i, rule in change.removed:
+            if not self.store.rule(rule.id):
+                self.store.rules.insert(min(i, len(self.store.rules)), rule)
+        self._absorb_twins(g)
+        self._rules_changed()
+
+    def _port_reusable(self, port: int) -> bool:
+        """Порт удалённой группы: не у другой группы и не занят другой программой (ядро может ещё держать его)."""
+        return (not any(g.port == port for g in self.store.groups)
+                and (loopback.port_free(port) or self.ports.up(port)))
 
     def set_all(self, on: bool) -> None:
         """Включить группы с портом и сервером или выключить все."""
@@ -508,13 +588,27 @@ class Controller:
             r.action, r.group_id = action, ""
             self._rules_changed()
 
-    def move_apps(self, from_id: str, to_id: str) -> None:
-        """Приложения группы from_id переходят в группу to_id."""
-        src, dst = self.store.group(from_id), self.store.group(to_id)
-        if src and dst and src is not dst:
-            for r in self.store.rules_of(src):
-                r.group_id = dst.id
-            self._rules_changed()
+    def app_rule(self, exe: str) -> Rule | None:
+        """Первое правило, под которое подходит приложение exe (имя или путь в списке приложений правила)."""
+        exe = exe.lower()
+        return next((r for r in self.store.rules
+                     if any(PureWindowsPath(p).name.lower() == exe for p in r.processes)), None)
+
+    def add_app(self, group_id: str, exe: str) -> Rule | None:
+        """«+ Приложение»: правило exe → группа. Своё правило у приложения уже есть — оно перенаправляется; exe —
+        одно из приложений общего правила или условий у него больше — новое правило ставится перед ним, иначе
+        в конец. Возвращает правило приложения."""
+        if not self.store.group(group_id):
+            return None
+        old = self.app_rule(exe)
+        if old and len(old.processes) == 1 and not (old.domains or old.ip_cidr or old.ports):
+            rule = old
+        else:
+            rule = Rule(processes=[exe])
+            self.store.rules.insert(self.store.rules.index(old) if old else len(self.store.rules), rule)
+        rule.action, rule.group_id, rule.enabled = GROUP, group_id, True
+        self._rules_changed()
+        return rule
 
     def _rules_changed(self) -> None:
         """Автогруппа без приложений удаляется, её порт освобождается."""

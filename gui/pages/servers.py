@@ -18,7 +18,7 @@ from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, MUTED, ping_text, plain, split_flag
 from gui.kit.ui import Rows
-from gui.present import group_title, source_title
+from gui.present import ago, group_title, source_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -62,16 +62,6 @@ def _country(cc: str, servers: list[Server]) -> str:
         return T.view.no_country
     words = {m.group(0) if (m := _WORD.search(split_flag(s.name)[1])) else "" for s in servers}
     return words.pop() if len(words) == 1 and "" not in words else cc
-
-
-def _ago(sec: float) -> str:
-    if sec < 60:
-        return T.ago.now
-    if sec < 3600:
-        return T.ago.minutes.format(n=int(sec // 60))
-    if sec < 86400:
-        return T.ago.hours.format(n=int(sec // 3600))
-    return T.ago.days.format(n=int(sec // 86400))
 
 
 def _row(**fields: object) -> dict:
@@ -210,7 +200,7 @@ class ServersPage:
         if sub_id in self._busy:
             return T.section.busy
         sub = self._win.ctrl.store.subscription(sub_id)
-        return T.section.updated.format(ago=_ago(time.time() - sub.updated)) if sub and sub.updated else ""
+        return T.section.updated.format(ago=ago(time.time() - sub.updated)) if sub and sub.updated else ""
 
     def _server_row(self, s: Server) -> dict:
         cc, name = split_flag(s.name)

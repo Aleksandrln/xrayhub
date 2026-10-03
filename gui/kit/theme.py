@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import zlib
 
 # Тона: имя цвета, которое разметка переводит в цвет (Theme.tone). В строках моделей — строкой, чтобы
 # сравнение строк при обновлении (ui.Rows) не зависело от объектов цвета.
@@ -11,6 +12,7 @@ GREEN = "green"
 YELLOW = "yellow"
 RED = "red"
 GREY = "grey"
+_APP_HUES = 8  # цветов значков приложений: Theme.app
 
 _FLAG = re.compile("([\U0001F1E6-\U0001F1FF])([\U0001F1E6-\U0001F1FF])")
 _ASTRAL = re.compile("[\U00010000-\U0010FFFF️‍]")
@@ -25,6 +27,11 @@ def split_flag(name: str) -> tuple[str, str]:
         name = name[:m.start()] + name[m.end():]
     name = " ".join(_ASTRAL.sub("", name).split())
     return cc, name
+
+
+def app_hue(name: str) -> int:
+    """Цвет значка приложения (Theme.app): один и тот же для имени между запусками, поэтому не hash()."""
+    return zlib.crc32(name.lower().encode()) % _APP_HUES
 
 
 def plain(text: str) -> str:

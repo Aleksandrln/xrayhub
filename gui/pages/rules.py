@@ -11,7 +11,7 @@ from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import GREY, RED, fmt_speed
 from gui.kit.ui import Rows
-from gui.present import action_name, exe_name, group_title, rule_target, rule_title, tun_status
+from gui.present import action_name, exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -19,12 +19,6 @@ if TYPE_CHECKING:
 
 def _short(items: list) -> str:
     return ", ".join(map(str, items))
-
-
-def _matches(rule: Rule, path: str) -> bool:
-    """Процесс соединения подходит под приложения правила: имя exe или полный путь, без учёта регистра."""
-    name, path = exe_name(path).lower(), path.lower()
-    return any(p.lower() in (name, path) for p in rule.processes)
 
 
 class RulesPage:
@@ -61,7 +55,7 @@ class RulesPage:
         rules = [r for r in ctrl.store.rules if not group or r.action == GROUP and r.group_id == group.id]
         if self._selected not in {r.id for r in rules}:
             self._selected = None
-        down = self._speeds()
+        down = rule_speeds(ctrl)
         rows = []
         for r in rules:
             t = rule_target(ctrl, r)
@@ -76,19 +70,6 @@ class RulesPage:
                          "auto": t["auto"], "flag": flag(t["cc"]),
                          "traffic": f"↓ {fmt_speed(down[r.id])}" if r.id in down else ""})
         self._rows.show(rows)
-
-    def _speeds(self) -> dict[str, float]:
-        """id правила → скорость загрузки его соединений: соединение относится к первому включённому правилу,
-        под приложения которого подходит его процесс."""
-        ctrl = self._win.ctrl
-        rules = [r for r in ctrl.store.rules if r.enabled and r.processes]
-        out: dict[str, float] = {}
-        for c in ctrl.conns.items:
-            speed = ctrl.conns.speeds.get(c.get("id", ""))
-            path = (c.get("metadata") or {}).get("processPath", "")
-            if speed and path and (r := next((r for r in rules if _matches(r, path)), None)):
-                out[r.id] = out.get(r.id, 0) + speed.down
-        return out
 
     def _current(self) -> Rule | None:
         return self._win.ctrl.store.rule(self._selected) if self._selected else None

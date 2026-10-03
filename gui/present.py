@@ -39,6 +39,24 @@ def group_title(g: Group) -> str:
     return split_flag(g.name)[1] or g.name
 
 
+def ago(sec: float) -> str:
+    """Сколько прошло: «5 мин назад»."""
+    if sec < 60:
+        return T.ago.now
+    if sec < 3600:
+        return T.ago.minutes.format(n=int(sec // 60))
+    if sec < 86400:
+        return T.ago.hours.format(n=int(sec // 3600))
+    return T.ago.days.format(n=int(sec // 86400))
+
+
+def apps_text(n: int) -> str:
+    """«1 приложение», «3 приложения», «5 приложений»."""
+    if n % 10 == 1 and n % 100 != 11:
+        return T.groups.apps_one.format(n=n)
+    return (T.groups.apps_few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else T.groups.apps_many).format(n=n)
+
+
 def source_title(ctrl: Controller, sub_id: str) -> str:
     """Название подписки или «Добавленные вручную»."""
     if sub_id == MANUAL:
@@ -92,6 +110,25 @@ def rule_title(rule: Rule) -> str:
 
 def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
+
+
+def _matches(rule: Rule, path: str) -> bool:
+    """Процесс соединения подходит под приложения правила: имя exe или полный путь, без учёта регистра."""
+    name, path = exe_name(path).lower(), path.lower()
+    return any(p.lower() in (name, path) for p in rule.processes)
+
+
+def rule_speeds(ctrl: Controller) -> dict[str, float]:
+    """id правила → скорость загрузки его соединений: соединение относится к первому включённому правилу,
+    под приложения которого подходит его процесс."""
+    rules = [r for r in ctrl.store.rules if r.enabled and r.processes]
+    out: dict[str, float] = {}
+    for c in ctrl.conns.items:
+        speed = ctrl.conns.speeds.get(c.get("id", ""))
+        path = (c.get("metadata") or {}).get("processPath", "")
+        if speed and path and (r := next((r for r in rules if _matches(r, path)), None)):
+            out[r.id] = out.get(r.id, 0) + speed.down
+    return out
 
 
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
