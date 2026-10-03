@@ -20,7 +20,7 @@ pythonw run.pyw --minimized  # сразу в трей
 PyInstaller в режиме onedir (папка `XrayHub\` с `XrayHub.exe` и `_internal\`): onefile при каждом запуске распаковывается во временный каталог, в том числе посредник sing-box под UAC, и чаще ловит ложные срабатывания антивирусов.
 
 ```
-pip install -r deploy/requirements-build.txt
+pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 

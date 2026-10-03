@@ -12,7 +12,7 @@ python run.pyw                            # запуск с консолью
 python -m py_compile run.pyw */*.py */*/*.py
 ```
 
-Сборка exe — из корня: `pyinstaller --noconfirm deploy/xrayhub.spec` (файлы сборки — в `deploy/`, версия — `deploy/requirements-build.txt`; `build/`, `dist/` — в корне). Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям, перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `gui/kit/texts.toml` — добавить туда. Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`exes.spawn_helper`).
+Сборка exe — из корня: `pyinstaller --noconfirm deploy/xrayhub.spec` (файлы сборки — в `deploy/`, версия — `requirements-build.txt`; `build/`, `dist/` — в корне). Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям, перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `gui/kit/texts.toml` — добавить туда. Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`exes.spawn_helper`).
 
 Ядро для проверки конфигов: `xray run -test -format json -c stdin:` (конфиг в stdin). sing-box: `sing-box check -c sing-box.json` (конфиг, который пишет приложение, — в каталоге состояния рядом с `state.json`).
 

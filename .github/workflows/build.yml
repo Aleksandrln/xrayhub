@@ -6,7 +6,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["deploy/**", "requirements.txt", ".github/workflows/build.yml"]
+    paths: ["deploy/**", "requirements*.txt", ".github/workflows/build.yml"]
 
 jobs:
   windows:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install -r deploy/requirements-build.txt
+      - run: pip install -r requirements-build.txt
       - run: pyinstaller --noconfirm deploy/xrayhub.spec
       - name: Проверка exe в режиме посредника (без окна)
         shell: python
