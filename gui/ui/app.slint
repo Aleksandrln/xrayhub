@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint, Menu, MenuEntry } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, Toggle, Dot, Pill, Anchor, Hint, Menu, MenuEntry, TextLine } from "theme.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -127,8 +127,7 @@ export component MainWindow inherits Window {
         ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
     // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
     // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
-    // закрывает и меню.
-    property <bool> menu-open;
+    // закрывает и меню. Открыто — Menu.shown.
     property <bool> server-panel: Dialogs.server-panel;
     changed server-panel => {
         if !self.server-panel {
@@ -137,11 +136,11 @@ export component MainWindow inherits Window {
     }
 
     public function open-menu() {
-        root.menu-open = true;
+        Menu.shown = true;
     }
 
     function close-menu() {
-        root.menu-open = false;
+        Menu.shown = false;
         Dialogs.server-panel = false;
     }
 
@@ -334,7 +333,7 @@ export component MainWindow inherits Window {
     DialogLayer { }
 
     // щелчок мимо меню; при открытой панели серверов его ловит её слой
-    if root.menu-open && !Dialogs.server-panel: TouchArea {
+    if Menu.shown && !Dialogs.server-panel: TouchArea {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.close-menu();
@@ -346,12 +345,16 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.menu-open: FocusScope {
+    if Menu.shown: FocusScope {
         x: root.menu-x;
         y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
-        init => { self.focus(); }
+        init => {
+            if !Menu.search {
+                self.focus();
+            }
+        }
         key-pressed(e) => {
             if e.text == Key.Escape {
                 root.close-menu();
@@ -367,11 +370,22 @@ export component MainWindow inherits Window {
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000080;
             TouchArea { }  // щелчок мимо пунктов меню не закрывает
-            menu-scroll := ScrollView {
+            // поиск над пунктами — вне прокрутки; высота с отступом — _SEARCH_H в MainWindow.menu
+            if Menu.search: TextLine {
                 x: 5px;
                 y: 5px;
                 width: parent.width - 10px;
-                height: parent.height - 10px;
+                height: 32px;
+                placeholder-text: T.groups.menu_search;
+                text <=> Menu.query;
+                init => { self.focus(); }
+                edited(text) => { Menu.searched(text); }
+            }
+            menu-scroll := ScrollView {
+                x: 5px;
+                y: Menu.search ? 43px : 5px;
+                width: parent.width - 10px;
+                height: parent.height - self.y - 5px;
                 content-width: self.visible-width;
                 content-height: menu-list.preferred-height;
                 menu-list := VerticalLayout {
@@ -430,10 +444,10 @@ export component MainWindow inherits Window {
                         overflow: elide;
                     }
                     for e in Menu.items: Rectangle {
-                        height: e.separator ? 9px : e.note ? 62px : 30px;
+                        height: e.separator ? 9px : e.note ? 62px : e.label ? 24px : e.detail != "" ? 42px : 30px;
                         border-radius: 4px;
                         background: e.note ? Theme.accent.transparentize(0.92)
-                            : !e.separator && item-area.has-hover ? Theme.border : transparent;
+                            : !e.separator && !e.label && item-area.has-hover ? Theme.border : transparent;
                         if e.separator: Rectangle {
                             height: 1px;
                             background: Theme.border;
@@ -447,31 +461,59 @@ export component MainWindow inherits Window {
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
-                        if !e.separator && !e.note: HorizontalLayout {
+                        if e.label: Text {
+                            x: 10px;
+                            y: 6px;
+                            width: parent.width - 20px;
+                            height: parent.height - 6px;
+                            text: e.text;
+                            font-size: Theme.tiny;
+                            color: Theme.grey;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if !e.separator && !e.note && !e.label: HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
                             spacing: 10px;
-                            if e.has_icon: Icon {
+                            if e.has_flag: Pic {
+                                source: e.flag;
+                                w: 20px;
+                                h: 14px;
+                            }
+                            if !e.has_flag && e.dot != "": Rectangle {
+                                width: 20px;
+                                Dot { tint: Theme.tone(e.dot); }
+                            }
+                            if !e.has_flag && e.dot == "" && e.has_icon: Icon {
                                 source: e.icon;
                                 size: 15px;
                                 tint: e.danger ? Theme.red : Theme.muted;
                             }
-                            if !e.mono: Text {
-                                text: e.text;
-                                font-size: Theme.body;
-                                color: e.danger ? Theme.red : Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
+                            VerticalLayout {
+                                alignment: center;
                                 horizontal-stretch: 1;
+                                Text {
+                                    text: e.text;
+                                    font-size: Theme.body;
+                                    font-family: e.mono ? Theme.mono : "";
+                                    color: e.danger ? Theme.red : Theme.text;
+                                    overflow: elide;
+                                }
+                                if e.detail != "": Text {
+                                    text: e.detail;
+                                    font-size: Theme.small;
+                                    color: Theme.grey;
+                                    overflow: elide;
+                                }
                             }
-                            if e.mono: Text {
-                                text: e.text;
-                                font-size: Theme.body;
+                            if e.right != "": Text {
+                                text: e.right;
+                                font-size: Theme.small;
                                 font-family: Theme.mono;
-                                color: Theme.text;
+                                color: Theme.tone(e.right_tone);
                                 vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
+                                horizontal-stretch: 0;
                             }
                             if e.hint != "": Text {
                                 text: e.hint;
@@ -491,13 +533,13 @@ export component MainWindow inherits Window {
                             }
                         }
                         item-area := TouchArea {
-                            enabled: !e.separator && !e.note;
+                            enabled: !e.separator && !e.note && !e.label;
                             clicked => {
                                 if e.panel {
                                     // панель — справа от меню у пункта, без места справа — слева
                                     Dialogs.server-x = root.menu-x + root.menu-width + 4px;
                                     Dialogs.server-left = root.menu-x - 4px;
-                                    Dialogs.server-y = root.menu-y + menu-scroll.content-y + parent.y;
+                                    Dialogs.server-y = root.menu-y + menu-scroll.y + menu-scroll.content-y + parent.y;
                                 } else {
                                     root.close-menu();
                                 }

@@ -1,4 +1,5 @@
-"""Модальные диалоги (ui/dialogs.slint): подписка, переименование группы, правило, цель правила; поверх них —
+"""Модальные диалоги (ui/dialogs.slint): подписка, переименование группы, правило, цель правила, объединение
+автогрупп; поверх них —
 панель серверов (`_ServerPanel`), выбор запущенного приложения (`_AppPicker`) и подтверждение. Открыт один диалог:
 кнопка «OK» и Esc идут в его обработчики. Слой хранит колбэк открывшего его вызова до следующего открытия."""
 from __future__ import annotations
@@ -19,8 +20,8 @@ from common.parser.parse import subscription_url
 from engine.singconf import BLOCK, DIRECT
 from .kit.flags import flag
 from .kit.texts import T
-from .kit.theme import GREEN, GREY, ping_text, split_flag
-from .present import action_name, group_choice, group_title, rule_title, source_title
+from .kit.theme import GREEN, GREY, ping_text, plural, split_flag
+from .present import action_name, group_choice, group_status, group_title, rule_title, source_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -83,9 +84,11 @@ class Dialogs:
         self._target_rule: Rule = Rule()
         self._route_handlers: dict[str, Callable] = {}
         self._targets: list[tuple | None] = []
+        self._merge: tuple[Group, Group] | None = None  # автогруппы окна объединения: цель, источник
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  browse=self._on_browse, running=self._on_running, confirmed=self._on_confirmed,
-                 target_edited=self._on_target_edited, target_pick=self._on_target_pick)
+                 target_edited=self._on_target_edited, target_pick=self._on_target_pick,
+                 merge_picked=self._on_merge_picked)
 
     def _open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
         g = self._g
@@ -146,11 +149,47 @@ class Dialogs:
                  for r in group.refs if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick)
 
-    def auto_server(self, group: Group, on_pick: Callable[[Server], None], merge: bool) -> None:
+    def auto_server(self, group: Group | None, on_pick: Callable[[Server], None], merge: bool) -> None:
         """Выбор сервера автогруппы: текущий и быстрые по пингу, «Все серверы» — по подпискам, поиск — плоский
         список. Сервер другой автогруппы подписан её портом и приложениями; merge — при наведении на него
-        плашка о слиянии."""
+        плашка о слиянии. Без group — сразу серверы по подпискам."""
         self._panel.open({}, on_pick, group, merge)
+
+    def merge(self, target: Group, source: Group, on_merge: Callable[[Group, Group], None]) -> None:
+        """«Объединить автогруппы»: какую оставить (по умолчанию target), сводка по выбору;
+        on_merge(оставшаяся, удаляемая)."""
+        self._merge = (target, source)
+        self._g.merge_options = slint.ListModel([self._merge_option(g) for g in self._merge])
+        self._on_merge_picked(0)
+        self._open("merge", T.merge_dialog.title, T.merge_dialog.ok, lambda: self._on_merge_ok(on_merge))
+
+    def _merge_option(self, g: Group) -> dict:
+        ctrl = self._win.ctrl
+        srv = ctrl.store.resolve(g)
+        cc, name = split_flag(srv.name if srv else g.name)
+        ping = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)[0]
+        detail = " · ".join(x for x in (f":{g.port}", group_status(ctrl, g)[0], ping) if x)
+        return {"name": name or g.name, "detail": detail, "flag": flag(cc), "has_flag": bool(cc)}
+
+    def _on_merge_picked(self, index: int) -> None:
+        """Сводка: приложения удаляемой → оставшаяся, приложения оставшейся остаются, порт удаляемой свободен."""
+        if not self._merge or index not in (0, 1):
+            return
+        store, g = self._win.ctrl.store, self._g
+        keep, gone = self._merge[index], self._merge[1 - index]
+        stay = [rule_title(r) for r in store.rules_of(keep)]
+        g.merge_pick = index
+        g.merge_move = T.merge_dialog.move.format(apps=", ".join(rule_title(r) for r in store.rules_of(gone)),
+                                                  target=group_title(keep))
+        g.merge_stay = plural(len(stay), T.merge_dialog.stay_one, T.merge_dialog.stay,
+                              T.merge_dialog.stay).format(apps=", ".join(stay))
+        g.merge_port = T.merge_dialog.port.format(port=gone.port)
+
+    def _on_merge_ok(self, on_merge: Callable[[Group, Group], None]) -> None:
+        if self._merge:
+            keep, gone = self._merge[self._g.merge_pick], self._merge[1 - self._g.merge_pick]
+            self._close()
+            on_merge(keep, gone)
 
     # --- правило ---
 

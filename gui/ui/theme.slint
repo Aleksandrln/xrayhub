@@ -12,6 +12,7 @@ export global Theme {
     out property <color> live-border: #2b4d6b;
     out property <color> bad: #211717;  // строка автогруппы, сервера которой нет в подписке
     out property <color> bad-border: #6b3330;
+    out property <color> drop: #10283b;  // автогруппа под перетаскиваемым приложением
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
     out property <color> line: #5a6169;  // пунктир: Radix slate 8
@@ -61,7 +62,8 @@ export global Hint {
 }
 
 // Пункт меню: id — ключ действия в Python (MainWindow.menu), submenu — пункт открывает вложенное меню или панель,
-// panel — панель серверов рядом с меню.
+// panel — панель серверов рядом с меню. Строка группы или сервера: флаг или точка состояния вместо значка,
+// вторая строка (detail), справа — right тоном right_tone.
 export struct MenuEntry {
     text: string,
     id: string,
@@ -70,24 +72,36 @@ export struct MenuEntry {
     panel: bool,
     checked: bool,
     note: bool,  // пояснение мелким текстом, не нажимается
+    label: bool,  // заголовок раздела
     icon: image,
     has_icon: bool,
     hint: string,  // серый текст справа
     danger: bool,
     mono: bool,
+    flag: image,
+    has_flag: bool,
+    dot: string,  // тон точки состояния; "" — нет
+    detail: string,
+    right: string,
+    right_tone: string,
 }
 
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними). height — высота
-// содержимого, её считает Python по пунктам.
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними), search — поле поиска
+// над пунктами (текст — query, ввод — searched). height — высота содержимого, её считает Python по пунктам.
+// shown — меню открыто: по нему подсвечивается то, что его открыло.
 export global Menu {
     in-out property <string> title;
     in-out property <string> head-name;
     in-out property <string> head-status;
     in-out property <string> head-tone;
     in-out property <string> head-detail;
+    in-out property <bool> search;
+    in-out property <string> query;
     in-out property <[MenuEntry]> items;
     in-out property <length> height;
+    in-out property <bool> shown;
     callback picked(string);
+    callback searched(string);
 }
 
 export struct Choice {
@@ -331,10 +345,11 @@ export component PowerButton inherits Rectangle {
 }
 
 // Пунктирная рамка размером с родителя: границы Slint только сплошные. Штрихи 4px через 3px по сторонам,
-// скруглённые углы — дугами.
+// скруглённые углы — дугами; stroke — толщина.
 export component Dashed inherits Rectangle {
     in property <color> tint: Theme.line;
     in property <length> radius: 8px;
+    in property <length> stroke: 1px;
     property <length> step: 7px;
     property <int> nx: Math.max(0, Math.floor((self.width - 2 * self.radius + 3px) / self.step));
     property <int> ny: Math.max(0, Math.floor((self.height - 2 * self.radius + 3px) / self.step));
@@ -344,27 +359,27 @@ export component Dashed inherits Rectangle {
         x: root.ox + i * root.step;
         y: 0;
         width: 4px;
-        height: 1px;
+        height: root.stroke;
         background: root.tint;
     }
     for i in root.nx: Rectangle {
         x: root.ox + i * root.step;
-        y: root.height - 1px;
+        y: root.height - root.stroke;
         width: 4px;
-        height: 1px;
+        height: root.stroke;
         background: root.tint;
     }
     for i in root.ny: Rectangle {
         x: 0;
         y: root.oy + i * root.step;
-        width: 1px;
+        width: root.stroke;
         height: 4px;
         background: root.tint;
     }
     for i in root.ny: Rectangle {
-        x: root.width - 1px;
+        x: root.width - root.stroke;
         y: root.oy + i * root.step;
-        width: 1px;
+        width: root.stroke;
         height: 4px;
         background: root.tint;
     }
@@ -380,7 +395,7 @@ export component Dashed inherits Rectangle {
             width: 2 * root.radius;
             height: 2 * root.radius;
             border-radius: root.radius;
-            border-width: 1px;
+            border-width: root.stroke;
             border-color: root.tint;
         }
     }

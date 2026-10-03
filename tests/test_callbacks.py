@@ -12,8 +12,8 @@ _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
 # методы MainWindow.dialogs → индексы колбэков
-_DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "auto_server": (1,), "rule": (0,),
-            "target": (1, 2, 3), "pick_app": (0,)}
+_DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "auto_server": (1,), "merge": (2,),
+            "rule": (0,), "target": (1, 2, 3), "pick_app": (0,)}
 
 
 def _name(func: ast.expr) -> str:
