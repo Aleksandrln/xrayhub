@@ -1,4 +1,4 @@
 # Сборка из любого каталога: build/ и dist/ — в корне репозитория.
 cd "$(dirname "$0")/.." || exit 1
-#pip install -r requirements-build.txt
+# pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/xrayhub.spec
