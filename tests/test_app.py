@@ -291,6 +291,10 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.rename_group(g.id, " y2 ") == "" and g.name == "y2"
     assert c.rename_group(g.id, "y2") == ""                    # своё же имя
     assert c.store.selected == g2.id
+    c.select_group("")                                         # смена вкладки: выбора нет, клик ничего не меняет
+    assert c.store.selected_group() is None and c.connect(z) is None
+    assert len(c.store.groups) == 2 and g.free.server_id == x.id and g2.free.server_id == y.id
+    c.select_group(g2.id)
     c.remove_group(g2.id)                                      # выбранной становится первая оставшаяся
     assert c.store.selected == g.id
     c.remove_group(g.id)

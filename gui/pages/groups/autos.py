@@ -1,4 +1,4 @@
-"""Вкладка «Автогруппы»: строки автогрупп (сервер, состояние и адрес, приложения), раскрытая автогруппа — цель клика
+"""Вкладка «Автогруппы»: строки автогрупп (сервер, состояние и адрес, приложения), выбранная автогруппа — цель клика
 по списку серверов, смена сервера, меню автогруппы и «Объединить с ▸»."""
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ class Autos:
         self._win = win
         self._port = port
         self._rows = Rows()
-        self._open = ""  # id раскрытой автогруппы
+        self._selected = ""  # id выбранной автогруппы
+        self._open = ""  # id раскрытой: раскрыта только выбранная
         g = win.ui.Groups
         g.autos = self._rows
         win.bind(g, toggle=self._on_toggle, change_server=self._on_change_server)
@@ -62,7 +63,7 @@ class Autos:
         return row | self._port.fields(g) | {
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
             "power_tone": RED if missing else row["power_tone"],
-            "expanded": g.id == self._open or picked is not None,
+            "selected": g.id == self._selected, "expanded": g.id == self._open or picked is not None,
             "status": status, "status_tone": tone, "source": source, "listen": f"{LOOPBACK}:",
             "address": address(g), "ping": ping, "ping_tone": ping_tone,
             "chips": apps[:2], "apps": apps, "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
@@ -71,16 +72,16 @@ class Autos:
         }
 
     def target(self) -> Group | None:
-        """Раскрытая автогруппа на открытой вкладке «Автогруппы»: клик по списку серверов меняет её сервер."""
-        g = self._win.ctrl.store.group(self._open)
+        """Выбранная автогруппа на открытой вкладке «Автогруппы»: клик по списку серверов меняет её сервер."""
+        g = self._win.ctrl.store.group(self._selected)
         return g if g and g.auto and self._win.ui.Groups.tab == "auto" else None
 
     def connect(self, server: Server) -> None:
         if g := self.target():
             self._on_server(g.id, server)
 
-    def collapse(self) -> None:
-        self._open = ""
+    def reset(self) -> None:
+        self._selected = self._open = ""
 
     def menu(self, g: Group) -> None:
         ctrl = self._win.ctrl
@@ -109,8 +110,12 @@ class Autos:
     # --- обработчики ---
 
     def _on_toggle(self, group_id: str) -> None:
-        """Раскрыта одна автогруппа: раскрытие другой сворачивает прежнюю."""
-        self._open = "" if self._open == group_id else group_id
+        """Щелчок по строке, «ещё N», «свернуть»: другая автогруппа становится выбранной и раскрытой, выбранная
+        раскрывается или сворачивается, выбор остаётся."""
+        if self._open == group_id:
+            self._open = ""
+        else:
+            self._selected = self._open = group_id
         self._win.servers.refresh_groups()
         self._win.groups.refresh()
 
@@ -134,6 +139,8 @@ class Autos:
         else:
             twin = ctrl.store.auto_group(server)
             text = T.groups.merged.format(name=new, port=twin.port)
+            if self._selected == group_id:
+                self._selected = twin.id
             if self._open == group_id:
                 self._open = twin.id
         undo_auto(self._win, text, change)
@@ -144,8 +151,8 @@ class Autos:
     def _on_make_group(self, g: Group) -> None:
         """Новая группа выбрана и видна на вкладке «Группы»."""
         old = g.port
-        self._win.ctrl.make_group(g.id)
         self._win.groups.on_show_tab("groups")
+        self._win.ctrl.make_group(g.id)
         promoted(self._win, g, old)
 
     def _on_merge_auto(self, source: Group, target: Group) -> None:
