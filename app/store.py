@@ -5,8 +5,9 @@ import json
 import os
 import sys
 import threading
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, fields, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from common.parser.models import Server
 from .models import GROUP, Group, Ref, Rule, Settings, Subscription, View
@@ -40,9 +41,8 @@ def _load_group(d: dict) -> Group:
                               "free": Ref(**free) if free else None})
 
 
-@dataclass
-class _State:
-    """Содержимое state.json. Имена полей — как у Store: load переносит их через vars."""
+class _State(NamedTuple):
+    """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
     settings: Settings
     subscriptions: list[Subscription]
     servers: dict[str, list[Server]]
@@ -83,7 +83,8 @@ class Store:
 
     def load(self) -> None:
         if self.path.exists():
-            vars(self).update(vars(_parse(json.loads(self.path.read_text("utf-8")))))
+            (self.settings, self.subscriptions, self.servers, self.groups, self.rules, self.collapsed,
+             self.selected, self.view) = _parse(json.loads(self.path.read_text("utf-8")))
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
