@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
 
-from common import loopback, winapi
+from common import loopback
 from common.runtime.xray import ApiError, Xray
 from . import xrayconf
 from .xrayconf import Fragment
