@@ -39,7 +39,7 @@ class MenuLayer:
         m.head_name, m.head_status, m.head_tone, m.head_detail = \
             (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
         self._on_delete = head.on_delete if head else None
-        m.head_delete = self._on_delete is not None
+        m.head_delete = head.delete_hint if self._on_delete else ""
         m.search, m.placeholder = bool(search), search
         m.limit = _SEARCH_LIMIT if search else _LIMIT
         m.height = height + _PAD_H + (_HEAD_H if head else _TITLE_H if title else 0)

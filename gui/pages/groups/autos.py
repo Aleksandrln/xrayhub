@@ -108,9 +108,7 @@ class Autos:
             "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
                  T.groups.apps_hint.format(n=apps) if apps else "", page=True),
-            "-",
-            Item(T.groups.menu_delete_auto, lambda: self._on_delete(g), "trash", danger=True),
-        ], head=menu_head(ctrl, g, T.groups.head_auto, apps_text(n)))
+        ], head=menu_head(ctrl, g, T.groups.head_auto, apps_text(n), on_delete=lambda: self._on_delete(g)))
 
     # --- обработчики ---
 

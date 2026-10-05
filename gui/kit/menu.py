@@ -101,12 +101,13 @@ class Fold:
 @dataclass(frozen=True)
 class MenuHead:
     """Шапка меню вместо заголовка: имя, плашка состояния (текст и тон), строка под ними; on_delete — корзина
-    справа от плашки."""
+    справа от плашки, delete_hint — её подсказка."""
     name: str
     status: str
     tone: str
     detail: str
     on_delete: Callable[[], None] | None = None
+    delete_hint: str = ""
 
 
 # Пункт: Item, App, Fold, (текст, действие) или (текст, действие, отмечен); (текст,) — пояснение мелким текстом;

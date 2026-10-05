@@ -39,7 +39,8 @@ def base_row(g: Group, tone: str) -> dict:
 def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
     """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина."""
     status, tone = row_status(ctrl, g)
-    return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete)
+    return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete,
+                    T.groups.menu_delete_auto if g.auto else T.groups.menu_delete)
 
 
 def copy_item(win: MainWindow, g: Group) -> Item | None:

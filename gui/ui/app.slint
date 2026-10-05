@@ -448,10 +448,10 @@ export component MainWindow inherits Window {
                         tone: Menu.head-tone;
                         horizontal-stretch: 0;
                     }
-                    if Menu.head-delete: IconButton {
+                    if Menu.head-delete != "": IconButton {
                         icon: @image-url("icons/trash.svg");
                         size: 14px;
-                        hint: T.groups.menu_delete;
+                        hint: Menu.head-delete;
                         danger: true;
                         clicked => {
                             root.close-menu();
