@@ -76,7 +76,7 @@ class Controller:
         if not s.singbox_path:
             s.singbox_path = exes.find_exe("sing-box", s.xray_path)
         self.ports = Ports(s, self.emit)
-        self.tun = Tun(s, store.path.parent / "sing-box.json", self.emit)
+        self.tun = Tun(s, store.singbox_config, self.emit)
         self.pings = Pings(self.emit)
         self.conns = Connections(self.emit)
         self._loader = Loader(store, self.emit, self.sync)

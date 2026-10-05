@@ -57,8 +57,11 @@ def _parse(d: dict) -> _State:
 
 
 class Store:
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or _app_dir() / "state.json"
+    def __init__(self, root: Path | None = None) -> None:
+        """root — каталог состояния."""
+        root = root or _app_dir()
+        self.path = root / "state.json"
+        self.singbox_config = root / "sing-box.json"  # пишет Tun
         self.settings = Settings()
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
