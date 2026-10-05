@@ -79,12 +79,16 @@ def group_entry(ctrl: Controller, g: Group, apps: bool) -> dict:
 
 
 def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:
-    """Тост переноса или смены сервера с «Вернуть» (`revert_auto`)."""
+    """Тост переноса или смены сервера с «Вернуть»."""
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_auto(win, change)))
 
 
 def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
-    """Прежний порт удалённой автогруппы занят — она вернулась с новым: тост об этом."""
+    revert_auto(win, change)
+
+
+def revert_auto(win: MainWindow, change: AutoChange) -> None:
+    """`Autos.revert`; прежний порт удалённой автогруппы занят — она вернулась с новым: тост об этом."""
     if moved := win.ctrl.autos.revert(change):
         win.toast("; ".join(T.groups.port_taken.format(old=old, name=group_title(g), port=g.port)
                             for g, old in moved), YELLOW)

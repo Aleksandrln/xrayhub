@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.actions.autos import AutoChange
 from app.state.models import Group
 from app.state.rules import app_name
 from common import winapi
@@ -11,7 +12,7 @@ from gui.kit.menu import App, Item, Label, MenuItem
 from gui.kit.texts import T
 from gui.present import group_title
 from gui.procs import Proc, snapshot
-from .shared import undo_auto
+from .shared import revert_auto, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -28,6 +29,9 @@ class AppMenu:
         # id группы → имя (группа могла удалиться: автогруппа без приложений).
         self._was: dict[str, str] = {}
         self._names: dict[str, str] = {}
+        # Перенесённые сюда из другой группы: exe → отмена переноса (Autos.revert); None — exe был в общем правиле,
+        # ему добавлено своё, отмена — убрать его.
+        self._undo: dict[str, AutoChange | None] = {}
 
     def open(self, g: Group) -> None:
         """Меню на месте меню автогруппы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
@@ -36,6 +40,7 @@ class AppMenu:
         self._group_id = g.id
         self._was = {p.exe: r.group_id for p in self._procs if (r := store.rules.bound(p.exe))}
         self._names = {x.id: group_title(x) for x in store.groups}
+        self._undo = {}
         self._win.menu(self._items, T.groups.apps_title.format(name=group_title(g)), search=T.groups.apps_search)
 
     def _items(self, query: str) -> list[MenuItem]:
@@ -77,10 +82,14 @@ class AppMenu:
         ]
 
     def _app_row(self, p: Proc) -> App:
-        """Справа — группа, к которой процесс привязан сейчас, или «было: группа», если его перенесли сюда."""
+        """Справа — группа, к которой процесс привязан сейчас, или «было: группа», если его перенесли сюда;
+        перенесённый в этом меню — с кнопкой «Вернуть»."""
         now, before, gid = self._bound(p.exe), self._was.get(p.exe, ""), self._group_id
         hint = self._group_name(now) if now and now != gid else \
             T.groups.apps_was.format(name=self._group_name(before)) if before and before != gid else ""
+        if now == gid and p.exe in self._undo:
+            return p.row(lambda: self._on_toggle(p), True, hint, lambda: self._on_undo(p.exe),
+                         T.groups.apps_undo.format(name=self._group_name(before)))
         return p.row(lambda: self._on_toggle(p), now == gid, hint)
 
     def _bound(self, exe: str) -> str:
@@ -99,19 +108,35 @@ class AppMenu:
         return [self._app_row(p) for p in part[_SHOWN:] if p.fits(query)]
 
     def _on_toggle(self, p: Proc) -> None:
-        """Процесс из другой группы переносится сюда без подтверждения. Последнее приложение автогруппы — как
-        «Убрать правило»: автогруппа удаляется, меню закрывается, тост с «Вернуть»."""
+        """Процесс из другой группы переносится сюда без подтверждения, перенос можно вернуть (_on_undo).
+        Последнее приложение автогруппы — как «Убрать правило»: автогруппа удаляется, меню закрывается, тост
+        с «Вернуть»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         if not (g := store.groups.get(self._group_id)):
             return
-        if self._bound(p.exe) != g.id:
+        r = store.rules.bound(p.exe)
+        self._undo.pop(p.exe, None)
+        if r and r.group_id != g.id:
+            if r.single_app and (change := ctrl.autos.move_apps([r.id], g.id)):
+                self._undo[p.exe] = change
+            elif ctrl.rules.add_app(g.id, p.exe, p.path):
+                self._undo[p.exe] = None
+        elif not r:
             ctrl.rules.add_app(g.id, p.exe, p.path)
-        elif g.auto and store.rules.apps_of(g.id) == [p.exe] and (r := store.rules.bound(p.exe)) \
-                and (change := ctrl.autos.remove_app(r.id)):
+        elif g.auto and store.rules.apps_of(g.id) == [p.exe] and (change := ctrl.autos.remove_app(r.id)):
             self._win.close_menu()
             undo_auto(self._win, T.groups.app_removed.format(app=p.exe), change)
         else:
             ctrl.rules.unbind_app(p.exe)
+
+    def _on_undo(self, exe: str) -> None:
+        """Приложение возвращается в прежнюю группу (удалённая переносом автогруппа — с прежним портом)."""
+        if exe not in self._undo:
+            return
+        if change := self._undo.pop(exe):
+            revert_auto(self._win, change)
+        else:
+            self._win.ctrl.rules.unbind_app(exe)
 
     def _on_rules(self, group_id: str) -> None:
         self._win.show_rules(group_id)

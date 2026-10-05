@@ -31,9 +31,10 @@ class Proc:
         q = query.strip().lower()
         return q in self.exe or q in self.title.lower()
 
-    def row(self, action: Callable[[], None], checked: bool = False, hint: str = "") -> App:
+    def row(self, action: Callable[[], None], checked: bool = False, hint: str = "",
+            undo: Callable[[], None] | None = None, undo_hint: str = "") -> App:
         return App(self.exe, action, self.icon, (self.title or self.exe)[:1].upper(), app_hue(self.exe),
-                   self.running, checked, hint)
+                   self.running, checked, hint, undo, undo_hint)
 
 
 def snapshot(store: Store) -> list[Proc]:

@@ -156,3 +156,8 @@ class Rule(_Record):
     on_port_down: str = BLOCK
     enabled: bool = True
     id: str = field(default_factory=_new_id)
+
+    @property
+    def single_app(self) -> bool:
+        """Правило одного приложения: один exe, других условий нет."""
+        return len(self.processes) == 1 and not (self.domains or self.ip_cidr or self.ports)

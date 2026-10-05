@@ -1,14 +1,14 @@
 // Список пунктов: общий у меню, вложенного списка, панели серверов, «Через» и выбора приложения. Строки строит
 // ItemList (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
-import { Theme, Icon, Pic, Dot, TextLine } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, Dot, TextLine } from "theme.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
 // Пункт: значок, флаг или точка состояния (тон dot) слева, вторая строка (detail), справа hint и right тоном
 // right_tone; submenu — стрелка: рядом откроется вложенный список, panel — панель серверов; keep — щелчок не
 // закрывает меню; dim — приглушённый текст. Процесс: значок exe (icon) или буква letter на квадрате Theme.app(hue),
-// running — зелёная точка на значке.
+// running — зелёная точка на значке, undo — подсказка кнопки «Вернуть» перед галочкой ("" — кнопки нет).
 export struct ListRow {
     kind: string,
     id: string,
@@ -35,6 +35,7 @@ export struct ListRow {
     letter: string,
     hue: int,
     running: bool,
+    undo: string,
 }
 
 // Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними, head-delete — корзина),
@@ -72,12 +73,14 @@ export global Menu {
 }
 
 // Строка списка. hover — фон под курсором (зависит от фона списка), active — рядом открыт её список или панель.
+// undone — щелчок по кнопке «Вернуть» строки процесса.
 component ListItem inherits Rectangle {
     in property <ListRow> e;
     in property <bool> active;
     in property <color> hover;
     callback clicked();
     callback hovered(bool);
+    callback undone();
     property <bool> live: (e.kind == "item" || e.kind == "fold" || e.kind == "app") && !e.disabled;
     height: e.kind == "sep" ? 9px : e.kind == "label" ? 24px : e.kind == "note" ? 62px : e.kind == "fold" ? 34px
         : e.detail != "" ? 42px : 30px;
@@ -253,6 +256,7 @@ component ListItem inherits Rectangle {
             max-width: 130px;
             horizontal-stretch: 0;
         }
+        if root.e.undo != "": Rectangle { width: 24px; }  // место кнопки «Вернуть»: она поверх строки, ниже
         Rectangle {
             width: 14px;
             if root.e.checked: Icon {
@@ -267,6 +271,15 @@ component ListItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
         changed has-hover => { root.hovered(self.has-hover); }
+    }
+    // поверх области строки, чтобы щелчок не доставался ей; x — место перед столбцом галочки
+    if e.kind == "app" && e.undo != "": IconButton {
+        x: parent.width - 8px - 14px - 10px - self.width;
+        icon: @image-url("icons/undo.svg");
+        size: 12px;
+        hint: root.e.undo;
+        anchor: false;  // меню не двигается
+        clicked => { root.undone(); }
     }
 }
 
@@ -316,6 +329,8 @@ export component ItemList inherits VerticalLayout {
                     }
                     root.picked(e, self.absolute-position.y);
                 }
+                // ключ кнопки — ключ строки с префиксом _UNDO из gui/kit/menu.py
+                undone => { root.picked({ kind: "app", id: "undo:" + e.id, keep: true }, self.absolute-position.y); }
                 hovered(on) => {
                     if on {
                         root.warn = e.warn;

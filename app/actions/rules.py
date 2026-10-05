@@ -66,7 +66,7 @@ class Rules:
         if not self._store.groups.get(group_id):
             return None
         old = rules.for_app(exe)
-        if old and len(old.processes) == 1 and not (old.domains or old.ip_cidr or old.ports):
+        if old and old.single_app:
             rule = old
         else:
             rule = Rule(processes=[exe])

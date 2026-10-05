@@ -112,6 +112,7 @@ export component IconButton inherits Rectangle {
     in property <length> size: 16px;
     in property <color> tint: Theme.muted;
     in property <bool> danger;  // красный значок, под курсором — красная подложка
+    in property <bool> anchor: true;  // щелчок ставит Anchor под кнопку: меню, открытое ею, — у неё
     callback clicked();
     width: size + 12px;
     min-height: size + 12px;
@@ -128,8 +129,10 @@ export component IconButton inherits Rectangle {
         area := TouchArea {
             mouse-cursor: pointer;
             clicked => {
-                Anchor.x = face.absolute-position.x;
-                Anchor.y = face.absolute-position.y + face.height;
+                if root.anchor {
+                    Anchor.x = face.absolute-position.x;
+                    Anchor.y = face.absolute-position.y + face.height;
+                }
                 Hint.text = "";
                 root.clicked();
             }

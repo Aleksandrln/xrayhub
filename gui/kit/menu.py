@@ -16,10 +16,11 @@ _icons: dict[str, slint.Image] = {}  # одна картинка на значо
 # Высоты в list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
 # раздел, поле поиска с отступом, плашка с отступом.
 _ITEM_H, _TALL_H, _SEP_H, _NOTE_H, _LABEL_H, _FOLD_H, _SEARCH_H, _WARN_H = 30, 42, 9, 62, 24, 34, 38, 62
+_UNDO = "undo:"  # префикс ключа кнопки «Вернуть» строки процесса: его добавляет ItemList в list.slint
 _BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
           "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False, "panel": False,
           "danger": False, "mono": False, "disabled": False, "folded": False, "warn": "", "keep": False, "dim": False,
-          "letter": "", "hue": 0, "running": False}
+          "letter": "", "hue": 0, "running": False, "undo": ""}
 
 
 def _icon(name: str) -> slint.Image:
@@ -67,7 +68,8 @@ class Item:
 @dataclass(frozen=True)
 class App:
     """Строка процесса: значок exe (image; None — буква letter на цветном квадрате, hue — Theme.app), running —
-    зелёная точка на значке, checked — галочка, hint — серый текст справа. Щелчок не закрывает меню (MenuLayer)."""
+    зелёная точка на значке, checked — галочка, hint — серый текст справа, undo — кнопка «Вернуть» перед галочкой
+    (undo_hint — её подсказка). Щелчок не закрывает меню (MenuLayer)."""
     text: str
     action: Callable[[], None]
     image: slint.Image | None
@@ -76,6 +78,8 @@ class App:
     running: bool
     checked: bool
     hint: str = ""
+    undo: Callable[[], None] | None = None
+    undo_hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -166,9 +170,12 @@ def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App
             rows.append(blank | {"kind": "label", "text": item.text})
         elif isinstance(item, App):
             actions[key := str(len(actions))] = item
+            if item.undo:  # кнопка «Вернуть» сообщает о щелчке ключом строки с префиксом _UNDO
+                actions[_UNDO + key] = Item("", item.undo, keep=True)
             rows.append(blank | {"kind": "app", "id": key, "text": item.text, "icon": item.image or _icon(""),
                                  "has_icon": item.image is not None, "letter": item.letter, "hue": item.hue,
-                                 "running": item.running, "checked": item.checked, "hint": item.hint, "keep": True})
+                                 "running": item.running, "checked": item.checked, "hint": item.hint, "keep": True,
+                                 "undo": item.undo_hint if item.undo else ""})
         elif isinstance(item, Fold):
             actions[key := str(len(actions))] = item
             rows.append(blank | {"kind": "fold", "id": key, "text": item.text, "right": item.count,
