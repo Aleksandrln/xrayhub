@@ -1,5 +1,5 @@
-"""Подменю группы «Добавить приложения»: процессы по разделам — в этой группе, запущены без группы, в других
-группах. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
+"""Подменю автогруппы «Добавить приложения»: процессы по разделам — в этой группе, в других группах, запущены без
+группы. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -30,7 +30,7 @@ class AppMenu:
         self._names: dict[str, str] = {}
 
     def open(self, g: Group) -> None:
-        """Меню на месте меню группы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
+        """Меню на месте меню автогруппы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
         store = self._win.ctrl.store
         self._procs = snapshot(store)
         self._group_id = g.id
@@ -72,8 +72,8 @@ class AppMenu:
         was, gid = self._was, self._group_id
         return [
             ("mine", T.groups.apps_mine, [p for p in procs if was.get(p.exe) == gid]),
-            ("free", T.groups.apps_free, [p for p in procs if p.exe not in was]),
             ("other", T.groups.apps_other, [p for p in procs if was.get(p.exe, gid) != gid]),
+            ("free", T.groups.apps_free, [p for p in procs if p.exe not in was]),
         ]
 
     def _app_row(self, p: Proc) -> App:
