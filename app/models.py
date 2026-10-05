@@ -4,7 +4,8 @@ from __future__ import annotations
 import platform
 import secrets
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
+from typing import Self
 
 from common import loopback
 from engine.singconf import BLOCK, DIRECT
@@ -12,13 +13,32 @@ from engine.xrayconf import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"
 
+# Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
+CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
+
+# Group.kind
+MANUAL_GROUP = "manual"
+AUTO_GROUP = "auto"
+
+# Rule.action
+GROUP = "group"
+
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
 @dataclass
-class Settings:
+class _Record:
+    @classmethod
+    def from_dict(cls, d: dict) -> Self:
+        """Из словаря state.json: незнакомые поля отбрасываются, отсутствующие получают значения по умолчанию."""
+        names = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in d.items() if k in names})
+
+
+@dataclass
+class Settings(_Record):
     xray_path: str = ""
     listen_lan: bool = False  # 0.0.0.0 вместо 127.0.0.1
     probe_url: str = DEFAULT_PROBE_URL
@@ -36,12 +56,8 @@ class Settings:
         return "0.0.0.0" if self.listen_lan else loopback.HOST
 
 
-# Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
-CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
-
-
 @dataclass
-class Subscription:
+class Subscription(_Record):
     name: str
     url: str
     user_agent: str = DEFAULT_UA
@@ -65,7 +81,7 @@ class Subscription:
 
 
 @dataclass
-class Ref:
+class Ref(_Record):
     """Сервер подписки в группе. Ищется по id, затем по ключу (Server.key: адрес, порт, пользователь), затем
     по имени: после обновления подписки id сервера может смениться."""
     sub_id: str
@@ -74,13 +90,8 @@ class Ref:
     name: str = ""
 
 
-# Group.kind
-MANUAL_GROUP = "manual"
-AUTO_GROUP = "auto"
-
-
 @dataclass
-class Group:
+class Group(_Record):
     """Закреплённые серверы и один свободный, из них работает один (working — id сервера ссылки)
     на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled — порт включён.
     Свободный и закреплённые не пересекаются. Автогруппа (kind AUTO_GROUP) — один закреплённый сервер,
@@ -94,6 +105,12 @@ class Group:
     kind: str = MANUAL_GROUP
     id: str = field(default_factory=_new_id)
 
+    @classmethod
+    def from_dict(cls, d: dict) -> Self:
+        free = d.get("free")
+        return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
+                                      "free": Ref.from_dict(free) if free else None})
+
     @property
     def auto(self) -> bool:
         return self.kind == AUTO_GROUP
@@ -105,7 +122,7 @@ class Group:
 
 
 @dataclass
-class View:
+class View(_Record):
     """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
     sort — "", name, ping (пусто — порядок подписки)."""
     grouping: str = "sub"
@@ -113,12 +130,8 @@ class View:
     alive: bool = False           # в списке только серверы, ответившие на пинг
 
 
-# Rule.action
-GROUP = "group"
-
-
 @dataclass
-class Rule:
+class Rule(_Record):
     """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
     action: GROUP (порт группы group_id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
     если группы нет, у неё нет порта, он выключен или не поднят."""

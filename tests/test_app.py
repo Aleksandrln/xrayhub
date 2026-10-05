@@ -20,7 +20,7 @@ from engine.singconf import BLOCK, DIRECT
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:
     monkeypatch.setattr(Controller, "refresh", lambda self, sub_id: None)
-    return Controller(Store(tmp_path / "state.json"))
+    return Controller(Store(tmp_path))
 
 
 def test_collapsed_persists(tmp_path, monkeypatch):
@@ -31,7 +31,7 @@ def test_collapsed_persists(tmp_path, monkeypatch):
     c.set_collapsed(a, True)
     c.set_collapsed(b, True)
     c.set_collapsed(b, False)
-    s = Store(tmp_path / "state.json")
+    s = Store(tmp_path)
     s.load()
     assert s.collapsed == {a}
     c.remove_subscription(a)
@@ -148,7 +148,7 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert c.check_rule(Rule(action=GROUP, group_id="nope")) == "выберите группу"
     assert c.check_rule(Rule(action=GROUP, group_id=g.id)) == ""
 
-    s = Store(tmp_path / "state.json")
+    s = Store(tmp_path)
     s.load()
     assert [r.name for r in s.rules] == ["b", "b", "c", "a"]
 
@@ -159,7 +159,7 @@ def test_traffic_speed():
 
 def test_store_save_concurrent(tmp_path):
     """Загрузки подписок сохраняют store из нескольких потоков, GUI — из своего."""
-    s = Store(tmp_path / "state.json")
+    s = Store(tmp_path)
     s.subscriptions = [Subscription(f"s{i}", f"https://a.example.ru/{i}") for i in range(200)]
     errors = []
 
@@ -177,7 +177,7 @@ def test_store_save_concurrent(tmp_path):
     for t in threads:
         t.join()
     assert not errors
-    loaded = Store(s.path)
+    loaded = Store(tmp_path)
     loaded.load()
     assert len(loaded.subscriptions) == 200
 
@@ -493,12 +493,12 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     path = tmp_path / "state.json"
     path.write_text(json.dumps({"version": 2, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
                                 "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
-    s = Store(path)
+    s = Store(tmp_path)
     s.load()
     assert s.subscriptions[0].updated == 0 and s.view.grouping == "sub"
     c = Controller(s)
     c.set_view(grouping="country", sort="ping", alive=True)
     c.set_collapsed("country:DE", True)
-    s2 = Store(path)
+    s2 = Store(tmp_path)
     s2.load()
     assert (s2.view.grouping, s2.view.sort, s2.view.alive) == ("country", "ping", True)

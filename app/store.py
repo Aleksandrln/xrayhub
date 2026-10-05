@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import threading
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -29,18 +29,6 @@ def _app_dir() -> Path:
     return base_dir / "xray_config"
 
 
-def _known[D](cls: type[D], d: dict) -> D:
-    """Dataclass из словаря без незнакомых полей: новые поля получают значения по умолчанию, без новой версии."""
-    names = {f.name for f in fields(cls)}
-    return cls(**{k: v for k, v in d.items() if k in names})
-
-
-def _load_group(d: dict) -> Group:
-    free = d.get("free")
-    return _known(Group, d | {"pinned": [Ref(**r) for r in d.get("pinned", [])],
-                              "free": Ref(**free) if free else None})
-
-
 class _State(NamedTuple):
     """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
     settings: Settings
@@ -57,20 +45,23 @@ def _parse(d: dict) -> _State:
     servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
     servers.setdefault(MANUAL, [])
     return _State(
-        settings=_known(Settings, d.get("settings", {})),
-        subscriptions=[Subscription(**s) for s in d.get("subscriptions", [])],
+        settings=Settings.from_dict(d.get("settings", {})),
+        subscriptions=[Subscription.from_dict(s) for s in d.get("subscriptions", [])],
         servers=servers,
-        groups=[_load_group(g) for g in d.get("groups", [])],
-        rules=[Rule(**r) for r in d.get("rules", [])],
+        groups=[Group.from_dict(g) for g in d.get("groups", [])],
+        rules=[Rule.from_dict(r) for r in d.get("rules", [])],
         collapsed=set(d.get("collapsed", [])),
         selected=d.get("selected", ""),
-        view=_known(View, d.get("view", {})),
+        view=View.from_dict(d.get("view", {})),
     )
 
 
 class Store:
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or _app_dir() / "state.json"
+    def __init__(self, root: Path | None = None) -> None:
+        """root — каталог состояния."""
+        root = root or _app_dir()
+        self.path = root / "state.json"
+        self.singbox_config = root / "sing-box.json"  # пишет Tun
         self.settings = Settings()
         self.subscriptions: list[Subscription] = []
         self.servers: dict[str, list[Server]] = {MANUAL: []}
