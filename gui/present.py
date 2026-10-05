@@ -150,7 +150,7 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
         out |= {"target": name or group_title(g), "auto": True, "cc": cc}
     else:
         out["target"] = group_title(g)
-    if ctrl.group_up(g):
+    if ctrl.ports.group_up(g):
         ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
         first = source_title(ctrl, srv.source) if g.auto and srv else name
         detail = " · ".join(x for x in (first, ping, f":{g.port}") if x)

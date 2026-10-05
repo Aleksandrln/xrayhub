@@ -131,7 +131,7 @@ class Autos:
         """Тост: «старый → новый» или «Объединено с …», у обоих «Вернуть»."""
         ctrl = self._win.ctrl
         old = group_title(g) if (g := ctrl.store.groups.get(group_id)) else ""
-        if not (change := ctrl.set_auto_server(group_id, server)):
+        if not (change := ctrl.autos.set_server(group_id, server)):
             return
         new = split_flag(server.name)[1] or server.name
         if ctrl.store.groups.get(group_id):
@@ -146,13 +146,13 @@ class Autos:
         undo_auto(self._win, text, change)
 
     def _on_ping_all(self, g: Group) -> None:
-        self._win.ctrl.ping_group(g)
+        self._win.ctrl.probe.ping_group(g)
 
     def _on_make_group(self, g: Group) -> None:
         """Новая группа выбрана и видна на вкладке «Группы»."""
         old = g.port
         self._win.groups.on_show_tab("groups")
-        self._win.ctrl.make_group(g.id)
+        self._win.ctrl.autos.make_group(g.id)
         promoted(self._win, g, old)
 
     def _on_merge_auto(self, source: Group, target: Group) -> None:
@@ -161,13 +161,13 @@ class Autos:
     def _on_merged(self, keep: Group, gone: Group) -> None:
         """Все приложения — в оставшуюся автогруппу, вторая удаляется."""
         ctrl = self._win.ctrl
-        if change := ctrl.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
+        if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
 
     def _on_merge_group(self, auto: Group, group: Group) -> None:
         """Сразу: все правила — на группу, автогруппа удаляется, группа не меняется."""
         ctrl = self._win.ctrl
-        if change := ctrl.move_apps([r.id for r in ctrl.store.rules.of(auto)], group.id):
+        if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(auto)], group.id):
             undo_auto(self._win, T.groups.moved.format(what=group_title(auto), target=group_title(group)), change)
 
     def _on_delete(self, g: Group) -> None:
@@ -178,4 +178,4 @@ class Autos:
                           port + T.groups.delete_auto_apps.format(n=n, apps=apps), lambda: self._on_delete_confirmed(g))
 
     def _on_delete_confirmed(self, g: Group) -> None:
-        self._win.ctrl.remove_group(g.id)
+        self._win.ctrl.groups.remove(g.id)

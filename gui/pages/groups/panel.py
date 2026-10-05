@@ -90,14 +90,14 @@ class GroupsPanel:
 
     def _on_power(self) -> None:
         ctrl = self._win.ctrl
-        ctrl.set_all(not any(g.enabled for g in ctrl.store.groups))
+        ctrl.groups.set_all(not any(g.enabled for g in ctrl.store.groups))
 
     def on_show_tab(self, key: str) -> None:
         """Щелчок по вкладке, в том числе открытой, завершает режим выбора и снимает выбор группы и автогруппы: у клика
         по списку серверов цели нет, пока её не выберут."""
         self._win.ui.Groups.tab = key
         self._apps.stop()
-        self._win.ctrl.select_group("")
+        self._win.ctrl.groups.select("")
         self.autos.reset()
         self.refresh()
         self._win.servers.refresh_groups()
@@ -107,7 +107,7 @@ class GroupsPanel:
             (self.autos if g.auto else self._cards).menu(g)
 
     def _on_switch(self, group_id: str, on: bool) -> None:
-        self._win.ctrl.set_group_enabled(group_id, on)
+        self._win.ctrl.groups.set_enabled(group_id, on)
         self.refresh()  # группу без сервера не включить: кнопка остаётся выключенной
 
     def _on_copy(self, group_id: str) -> None:

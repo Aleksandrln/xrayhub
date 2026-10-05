@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.controller import AutoChange
+from app.actions.autos import AutoChange
 from app.state.models import Group
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
@@ -73,7 +73,7 @@ def group_entry(ctrl: Controller, g: Group, apps: bool) -> dict:
     srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
               apps_text(len(ctrl.store.rules.of(g))) if apps else "")
-    return {"text": plain(group_title(g)), "dot": GREEN if ctrl.group_up(g) else GREY,
+    return {"text": plain(group_title(g)), "dot": GREEN if ctrl.ports.group_up(g) else GREY,
             "detail": plain(" · ".join(x for x in detail if x))}
 
 
@@ -84,7 +84,7 @@ def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:
 
 def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
     """Прежний порт удалённой автогруппы занят — она вернулась с новым: тост об этом."""
-    if moved := win.ctrl.revert_auto(change):
+    if moved := win.ctrl.autos.revert(change):
         win.toast("; ".join(T.groups.port_taken.format(old=old, name=group_title(g), port=g.port)
                             for g, old in moved), YELLOW)
 
@@ -96,4 +96,4 @@ def promoted(win: MainWindow, g: Group, old_port: int) -> None:
 
 
 def _on_demote(win: MainWindow, group_id: str, port: int) -> None:
-    win.ctrl.demote(group_id, port)
+    win.ctrl.autos.demote(group_id, port)

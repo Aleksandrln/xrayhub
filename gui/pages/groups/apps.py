@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
-from app.controller import AutoChange
+from app.actions.autos import AutoChange
 from app.state.models import Group
 from common import winapi
 from common.parser.models import Server
@@ -106,12 +106,12 @@ class Apps:
 
     def _on_move_server(self, rule_ids: list[str], server: Server) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.move_to_server(rule_ids, server):
+        if change := ctrl.autos.move_to_server(rule_ids, server):
             self._moved(change, ctrl.store.auto_group(server))
 
     def _on_move(self, rule_ids: list[str], group_id: str) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.move_apps(rule_ids, group_id):
+        if change := ctrl.autos.move_apps(rule_ids, group_id):
             self._moved(change, ctrl.store.groups.get(group_id))
 
     def _on_drop(self, rule_id: str, group_id: str) -> None:
@@ -157,7 +157,7 @@ class Apps:
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""
         r = self._win.ctrl.store.rules.get(rule_id)
-        if r and (change := self._win.ctrl.remove_app(rule_id)):
+        if r and (change := self._win.ctrl.autos.remove_app(rule_id)):
             undo_auto(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
 
     def _on_add_app(self, group_id: str) -> None:
@@ -179,7 +179,7 @@ class Apps:
         ctrl = self._win.ctrl
         old = ctrl.store.rules.for_app(exe)
         before = rule_target(ctrl, old)["target"] if old else ""
-        if (rule := ctrl.add_app(group_id, exe)) and old:
+        if (rule := ctrl.rules.add_app(group_id, exe)) and old:
             new = rule_target(ctrl, rule)["target"]
             self._win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
 

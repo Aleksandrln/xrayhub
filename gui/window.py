@@ -267,7 +267,7 @@ class MainWindow:
 
     def _on_fastest(self, group_id: str) -> None:
         """Пинг «Выбрать самый быстрый» закончен."""
-        self.ctrl.choose_fastest(group_id)
+        self.ctrl.probe.choose_fastest(group_id)
 
     def _on_ping(self, server_id: str) -> None:
         self.later(self.servers.update_ping, server_id)
@@ -303,16 +303,16 @@ class MainWindow:
         if isinstance(action, tuple):
             _, rule_id, kind, value = action
             if kind == "group":
-                self.ctrl.route_to_group(rule_id, value)
+                self.ctrl.rules.route_to_group(rule_id, value)
             else:
-                self.ctrl.route_direct(rule_id, value)
+                self.ctrl.rules.route_direct(rule_id, value)
         elif action == "show":
             self.show()
             slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
         elif action == "start_all":
-            self.ctrl.set_all(True)
+            self.ctrl.groups.set_all(True)
         elif action == "stop_all":
-            self.ctrl.set_all(False)
+            self.ctrl.groups.set_all(False)
         elif action == "exit":
             self._quit()
 

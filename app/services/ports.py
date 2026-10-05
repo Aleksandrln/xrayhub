@@ -9,7 +9,7 @@ from common.parser.models import Server
 from common.runtime import exes
 from engine import xrayconf
 from engine.core import State, Status, XrayCore
-from app.state.models import Settings
+from app.state.models import Group, Settings
 
 if TYPE_CHECKING:
     from app.controller import Emit
@@ -59,6 +59,10 @@ class Ports:
     def up(self, port: int) -> bool:
         """Порт передан ядру и не занят другой программой: на него можно слать трафик."""
         return port in self._ports and port not in self.errors
+
+    def group_up(self, g: Group) -> bool:
+        """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""
+        return bool(g.port and g.enabled and self.up(g.port))
 
     def apply(self, want: dict[int, Server], listen: str) -> None:
         """Привести ядро к набору «порт → сервер»; пустой набор останавливает ядро."""

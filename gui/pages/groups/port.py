@@ -43,7 +43,7 @@ class PortEdit:
     def on_edit(self, group_id: str) -> None:
         """У группы без порта черновик — свободный порт."""
         if g := self._win.ctrl.store.groups.get(group_id):
-            self._draft = _Draft(g.id, str(g.port or self._win.ctrl.free_port()))
+            self._draft = _Draft(g.id, str(g.port or self._win.ctrl.groups.free_port()))
             self._win.groups.refresh()
 
     def _on_save(self, group_id: str, text: str) -> None:
@@ -51,7 +51,7 @@ class PortEdit:
         text = text.strip()
         g = self._win.ctrl.store.groups.get(group_id)
         was_auto, old = bool(g and g.auto), g.port if g else 0
-        err = self._win.ctrl.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
+        err = self._win.ctrl.groups.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
         if err:
             self._draft = _Draft(group_id, text, err)
         else:

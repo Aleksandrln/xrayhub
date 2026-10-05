@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.controller import FreeChange
+from app.actions.groups import FreeChange
 from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
 from common.parser.models import Server
@@ -313,10 +313,10 @@ class ServersPage:
     def _on_head_ping(self, key: str) -> None:
         servers = next((shown for plan, shown in self._sections if plan.key == key), [])
         if servers:
-            self._win.ctrl.ping(servers)
+            self._win.ctrl.probe.ping(servers)
 
     def _on_head_refresh(self, sub_id: str) -> None:
-        self._win.ctrl.refresh(sub_id)
+        self._win.ctrl.subs.refresh(sub_id)
 
     def _on_head_menu(self, sub_id: str) -> None:
         self._head_menu(sub_id)
@@ -331,17 +331,17 @@ class ServersPage:
             self._win.groups.autos.connect(server)
         elif not store.selected_group() and store.groups.manual():
             self._win.toast(T.section.no_target, YELLOW)
-        elif change := self._win.ctrl.connect(server):
+        elif change := self._win.ctrl.groups.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
             self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
                             (T.section.revert, lambda: self._on_revert(change)))
 
     def _on_revert(self, change: FreeChange) -> None:
-        self._win.ctrl.revert_free(change)
+        self._win.ctrl.groups.revert_free(change)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
-            self._win.ctrl.ping([server])
+            self._win.ctrl.probe.ping([server])
 
     def _on_copy(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
@@ -352,40 +352,40 @@ class ServersPage:
             self._server_menu(server)
 
     def _on_pin_to(self, g: Group, server: Server) -> None:
-        self._win.ctrl.add_pinned(g.id, server)
+        self._win.ctrl.groups.add_pinned(g.id, server)
 
     def _on_new_group(self, server: Server) -> None:
         """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""
-        self._win.ctrl.new_group(server)
+        self._win.ctrl.groups.new(server)
 
     def _on_remove_from(self, g: Group, server: Server) -> None:
-        self._win.ctrl.remove_from_group(g.id, server.id)
+        self._win.ctrl.groups.remove_server(g.id, server.id)
 
     def _on_delete_server(self, server: Server) -> None:
-        self._win.ctrl.remove_manual_server(server.id)
+        self._win.ctrl.subs.remove_manual_server(server.id)
 
     def _on_add_subscription(self) -> None:
         self._win.dialogs.subscription(self._on_save_new)
 
     def _on_save_new(self, sub: Subscription) -> None:
-        self._win.ctrl.add_subscription(sub)
+        self._win.ctrl.subs.add(sub)
 
     def _on_edit(self, sub: Subscription) -> None:
         self._win.dialogs.subscription(self._on_save_edited, sub)
 
     def _on_save_edited(self, sub: Subscription) -> None:
-        self._win.ctrl.update_subscription(sub)
+        self._win.ctrl.subs.update(sub)
 
     def _on_delete(self, sub: Subscription) -> None:
         self._win.confirm(T.subs.delete_title, T.subs.delete_ask.format(name=sub.name),
                           lambda: self._on_delete_confirmed(sub))
 
     def _on_delete_confirmed(self, sub: Subscription) -> None:
-        self._win.ctrl.remove_subscription(sub.id)
+        self._win.ctrl.subs.remove(sub.id)
 
     def _on_refresh_all(self) -> None:
-        self._win.ctrl.refresh_all()
+        self._win.ctrl.subs.refresh_all()
 
     def _on_ping_all(self) -> None:
         servers = {s.id: s for _, shown in self._sections for s in shown}  # по группам — с повторами
-        self._win.ctrl.ping(list(servers.values()))
+        self._win.ctrl.probe.ping(list(servers.values()))

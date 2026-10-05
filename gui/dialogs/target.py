@@ -63,7 +63,7 @@ class TargetDialog:
                 detail = f"{detail} · {T.status.off}"
             items.append(Item(group_title(g), lambda g=g: self._on_group(g.id), detail=detail,
                               right=f":{g.port}" if g.port else "", right_tone=GREY,
-                              dot=GREEN if ctrl.group_up(g) else GREY, checked=g is current))
+                              dot=GREEN if ctrl.ports.group_up(g) else GREY, checked=g is current))
 
         autos = [(g, srv) for g in store.groups.auto() if (srv := store.catalog.resolve(g))]
         taken = {(srv.source, srv.id) for _, srv in autos}
