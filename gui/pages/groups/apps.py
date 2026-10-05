@@ -13,7 +13,7 @@ from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, plain
 from gui.present import apps_text, group_title, rule_target, rule_title
-from .shared import auto_entry, group_entry, undo_auto
+from .shared import auto_entry, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -42,16 +42,13 @@ class Apps:
 
     def _move_items(self, rule_ids: list[str], skip: str) -> list[MenuItem]:
         """Куда перенести приложения: «В автогруппу ▸» (кроме skip; от _SEARCH_FROM — с поиском),
-        «Другой сервер… ▸», «В обычную группу ▸»."""
+        «Другой сервер… ▸»."""
         ctrl = self._win.ctrl
         many = sum(g.id != skip for g in ctrl.store.groups.auto()) >= _SEARCH_FROM
-        groups = [Item(**group_entry(ctrl, g, False), action=lambda g=g: self._on_move(rule_ids, g.id))
-                  for g in ctrl.store.groups.manual()]
         return [
             Item(T.groups.to_auto, self._auto_items(rule_ids, skip), "server",
                  search=(lambda q: self._on_auto_search(rule_ids, skip, q)) if many else None),
             Item(T.groups.other_server, lambda: self._on_move_panel(rule_ids, skip), "swap", panel=True),
-            Item(T.groups.to_group, groups, "grid"),
         ]
 
     def _auto_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
@@ -145,8 +142,8 @@ class Apps:
         self._win.groups.refresh()
 
     def _on_select_move(self) -> None:
-        """«Перенести в ▾»: «В автогруппу ▸» (все), «Другой сервер… ▸», «В обычную группу ▸»; приложения, уже
-        стоящие в цели, пропускаются."""
+        """«Перенести в ▾»: «В автогруппу ▸» (все), «Другой сервер… ▸»; приложения, уже стоящие в цели,
+        пропускаются."""
         if not self._picked:
             return
         ids = [r.id for r in self._win.ctrl.store.rules if r.id in self._picked]
