@@ -46,6 +46,11 @@ class MenuLayer:
         self._open = ""
         self._win.ui.open_menu()
 
+    def close(self) -> None:
+        m = self._win.ui.Menu
+        m.shown = m.sub_shown = False
+        self._open = m.active = ""
+
     def _refresh(self) -> None:
         """После пункта, который не закрывает меню: оба списка заново, высоты прежние."""
         self._list.refresh()

@@ -13,6 +13,7 @@ from gui.kit.texts import T
 from gui.kit.theme import RED, app_hue, fmt_speed, ping_text, plural, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, apps_text, group_title, rule_speeds, rule_title, source_title
+from .app_menu import AppMenu
 from .port import PortEdit
 from .shared import (LOOPBACK, address, auto_entry, base_row, copy_item, group_entry, menu_head, promoted, row_status,
                      undo_auto)
@@ -32,6 +33,7 @@ class Autos:
     def __init__(self, win: MainWindow, port: PortEdit) -> None:
         self._win = win
         self._port = port
+        self._apps = AppMenu(win)
         self._rows = Rows()
         self._selected = ""  # id выбранной автогруппы
         self._open = ""  # id раскрытой: раскрыта только выбранная
@@ -86,7 +88,7 @@ class Autos:
     def menu(self, g: Group) -> None:
         ctrl = self._win.ctrl
         store = ctrl.store
-        n = len(store.rules.of(g))
+        n, apps = len(store.rules.of(g)), len(store.rules.apps_of(g.id))
         autos = [x for x in store.groups.auto() if x is not g]
         merge = [Label(T.groups.merge_autos)] if autos else []
         merge += [Item(**auto_entry(ctrl, x, False), action=lambda x=x: self._on_merge_auto(g, x)) for x in autos]
@@ -104,10 +106,16 @@ class Autos:
             Item(T.groups.menu_port, lambda: self._port.on_edit(g.id), "pencil", str(g.port or "")),
             Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin"),
             "-",
+            Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
+                 T.groups.apps_hint.format(n=apps) if apps else "", page=True),
+            "-",
             Item(T.groups.menu_delete_auto, lambda: self._on_delete(g), "trash", danger=True),
         ], head=menu_head(ctrl, g, T.groups.head_auto, apps_text(n)))
 
     # --- обработчики ---
+
+    def _on_apps(self, g: Group) -> None:
+        self._apps.open(g)
 
     def _on_toggle(self, group_id: str) -> None:
         """Щелчок по строке, «ещё N», «свернуть»: другая автогруппа становится выбранной и раскрытой, выбранная

@@ -79,7 +79,10 @@ export global Dialogs {
 
 component Backdrop inherits Rectangle {
     background: #000000a0;
-    TouchArea { }  // клики мимо карточки не доходят до окна
+    // клики и прокрутка мимо карточки не доходят до окна
+    TouchArea {
+        scroll-event(e) => { accept }
+    }
 }
 
 // Затемнение короткого диалога: щелчок по нему — отмена.
@@ -88,6 +91,7 @@ component Veil inherits Rectangle {
     background: #00000073;
     TouchArea {
         clicked => { root.clicked(); }
+        scroll-event(e) => { accept }
     }
 }
 
@@ -409,7 +413,10 @@ component ServerPanel inherits Rectangle {
         border-color: Theme.border;
         drop-shadow-blur: 16px;
         drop-shadow-color: #00000080;
-        TouchArea { }  // щелчок по панели её не закрывает
+        // щелчок по панели её не закрывает, прокрутка не уходит к окну под ней
+        TouchArea {
+            scroll-event(e) => { accept }
+        }
         ItemList {
             padding: 6px;
             items: Dialogs.server-items;

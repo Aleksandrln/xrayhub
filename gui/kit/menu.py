@@ -67,7 +67,7 @@ class Item:
 @dataclass(frozen=True)
 class App:
     """Строка процесса: значок exe (image; None — буква letter на цветном квадрате, hue — Theme.app), running —
-    зелёная точка на значке, checked — галочка, hint — серый текст справа. Щелчок не закрывает меню."""
+    зелёная точка на значке, checked — галочка, hint — серый текст справа. Щелчок не закрывает меню (MenuLayer)."""
     text: str
     action: Callable[[], None]
     image: slint.Image | None

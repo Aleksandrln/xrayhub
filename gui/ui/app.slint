@@ -139,7 +139,10 @@ component MenuPane inherits FocusScope {
         border-color: Theme.border;
         drop-shadow-blur: 12px;
         drop-shadow-color: #00000080;
-        TouchArea { }  // щелчок мимо пунктов меню не закрывает
+        // щелчок мимо пунктов и прокрутка без списка (или на его краю) меню не закрывают
+        TouchArea {
+            scroll-event(e) => { accept }
+        }
         VerticalLayout {
             padding: 5px;
             @children

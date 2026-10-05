@@ -115,6 +115,9 @@ class MainWindow:
         подсказка поля поиска над пунктами, тогда items — функция «текст → пункты»."""
         self._menu.show(items, title, head, search)
 
+    def close_menu(self) -> None:
+        self._menu.close()
+
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         self.dialogs.confirm(title, text, on_yes)
 
