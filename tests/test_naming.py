@@ -1,10 +1,12 @@
 """Правило «_» из CODESTYLE.md: имя, которое используется только внутри своего модуля, начинается с «_».
+Там же — константы модуля сверху, до функций и классов.
 
 Использование ищется по имени (Name, атрибут, импорт) в остальных модулях проекта и run.pyw; tests не считаются.
 Совпадение имён в разных модулях проверка не различает, поэтому она пропускает часть нарушений, но не даёт
 ложных срабатываний.
 """
 import ast
+import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +16,7 @@ _FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
 # Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же (slint.Model).
 _OVERRIDES = {"row_data"}
+_CONST = re.compile(r"_?[A-Z][A-Z0-9_]*$")
 
 
 def _refs(tree: ast.AST) -> set[str]:
@@ -93,3 +96,20 @@ def test_private_names_stay_in_module():
         bad += [f"{path}:{ln} {name}" for name, ln in _top_level(tree)
                 if name.startswith("_") and not name.startswith("__") and name in used]
     assert not bad, "используются из других модулей, «_» убрать:\n" + "\n".join(bad)
+
+
+def test_constants_on_top():
+    """Ниже определений — только константа, которую вычисляет функция модуля (xrayconf._TEMPLATES)."""
+    bad = []
+    for path, tree in _TREES.items():
+        defs: set[str] = set()
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+                defs.add(n.name)
+                continue
+            names = [t.id for t in _targets(n) if isinstance(t, ast.Name)]
+            if defs and names and all(_CONST.match(x) for x in names) and not any(
+                    isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id in defs
+                    for c in ast.walk(n)):
+                bad.append(f"{path}:{n.lineno} {', '.join(names)}")
+    assert not bad, "константы ниже функций и классов, перенести наверх:\n" + "\n".join(bad)

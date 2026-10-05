@@ -13,6 +13,16 @@ from engine.xrayconf import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"
 
+# Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
+CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
+
+# Group.kind
+MANUAL_GROUP = "manual"
+AUTO_GROUP = "auto"
+
+# Rule.action
+GROUP = "group"
+
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:8]
@@ -44,10 +54,6 @@ class Settings(_Record):
     @property
     def listen(self) -> str:
         return "0.0.0.0" if self.listen_lan else loopback.HOST
-
-
-# Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
-CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
 
 
 @dataclass
@@ -82,11 +88,6 @@ class Ref(_Record):
     server_id: str
     key: str = ""
     name: str = ""
-
-
-# Group.kind
-MANUAL_GROUP = "manual"
-AUTO_GROUP = "auto"
 
 
 @dataclass
@@ -127,10 +128,6 @@ class View(_Record):
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
-
-
-# Rule.action
-GROUP = "group"
 
 
 @dataclass

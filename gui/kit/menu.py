@@ -15,6 +15,9 @@ _icons: dict[str, slint.Image] = {}  # одна картинка на значо
 # Высоты в list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
 # раздел, поле поиска с отступом, плашка с отступом.
 _ITEM_H, _TALL_H, _SEP_H, _NOTE_H, _LABEL_H, _FOLD_H, _SEARCH_H, _WARN_H = 30, 42, 9, 62, 24, 34, 38, 62
+_BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
+          "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False, "panel": False,
+          "danger": False, "mono": False, "disabled": False, "folded": False, "warn": ""}
 
 
 def _icon(name: str) -> slint.Image:
@@ -118,11 +121,6 @@ class ItemList:
 
     def on_search(self, _text: str) -> None:
         self.refresh()
-
-
-_BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
-          "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False, "panel": False,
-          "danger": False, "mono": False, "disabled": False, "folded": False, "warn": ""}
 
 
 def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | Fold]]:

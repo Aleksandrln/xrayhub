@@ -14,6 +14,8 @@ from common.runtime.xray import Xray
 from common.threads import ThreadPool
 from . import xrayconf
 
+_CHECKING = -1   # theme.ping_text показывает «…»
+
 
 def _status(sock: socket.socket) -> int:
     buf = b""
@@ -24,9 +26,6 @@ def _status(sock: socket.socket) -> int:
         buf += chunk
     parts = buf.split(b" ", 2)
     return int(parts[1]) if len(parts) > 1 and parts[0].startswith(b"HTTP/") and parts[1].isdigit() else 0
-
-
-_CHECKING = -1   # theme.ping_text показывает «…»
 
 
 class Pings(ThreadPool):
