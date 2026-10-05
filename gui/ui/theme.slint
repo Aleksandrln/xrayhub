@@ -111,6 +111,7 @@ export component IconButton inherits Rectangle {
     in property <string> hint;
     in property <length> size: 16px;
     in property <color> tint: Theme.muted;
+    in property <bool> danger;  // красный значок, под курсором — красная подложка
     callback clicked();
     width: size + 12px;
     min-height: size + 12px;
@@ -118,11 +119,11 @@ export component IconButton inherits Rectangle {
         width: root.size + 12px;
         height: root.size + 12px;
         border-radius: 4px;
-        background: area.has-hover ? Theme.badge : transparent;
+        background: !area.has-hover ? transparent : root.danger ? Theme.red.transparentize(0.86) : Theme.badge;
         Icon {
             source: root.icon;
             size: root.size;
-            tint: area.has-hover ? Theme.text : root.tint;
+            tint: root.danger ? Theme.red : area.has-hover ? Theme.text : root.tint;
         }
         area := TouchArea {
             mouse-cursor: pointer;

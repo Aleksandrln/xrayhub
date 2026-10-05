@@ -477,6 +477,34 @@ def test_add_app(tmp_path, monkeypatch):
     assert c.store.rules[-1] is new and c.store.rules.of(g) == [tg, zoom, chat, new]
 
 
+def test_bind_apps(tmp_path, monkeypatch):
+    """Привязка приложения к группе — правило: первое включённое правило приложения с действием «группа».
+    Отвязка: своё правило удаляется, из общего exe убирается, правило с условиями выключается."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g, h = c.groups.new(x), c.groups.new(y)
+    c.rules.save(Rule("off", ["skype.exe"], action=GROUP, group_id=h.id, enabled=False))
+    c.rules.save(Rule("chat", ["slack.exe", "C:\\Apps\\Zoom.exe"], action=GROUP, group_id=h.id))
+    c.rules.save(Rule("web", ["firefox.exe"], domains=["example.com"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("direct", ["curl.exe"]))
+    off, chat, web, direct = c.store.rules
+    bound = c.store.rules.bound
+    assert bound("SKYPE.exe") is None and bound("zoom.exe") is chat and bound("curl.exe") is None
+    assert c.store.rules.apps_of(h.id) == ["slack.exe", "zoom.exe"] and c.store.rules.apps_of(g.id) == ["firefox.exe"]
+    tg = c.rules.add_app(g.id, "telegram.exe", "C:\\Apps\\Telegram.exe")
+    assert bound("telegram.exe") is tg and c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
+    assert c.store.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe" and c.store.apps["skype.exe"] == ""
+    c.rules.unbind_app("telegram.exe")
+    c.rules.unbind_app("zoom.exe")
+    c.rules.unbind_app("firefox.exe")
+    c.rules.unbind_app("curl.exe")
+    assert c.store.rules == [off, chat, web, direct] and chat.processes == ["slack.exe"]
+    assert not web.enabled and bound("firefox.exe") is None and direct.action == DIRECT
+    assert "telegram.exe" in c.store.apps                       # отвязанное остаётся известным
+    s = Store(tmp_path)
+    s.load()
+    assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
+
+
 def test_server_key_survives_update(tmp_path, monkeypatch):
     """Подписка переименовала сервер и сменила транспорт: ссылка группы находит его по ключу."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)

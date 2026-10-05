@@ -13,6 +13,7 @@ from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain, plural, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
+from .app_menu import AppMenu
 from .port import PortEdit
 from .shared import base_row, copy_item, menu_head
 
@@ -24,6 +25,7 @@ class Cards:
     def __init__(self, win: MainWindow, port: PortEdit) -> None:
         self._win = win
         self._port = port
+        self._apps = AppMenu(win)
         self._rows = Rows()
         g = win.ui.Groups
         g.cards = self._rows
@@ -62,14 +64,15 @@ class Cards:
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
     def menu(self, g: Group) -> None:
+        """Серверы, адрес и имя, приложения; удаление — корзиной в шапке."""
         ctrl = self._win.ctrl
-        n = len(g.pinned)
-        pinned = plural(n, T.groups.head_pinned_one, T.groups.head_pinned, T.groups.head_pinned).format(n=n)
-        servers = " + ".join(x for x in (g.pinned and pinned, g.free and T.groups.head_free) if x) or T.status.empty
+        n, apps = len(g.refs), len(ctrl.store.rules.apps_of(g.id))
+        servers = plural(n, T.groups.servers_one, T.groups.servers_few, T.groups.servers_many).format(n=n)
         self._win.menu([
-            Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
-            len(ctrl.store.catalog.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
+            Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
+            len(ctrl.store.catalog.servers_of(g)) > 1
+            and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             "-",
             copy_item(self._win, g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._port.on_edit(g.id),
@@ -77,10 +80,8 @@ class Cards:
             Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename"),
             "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
-                 T.groups.apps_hint.format(n=len(ctrl.store.rules.of(g)))),
-            "-",
-            Item(T.groups.menu_delete, lambda: self._on_delete(g), "trash", danger=True),
-        ], head=menu_head(ctrl, g, servers))
+                 T.groups.apps_hint.format(n=apps) if apps else "", page=True),
+        ], head=menu_head(ctrl, g, servers, on_delete=lambda: self._on_delete(g)))
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
@@ -149,11 +150,13 @@ class Cards:
         return self._win.ctrl.groups.rename(group_id, name)
 
     def _on_apps(self, g: Group) -> None:
-        self._win.show_rules(g.id)
+        self._apps.open(g)
 
     def _on_delete(self, g: Group) -> None:
         port = T.groups.delete_port.format(port=g.port) if g.port else ""
-        self._win.confirm(T.groups.delete_title.format(name=group_title(g)), port + T.groups.delete_apps,
+        apps = self._win.ctrl.store.rules.apps_of(g.id)
+        text = T.groups.delete_apps.format(apps=", ".join(apps)) if apps else T.groups.delete_no_apps
+        self._win.confirm(T.groups.delete_title.format(name=group_title(g)), port + text,
                           lambda: self._on_delete_confirmed(g))
 
     def _on_delete_confirmed(self, g: Group) -> None:

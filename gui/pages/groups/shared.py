@@ -1,6 +1,7 @@
 """Общее для карточек групп и строк автогрупп: адрес порта, состояние, поля строк, пункты меню, тосты с отменой."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
@@ -35,10 +36,10 @@ def base_row(g: Group, tone: str) -> dict:
             "port": str(g.port) if g.port else ""}
 
 
-def menu_head(ctrl: Controller, g: Group, *parts: str) -> MenuHead:
-    """Шапка меню: имя, состояние как на карточке, адрес порта и parts."""
+def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
+    """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина."""
     status, tone = row_status(ctrl, g)
-    return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x))
+    return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete)
 
 
 def copy_item(win: MainWindow, g: Group) -> Item | None:

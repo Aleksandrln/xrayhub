@@ -121,7 +121,7 @@ component MenuPane inherits FocusScope {
         }
     }
     changed covered => {
-        if !self.covered {
+        if !self.covered && !root.search {
             self.focus();
         }
     }
@@ -147,6 +147,20 @@ component MenuPane inherits FocusScope {
     }
 }
 
+// Заголовок меню и вложенного списка (высота — _TITLE_H в menu_layer.py).
+component MenuTitle inherits HorizontalLayout {
+    in property <string> text;
+    height: 26px;
+    padding-left: 8px;
+    Text {
+        text: root.text;
+        font-size: Theme.small;
+        color: Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 export component MainWindow inherits Window {
     title: T.app.name;
     icon: @image-url("../../assets/xrayhub.png");
@@ -158,13 +172,15 @@ export component MainWindow inherits Window {
     default-font-size: Theme.body;
 
     property <length> menu-width: 320px;
-    // длиннее 520px — прокрутка
-    property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
+    // выше Menu.limit — прокрутка
+    property <length> menu-height: min(Menu.height, Menu.limit, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
-    property <length> menu-y: Anchor.y + root.menu-height > root.height
-        ? max(0px, Anchor.y - root.menu-height - 32px) : Anchor.y;
+    // под точкой Anchor, не помещается — над кнопкой, нигде не помещается — у нижнего края окна
+    property <length> menu-y: Anchor.y + root.menu-height <= root.height ? Anchor.y
+        : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
+        : max(0px, root.height - root.menu-height - 4px);
     property <length> sub-width: 320px;
-    property <length> sub-height: min(Menu.sub-height, 520px, root.height - 8px);
+    property <length> sub-height: min(Menu.sub-height, Menu.limit, root.height - 8px);
     // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
     // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
     // закрывает и меню, кроме перехода к вложенному списку другого пункта. Открыто — Menu.shown.
@@ -190,7 +206,7 @@ export component MainWindow inherits Window {
     }
 
     // Пункт основного меню: вложенный список или панель серверов открываются рядом с ним (справа от меню, без
-    // места — слева), меню остаётся.
+    // места — слева), меню остаётся; пункт keep меню не закрывает.
     function pick(e: ListRow, top: length) {
         if e.submenu {
             Menu.active = e.id;
@@ -204,7 +220,7 @@ export component MainWindow inherits Window {
             } else {
                 Dialogs.server-panel = false;
             }
-        } else {
+        } else if !e.keep {
             root.close-menu();
         }
         Menu.picked(e.id);
@@ -380,22 +396,6 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Hint.text != "": Rectangle {
-        x: min(Hint.x, root.width - self.width - 4px);
-        y: Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
-        width: hint-text.preferred-width + 16px;
-        height: 24px;
-        border-radius: 4px;
-        background: Theme.badge;
-        border-width: 1px;
-        border-color: Theme.border;
-        hint-text := Text {
-            text: Hint.text;
-            font-size: Theme.small;
-            color: Theme.text;
-        }
-    }
-
     DialogLayer { }
 
     // щелчок мимо меню; при открытой панели серверов его ловит её слой
@@ -417,18 +417,19 @@ export component MainWindow inherits Window {
         width: root.menu-width;
         height: root.menu-height;
         covered: Menu.sub-shown || Dialogs.server-panel;
+        search: Menu.search;
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
-            height: 57px;
+            height: 61px;
             VerticalLayout {
-                height: 48px;
+                height: 52px;
                 padding-left: 10px;
-                padding-right: 10px;
-                padding-top: 6px;
-                spacing: 4px;
+                padding-right: 4px;
+                padding-top: 4px;
+                spacing: 2px;
                 HorizontalLayout {
-                    height: 20px;
+                    height: 26px;
                     spacing: 8px;
                     Text {
                         text: Menu.head-name;
@@ -443,6 +444,16 @@ export component MainWindow inherits Window {
                         text: Menu.head-status;
                         tone: Menu.head-tone;
                         horizontal-stretch: 0;
+                    }
+                    if Menu.head-delete: IconButton {
+                        icon: @image-url("icons/trash.svg");
+                        size: 14px;
+                        hint: T.groups.menu_delete;
+                        danger: true;
+                        clicked => {
+                            root.close-menu();
+                            Menu.head-deleted();
+                        }
                     }
                 }
                 Text {
@@ -461,45 +472,61 @@ export component MainWindow inherits Window {
                 }
             }
         }
-        if Menu.head-name == "" && Menu.title != "": HorizontalLayout {
-            height: 26px;
-            padding-left: 8px;
-            Text {
-                text: Menu.title;
-                font-size: Theme.small;
-                color: Theme.grey;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-        }
+        if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
         ItemList {
             items: Menu.items;
+            search: Menu.search;
+            placeholder: Menu.placeholder;
+            query <=> Menu.query;
             hover: Theme.border;
             beside: Menu.sub-shown || Dialogs.server-panel;
             picked(e, top) => { root.pick(e, top); }
+            searched(text) => { Menu.searched(text); }
         }
     }
 
-    // вложенный список — у пункта, справа от меню, без места — слева
+    // вложенный список — у пункта, справа от меню, без места — слева; его первая строка — напротив пункта
     if Menu.shown && Menu.sub-shown: MenuPane {
         x: root.menu-x + root.menu-width + 4px + root.sub-width <= root.width - 4px
             ? root.menu-x + root.menu-width + 4px : max(0px, root.menu-x - 4px - root.sub-width);
-        y: max(0px, min(Menu.sub-y - 5px, root.height - root.sub-height - 4px));
+        y: max(4px, min(Menu.sub-y - 5px - (Menu.sub-title != "" ? 26px : 0px) - (Menu.sub-search ? 38px : 0px),
+            root.height - root.sub-height - 4px));
         width: root.sub-width;
         height: root.sub-height;
         search: Menu.sub-search;
-        escape => { Menu.sub-shown = false; }
+        escape => { root.close-menu(); }
+        if Menu.sub-title != "": MenuTitle { text: Menu.sub-title; }
         ItemList {
             items: Menu.sub-items;
             search: Menu.sub-search;
-            placeholder: T.groups.menu_search;
+            placeholder: Menu.sub-placeholder;
             query <=> Menu.sub-query;
+            empty: T.groups.apps_none;
             hover: Theme.border;
             picked(e, top) => {
-                root.close-menu();
+                if !e.keep {
+                    root.close-menu();
+                }
                 Menu.sub-picked(e.id);
             }
             searched(text) => { Menu.sub-searched(text); }
+        }
+    }
+
+    // подсказка кнопки — поверх меню и диалогов
+    if Hint.text != "": Rectangle {
+        x: min(Hint.x, root.width - self.width - 4px);
+        y: Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
+        width: hint-text.preferred-width + 16px;
+        height: 24px;
+        border-radius: 4px;
+        background: Theme.badge;
+        border-width: 1px;
+        border-color: Theme.border;
+        hint-text := Text {
+            text: Hint.text;
+            font-size: Theme.small;
+            color: Theme.text;
         }
     }
 }

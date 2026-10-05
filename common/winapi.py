@@ -93,6 +93,46 @@ if IS_WINDOWS:
     _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OPENFILENAMEW),)
     _comdlg32.GetOpenFileNameW.restype = wintypes.BOOL
 
+    _version = ctypes.WinDLL("version")
+    _version.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+    _version.GetFileVersionInfoSizeW.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD))
+    _version.GetFileVersionInfoW.restype = wintypes.BOOL
+    _version.GetFileVersionInfoW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID)
+    _version.VerQueryValueW.restype = wintypes.BOOL
+    _version.VerQueryValueW.argtypes = (wintypes.LPCVOID, wintypes.LPCWSTR, ctypes.POINTER(wintypes.LPVOID),
+                                        ctypes.POINTER(wintypes.UINT))
+
+    class _ICONINFO(ctypes.Structure):
+        _fields_ = [("fIcon", wintypes.BOOL), ("xHotspot", wintypes.DWORD), ("yHotspot", wintypes.DWORD),
+                    ("hbmMask", wintypes.HBITMAP), ("hbmColor", wintypes.HBITMAP)]
+
+    class _BITMAP(ctypes.Structure):
+        _fields_ = [("bmType", wintypes.LONG), ("bmWidth", wintypes.LONG), ("bmHeight", wintypes.LONG),
+                    ("bmWidthBytes", wintypes.LONG), ("bmPlanes", wintypes.WORD), ("bmBitsPixel", wintypes.WORD),
+                    ("bmBits", wintypes.LPVOID)]
+
+    class _BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                    ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD)]
+
+    _shell32.ExtractIconExW.restype = wintypes.UINT
+    _shell32.ExtractIconExW.argtypes = (wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(wintypes.HICON),
+                                        ctypes.POINTER(wintypes.HICON), wintypes.UINT)
+    _u32.GetIconInfo.restype = wintypes.BOOL
+    _u32.GetIconInfo.argtypes = (wintypes.HICON, ctypes.POINTER(_ICONINFO))
+    _u32.DestroyIcon.argtypes = (wintypes.HICON,)
+    _u32.GetDC.restype = wintypes.HDC
+    _u32.GetDC.argtypes = (wintypes.HWND,)
+    _u32.ReleaseDC.argtypes = (wintypes.HWND, wintypes.HDC)
+    _gdi32 = ctypes.WinDLL("gdi32")
+    _gdi32.GetObjectW.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID)
+    _gdi32.GetDIBits.argtypes = (wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, wintypes.LPVOID,
+                                 ctypes.POINTER(_BITMAPINFOHEADER), wintypes.UINT)
+    _gdi32.DeleteObject.argtypes = (wintypes.HGDIOBJ,)
+
 _job_handle = None
 
 
@@ -187,6 +227,78 @@ def _proc_linux() -> list[tuple[str, str]]:
             continue
         out.append((name, path))
     return out
+
+
+def exe_info(path: str) -> tuple[str, tuple[int, int, bytes] | None]:
+    """Название (FileDescription из ресурсов) и значок exe: (ширина, высота, пиксели RGBA). Не прочитались или
+    не Windows — "" и None."""
+    if not IS_WINDOWS or not path:
+        return "", None
+    return _exe_description(path), _exe_icon(path)
+
+
+def _exe_description(path: str) -> str:
+    size = _version.GetFileVersionInfoSizeW(path, None)
+    if not size:
+        return ""
+    data = ctypes.create_string_buffer(size)
+    if not _version.GetFileVersionInfoW(path, 0, size, data):
+        return ""
+    ptr, n = wintypes.LPVOID(), wintypes.UINT()
+    langs = []
+    if _version.VerQueryValueW(data, "\\VarFileInfo\\Translation", ctypes.byref(ptr), ctypes.byref(n)) \
+            and n.value >= 4:
+        words = (wintypes.WORD * (n.value // 2)).from_address(ptr.value)
+        langs = list(zip(words[0::2], words[1::2]))
+    for lang, page in langs + [(0x0409, 0x04B0), (0x0409, 0x04E4)]:  # без таблицы языков — английский
+        key = f"\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription"
+        if _version.VerQueryValueW(data, key, ctypes.byref(ptr), ctypes.byref(n)) and n.value > 1 and ptr.value:
+            if text := ctypes.wstring_at(ptr.value).strip():
+                return text
+    return ""
+
+
+def _exe_icon(path: str) -> tuple[int, int, bytes] | None:
+    """Первый большой значок exe (32×32 при 100 %: Slint уменьшит его чётче, чем увеличит маленький)."""
+    icon = wintypes.HICON()
+    if not _shell32.ExtractIconExW(path, 0, ctypes.byref(icon), None, 1) or not icon.value:
+        return None
+    info = _ICONINFO()
+    try:
+        if not _u32.GetIconInfo(icon, ctypes.byref(info)):
+            return None
+        color = _bitmap_bgra(info.hbmColor) if info.hbmColor else None  # нет — чёрно-белый значок
+        mask = _bitmap_bgra(info.hbmMask) if color and info.hbmMask else None
+    finally:
+        for bitmap in (info.hbmColor, info.hbmMask):
+            if bitmap:
+                _gdi32.DeleteObject(bitmap)
+        _u32.DestroyIcon(icon)
+    if not color:
+        return None
+    w, h, px = color
+    px = bytearray(px)
+    if not any(px[3::4]) and mask and mask[:2] == (w, h):  # без альфа-канала: прозрачное — белое в маске
+        px[3::4] = bytes(0 if m else 255 for m in mask[2][0::4])
+    px[0::4], px[2::4] = px[2::4], px[0::4]  # BGRA → RGBA
+    return w, h, bytes(px)
+
+
+def _bitmap_bgra(bitmap: int) -> tuple[int, int, bytes] | None:
+    """Пиксели картинки GDI: (ширина, высота, BGRA сверху вниз)."""
+    bm = _BITMAP()
+    if not _gdi32.GetObjectW(bitmap, ctypes.sizeof(bm), ctypes.byref(bm)) or bm.bmWidth <= 0:
+        return None
+    w, h = bm.bmWidth, abs(bm.bmHeight)
+    head = _BITMAPINFOHEADER(biSize=ctypes.sizeof(_BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1,
+                             biBitCount=32)  # biCompression 0 — BI_RGB
+    buf = ctypes.create_string_buffer(w * h * 4)
+    dc = _u32.GetDC(None)
+    try:
+        lines = _gdi32.GetDIBits(dc, bitmap, 0, h, buf, ctypes.byref(head), 0)  # DIB_RGB_COLORS
+    finally:
+        _u32.ReleaseDC(None, dc)
+    return (w, h, buf.raw) if lines == h else None
 
 
 def message_box(title: str, text: str, error: bool = False) -> None:
