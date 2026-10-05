@@ -6,7 +6,7 @@ from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
 from app.controller import AutoChange
-from app.models import Group
+from app.state.models import Group
 from common import winapi
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from app.models import Group, Ref, Rule
+from app.state.models import Group, Ref, Rule
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.menu import Item, Label

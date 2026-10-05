@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.models import GROUP, Rule
+from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag

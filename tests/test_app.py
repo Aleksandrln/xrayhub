@@ -4,13 +4,13 @@ import threading
 from email.message import Message
 from types import SimpleNamespace
 
-from app import ports, tun
-from app.conns import _Traffic, _Totals
 from app.controller import Controller
-from app.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
-from app.store import MANUAL, Store
+from app.services import ports, tun
+from app.services.conns import _Traffic, _Totals
+from app.services.loader import _parse_answer
+from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
+from app.state.store import MANUAL, Store
 from common import loopback
-from app.subs import _parse_answer
 from common.parser.parse import parse_text
 from common.runtime import exes
 from common.threads import ThreadPool

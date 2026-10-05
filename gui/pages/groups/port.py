@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from app.models import Group
+from app.state.models import Group
 from gui.kit.texts import T
 from gui.kit.theme import GREEN
 from .shared import promoted

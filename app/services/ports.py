@@ -9,10 +9,10 @@ from common.parser.models import Server
 from common.runtime import exes
 from engine import xrayconf
 from engine.core import State, Status, XrayCore
-from .models import Settings
+from app.state.models import Settings
 
 if TYPE_CHECKING:
-    from .controller import Emit
+    from app.controller import Emit
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ class Ports:
         self._ports.clear()
         self.core = self._new_core(settings)
 
-    def stop(self) -> None:
+    def close(self) -> None:
         self.core.stop()
 
     def _on_core(self, kind: str, data: dict) -> None:

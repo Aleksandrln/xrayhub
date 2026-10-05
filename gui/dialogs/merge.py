@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import Group
+from app.state.models import Group
 from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import ping_text, plural, split_flag

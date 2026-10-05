@@ -4,8 +4,8 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.models import GROUP, Group, Rule
-from app.store import MANUAL
+from app.state.models import GROUP, Group, Rule
+from app.state.store import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
 from .kit.texts import T

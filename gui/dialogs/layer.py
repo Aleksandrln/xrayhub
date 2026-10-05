@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from app.models import DEFAULT_UA, Group, Rule, Subscription
+from app.state.models import DEFAULT_UA, Group, Rule, Subscription
 from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url

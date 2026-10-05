@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.models import Group
+from app.state.models import Group
 from common.parser.models import Server
 from gui.kit.menu import Fold, Item, ItemList, Label, MenuItem
 from gui.kit.texts import T

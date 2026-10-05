@@ -1,8 +1,8 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
-Controller — оркестр: меняет store по действиям GUI и раздаёт работу частям (ports, tun, pings, conns,
-загрузка подписок). У каждой части свой пул потоков (common.threads.ThreadPool); GUI получает события из
-self.events (queue) и читает состояние частей из своего потока.
+Controller — оркестр: меняет store по действиям GUI и раздаёт работу службам (ports, tun, pings, conns,
+загрузка подписок). У каждой службы свой пул потоков (common.threads.ThreadPool); GUI получает события из
+self.events (queue) и читает состояние служб из своего потока.
 """
 from __future__ import annotations
 
@@ -18,12 +18,12 @@ from common.runtime import exes
 from common.threads import ThreadPool
 from engine import singconf
 from engine.probe import Pings
-from .conns import Connections
-from .models import AUTO_GROUP, CORE_SETTINGS, GROUP, MANUAL_GROUP, Group, Ref, Rule, Settings, Subscription, View
-from .ports import Ports
-from .store import MANUAL, Store
-from .subs import Loader
-from .tun import Tun
+from .services.conns import Connections
+from .services.loader import Loader
+from .services.ports import Ports
+from .services.tun import Tun
+from .state.models import AUTO_GROUP, CORE_SETTINGS, GROUP, MANUAL_GROUP, Group, Ref, Rule, Settings, Subscription, View
+from .state.store import MANUAL, Store
 
 
 _MIN_PORT = 1024
@@ -51,8 +51,8 @@ class AutoChange:
 
 
 class Emit(Protocol):
-    """Событие для GUI: kind — ключ MainWindow._events, args — его аргументы. Части получают Controller.emit
-    и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует части."""
+    """Событие для GUI: kind — ключ MainWindow._events, args — его аргументы. Службы получают Controller.emit
+    и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует службы."""
 
     def __call__(self, kind: str, /, *args: object) -> None: ...
 
@@ -652,14 +652,14 @@ class Controller:
     def poll_connections(self) -> None:
         self.conns.poll(self.tun.api)
 
-    def close_connections(self, ids: list[str] | None = None) -> None:
+    def disconnect(self, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""
-        self.conns.close(self.tun.api, ids)
+        self.conns.disconnect(self.tun.api, ids)
 
-    def shutdown(self) -> None:
+    def close(self) -> None:
         """Задачи пулов отменяются до остановки процессов, чтобы ожидающая задача не запустила их снова."""
         self.store.save()
         for part in (self._ops, self._loader, self.pings, self.conns):
-            part.shutdown()
+            part.close()
         self.tun.close()
-        self.ports.stop()
+        self.ports.close()

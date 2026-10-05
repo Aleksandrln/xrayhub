@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.controller import FreeChange
-from app.models import Group, Subscription
-from app.store import MANUAL
+from app.state.models import Group, Subscription
+from app.state.store import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.models import AUTO_GROUP, GROUP, Rule
+from app.state.models import AUTO_GROUP, GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem

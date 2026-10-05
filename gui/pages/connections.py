@@ -70,7 +70,7 @@ class ConnectionsPage:
 
     def _on_close(self, row: int) -> None:
         if 0 <= row < len(self._ids):
-            self._win.ctrl.close_connections([self._ids[row]])
+            self._win.ctrl.disconnect([self._ids[row]])
 
     def _on_close_all(self) -> None:
-        self._win.ctrl.close_connections()
+        self._win.ctrl.disconnect()

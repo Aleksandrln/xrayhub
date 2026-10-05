@@ -36,7 +36,7 @@ class ClashApi:
         """{"uploadTotal", "downloadTotal", "connections": [{id, metadata, upload, download, rule, chains}]}"""
         return self._request("GET", "/connections")
 
-    def close(self, conn_id: str = "") -> None:
+    def disconnect(self, conn_id: str = "") -> None:
         """Разорвать соединение; без id — все."""
         self._request("DELETE", f"/connections/{conn_id}" if conn_id else "/connections")
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.controller import AutoChange
-from app.models import Group
+from app.state.models import Group
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, ping_text, plain, split_flag
