@@ -51,6 +51,12 @@ class Rules:
             r.action, r.group_id = GROUP, group_id
             self._changes.rules()
 
+    def set_on_port_down(self, rule_id: str, action: str) -> None:
+        """DIRECT или BLOCK, если порт группы правила не работает."""
+        if r := self._store.rules.get(rule_id):
+            r.on_port_down = action
+            self._changes.rules()
+
     def route_direct(self, rule_id: str, action: str) -> None:
         """DIRECT или BLOCK."""
         if r := self._store.rules.get(rule_id):

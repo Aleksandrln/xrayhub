@@ -118,6 +118,7 @@ server_changed = "{old} → {new}"
 merged = "Объединено с {name} :{port}"
 to_auto = "В автогруппу"
 other_server = "Другой сервер…"
+to_group = "В обычную группу"
 select_many = "Выбрать несколько"
 menu_merge = "Объединить с"
 merge_autos = "АВТОГРУППЫ"
@@ -291,6 +292,7 @@ filter_empty = "Нет приложений с правилом на эту гр
 
 [target]
 title = "Куда идёт {app}"
+title_others = "Куда идут все остальные"
 search = "Группа или сервер"
 groups = "ГРУППЫ"
 server = "ОТДЕЛЬНЫЙ СЕРВЕР"

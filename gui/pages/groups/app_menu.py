@@ -1,5 +1,5 @@
-"""Подменю автогруппы «Добавить приложения»: процессы по разделам — в этой группе, в других группах, запущены без
-группы. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
+"""Подменю группы и автогруппы «Добавить приложения»: процессы по разделам — в этой группе, в других группах,
+запущены без группы. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -34,7 +34,7 @@ class AppMenu:
         self._undo: dict[str, AutoChange | None] = {}
 
     def open(self, g: Group) -> None:
-        """Меню на месте меню автогруппы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
+        """Меню на месте меню группы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
         store = self._win.ctrl.store
         self._procs = snapshot(store)
         self._group_id = g.id
@@ -109,7 +109,7 @@ class AppMenu:
 
     def _on_toggle(self, p: Proc) -> None:
         """Процесс из другой группы переносится сюда без подтверждения, перенос можно вернуть (_on_undo).
-        Последнее приложение автогруппы — как «Убрать правило»: автогруппа удаляется, меню закрывается, тост
+        Последнее правило автогруппы — как «Убрать правило»: автогруппа удаляется, меню закрывается, тост
         с «Вернуть»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         if not (g := store.groups.get(self._group_id)):
@@ -123,7 +123,8 @@ class AppMenu:
                 self._undo[p.exe] = None
         elif not r:
             ctrl.rules.add_app(g.id, p.exe, p.path)
-        elif g.auto and store.rules.apps_of(g.id) == [p.exe] and (change := ctrl.autos.remove_app(r.id)):
+        elif g.auto and store.rules.apps_of(g.id) == [p.exe] and store.rules.of(g) == [r] \
+                and (change := ctrl.autos.remove_app(r.id)):
             self._win.close_menu()
             undo_auto(self._win, T.groups.app_removed.format(app=p.exe), change)
         else:

@@ -33,6 +33,12 @@ def test_default_block_is_last_reject():
     assert rules[-1] == {"action": "reject"} and rules[-2]["outbound"] == DIRECT
 
 
+def test_default_port_is_final_outbound():
+    c = _cfg([Route(DIRECT, ["a.exe"])], default=10900)
+    assert c["route"]["final"] == "port-10900" and c["route"]["rules"][-1]["outbound"] == DIRECT
+    assert [o["tag"] for o in c["outbounds"]] == ["port-10900", DIRECT]
+
+
 def test_domains_and_ip_are_and():
     """В одном правиле sing-box domain_suffix и ip_cidr — OR; правило пользователя требует AND."""
     r = singconf._sb_rule(Route(DIRECT, ["a.exe"], ["example.com"], ["1.2.3.0/24"], [443]))

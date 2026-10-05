@@ -16,7 +16,7 @@ from .models import Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
-_VERSION = 2
+_VERSION = 3
 
 
 def _app_dir() -> Path:
@@ -50,7 +50,8 @@ def _parse(d: dict) -> _State:
         settings=Settings.from_dict(d.get("settings", {})),
         catalog=Catalog([Subscription.from_dict(s) for s in d.get("subscriptions", [])], servers),
         groups=GroupList(Group.from_dict(g) for g in d.get("groups", [])),
-        rules=RuleList(Rule.from_dict(r) for r in d.get("rules", [])),
+        rules=RuleList((Rule.from_dict(r) for r in d.get("rules", [])),
+                       Rule.from_dict(d["others"]) if "others" in d else None),
         collapsed=set(d.get("collapsed", [])),
         selected=d.get("selected", ""),
         view=View.from_dict(d.get("view", {})),
@@ -95,6 +96,7 @@ class Store:
                 "servers": {k: [s.to_dict() for s in v] for k, v in list(self.catalog.servers.items())},
                 "groups": [asdict(g) for g in list(self.groups)],
                 "rules": [asdict(r) for r in list(self.rules)],
+                "others": asdict(self.rules.others),
                 "collapsed": sorted(self.collapsed),
                 "selected": self.selected,
                 "view": asdict(self.view),
@@ -144,7 +146,7 @@ class Store:
         self.collapsed.discard(f"group:{group_id}")
 
     def drop_empty_autos(self) -> None:
-        """Автогруппа без приложений удаляется, её порт освобождается."""
+        """Автогруппа без приложений и «Все остальные» удаляется, её порт освобождается."""
         for g in self.groups.auto():
             if not self.rules.of(g):
                 self.remove_group(g.id)

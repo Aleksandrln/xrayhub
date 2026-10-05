@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from common import loopback
 from common.parser.models import Server
 from app.services.ports import Ports
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule
 from app.state.store import Store
 from .changes import Changes
 from .groups import free_port, promote
@@ -81,7 +81,7 @@ class Autos:
         rules = self._store.rules
         r = rules.get(rule_id)
         g = self._store.groups.get(r.group_id) if r and r.action == GROUP else None
-        if not r or not g or not g.auto:
+        if not r or r.id == OTHERS or not g or not g.auto:
             return None
         change = replace(self._auto_change(g), removed=((rules.index(r), r),))
         rules.delete({rule_id})

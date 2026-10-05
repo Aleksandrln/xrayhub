@@ -1,19 +1,27 @@
 """Список правил маршрутизации по приложениям: порядок значим, срабатывает первое совпадение."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import PureWindowsPath
 
-from .models import GROUP, Group, Rule
+from .models import GROUP, OTHERS, Group, Rule
 
 
 class RuleList(list[Rule]):
+    """others — «Все остальные»: трафик, не попавший под правила. В списке его нет, get и of его находят."""
+
+    def __init__(self, rules: Iterable[Rule] = (), others: Rule | None = None) -> None:
+        super().__init__(rules)
+        self.others = others or Rule()
+        self.others.id = OTHERS
+
     def get(self, rule_id: str) -> Rule | None:
-        return next((r for r in self if r.id == rule_id), None)
+        return self.others if rule_id == OTHERS else next((r for r in self if r.id == rule_id), None)
 
     def of(self, g: Group) -> list[Rule]:
-        """Правила (приложения), которые отправляют трафик в группу."""
-        return [r for r in self if r.action == GROUP and r.group_id == g.id]
+        """Правила (приложения), которые отправляют трафик в группу; «Все остальные» — последним."""
+        return [r for r in [*self, self.others] if r.action == GROUP and r.group_id == g.id]
 
     def for_app(self, exe: str) -> Rule | None:
         """Первое правило, под которое подходит приложение exe (имя или путь в списке приложений правила)."""

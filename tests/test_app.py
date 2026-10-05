@@ -9,7 +9,7 @@ from app.controller import Controller
 from app.services import ports, tun
 from app.services.conns import _Traffic, _Totals
 from app.services.loader import _parse_answer
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
@@ -120,6 +120,28 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.groups.remove(g.id)                                       # приложения группы — в «Все остальные»
     assert [r.name for r in c.store.rules] == ["torrent", "off"]
     assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["reject"]
+
+
+def test_others_through_group(tmp_path, monkeypatch):
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
+    others = c.store.rules.others
+    c.rules.route_to_group(OTHERS, g.id)
+    assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1] == {"action": "reject"}
+    c.rules.set_on_port_down(OTHERS, DIRECT)                                         # порт не поднят
+    assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1]["action"] != "reject"
+    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c._sync_routing()
+    assert applied[-1]["route"]["final"] == "port-10808"
+    s = Store(tmp_path)
+    s.load()
+    assert (s.rules.others.action, s.rules.others.group_id, s.rules.others.on_port_down) == (GROUP, g.id, DIRECT)
+
+    (srv,) = c.store.catalog.servers[MANUAL]
+    c.autos.move_to_server([OTHERS], srv)                     # отдельный сервер: автогруппа держится на «Все остальные»
+    auto = c.store.auto_group(srv)
+    assert auto and c.store.rules.of(auto) == [others] and c.store.rules.of(g) == []
+    c.groups.remove(auto.id)                                  # группы нет — «Если порт остановлен»
+    assert (others.action, others.group_id) == (DIRECT, "")
 
 
 def test_routing_off(tmp_path, monkeypatch):

@@ -2,7 +2,7 @@
 по локальным портам xray (outbound socks), direct или reject.
 
 Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → правила
-пользователя → остальное (default_action). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
+пользователя → остальное (default). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
 """
 from __future__ import annotations
 
@@ -100,12 +100,12 @@ def _sb_rule(r: Route) -> dict:
     return main | _verdict(r.target)
 
 
-def config(routes: list[Route], default: str, protect: list[str], api_port: int, secret: str,
+def config(routes: list[Route], default: int | str, protect: list[str], api_port: int, secret: str,
            loglevel: str = "warning", ipv6: bool = True) -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
-    default — DIRECT или BLOCK для трафика без правил. ipv6 — адрес IPv6 у TUN: при выключенном в системе
+    default — трафик без правил: локальный порт, DIRECT или BLOCK. ipv6 — адрес IPv6 у TUN: при выключенном в системе
     IPv6 sing-box с ним не запускается (add address: operation not supported)."""
-    ports = sorted({r.target for r in routes if isinstance(r.target, int)})
+    ports = sorted({t for t in [*(r.target for r in routes), default] if isinstance(t, int)})
     rules = [
         {"action": "sniff"},
         {"protocol": "dns", "action": "hijack-dns"},
@@ -127,6 +127,7 @@ def config(routes: list[Route], default: str, protect: list[str], api_port: int,
               for p in ports),
             {"type": "direct", "tag": DIRECT},
         ],
-        "route": {"auto_detect_interface": True, "find_process": True, "rules": rules, "final": DIRECT},
+        "route": {"auto_detect_interface": True, "find_process": True, "rules": rules,
+                  "final": _outbound_tag(default) if isinstance(default, int) else DIRECT},
         "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret}},
     }

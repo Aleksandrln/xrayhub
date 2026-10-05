@@ -1,17 +1,16 @@
-"""Страница «Правила»: приложения и куда идёт их трафик (группа, отдельный сервер — автогруппа, напрямую, блок),
-маршрутизация через sing-box — переключатель, статус. Фильтр — правила одной группы («Приложения группы»)."""
+"""Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, отдельный сервер — автогруппа,
+напрямую, блок), маршрутизация через sing-box — переключатель, статус. Фильтр — правила одной группы."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
-from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import GREY, RED, fmt_speed
+from gui.kit.theme import fmt_speed
 from gui.kit.ui import Rows
-from gui.present import action_name, exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status
+from gui.present import exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -30,7 +29,7 @@ class RulesPage:
         win.ui.Rules.rows = self._rows
         win.bind(win.ui.Rules, add=self._on_add, edit=self._on_edit, duplicate=self._on_duplicate,
                  remove=self._on_delete, up=self._on_up, down=self._on_down, routing_changed=win.on_set_routing,
-                 default_menu=self._on_default_menu, select=self._on_select, open=self._on_open, menu=self._on_menu,
+                 select=self._on_select, open=self._on_open, menu=self._on_menu,
                  toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter)
 
     def show_group(self, group_id: str) -> None:
@@ -41,10 +40,7 @@ class RulesPage:
     def refresh(self) -> None:
         """Состояние sing-box, куда сейчас идёт трафик каждого приложения и его скорость."""
         ctrl, g = self._win.ctrl, self._win.ui.Rules
-        s = ctrl.store.settings
-        g.routing = s.routing_enabled
-        g.default_text = action_name(s.default_action)
-        g.default_tone = RED if s.default_action == BLOCK else GREY
+        g.routing = ctrl.store.settings.routing_enabled
         g.status, g.status_tone = tun_status(ctrl)
         group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
@@ -53,20 +49,21 @@ class RulesPage:
         if self._selected not in {r.id for r in rules}:
             self._selected = None
         down = rule_speeds(ctrl)
-        rows = []
-        for r in rules:
-            t = rule_target(ctrl, r)
-            title = rule_title(r)
-            # пути и имена exe — если заголовок не они сами
-            procs = _short(r.processes) if r.name or any(exe_name(p) != p for p in r.processes) else ""
-            path = " · ".join(x for x in (procs or (not r.processes and T.rules.any),
-                                          _short(r.domains + r.ip_cidr + r.ports)) if x)
-            rows.append({"id": r.id, "letter": title[:1].upper(), "title": title, "path": path,
-                         "enabled": r.enabled, "selected": r.id == self._selected, "target": t["target"],
-                         "detail": t["detail"], "detail_tone": t["detail_tone"], "dot_tone": t["dot_tone"],
-                         "auto": t["auto"], "flag": flag(t["cc"]),
-                         "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""})
-        self._rows.show(rows)
+        g.others = self._rule_row(ctrl.store.rules.others, down)
+        self._rows.show([self._rule_row(r, down) for r in rules])
+
+    def _rule_row(self, r: Rule, down: dict[str, float]) -> dict:
+        t = rule_target(self._win.ctrl, r)
+        title = rule_title(r)
+        # пути и имена exe — если заголовок не они сами
+        procs = _short(r.processes) if r.name or any(exe_name(p) != p for p in r.processes) else ""
+        path = " · ".join(x for x in (procs or (not r.processes and T.rules.any),
+                                      _short(r.domains + r.ip_cidr + r.ports)) if x)
+        return {"id": r.id, "letter": title[:1].upper(), "title": title, "path": path,
+                "enabled": r.enabled, "selected": r.id == self._selected, "target": t["target"],
+                "detail": t["detail"], "detail_tone": t["detail_tone"], "dot_tone": t["dot_tone"],
+                "auto": t["auto"], "flag": flag(t["cc"]),
+                "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""}
 
     def _current(self) -> Rule | None:
         return self._win.ctrl.store.rules.get(self._selected) if self._selected else None
@@ -99,17 +96,6 @@ class RulesPage:
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.rules.route_direct(rule_id, action)
-
-    def _on_default_menu(self) -> None:
-        current = self._win.ctrl.store.settings.default_action
-        self._win.menu([
-            (action_name(DIRECT), lambda: self._on_default(DIRECT), current == DIRECT),
-            (action_name(BLOCK), lambda: self._on_default(BLOCK), current == BLOCK),
-        ])
-
-    def _on_default(self, action: str) -> None:
-        self._win.ctrl.set_default_action(action)
-        self.refresh()
 
     def _on_add(self) -> None:
         self._win.dialogs.rule(self._on_save)

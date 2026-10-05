@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from app.state.models import Group, Ref, Rule
+from app.state.models import OTHERS, Group, Ref, Rule
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.menu import Item, Label
@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 
 
 def _app(r: Rule, speeds: dict[str, float], checked: bool) -> dict:
+    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
     title = rule_title(r)
-    return {"key": r.id, "name": title, "letter": title[:1].upper(), "hue": app_hue(title),
+    return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
             "traffic": T.groups.down.format(speed=fmt_speed(speeds[r.id])) if r.id in speeds
             else T.groups.no_traffic, "checked": checked}
 
