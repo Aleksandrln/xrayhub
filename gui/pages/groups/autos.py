@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from app.models import Group, Ref, Rule
+from app.state.models import Group, Ref, Rule
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.menu import Item, Label
@@ -50,15 +50,15 @@ class Autos:
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = row_status(ctrl, g)
         row = base_row(g, tone)
-        srv = store.resolve(g)
+        srv = store.catalog.resolve(g)
         ref = g.pinned[0] if g.pinned else Ref("", "", "", g.name)
         cc, name = split_flag(srv.name if srv else ref.name)
         missing = srv is None
         source = source_title(ctrl, ref.sub_id)
-        if missing and (sub := store.subscription(ref.sub_id)) and sub.updated:
+        if missing and (sub := store.catalog.subscription(ref.sub_id)) and sub.updated:
             source = T.groups.sub_updated.format(sub=source, ago=ago(time.time() - sub.updated))
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
-        apps = [_app(r, speeds, r.id in (picked or ())) for r in store.rules_of(g)]
+        apps = [_app(r, speeds, r.id in (picked or ())) for r in store.rules.of(g)]
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
         return row | self._port.fields(g) | {
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
@@ -73,7 +73,7 @@ class Autos:
 
     def target(self) -> Group | None:
         """Выбранная автогруппа на открытой вкладке «Автогруппы»: клик по списку серверов меняет её сервер."""
-        g = self._win.ctrl.store.group(self._selected)
+        g = self._win.ctrl.store.groups.get(self._selected)
         return g if g and g.auto and self._win.ui.Groups.tab == "auto" else None
 
     def connect(self, server: Server) -> None:
@@ -86,14 +86,14 @@ class Autos:
     def menu(self, g: Group) -> None:
         ctrl = self._win.ctrl
         store = ctrl.store
-        n = len(store.rules_of(g))
-        autos = [x for x in store.auto_groups() if x is not g]
+        n = len(store.rules.of(g))
+        autos = [x for x in store.groups.auto() if x is not g]
         merge = [Label(T.groups.merge_autos)] if autos else []
         merge += [Item(**auto_entry(ctrl, x, False), action=lambda x=x: self._on_merge_auto(g, x)) for x in autos]
-        if store.manual_groups():
+        if store.groups.manual():
             merge += ["-", Label(T.groups.merge_groups)]
         merge += [Item(**group_entry(ctrl, x, True), action=lambda x=x: self._on_merge_group(g, x))
-                  for x in store.manual_groups()]
+                  for x in store.groups.manual()]
         self._win.menu([
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
             Item(T.groups.change_server, lambda: self._on_server_panel(g), "swap", T.groups.for_all.format(n=n),
@@ -121,7 +121,7 @@ class Autos:
 
     def _on_change_server(self, group_id: str) -> None:
         """Выбор сервера под кнопкой строки: место панели задала разметка (Dialogs.server-*)."""
-        if g := self._win.ctrl.store.group(group_id):
+        if g := self._win.ctrl.store.groups.get(group_id):
             self._on_server_panel(g)
 
     def _on_server_panel(self, g: Group) -> None:
@@ -130,11 +130,11 @@ class Autos:
     def _on_server(self, group_id: str, server: Server) -> None:
         """Тост: «старый → новый» или «Объединено с …», у обоих «Вернуть»."""
         ctrl = self._win.ctrl
-        old = group_title(g) if (g := ctrl.store.group(group_id)) else ""
-        if not (change := ctrl.set_auto_server(group_id, server)):
+        old = group_title(g) if (g := ctrl.store.groups.get(group_id)) else ""
+        if not (change := ctrl.autos.set_server(group_id, server)):
             return
         new = split_flag(server.name)[1] or server.name
-        if ctrl.store.group(group_id):
+        if ctrl.store.groups.get(group_id):
             text = T.groups.server_changed.format(old=old, new=new)
         else:
             twin = ctrl.store.auto_group(server)
@@ -146,13 +146,13 @@ class Autos:
         undo_auto(self._win, text, change)
 
     def _on_ping_all(self, g: Group) -> None:
-        self._win.ctrl.ping_group(g)
+        self._win.ctrl.probe.ping_group(g)
 
     def _on_make_group(self, g: Group) -> None:
         """Новая группа выбрана и видна на вкладке «Группы»."""
         old = g.port
         self._win.groups.on_show_tab("groups")
-        self._win.ctrl.make_group(g.id)
+        self._win.ctrl.autos.make_group(g.id)
         promoted(self._win, g, old)
 
     def _on_merge_auto(self, source: Group, target: Group) -> None:
@@ -161,21 +161,21 @@ class Autos:
     def _on_merged(self, keep: Group, gone: Group) -> None:
         """Все приложения — в оставшуюся автогруппу, вторая удаляется."""
         ctrl = self._win.ctrl
-        if change := ctrl.move_apps([r.id for r in ctrl.store.rules_of(gone)], keep.id):
+        if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
 
     def _on_merge_group(self, auto: Group, group: Group) -> None:
         """Сразу: все правила — на группу, автогруппа удаляется, группа не меняется."""
         ctrl = self._win.ctrl
-        if change := ctrl.move_apps([r.id for r in ctrl.store.rules_of(auto)], group.id):
+        if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(auto)], group.id):
             undo_auto(self._win, T.groups.moved.format(what=group_title(auto), target=group_title(group)), change)
 
     def _on_delete(self, g: Group) -> None:
-        n = len(self._win.ctrl.store.rules_of(g))
+        n = len(self._win.ctrl.store.rules.of(g))
         port = T.groups.delete_port.format(port=g.port) if g.port else ""
         apps = plural(n, T.groups.of_app, T.groups.of_apps, T.groups.of_apps)
         self._win.confirm(T.groups.delete_auto_title.format(name=group_title(g)),
                           port + T.groups.delete_auto_apps.format(n=n, apps=apps), lambda: self._on_delete_confirmed(g))
 
     def _on_delete_confirmed(self, g: Group) -> None:
-        self._win.ctrl.remove_group(g.id)
+        self._win.ctrl.groups.remove(g.id)

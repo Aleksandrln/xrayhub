@@ -1,0 +1,211 @@
+"""Обычные группы: серверы, рабочий сервер, порт, выбор группы."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from common import loopback
+from common.parser.models import Server
+from app.state.models import MANUAL_GROUP, Group, Ref
+from app.state.store import Store
+from .changes import Changes
+
+_MIN_PORT = 1024
+
+
+@dataclass(frozen=True)
+class FreeChange:
+    """Клик по серверу заменил свободный сервер группы: прежнее состояние для «Вернуть»."""
+    group_id: str
+    free: Ref | None
+    working: str
+    enabled: bool
+    old_name: str
+    new_name: str
+
+
+def free_port(store: Store) -> int:
+    """Следующий за наибольшим портом групп (не меньше settings.first_port), не занятый другими программами.
+    Порт автогруппы назначается так же."""
+    port = max([store.settings.first_port - 1] + [g.port for g in store.groups]) + 1
+    while not loopback.port_free(port):
+        port += 1
+    return port
+
+
+def promote(store: Store, g: Group) -> None:
+    """Автогруппа становится обычной группой: имя — уникальное среди обычных, свободного слота нет."""
+    g.kind, g.name, g.free = MANUAL_GROUP, store.groups.unique_name(g.name), None
+
+
+def _port_error(store: Store, g: Group, port: int) -> str:
+    if not port:
+        return ""
+    if not _MIN_PORT <= port <= 65535:
+        return f"порт должен быть от {_MIN_PORT} до 65535"
+    if other := next((x for x in store.groups if x.port == port and x is not g), None):
+        return f"порт {port} уже у группы «{other.name}»"
+    return ""
+
+
+class Groups:
+    def __init__(self, store: Store, changes: Changes) -> None:
+        self._store = store
+        self._changes = changes
+
+    def add(self, name: str) -> Group:
+        """Пустая обычная группа без порта; она становится выбранной."""
+        g = Group(self._store.groups.unique_name(name.strip() or "Группа"))
+        self._store.groups.append(g)
+        self._store.selected = g.id
+        self._changes.groups()
+        return g
+
+    def new(self, server: Server) -> Group:
+        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная."""
+        g = Group(self._store.groups.unique_name(server.name), free=self._store.catalog.ref(server),
+                  working=server.id, port=self.free_port(), enabled=True)
+        self._store.groups.append(g)
+        self._store.selected = g.id
+        self._changes.groups()
+        return g
+
+    def connect(self, server: Server) -> FreeChange | None:
+        """Клик по серверу в общем списке: он рабочий в выбранной обычной группе (закреплённый остаётся на месте,
+        остальные ставятся в свободный слот вместо прежнего), порт группы включается. Обычных групп нет —
+        новая группа, есть, но ни одна не выбрана — ничего. FreeChange — замена прежнего свободного, её можно
+        отменить (revert_free)."""
+        g = self._store.selected_group()
+        if not g:
+            if not self._store.groups.manual():
+                self.new(server)
+            return None
+        change = None
+        if ref := self._store.catalog.ref_of(g, server):
+            g.working = ref.server_id
+        else:
+            if g.free:
+                change = FreeChange(g.id, g.free, g.working, g.enabled, g.free.name, server.name)
+            g.free, g.working = self._store.catalog.ref(server), server.id
+        self._store.selected = g.id
+        g.enabled = bool(g.port)
+        self._changes.groups()
+        return change
+
+    def revert_free(self, change: FreeChange) -> None:
+        """«Вернуть»: прежние свободный, рабочий сервер и включение."""
+        if (g := self._store.groups.get(change.group_id)) and not g.auto:
+            g.free, g.working, g.enabled = change.free, change.working, change.enabled
+            self._changes.groups()
+
+    def pick(self, group_id: str, server_id: str) -> None:
+        """Клик по серверу в карточке: он рабочий, порт группы включается."""
+        g = self._store.groups.get(group_id)
+        if g and any(r.server_id == server_id for r in g.refs):
+            g.working = server_id
+            g.enabled = bool(g.port)
+            self._changes.groups()
+
+    def pin(self, group_id: str) -> None:
+        """Свободный — в конец закреплённых, слот пустеет, рабочий не меняется."""
+        g = self._store.groups.get(group_id)
+        if g and g.free:
+            g.pinned.append(g.free)
+            g.free = None
+            self._changes.groups()
+
+    def unpin(self, group_id: str, server_id: str) -> None:
+        """Открепить: рабочий становится свободным (прежний свободный уходит), не рабочий уходит из группы."""
+        g = self._store.groups.get(group_id)
+        if not g or g.auto or not (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
+            return
+        g.pinned.remove(ref)
+        if g.working == server_id:
+            g.free = ref
+        self._changes.groups()
+
+    def remove_server(self, group_id: str, server_id: str) -> None:
+        """«Убрать из группы»: ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
+        g = self._store.groups.get(group_id)
+        if g and not g.auto and (ref := next((r for r in g.refs if r.server_id == server_id), None)):
+            g.drop(ref)
+            self._changes.groups()
+
+    def add_pinned(self, group_id: str, server: Server) -> None:
+        """«Добавить сервер»: в конец закреплённых (свободный закрепляется); у группы без рабочего — рабочий."""
+        g = self._store.groups.get(group_id)
+        if not g or g.auto:
+            return
+        if ref := self._store.catalog.ref_of(g, server):
+            if ref is g.free:
+                self.pin(group_id)
+            return
+        g.pinned.append(self._store.catalog.ref(server))
+        g.working = g.working or server.id
+        self._changes.groups()
+
+    def rename(self, group_id: str, name: str) -> str:
+        """Имя обычной группы. '' или текст ошибки: пустое имя и имя другой группы не принимаются."""
+        g = self._store.groups.get(group_id)
+        name = name.strip()
+        if not g:
+            return ""
+        if not name:
+            return "введите название"
+        if any(x.name == name for x in self._store.groups.manual() if x is not g):
+            return f"группа «{name}» уже есть"
+        g.name = name
+        self._changes.groups()
+        return ""
+
+    def free_port(self) -> int:
+        return free_port(self._store)
+
+    def select(self, group_id: str) -> None:
+        """Обычная группа, в которую клик по серверу ставит его свободным; '' — снять выбор."""
+        g = self._store.groups.get(group_id)
+        if not group_id or g and not g.auto:
+            self._store.selected = group_id
+            self._store.save()
+
+    def remove(self, group_id: str) -> None:
+        """Приложения группы переходят в «Все остальные»: их правила удаляются. Вместо выбранной выбирается
+        первая оставшаяся обычная группа."""
+        s = self._store
+        if g := s.groups.get(group_id):
+            s.rules.delete({r.id for r in s.rules.of(g)})
+            s.remove_group(group_id)
+            if s.selected == group_id:
+                s.selected = next((x.id for x in s.groups.manual()), "")
+            self._changes.emit("rules")
+            self._changes.groups()
+
+    def set_enabled(self, group_id: str, on: bool) -> None:
+        """Включение группы без порта назначает ей свободный порт. Без рабочего сервера не включается."""
+        g = self._store.groups.get(group_id)
+        if not g:
+            return
+        on = on and self._store.catalog.resolve(g) is not None
+        if on and not g.port:
+            g.port = self.free_port()
+        g.enabled = on
+        self._changes.groups()
+
+    def set_port(self, group_id: str, port: int) -> str:
+        """Порт группы из её карточки или строки автогруппы; включённая группа переходит на него. Новый порт
+        автогруппы делает её обычной группой. '' или текст ошибки."""
+        g = self._store.groups.get(group_id)
+        if not g:
+            return ""
+        if err := _port_error(self._store, g, port or -1):
+            return err
+        if g.auto:
+            promote(self._store, g)
+        g.port = port
+        self._changes.groups()
+        return ""
+
+    def set_all(self, on: bool) -> None:
+        """Включить группы с портом и сервером или выключить все."""
+        for g in self._store.groups:
+            g.enabled = on and bool(g.port) and self._store.catalog.resolve(g) is not None
+        self._changes.groups()

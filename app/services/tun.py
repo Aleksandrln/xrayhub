@@ -12,10 +12,10 @@ from engine import singconf
 from engine.core import State, Status
 from engine.router import Router
 from engine.tunhost import RemoteRouter
-from .models import Settings
+from app.state.models import Settings
 
 if TYPE_CHECKING:
-    from .controller import Emit
+    from app.controller import Emit
 
 # Программы, которые сами перехватывают трафик (TUN, WFP) и конфликтуют с маршрутизацией.
 _CONFLICTS = {"proxifier.exe": "Proxifier", "happ.exe": "Happ", "hiddify.exe": "Hiddify",
@@ -80,7 +80,7 @@ class Tun:
 
     def close(self) -> None:
         """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""
-        self._pool.shutdown()
+        self._pool.close()
         self._router.close()
 
     def _on_router(self, kind: str, data: dict) -> None:

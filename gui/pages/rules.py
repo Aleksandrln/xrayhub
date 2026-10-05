@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.models import GROUP, Rule
+from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
@@ -46,7 +46,7 @@ class RulesPage:
         g.default_text = action_name(s.default_action)
         g.default_tone = RED if s.default_action == BLOCK else GREY
         g.status, g.status_tone = tun_status(ctrl)
-        group = ctrl.store.group(self._group) if self._group else None
+        group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
         g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
         rules = [r for r in ctrl.store.rules if not group or r.action == GROUP and r.group_id == group.id]
@@ -69,7 +69,7 @@ class RulesPage:
         self._rows.show(rows)
 
     def _current(self) -> Rule | None:
-        return self._win.ctrl.store.rule(self._selected) if self._selected else None
+        return self._win.ctrl.store.rules.get(self._selected) if self._selected else None
 
     # --- обработчики ---
 
@@ -85,20 +85,20 @@ class RulesPage:
         self._on_edit()
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        self._win.ctrl.set_rule_enabled(rule_id, on)
+        self._win.ctrl.rules.set_enabled(rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
-        if rule := self._win.ctrl.store.rule(rule_id):
+        if rule := self._win.ctrl.store.rules.get(rule_id):
             self._win.dialogs.target(rule, self._on_route_group, self._on_route_server, self._on_route_action)
 
     def _on_route_group(self, rule_id: str, group_id: str) -> None:
-        self._win.ctrl.route_to_group(rule_id, group_id)
+        self._win.ctrl.rules.route_to_group(rule_id, group_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
-        self._win.ctrl.move_to_server([rule_id], server)
+        self._win.ctrl.autos.move_to_server([rule_id], server)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
-        self._win.ctrl.route_direct(rule_id, action)
+        self._win.ctrl.rules.route_direct(rule_id, action)
 
     def _on_default_menu(self) -> None:
         current = self._win.ctrl.store.settings.default_action
@@ -120,10 +120,10 @@ class RulesPage:
 
     def _on_save(self, rule: Rule) -> None:
         self._selected = rule.id
-        self._win.ctrl.save_rule(rule)
+        self._win.ctrl.rules.save(rule)
 
     def _on_duplicate(self) -> None:
-        if (rule := self._current()) and (copy := self._win.ctrl.duplicate_rule(rule.id)):
+        if (rule := self._current()) and (copy := self._win.ctrl.rules.duplicate(rule.id)):
             self._selected = copy.id
             self.refresh()
 
@@ -133,15 +133,15 @@ class RulesPage:
                               lambda: self._on_delete_confirmed(rule.id))
 
     def _on_delete_confirmed(self, rule_id: str) -> None:
-        self._win.ctrl.remove_rule(rule_id)
+        self._win.ctrl.rules.remove(rule_id)
 
     def _on_up(self) -> None:
         if rule := self._current():
-            self._win.ctrl.move_rule(rule.id, -1)
+            self._win.ctrl.rules.move(rule.id, -1)
 
     def _on_down(self) -> None:
         if rule := self._current():
-            self._win.ctrl.move_rule(rule.id, 1)
+            self._win.ctrl.rules.move(rule.id, 1)
 
     def _on_menu(self, rule_id: str) -> None:
         self._on_select(rule_id)

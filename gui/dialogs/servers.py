@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.models import Group
+from app.state.models import Group
 from common.parser.models import Server
 from gui.kit.menu import Fold, Item, ItemList, Label, MenuItem
 from gui.kit.texts import T
@@ -54,8 +54,8 @@ class ServerPanel:
         if self._quick and not self._wide and not q:
             return self._quick_items()
         items: list[MenuItem] = []
-        for sid in store.sources():
-            servers = store.servers.get(sid, [])
+        for sid in store.catalog.sources():
+            servers = store.catalog.servers.get(sid, [])
             whole = q in source_title(ctrl, sid).lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:
@@ -70,14 +70,14 @@ class ServerPanel:
     def _quick_items(self) -> list[MenuItem]:
         """Текущий сервер автогруппы, _FAST_AUTO быстрых по пингу и «Все серверы»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
-        cur = store.resolve(self._quick)
+        cur = store.catalog.resolve(self._quick)
         items: list[MenuItem] = [Label(T.target.quick)]
         if cur:
             items.append(self._server(cur, T.target.current.format(sub=source_title(ctrl, cur.source))))
         for srv in fastest(ctrl, _FAST_AUTO, lambda s: s is cur):
             other = store.auto_group(srv)
             detail = T.target.auto_detail.format(sub=source_title(ctrl, srv.source), port=other.port,
-                                                 apps=", ".join(rule_title(r) for r in store.rules_of(other))) \
+                                                 apps=", ".join(rule_title(r) for r in store.rules.of(other))) \
                 if other else source_title(ctrl, srv.source)
             items.append(self._server(srv, detail))
         items.append(Item(T.target.all_servers, self._on_wide, "server", panel=True))
@@ -92,7 +92,7 @@ class ServerPanel:
         store, g = self._win.ctrl.store, self._quick
         if not g:
             return {}
-        if store.resolve(g) is srv:
+        if store.catalog.resolve(g) is srv:
             return {"checked": True}
         other = store.auto_group(srv)
         if not (self._merge and other):

@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.controller import FreeChange
-from app.models import Group, Subscription
-from app.store import MANUAL
+from app.actions.groups import FreeChange
+from app.state.models import Group, Subscription
+from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
@@ -105,12 +105,12 @@ class ServersPage:
         ctrl = self._win.ctrl
         store, by = ctrl.store, ctrl.store.view.grouping
         if by == "sub":
-            return [_Plan(sid, source_title(ctrl, sid), store.servers.get(sid, []), sub_id=sid)
-                    for sid in store.sources()]
-        servers = [s for sid in store.sources() for s in store.servers.get(sid, [])]
+            return [_Plan(sid, source_title(ctrl, sid), store.catalog.servers.get(sid, []), sub_id=sid)
+                    for sid in store.catalog.sources()]
+        servers = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])]
         if by == "group":
             plans = [_Plan(f"group:{g.id}", group_title(g), found) for g in store.groups
-                     if (found := store.servers_of(g))]
+                     if (found := store.catalog.servers_of(g))]
             grouped = {s.id for p in plans for s in p.servers}
             rest = [s for s in servers if s.id not in grouped]
             return plans + ([_Plan("group:", T.view.no_group, rest)] if rest else [])
@@ -144,7 +144,7 @@ class ServersPage:
         store = self._win.ctrl.store
         self._members = self._group_members() if store.view.grouping == "group" else ()
         self._sections = [(p, self._shown(p.servers)) for p in self._plans()]
-        self._win.ui.Servers.empty = not store.sources()
+        self._win.ui.Servers.empty = not store.catalog.sources()
         self._draw()
 
     def rebuild_section(self, sub_id: str) -> None:
@@ -154,7 +154,7 @@ class ServersPage:
         if store.view.grouping != "sub" or i < 0:
             self.rebuild()
             return
-        plan = replace(self._sections[i][0], servers=store.servers.get(sub_id, []))
+        plan = replace(self._sections[i][0], servers=store.catalog.servers.get(sub_id, []))
         self._sections[i] = (plan, self._shown(plan.servers))
         self._find_state()
         self._draw()
@@ -199,7 +199,7 @@ class ServersPage:
             return ""
         if sub_id in self._busy:
             return T.section.busy
-        sub = self._win.ctrl.store.subscription(sub_id)
+        sub = self._win.ctrl.store.catalog.subscription(sub_id)
         return T.section.updated.format(ago=ago(time.time() - sub.updated)) if sub and sub.updated else ""
 
     def _server_row(self, s: Server) -> dict:
@@ -227,7 +227,7 @@ class ServersPage:
 
     def _group_members(self) -> tuple:
         store = self._win.ctrl.store
-        return tuple((g.id, g.name, tuple(s.id for s in store.servers_of(g))) for g in store.groups)
+        return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
     def _target_group(self) -> Group | None:
         """Цель клика по серверу: выбранная автогруппа на вкладке «Автогруппы», иначе выбранная группа."""
@@ -238,7 +238,7 @@ class ServersPage:
         store = self._win.ctrl.store
         self._target, self._marks = self._target_group(), {}
         if g := self._target:
-            store.locate(g)  # уточняет id ссылок
+            store.catalog.locate(g)  # уточняет id ссылок
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
                 self._marks[(g.free.sub_id, g.free.server_id)] = "free"
@@ -248,8 +248,8 @@ class ServersPage:
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
         target = self._target_group()
-        ref = target and not target.auto and store.ref_of(target, server)
-        pin_to = [g for g in store.manual_groups() if all(r.server_id != server.id for r in g.pinned)]
+        ref = target and not target.auto and store.catalog.ref_of(target, server)
+        pin_to = [g for g in store.groups.manual() if all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
             target and (T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id)),
@@ -266,7 +266,7 @@ class ServersPage:
 
     def _head_menu(self, sub_id: str) -> None:
         win = self._win
-        if not (sub := win.ctrl.store.subscription(sub_id)):
+        if not (sub := win.ctrl.store.catalog.subscription(sub_id)):
             return
         win.menu([
             (T.section.menu_refresh, lambda: self._on_head_refresh(sub_id)),
@@ -313,10 +313,10 @@ class ServersPage:
     def _on_head_ping(self, key: str) -> None:
         servers = next((shown for plan, shown in self._sections if plan.key == key), [])
         if servers:
-            self._win.ctrl.ping(servers)
+            self._win.ctrl.probe.ping(servers)
 
     def _on_head_refresh(self, sub_id: str) -> None:
-        self._win.ctrl.refresh(sub_id)
+        self._win.ctrl.subs.refresh(sub_id)
 
     def _on_head_menu(self, sub_id: str) -> None:
         self._head_menu(sub_id)
@@ -329,19 +329,19 @@ class ServersPage:
         store = self._win.ctrl.store
         if self._win.groups.autos.target():
             self._win.groups.autos.connect(server)
-        elif not store.selected_group() and store.manual_groups():
+        elif not store.selected_group() and store.groups.manual():
             self._win.toast(T.section.no_target, YELLOW)
-        elif change := self._win.ctrl.connect(server):
+        elif change := self._win.ctrl.groups.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
             self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
                             (T.section.revert, lambda: self._on_revert(change)))
 
     def _on_revert(self, change: FreeChange) -> None:
-        self._win.ctrl.revert_free(change)
+        self._win.ctrl.groups.revert_free(change)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
-            self._win.ctrl.ping([server])
+            self._win.ctrl.probe.ping([server])
 
     def _on_copy(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
@@ -352,40 +352,40 @@ class ServersPage:
             self._server_menu(server)
 
     def _on_pin_to(self, g: Group, server: Server) -> None:
-        self._win.ctrl.add_pinned(g.id, server)
+        self._win.ctrl.groups.add_pinned(g.id, server)
 
     def _on_new_group(self, server: Server) -> None:
         """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""
-        self._win.ctrl.new_group(server)
+        self._win.ctrl.groups.new(server)
 
     def _on_remove_from(self, g: Group, server: Server) -> None:
-        self._win.ctrl.remove_from_group(g.id, server.id)
+        self._win.ctrl.groups.remove_server(g.id, server.id)
 
     def _on_delete_server(self, server: Server) -> None:
-        self._win.ctrl.remove_manual_server(server.id)
+        self._win.ctrl.subs.remove_manual_server(server.id)
 
     def _on_add_subscription(self) -> None:
         self._win.dialogs.subscription(self._on_save_new)
 
     def _on_save_new(self, sub: Subscription) -> None:
-        self._win.ctrl.add_subscription(sub)
+        self._win.ctrl.subs.add(sub)
 
     def _on_edit(self, sub: Subscription) -> None:
         self._win.dialogs.subscription(self._on_save_edited, sub)
 
     def _on_save_edited(self, sub: Subscription) -> None:
-        self._win.ctrl.update_subscription(sub)
+        self._win.ctrl.subs.update(sub)
 
     def _on_delete(self, sub: Subscription) -> None:
         self._win.confirm(T.subs.delete_title, T.subs.delete_ask.format(name=sub.name),
                           lambda: self._on_delete_confirmed(sub))
 
     def _on_delete_confirmed(self, sub: Subscription) -> None:
-        self._win.ctrl.remove_subscription(sub.id)
+        self._win.ctrl.subs.remove(sub.id)
 
     def _on_refresh_all(self) -> None:
-        self._win.ctrl.refresh_all()
+        self._win.ctrl.subs.refresh_all()
 
     def _on_ping_all(self) -> None:
         servers = {s.id: s for _, shown in self._sections for s in shown}  # по группам — с повторами
-        self._win.ctrl.ping(list(servers.values()))
+        self._win.ctrl.probe.ping(list(servers.values()))

@@ -10,11 +10,11 @@ from common.fetch import fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.threads import ThreadPool
-from .models import Subscription
-from .store import Store
+from app.state.models import Subscription
+from app.state.store import Store
 
 if TYPE_CHECKING:
-    from .controller import Emit
+    from app.controller import Emit
 
 
 @dataclass
@@ -67,10 +67,10 @@ class Loader:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
             self._emit("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
             return
-        if not (current := self._store.subscription(sub.id)):
+        if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
         current.updated = time.time()
-        self._store.set_servers(sub.id, answer.servers)
+        self._store.catalog.set_servers(sub.id, answer.servers)
         self._store.save()
         self._emit("sub", sub.id)
         self._emit("groups")
@@ -83,5 +83,5 @@ class Loader:
             self._emit("error", f"{sub.name}: в подписке не найдено серверов")
         self._on_loaded()
 
-    def shutdown(self) -> None:
-        self._pool.shutdown()
+    def close(self) -> None:
+        self._pool.close()

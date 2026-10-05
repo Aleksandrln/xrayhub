@@ -12,6 +12,9 @@ _ALLOWED = {
     "common": {"common"},
     "engine": {"engine", "common"},
     "app": {"app", "engine", "common"},
+    "app.state": {"app.state", "engine", "common"},
+    "app.services": {"app.services", "app.state", "app.controller", "engine", "common"},
+    "app.actions": {"app.actions", "app.services", "app.state", "app.controller", "engine", "common"},
     "gui.kit": {"gui.kit"},
 }
 

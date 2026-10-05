@@ -22,5 +22,5 @@ class ThreadPool:
         except Exception as e:  # noqa: BLE001 — ошибка показывается пользователю
             self._emit("error", f"{type(e).__name__}: {e}")
 
-    def shutdown(self) -> None:
+    def close(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

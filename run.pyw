@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from app.controller import Controller
-from app.store import Store
+from app.state.store import Store
 from common import winapi
 from engine import tunhost
 from gui.kit.texts import T
@@ -44,7 +44,7 @@ def _main() -> None:
     try:
         win.run()
     finally:
-        ctrl.shutdown()
+        ctrl.close()
 
 
 if __name__ == "__main__":

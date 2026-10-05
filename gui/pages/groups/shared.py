@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.controller import AutoChange
-from app.models import Group
+from app.actions.autos import AutoChange
+from app.state.models import Group
 from gui.kit.menu import Item, MenuHead
 from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, ping_text, plain, split_flag
@@ -23,7 +23,7 @@ def address(g: Group) -> str:
 
 def row_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     """Состояние группы; у автогруппы, сервера которой нет в подписке, — это, а не состояние порта."""
-    if g.auto and g.pinned and ctrl.store.resolve(g) is None:
+    if g.auto and g.pinned and ctrl.store.catalog.resolve(g) is None:
         return T.groups.auto_missing, RED
     return group_status(ctrl, g)
 
@@ -56,9 +56,9 @@ def copy_item(win: MainWindow, g: Group) -> Item | None:
 def auto_entry(ctrl: Controller, g: Group, full: bool) -> dict:
     """Поля пункта автогруппы: флаг (без страны — глобус), сервер, «:порт · состояние · приложения» и пинг
     справа (full) или «:порт · N приложений»."""
-    srv = ctrl.store.resolve(g)
+    srv = ctrl.store.catalog.resolve(g)
     cc, name = split_flag(srv.name if srv else g.name)
-    rules = ctrl.store.rules_of(g)
+    rules = ctrl.store.rules.of(g)
     if full:
         ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         detail = (f":{g.port}", row_status(ctrl, g)[0], ", ".join(rule_title(r) for r in rules))
@@ -70,10 +70,10 @@ def auto_entry(ctrl: Controller, g: Group, full: bool) -> dict:
 
 def group_entry(ctrl: Controller, g: Group, apps: bool) -> dict:
     """Поля пункта обычной группы: точка состояния, имя, «рабочий сервер · :порт[ · N приложений]»."""
-    srv = ctrl.store.resolve(g)
+    srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
-              apps_text(len(ctrl.store.rules_of(g))) if apps else "")
-    return {"text": plain(group_title(g)), "dot": GREEN if ctrl.group_up(g) else GREY,
+              apps_text(len(ctrl.store.rules.of(g))) if apps else "")
+    return {"text": plain(group_title(g)), "dot": GREEN if ctrl.ports.group_up(g) else GREY,
             "detail": plain(" · ".join(x for x in detail if x))}
 
 
@@ -84,7 +84,7 @@ def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:
 
 def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
     """Прежний порт удалённой автогруппы занят — она вернулась с новым: тост об этом."""
-    if moved := win.ctrl.revert_auto(change):
+    if moved := win.ctrl.autos.revert(change):
         win.toast("; ".join(T.groups.port_taken.format(old=old, name=group_title(g), port=g.port)
                             for g, old in moved), YELLOW)
 
@@ -96,4 +96,4 @@ def promoted(win: MainWindow, g: Group, old_port: int) -> None:
 
 
 def _on_demote(win: MainWindow, group_id: str, port: int) -> None:
-    win.ctrl.demote(group_id, port)
+    win.ctrl.autos.demote(group_id, port)

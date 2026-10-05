@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import GROUP, Rule
+from app.state.models import GROUP, Rule
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.texts import T
 from gui.present import action_name, group_choice
@@ -66,7 +66,7 @@ class RuleDialog:
                        processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
                        domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id,
                        on_port_down=BLOCK if g.down == 0 else DIRECT)
-        if err := self._win.ctrl.check_rule(rule):
+        if err := self._win.ctrl.rules.check(rule):
             self._layer.error(err)
             return
         self._layer.close()

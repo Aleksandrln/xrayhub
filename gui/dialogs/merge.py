@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.models import Group
+from app.state.models import Group
 from gui.kit.flags import flag
 from gui.kit.texts import T
 from gui.kit.theme import ping_text, plural, split_flag
@@ -34,7 +34,7 @@ class MergeDialog:
 
     def _option(self, g: Group) -> dict:
         ctrl = self._win.ctrl
-        srv = ctrl.store.resolve(g)
+        srv = ctrl.store.catalog.resolve(g)
         cc, name = split_flag(srv.name if srv else g.name)
         ping = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)[0]
         detail = " · ".join(x for x in (f":{g.port}", group_status(ctrl, g)[0], ping) if x)
@@ -48,9 +48,9 @@ class MergeDialog:
             return
         store, g = self._win.ctrl.store, self._g
         keep, gone = self._pair[index], self._pair[1 - index]
-        stay = [rule_title(r) for r in store.rules_of(keep)]
+        stay = [rule_title(r) for r in store.rules.of(keep)]
         g.merge_pick = index
-        g.merge_move = T.merge_dialog.move.format(apps=", ".join(rule_title(r) for r in store.rules_of(gone)),
+        g.merge_move = T.merge_dialog.move.format(apps=", ".join(rule_title(r) for r in store.rules.of(gone)),
                                                   target=group_title(keep))
         g.merge_stay = plural(len(stay), T.merge_dialog.stay_one, T.merge_dialog.stay,
                               T.merge_dialog.stay).format(apps=", ".join(stay))

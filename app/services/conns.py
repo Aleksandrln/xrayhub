@@ -9,7 +9,7 @@ from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
 
 if TYPE_CHECKING:
-    from .controller import Emit
+    from app.controller import Emit
 
 
 @dataclass(frozen=True)
@@ -69,18 +69,18 @@ class Connections:
             self.items = items
         self._emit("conns")
 
-    def close(self, api: ClashApi | None, ids: list[str] | None = None) -> None:
+    def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""
         if api:
-            self._pool.submit(self._close, api, ids)
+            self._pool.submit(self._disconnect, api, ids)
 
-    def _close(self, api: ClashApi, ids: list[str] | None) -> None:
+    def _disconnect(self, api: ClashApi, ids: list[str] | None) -> None:
         try:
             for cid in ids if ids is not None else [""]:
-                api.close(cid)
+                api.disconnect(cid)
         except ClashError as e:
             self._emit("error", f"Не удалось разорвать соединение: {e}")
         self._poll(api)
 
-    def shutdown(self) -> None:
-        self._pool.shutdown()
+    def close(self) -> None:
+        self._pool.close()

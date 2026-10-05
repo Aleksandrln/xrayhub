@@ -4,8 +4,8 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.models import GROUP, Group, Rule
-from app.store import MANUAL
+from app.state.models import GROUP, Group, Rule
+from app.state.catalog import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
 from .kit.texts import T
@@ -25,7 +25,7 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
         return T.status.off, GREY
     if g.port in ctrl.ports.errors:
         return ctrl.ports.errors[g.port], RED
-    if not ctrl.store.resolve(g):
+    if not ctrl.store.catalog.resolve(g):
         return T.status.server_missing, RED
     st = ctrl.ports.status.state
     if st == State.RUNNING:
@@ -62,7 +62,7 @@ def source_title(ctrl: Controller, sub_id: str) -> str:
     """Название подписки или «Добавленные вручную»."""
     if sub_id == MANUAL:
         return T.subs.manual
-    sub = ctrl.store.subscription(sub_id)
+    sub = ctrl.store.catalog.subscription(sub_id)
     return sub.name if sub else ""
 
 
@@ -140,17 +140,17 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
     if rule.action != GROUP:
         return out
     fallback = action_name(rule.on_port_down)
-    g = ctrl.store.group(rule.group_id)
+    g = ctrl.store.groups.get(rule.group_id)
     if not g:
         return out | {"target": T.rules.group_gone, "detail": T.rules.fallback.format(action=fallback),
                       "detail_tone": RED}
-    srv = ctrl.store.resolve(g)
+    srv = ctrl.store.catalog.resolve(g)
     cc, name = split_flag(srv.name) if srv else ("", "")
     if g.auto:
         out |= {"target": name or group_title(g), "auto": True, "cc": cc}
     else:
         out["target"] = group_title(g)
-    if ctrl.group_up(g):
+    if ctrl.ports.group_up(g):
         ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
         first = source_title(ctrl, srv.source) if g.auto and srv else name
         detail = " · ".join(x for x in (first, ping, f":{g.port}") if x)

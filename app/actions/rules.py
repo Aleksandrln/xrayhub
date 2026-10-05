@@ -1,0 +1,74 @@
+"""Правила маршрутизации по приложениям."""
+from __future__ import annotations
+
+from engine import singconf
+from app.state.models import GROUP, Rule
+from app.state.store import Store
+from .changes import Changes
+
+
+class Rules:
+    def __init__(self, store: Store, changes: Changes) -> None:
+        self._store = store
+        self._changes = changes
+
+    def check(self, rule: Rule) -> str:
+        """'' или текст ошибки."""
+        try:
+            singconf.port_items(rule.ports)
+            singconf.check_cidr(rule.ip_cidr)
+        except ValueError as e:
+            return str(e)
+        if rule.action == GROUP and not self._store.groups.get(rule.group_id):
+            return "выберите группу"
+        return ""
+
+    def save(self, rule: Rule) -> None:
+        self._store.rules.put(rule)
+        self._changes.rules()
+
+    def duplicate(self, rule_id: str) -> Rule | None:
+        if copy := self._store.rules.duplicate(rule_id):
+            self._changes.rules()
+        return copy
+
+    def remove(self, rule_id: str) -> None:
+        self._store.rules.delete({rule_id})
+        self._changes.rules()
+
+    def move(self, rule_id: str, delta: int) -> None:
+        if self._store.rules.move(rule_id, delta):
+            self._changes.rules()
+
+    def set_enabled(self, rule_id: str, on: bool) -> None:
+        if r := self._store.rules.get(rule_id):
+            r.enabled = on
+            self._changes.rules()
+
+    def route_to_group(self, rule_id: str, group_id: str) -> None:
+        if (r := self._store.rules.get(rule_id)) and self._store.groups.get(group_id):
+            r.action, r.group_id = GROUP, group_id
+            self._changes.rules()
+
+    def route_direct(self, rule_id: str, action: str) -> None:
+        """DIRECT или BLOCK."""
+        if r := self._store.rules.get(rule_id):
+            r.action, r.group_id = action, ""
+            self._changes.rules()
+
+    def add_app(self, group_id: str, exe: str) -> Rule | None:
+        """«+ Приложение»: правило exe → группа. Своё правило у приложения уже есть — оно перенаправляется; exe —
+        одно из приложений общего правила или условий у него больше — новое правило ставится перед ним, иначе
+        в конец. Возвращает правило приложения."""
+        rules = self._store.rules
+        if not self._store.groups.get(group_id):
+            return None
+        old = rules.for_app(exe)
+        if old and len(old.processes) == 1 and not (old.domains or old.ip_cidr or old.ports):
+            rule = old
+        else:
+            rule = Rule(processes=[exe])
+            rules.insert(rules.index(old) if old else len(rules), rule)
+        rule.action, rule.group_id, rule.enabled = GROUP, group_id, True
+        self._changes.rules()
+        return rule

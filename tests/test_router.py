@@ -80,9 +80,9 @@ def test_start_api_and_stop(router):
     assert json.loads((tmp / "cfg" / "sing-box.json").read_text("utf-8")) == cfg
     assert ("log", {"line": "[sing-box] started"}) in events
     assert [c["id"] for c in r.api.connections()["connections"]] == ["c1", "c2"]
-    r.api.close("c1")
+    r.api.disconnect("c1")
     assert [c["id"] for c in r.api.connections()["connections"]] == ["c2"]
-    r.api.close()
+    r.api.disconnect()
     assert r.api.connections()["connections"] == []
 
     r.apply(cfg)                                    # тот же конфиг — без перезапуска

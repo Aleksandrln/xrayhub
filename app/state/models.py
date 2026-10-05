@@ -120,6 +120,17 @@ class Group(_Record):
         """Закреплённые, затем свободный."""
         return self.pinned + ([self.free] if self.free else [])
 
+    def drop(self, ref: Ref) -> None:
+        """Убрать сервер; ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
+        if ref is self.free:
+            self.free = None
+        else:
+            self.pinned = [r for r in self.pinned if r is not ref]
+        if self.working == ref.server_id:
+            self.working = next((r.server_id for r in self.refs), "")
+        if not self.working:
+            self.enabled = False
+
 
 @dataclass
 class View(_Record):
