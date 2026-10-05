@@ -12,7 +12,7 @@ import slint
 
 from app.controller import FreeChange
 from app.state.models import Group, Subscription
-from app.state.store import MANUAL
+from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
@@ -105,12 +105,12 @@ class ServersPage:
         ctrl = self._win.ctrl
         store, by = ctrl.store, ctrl.store.view.grouping
         if by == "sub":
-            return [_Plan(sid, source_title(ctrl, sid), store.servers.get(sid, []), sub_id=sid)
-                    for sid in store.sources()]
-        servers = [s for sid in store.sources() for s in store.servers.get(sid, [])]
+            return [_Plan(sid, source_title(ctrl, sid), store.catalog.servers.get(sid, []), sub_id=sid)
+                    for sid in store.catalog.sources()]
+        servers = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])]
         if by == "group":
             plans = [_Plan(f"group:{g.id}", group_title(g), found) for g in store.groups
-                     if (found := store.servers_of(g))]
+                     if (found := store.catalog.servers_of(g))]
             grouped = {s.id for p in plans for s in p.servers}
             rest = [s for s in servers if s.id not in grouped]
             return plans + ([_Plan("group:", T.view.no_group, rest)] if rest else [])
@@ -144,7 +144,7 @@ class ServersPage:
         store = self._win.ctrl.store
         self._members = self._group_members() if store.view.grouping == "group" else ()
         self._sections = [(p, self._shown(p.servers)) for p in self._plans()]
-        self._win.ui.Servers.empty = not store.sources()
+        self._win.ui.Servers.empty = not store.catalog.sources()
         self._draw()
 
     def rebuild_section(self, sub_id: str) -> None:
@@ -154,7 +154,7 @@ class ServersPage:
         if store.view.grouping != "sub" or i < 0:
             self.rebuild()
             return
-        plan = replace(self._sections[i][0], servers=store.servers.get(sub_id, []))
+        plan = replace(self._sections[i][0], servers=store.catalog.servers.get(sub_id, []))
         self._sections[i] = (plan, self._shown(plan.servers))
         self._find_state()
         self._draw()
@@ -199,7 +199,7 @@ class ServersPage:
             return ""
         if sub_id in self._busy:
             return T.section.busy
-        sub = self._win.ctrl.store.subscription(sub_id)
+        sub = self._win.ctrl.store.catalog.subscription(sub_id)
         return T.section.updated.format(ago=ago(time.time() - sub.updated)) if sub and sub.updated else ""
 
     def _server_row(self, s: Server) -> dict:
@@ -227,7 +227,7 @@ class ServersPage:
 
     def _group_members(self) -> tuple:
         store = self._win.ctrl.store
-        return tuple((g.id, g.name, tuple(s.id for s in store.servers_of(g))) for g in store.groups)
+        return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
     def _target_group(self) -> Group | None:
         """Цель клика по серверу: выбранная автогруппа на вкладке «Автогруппы», иначе выбранная группа."""
@@ -238,7 +238,7 @@ class ServersPage:
         store = self._win.ctrl.store
         self._target, self._marks = self._target_group(), {}
         if g := self._target:
-            store.locate(g)  # уточняет id ссылок
+            store.catalog.locate(g)  # уточняет id ссылок
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
                 self._marks[(g.free.sub_id, g.free.server_id)] = "free"
@@ -248,8 +248,8 @@ class ServersPage:
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
         target = self._target_group()
-        ref = target and not target.auto and store.ref_of(target, server)
-        pin_to = [g for g in store.manual_groups() if all(r.server_id != server.id for r in g.pinned)]
+        ref = target and not target.auto and store.catalog.ref_of(target, server)
+        pin_to = [g for g in store.groups.manual() if all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
             target and (T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id)),
@@ -266,7 +266,7 @@ class ServersPage:
 
     def _head_menu(self, sub_id: str) -> None:
         win = self._win
-        if not (sub := win.ctrl.store.subscription(sub_id)):
+        if not (sub := win.ctrl.store.catalog.subscription(sub_id)):
             return
         win.menu([
             (T.section.menu_refresh, lambda: self._on_head_refresh(sub_id)),
@@ -329,7 +329,7 @@ class ServersPage:
         store = self._win.ctrl.store
         if self._win.groups.autos.target():
             self._win.groups.autos.connect(server)
-        elif not store.selected_group() and store.manual_groups():
+        elif not store.selected_group() and store.groups.manual():
             self._win.toast(T.section.no_target, YELLOW)
         elif change := self._win.ctrl.connect(server):
             old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))

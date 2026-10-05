@@ -29,15 +29,15 @@ def _routes(ctrl: Controller, r: Rule) -> list:
     store = ctrl.store
     current = r.group_id if r.action == GROUP else ""
     items: list = []
-    for g in store.manual_groups():
-        srv = store.resolve(g)
+    for g in store.groups.manual():
+        srv = store.catalog.resolve(g)
         if g.enabled and srv:
             detail = " · ".join(x for x in (split_flag(srv.name)[1], ping_text(ctrl.pings.ms.get(srv.id, False))[0])
                                 if x)
         else:
             detail = T.status.off
         items.append((f"{plain(group_title(g))}\t{plain(detail)}", ("route", r.id, "group", g.id), g.id == current))
-    for g in store.auto_groups():
+    for g in store.groups.auto():
         items.append((f"{plain(group_title(g))}\t{T.rules.auto}", ("route", r.id, "group", g.id), g.id == current))
     items += [None, (action_name(DIRECT), ("route", r.id, "action", DIRECT), r.action == DIRECT),
               (action_name(BLOCK), ("route", r.id, "action", BLOCK), r.action == BLOCK)]

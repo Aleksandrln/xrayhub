@@ -50,14 +50,14 @@ class TargetDialog:
         подпискам); с поиском — все подходящие серверы."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
         q = query.strip().lower()
-        current = store.group(r.group_id) if r.action == GROUP else None
+        current = store.groups.get(r.group_id) if r.action == GROUP else None
         items: list[MenuItem] = []
 
-        groups = [g for g in store.manual_groups() if not q or q in group_title(g).lower()]
+        groups = [g for g in store.groups.manual() if not q or q in group_title(g).lower()]
         if groups:
             items.append(Label(T.target.groups))
         for g in groups:
-            srv = store.resolve(g)
+            srv = store.catalog.resolve(g)
             detail = split_flag(srv.name)[1] if srv else T.status.empty
             if not g.enabled:
                 detail = f"{detail} · {T.status.off}"
@@ -65,10 +65,10 @@ class TargetDialog:
                               right=f":{g.port}" if g.port else "", right_tone=GREY,
                               dot=GREEN if ctrl.group_up(g) else GREY, checked=g is current))
 
-        autos = [(g, srv) for g in store.auto_groups() if (srv := store.resolve(g))]
+        autos = [(g, srv) for g in store.groups.auto() if (srv := store.catalog.resolve(g))]
         taken = {(srv.source, srv.id) for _, srv in autos}
         if q:
-            extra = [s for sid in store.sources() for s in store.servers.get(sid, [])
+            extra = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])
                      if q in s.name.lower() and (s.source, s.id) not in taken]
         else:
             extra = fastest(ctrl, _FAST_TARGETS, lambda s: (s.source, s.id) in taken)
@@ -76,7 +76,7 @@ class TargetDialog:
         if autos or extra or not q:
             items.append(Label(T.target.server))
         for g, srv in autos:
-            others = [rule_title(x) for x in store.rules_of(g) if x.id != r.id]
+            others = [rule_title(x) for x in store.rules.of(g) if x.id != r.id]
             note = T.target.auto_note.format(port=g.port, apps=", ".join(others)) if others else \
                 T.target.auto_only.format(port=g.port)
             if g is current and others:
@@ -98,8 +98,8 @@ class TargetDialog:
     def _on_all_servers(self) -> None:
         """Панель у «Все серверы…»; сервер автогруппы правила отмечен."""
         store = self._win.ctrl.store
-        current = store.group(self._rule.group_id) if self._rule.action == GROUP else None
-        working = store.resolve(current) if current and current.kind == AUTO_GROUP else None
+        current = store.groups.get(self._rule.group_id) if self._rule.action == GROUP else None
+        working = store.catalog.resolve(current) if current and current.kind == AUTO_GROUP else None
         self._panel.open({(working.source, working.id): {"checked": True}} if working else {}, self._on_server)
 
     def _on_group(self, group_id: str) -> None:

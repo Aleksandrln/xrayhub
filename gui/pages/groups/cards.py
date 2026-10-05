@@ -38,7 +38,7 @@ class Cards:
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         row = base_row(g, tone)
-        found = store.locate(g)
+        found = store.catalog.locate(g)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
         return row | self._port.fields(g) | {
             "dim": not g.port, "selected": store.selected_group() is g, "status": status, "status_tone": tone,
@@ -68,7 +68,7 @@ class Cards:
         servers = " + ".join(x for x in (g.pinned and pinned, g.free and T.groups.head_free) if x) or T.status.empty
         self._win.menu([
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
-            len(ctrl.store.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
+            len(ctrl.store.catalog.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             "-",
             copy_item(self._win, g),
@@ -77,13 +77,13 @@ class Cards:
             Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename"),
             "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
-                 T.groups.apps_hint.format(n=len(ctrl.store.rules_of(g)))),
+                 T.groups.apps_hint.format(n=len(ctrl.store.rules.of(g)))),
             "-",
             Item(T.groups.menu_delete, lambda: self._on_delete(g), "trash", danger=True),
         ], head=menu_head(ctrl, g, servers))
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
-        g = self._win.ctrl.store.group(group_id)
+        g = self._win.ctrl.store.groups.get(group_id)
         ref = next((r for r in g.refs if r.server_id == server_id), None) if g else None
         return (g, ref) if ref else None
 
@@ -115,7 +115,7 @@ class Cards:
         if not (found := self._ref(group_id, server_id)):
             return
         g, ref = found
-        srv = self._win.ctrl.store.find(ref)
+        srv = self._win.ctrl.store.catalog.find(ref)
         self._win.menu([
             g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
             (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),

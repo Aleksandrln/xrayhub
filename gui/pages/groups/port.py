@@ -29,7 +29,7 @@ class PortEdit:
 
     def check(self) -> bool:
         """Открыта ли правка; группу удалили — закрывается."""
-        if self._draft and not self._win.ctrl.store.group(self._draft.group_id):
+        if self._draft and not self._win.ctrl.store.groups.get(self._draft.group_id):
             self._draft = None
         return self._draft is not None
 
@@ -42,14 +42,14 @@ class PortEdit:
 
     def on_edit(self, group_id: str) -> None:
         """У группы без порта черновик — свободный порт."""
-        if g := self._win.ctrl.store.group(group_id):
+        if g := self._win.ctrl.store.groups.get(group_id):
             self._draft = _Draft(g.id, str(g.port or self._win.ctrl.free_port()))
             self._win.groups.refresh()
 
     def _on_save(self, group_id: str, text: str) -> None:
         """Новый порт автогруппы делает её обычной группой: тост с отменой."""
         text = text.strip()
-        g = self._win.ctrl.store.group(group_id)
+        g = self._win.ctrl.store.groups.get(group_id)
         was_auto, old = bool(g and g.auto), g.port if g else 0
         err = self._win.ctrl.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
         if err:

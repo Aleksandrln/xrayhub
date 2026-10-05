@@ -40,7 +40,7 @@ class GroupsPanel:
         """Карточки и строки автогрупп по store: интерфейс получает только изменённые."""
         self._track()
         store, ui = self._win.ctrl.store, self._win.ui.Groups
-        manual, auto = store.manual_groups(), store.auto_groups()
+        manual, auto = store.groups.manual(), store.groups.auto()
         picked = self._apps.picked(auto)
         ui.empty = not manual
         ui.n_groups, ui.n_auto = len(manual), len(auto)
@@ -103,7 +103,7 @@ class GroupsPanel:
         self._win.servers.refresh_groups()
 
     def _on_menu(self, group_id: str) -> None:
-        if g := self._win.ctrl.store.group(group_id):
+        if g := self._win.ctrl.store.groups.get(group_id):
             (self.autos if g.auto else self._cards).menu(g)
 
     def _on_switch(self, group_id: str, on: bool) -> None:
@@ -111,5 +111,5 @@ class GroupsPanel:
         self.refresh()  # группу без сервера не включить: кнопка остаётся выключенной
 
     def _on_copy(self, group_id: str) -> None:
-        if (g := self._win.ctrl.store.group(group_id)) and g.port:
+        if (g := self._win.ctrl.store.groups.get(group_id)) and g.port:
             self._win.on_copy(f"socks5://{address(g)}")

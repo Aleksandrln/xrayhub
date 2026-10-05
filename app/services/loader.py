@@ -67,10 +67,10 @@ class Loader:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
             self._emit("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
             return
-        if not (current := self._store.subscription(sub.id)):
+        if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
         current.updated = time.time()
-        self._store.set_servers(sub.id, answer.servers)
+        self._store.catalog.set_servers(sub.id, answer.servers)
         self._store.save()
         self._emit("sub", sub.id)
         self._emit("groups")

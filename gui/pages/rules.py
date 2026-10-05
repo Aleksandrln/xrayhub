@@ -46,7 +46,7 @@ class RulesPage:
         g.default_text = action_name(s.default_action)
         g.default_tone = RED if s.default_action == BLOCK else GREY
         g.status, g.status_tone = tun_status(ctrl)
-        group = ctrl.store.group(self._group) if self._group else None
+        group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
         g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
         rules = [r for r in ctrl.store.rules if not group or r.action == GROUP and r.group_id == group.id]
@@ -69,7 +69,7 @@ class RulesPage:
         self._rows.show(rows)
 
     def _current(self) -> Rule | None:
-        return self._win.ctrl.store.rule(self._selected) if self._selected else None
+        return self._win.ctrl.store.rules.get(self._selected) if self._selected else None
 
     # --- обработчики ---
 
@@ -88,7 +88,7 @@ class RulesPage:
         self._win.ctrl.set_rule_enabled(rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
-        if rule := self._win.ctrl.store.rule(rule_id):
+        if rule := self._win.ctrl.store.rules.get(rule_id):
             self._win.dialogs.target(rule, self._on_route_group, self._on_route_server, self._on_route_action)
 
     def _on_route_group(self, rule_id: str, group_id: str) -> None:

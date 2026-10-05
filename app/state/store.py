@@ -1,18 +1,20 @@
-"""Состояние приложения: подписки, серверы, группы, правила маршрутизации, настройки. Хранится в JSON."""
+"""Состояние приложения: настройки, подписки и серверы, группы, правила маршрутизации, вид окна. Хранится в JSON."""
 from __future__ import annotations
 
 import json
 import os
 import sys
 import threading
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from typing import NamedTuple
 
 from common.parser.models import Server
-from .models import GROUP, Group, Ref, Rule, Settings, Subscription, View
+from .catalog import MANUAL, Catalog
+from .groups import GroupList
+from .models import Group, Rule, Settings, Subscription, View
+from .rules import RuleList
 
-MANUAL = "manual"
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
 _VERSION = 2
 
@@ -32,10 +34,9 @@ def _app_dir() -> Path:
 class _State(NamedTuple):
     """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
     settings: Settings
-    subscriptions: list[Subscription]
-    servers: dict[str, list[Server]]
-    groups: list[Group]
-    rules: list[Rule]
+    catalog: Catalog
+    groups: GroupList
+    rules: RuleList
     collapsed: set[str]
     selected: str
     view: View
@@ -46,10 +47,9 @@ def _parse(d: dict) -> _State:
     servers.setdefault(MANUAL, [])
     return _State(
         settings=Settings.from_dict(d.get("settings", {})),
-        subscriptions=[Subscription.from_dict(s) for s in d.get("subscriptions", [])],
-        servers=servers,
-        groups=[Group.from_dict(g) for g in d.get("groups", [])],
-        rules=[Rule.from_dict(r) for r in d.get("rules", [])],
+        catalog=Catalog([Subscription.from_dict(s) for s in d.get("subscriptions", [])], servers),
+        groups=GroupList(Group.from_dict(g) for g in d.get("groups", [])),
+        rules=RuleList(Rule.from_dict(r) for r in d.get("rules", [])),
         collapsed=set(d.get("collapsed", [])),
         selected=d.get("selected", ""),
         view=View.from_dict(d.get("view", {})),
@@ -57,16 +57,18 @@ def _parse(d: dict) -> _State:
 
 
 class Store:
+    """Коллекции состояния и файл. Операции над одной коллекцией — у неё (Catalog, GroupList, RuleList), здесь —
+    те, что затрагивают несколько."""
+
     def __init__(self, root: Path | None = None) -> None:
         """root — каталог состояния."""
         root = root or _app_dir()
         self.path = root / "state.json"
         self.singbox_config = root / "sing-box.json"  # пишет Tun
         self.settings = Settings()
-        self.subscriptions: list[Subscription] = []
-        self.servers: dict[str, list[Server]] = {MANUAL: []}
-        self.groups: list[Group] = []
-        self.rules: list[Rule] = []        # порядок значим: первое совпадение
+        self.catalog = Catalog()
+        self.groups = GroupList()
+        self.rules = RuleList()
         self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
         self.selected = ""                 # id выбранной обычной группы: клик по серверу ставит его в неё
         self.view = View()
@@ -74,7 +76,7 @@ class Store:
 
     def load(self) -> None:
         if self.path.exists():
-            (self.settings, self.subscriptions, self.servers, self.groups, self.rules, self.collapsed,
+            (self.settings, self.catalog, self.groups, self.rules, self.collapsed,
              self.selected, self.view) = _parse(json.loads(self.path.read_text("utf-8")))
 
     def save(self) -> None:
@@ -85,8 +87,8 @@ class Store:
             data = {
                 "version": _VERSION,
                 "settings": asdict(self.settings),
-                "subscriptions": [asdict(s) for s in list(self.subscriptions)],
-                "servers": {k: [s.to_dict() for s in v] for k, v in list(self.servers.items())},
+                "subscriptions": [asdict(s) for s in list(self.catalog.subscriptions)],
+                "servers": {k: [s.to_dict() for s in v] for k, v in list(self.catalog.servers.items())},
                 "groups": [asdict(g) for g in list(self.groups)],
                 "rules": [asdict(r) for r in list(self.rules)],
                 "collapsed": sorted(self.collapsed),
@@ -98,30 +100,9 @@ class Store:
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
             tmp.replace(self.path)
 
-    # --- выборки ---
-
-    def sources(self) -> list[str]:
-        """sub_id источников серверов в порядке отображения; MANUAL — в конце, если не пусто."""
-        out = [s.id for s in self.subscriptions]
-        if self.servers.get(MANUAL):
-            out.append(MANUAL)
-        return out
-
-    def subscription(self, sub_id: str) -> Subscription | None:
-        return next((s for s in self.subscriptions if s.id == sub_id), None)
-
-    def group(self, group_id: str) -> Group | None:
-        return next((g for g in self.groups if g.id == group_id), None)
-
-    def manual_groups(self) -> list[Group]:
-        return [g for g in self.groups if not g.auto]
-
-    def auto_groups(self) -> list[Group]:
-        return [g for g in self.groups if g.auto]
-
     def selected_group(self) -> Group | None:
         """Выбранная обычная группа или None. Автогруппы не выбираются."""
-        g = self.group(self.selected)
+        g = self.groups.get(self.selected)
         return g if g and not g.auto else None
 
     def auto_group(self, server: Server) -> Group | None:
@@ -130,129 +111,27 @@ class Store:
 
     def auto_groups_of(self, server: Server) -> list[Group]:
         """Автогруппы сервера: больше одной бывает только посреди отмены, которая их сливает."""
-        return [g for g in self.auto_groups() if g.pinned and (s := self.find(g.pinned[0]))
+        return [g for g in self.groups.auto() if g.pinned and (s := self.catalog.find(g.pinned[0]))
                 and (s.source, s.id) == (server.source, server.id)]
-
-    def rules_of(self, g: Group) -> list[Rule]:
-        """Правила (приложения), которые отправляют трафик в группу."""
-        return [r for r in self.rules if r.action == GROUP and r.group_id == g.id]
-
-    def unique_name(self, name: str) -> str:
-        names = {g.name for g in self.manual_groups()}
-        base, i = name, 2
-        while name in names:
-            name, i = f"{base} ({i})", i + 1
-        return name
-
-    @staticmethod
-    def ref(server: Server) -> Ref:
-        return Ref(server.source, server.id, server.key, server.name)
-
-    def _find(self, ref: Ref) -> Server | None:
-        """Сервер ссылки: по id, по ключу (если он у одного сервера подписки), по имени."""
-        lst = self.servers.get(ref.sub_id, [])
-        if found := next((s for s in lst if s.id == ref.server_id), None):
-            return found
-        same = [s for s in lst if ref.key and s.key == ref.key]
-        return same[0] if len(same) == 1 else next((s for s in lst if s.name == ref.name), None)
-
-    def find(self, ref: Ref) -> Server | None:
-        """Сервер ссылки; найденный не по id обновляет ссылку. Рабочий сервер группы — по id ссылки, поэтому
-        ссылки групп обновляет locate."""
-        found = self._find(ref)
-        if found:
-            ref.server_id, ref.key, ref.name = found.id, found.key, found.name
-        return found
-
-    def locate(self, g: Group) -> dict[str, Server]:
-        """id ссылки → сервер для найденных ссылок группы; рабочий следует за своей ссылкой."""
-        out = {}
-        for r in g.refs:
-            old = r.server_id
-            if srv := self.find(r):
-                out[srv.id] = srv
-                if g.working == old:
-                    g.working = srv.id
-        return out
-
-    def servers_of(self, g: Group) -> list[Server]:
-        """Найденные серверы группы: закреплённые, затем свободный."""
-        return list(self.locate(g).values())
-
-    def resolve(self, g: Group) -> Server | None:
-        """Рабочий сервер группы; None — не выбран или его больше нет в подписке."""
-        return self.locate(g).get(g.working) if g.working else None
-
-    def ref_of(self, g: Group, server: Server) -> Ref | None:
-        """Ссылка группы на этот сервер."""
-        self.locate(g)
-        return next((r for r in g.refs if r.server_id == server.id and r.sub_id == server.source), None)
-
-    def rule(self, rule_id: str) -> Rule | None:
-        return next((r for r in self.rules if r.id == rule_id), None)
-
-    def set_servers(self, sub_id: str, servers: list[Server]) -> None:
-        for s in servers:
-            s.source = sub_id
-        self.servers[sub_id] = servers
 
     def remove_subscription(self, sub_id: str) -> None:
         """Серверы подписки уходят из групп; автогруппы на них удаляются, правила остаются без группы."""
-        self.subscriptions = [s for s in self.subscriptions if s.id != sub_id]
-        self.servers.pop(sub_id, None)
+        self.catalog.subscriptions = [s for s in self.catalog.subscriptions if s.id != sub_id]
+        self.catalog.servers.pop(sub_id, None)
         self.collapsed.discard(sub_id)
         for g in list(self.groups):
             if g.auto and any(r.sub_id == sub_id for r in g.pinned):
                 self.remove_group(g.id)
                 continue
             for r in [r for r in g.refs if r.sub_id == sub_id]:
-                self.drop_ref(g, r)
-
-    def drop_ref(self, g: Group, ref: Ref) -> None:
-        """Убрать сервер из группы; ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
-        if ref is g.free:
-            g.free = None
-        else:
-            g.pinned = [r for r in g.pinned if r is not ref]
-        if g.working == ref.server_id:
-            g.working = next((r.server_id for r in g.refs), "")
-        if not g.working:
-            g.enabled = False
+                g.drop(r)
 
     def remove_group(self, group_id: str) -> None:
-        self.groups = [g for g in self.groups if g.id != group_id]
+        self.groups[:] = [g for g in self.groups if g.id != group_id]
         self.collapsed.discard(f"group:{group_id}")
 
-    # --- правила ---
-
-    def put_rule(self, rule: Rule) -> None:
-        """Новое правило — в конец списка, существующее (тот же id) заменяется на месте."""
-        i = next((i for i, r in enumerate(self.rules) if r.id == rule.id), None)
-        if i is None:
-            self.rules.append(rule)
-        else:
-            self.rules[i] = rule
-
-    def duplicate_rule(self, rule_id: str) -> Rule | None:
-        """Копия с новым id сразу после исходного; списки копируются, чтобы правка копии не меняла исходное."""
-        r = self.rule(rule_id)
-        if not r:
-            return None
-        copy = replace(r, id=Rule().id, processes=list(r.processes), domains=list(r.domains),
-                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
-        self.rules.insert(self.rules.index(r) + 1, copy)
-        return copy
-
-    def move_rule(self, rule_id: str, delta: int) -> bool:
-        """Сдвинуть правило на delta позиций в пределах списка. False — ничего не изменилось."""
-        r = self.rule(rule_id)
-        if not r:
-            return False
-        i = self.rules.index(r)
-        j = max(0, min(len(self.rules) - 1, i + delta))
-        if i != j:
-            self.rules.insert(j, self.rules.pop(i))
-        return i != j
-
-    def remove_rule(self, rule_id: str) -> None:
-        self.rules = [r for r in self.rules if r.id != rule_id]
+    def drop_empty_autos(self) -> None:
+        """Автогруппа без приложений удаляется, её порт освобождается."""
+        for g in self.groups.auto():
+            if not self.rules.of(g):
+                self.remove_group(g.id)

@@ -23,7 +23,7 @@ def address(g: Group) -> str:
 
 def row_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     """Состояние группы; у автогруппы, сервера которой нет в подписке, — это, а не состояние порта."""
-    if g.auto and g.pinned and ctrl.store.resolve(g) is None:
+    if g.auto and g.pinned and ctrl.store.catalog.resolve(g) is None:
         return T.groups.auto_missing, RED
     return group_status(ctrl, g)
 
@@ -56,9 +56,9 @@ def copy_item(win: MainWindow, g: Group) -> Item | None:
 def auto_entry(ctrl: Controller, g: Group, full: bool) -> dict:
     """Поля пункта автогруппы: флаг (без страны — глобус), сервер, «:порт · состояние · приложения» и пинг
     справа (full) или «:порт · N приложений»."""
-    srv = ctrl.store.resolve(g)
+    srv = ctrl.store.catalog.resolve(g)
     cc, name = split_flag(srv.name if srv else g.name)
-    rules = ctrl.store.rules_of(g)
+    rules = ctrl.store.rules.of(g)
     if full:
         ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         detail = (f":{g.port}", row_status(ctrl, g)[0], ", ".join(rule_title(r) for r in rules))
@@ -70,9 +70,9 @@ def auto_entry(ctrl: Controller, g: Group, full: bool) -> dict:
 
 def group_entry(ctrl: Controller, g: Group, apps: bool) -> dict:
     """Поля пункта обычной группы: точка состояния, имя, «рабочий сервер · :порт[ · N приложений]»."""
-    srv = ctrl.store.resolve(g)
+    srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
-              apps_text(len(ctrl.store.rules_of(g))) if apps else "")
+              apps_text(len(ctrl.store.rules.of(g))) if apps else "")
     return {"text": plain(group_title(g)), "dot": GREEN if ctrl.group_up(g) else GREY,
             "detail": plain(" · ".join(x for x in detail if x))}
 
