@@ -11,8 +11,8 @@ from common import winapi
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from gui.kit.texts import T
-from gui.kit.theme import GREEN, plain
-from gui.present import apps_text, group_title, rule_target, rule_title
+from gui.kit.theme import GREEN, fmt_speed, plain
+from gui.present import apps_text, group_title, rule_speeds, rule_target, rule_title
 from .shared import address, group_items, undo_auto
 
 if TYPE_CHECKING:
@@ -80,11 +80,14 @@ class Apps:
     # --- обработчики: перенос ---
 
     def _on_app_menu(self, group_id: str, rule_id: str) -> None:
-        """Шапка: приложение, группа и порт; «Убрать правило» — корзина (у «Все остальные» её нет)."""
-        store = self._win.ctrl.store
+        """Шапка: приложение, группа, порт и скорость; «Убрать правило» — корзина (у «Все остальные» её нет)."""
+        ctrl = self._win.ctrl
+        store = ctrl.store
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
             return
-        head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g)) if x),
+        speed = rule_speeds(ctrl).get(rule_id)
+        traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
+        head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
                         None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove)
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 

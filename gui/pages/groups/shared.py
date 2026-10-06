@@ -9,7 +9,7 @@ from app.actions.autos import AutoChange
 from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from gui.kit.texts import T
-from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, fmt_speed, ping_text, plain, split_flag
+from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, ping_text, plain, split_flag
 from gui.present import apps_text, group_status, group_title, rule_title
 
 if TYPE_CHECKING:
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 LOOPBACK = "127.0.0.1"  # адрес порта в меню и при копировании: с этой машины, даже когда порт слушает 0.0.0.0
+_APPS_MAX = 12  # приложений в раскрытой группе
 
 
 def address(g: Group) -> str:
@@ -37,23 +38,23 @@ def base_row(g: Group, tone: str) -> dict:
             "port": str(g.port) if g.port else ""}
 
 
-def apps_row(g: Group, rules: list[Rule], speeds: dict[str, float], picked: set[str] | None, expanded: bool,
-             target: str) -> dict:
-    """Поля приложений карточки и строки автогруппы: свёрнуто — первые два чипа и «ещё N», раскрыто (и в режиме
-    выбора) — все с трафиком. gone — имя автогруппы, которая опустеет, если унести её единственное приложение;
+def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, target: str) -> dict:
+    """Поля приложений карточки и строки автогруппы: свёрнуто — первые два чипа и «ещё N», раскрыто — сеткой не
+    больше _APPS_MAX, остальные — на странице «Правила» (rest), в режиме выбора — все. gone — имя автогруппы, которая опустеет, если унести её единственное приложение;
     drop — плашка цели перетаскивания: «→ target», за ним drop_port."""
-    apps = [_chip(r, speeds, r.id in (picked or ())) for r in rules]
-    return {"chips": apps[:2], "apps": apps, "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
-            "expanded": expanded or picked is not None, "gone": group_title(g) if g.auto and len(apps) == 1 else "",
+    apps = [_chip(r, r.id in (picked or ())) for r in rules]
+    cut = picked is None and len(apps) > _APPS_MAX
+    return {"chips": apps[:2], "apps": apps[:_APPS_MAX] if cut else apps,
+            "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
+            "rest": T.groups.apps_all.format(n=len(apps)) if cut else "", "expanded": expanded or picked is not None, "gone": group_title(g) if g.auto and len(apps) == 1 else "",
             "drop": T.groups.drop_to.format(server=target), "drop_port": f":{g.port}" if g.port else ""}
 
 
-def _chip(r: Rule, speeds: dict[str, float], checked: bool) -> dict:
+def _chip(r: Rule, checked: bool) -> dict:
     """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
     title = rule_title(r)
     return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
-            "traffic": T.groups.down.format(speed=fmt_speed(speeds[r.id])) if r.id in speeds
-            else T.groups.no_traffic, "checked": checked}
+            "checked": checked}
 
 
 def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:

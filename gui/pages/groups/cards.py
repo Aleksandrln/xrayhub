@@ -29,19 +29,20 @@ class Cards:
         win.bind(g, add=self._on_add, select=self._on_select, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
                  slot_menu=self._on_slot_menu)
 
-    def show(self, groups: list[Group], since: dict[str, float], speeds: dict[str, float], picked: set[str] | None,
-             open_id: str) -> None:
-        """since — id группы → time.monotonic() перехода в «работает»; speeds — скорости правил; picked — режим
-        выбора; open_id — раскрытая группа."""
-        self._rows.show([self._card(g, since) | apps_row(g, self._win.ctrl.store.rules.of(g), speeds, picked,
-                                                         g.id == open_id, group_title(g))
-                         for g in groups])
+    def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
+        """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
+        группа: серверы списком (не в режиме выбора), приложения сеткой."""
+        rules = self._win.ctrl.store.rules
+        self._rows.show([self._card(g, since) | apps_row(g, rules.of(g), picked, g.id == open_id, group_title(g))
+                         | {"open": g.id == open_id and picked is None} for g in groups])
 
     def _card(self, g: Group, since: dict[str, float]) -> dict:
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         row = base_row(g, tone)
         found = store.catalog.locate(g)
+        refs = g.refs
+        current = next((r for r in refs if g.working and r.server_id == g.working), refs[0] if refs else None)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
         return row | self._port.fields(g) | {
             "dim": not g.port, "selected": store.selected_group() is g, "status": status, "status_tone": tone,
@@ -53,6 +54,8 @@ class Cards:
             "pinned": [self._slot(g, r, found) for r in g.pinned],
             "has_free": g.free is not None,
             "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", ""), {}),
+            "current": self._slot(g, current or Ref("", ""), found), "has_current": current is not None,
+            "pins": str(len(g.pinned)) if g.pinned else "",
         }
 
     def _slot(self, g: Group, ref: Ref, found: dict[str, Server]) -> dict:

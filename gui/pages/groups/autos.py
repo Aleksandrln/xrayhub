@@ -29,12 +29,11 @@ class Autos:
         g.autos = self._rows
         win.bind(g, change_server=self._on_change_server)
 
-    def show(self, groups: list[Group], speeds: dict[str, float], picked: set[str] | None, open_id: str) -> None:
-        """speeds — скорости правил; picked — режим выбора: все строки раскрыты, у приложений флажки; open_id —
-        раскрытая группа."""
-        self._rows.show([self._auto_row(g, speeds, picked, open_id) for g in groups])
+    def show(self, groups: list[Group], picked: set[str] | None, open_id: str) -> None:
+        """picked — режим выбора: все строки раскрыты, у приложений флажки; open_id — раскрытая группа."""
+        self._rows.show([self._auto_row(g, picked, open_id) for g in groups])
 
-    def _auto_row(self, g: Group, speeds: dict[str, float], picked: set[str] | None, open_id: str) -> dict:
+    def _auto_row(self, g: Group, picked: set[str] | None, open_id: str) -> dict:
         """Сервера нет в подписке — красная строка, вместо адреса — когда обновлялась подписка, справа — «Сменить
         сервер»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
@@ -49,8 +48,7 @@ class Autos:
             source = T.groups.sub_updated.format(sub=source, ago=ago(time.time() - sub.updated))
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
-        return row | self._port.fields(g) | apps_row(g, store.rules.of(g), speeds, picked, g.id == open_id,
-                                                      name or ref.name) | {
+        return row | self._port.fields(g) | apps_row(g, store.rules.of(g), picked, g.id == open_id, name or ref.name) | {
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
             "power_tone": RED if missing else row["power_tone"], "selected": g.id == self._selected,
             "status": status, "status_tone": tone, "source": source, "listen": f"{LOOPBACK}:",

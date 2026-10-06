@@ -25,7 +25,6 @@ export struct AppChip {
     name: string,
     letter: string,
     hue: int,
-    traffic: string,  // скорость или «нет трафика»
     checked: bool,  // отмечено в режиме выбора
 }
 
@@ -52,9 +51,14 @@ export struct GroupCard {
     pinned: [SlotRow],
     has_free: bool,
     free: SlotRow,
+    open: bool,  // раскрыта: серверы списком; свёрнута — строка текущего сервера
+    current: SlotRow,  // рабочий сервер, иначе первый
+    has_current: bool,
+    pins: string,  // закреплённых, "" — нет
     chips: [AppChip],  // приложения — как у AutoRow
     apps: [AppChip],
     more: string,
+    rest: string,
     expanded: bool,
     gone: string,
     drop: string,
@@ -80,9 +84,10 @@ export struct AutoRow {
     ping: string,
     ping_tone: string,
     chips: [AppChip],  // первые два приложения
-    apps: [AppChip],
+    apps: [AppChip],  // раскрыто: сеткой, не все, если есть rest
     more: string,  // «ещё N», "" — приложений не больше двух
-    expanded: bool,  // все приложения списком: раскрыта или режим выбора
+    rest: string,  // «все N — в «Правилах»», "" — показаны все
+    expanded: bool,  // приложения сеткой: раскрыта или режим выбора
     gone: string,  // имя автогруппы, если она опустеет без единственного приложения
     traffic: string,
     editing: bool,
@@ -128,11 +133,12 @@ export global Groups {
     callback slot-pin(string, string);
     callback slot-menu(string, string);
     // выбор сервера автогруппы (место — Dialogs.server-*), раскрытие (автогруппа — с выбором), меню приложения,
-    // «+ Приложение»
+    // «+ Приложение», «все N — в «Правилах»»
     callback change-server(string);
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
+    callback all-apps(string);  // страница «Правила» с правилами группы
     // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
     // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
@@ -564,8 +570,8 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Приложение в свёрнутой группе: ширина не от имени, длинное обрезается. Пока его тянут — пунктирная дырка, пока
-// открыто его меню — подсвечено.
+// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок. Пока его
+// тянут — пунктирная дырка, пока открыто его меню — подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
@@ -586,7 +592,8 @@ component Chip inherits Rectangle {
         padding-left: 4px;
         padding-right: 8px;
         spacing: 6px;
-        AppIcon {
+        if Groups.selecting: CheckMark { checked: root.app.checked; }
+        if !Groups.selecting: AppIcon {
             letter: root.app.letter;
             hue: root.app.hue;
         }
@@ -810,64 +817,6 @@ component ChangeButton inherits Rectangle {
     }
 }
 
-// Приложение в раскрытой группе: значок, имя, трафик, меню; в режиме выбора — флажок слева, без меню.
-component AppLine inherits Rectangle {
-    in property <string> group;
-    in property <string> gone;
-    in property <AppChip> app;
-    in property <bool> last;
-    height: 40px;
-    opacity: Groups.drag-app == root.app.key ? 0.4 : 1;
-    background: grip.has-hover ? Theme.hover : transparent;
-    grip := AppGrip {
-        group: root.group;
-        gone: root.gone;
-        app: root.app;
-    }
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 4px;
-        spacing: 8px;
-        if Groups.selecting: CheckMark { checked: root.app.checked; }
-        AppIcon {
-            letter: root.app.letter;
-            hue: root.app.hue;
-            size: 22px;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.app.name;
-                font-size: Theme.body;
-                color: Theme.text;
-                overflow: elide;
-            }
-            Text {
-                text: root.app.traffic;
-                font-size: Theme.tiny;
-                font-family: Theme.mono;
-                color: Theme.grey;
-                overflow: elide;
-            }
-        }
-        if !Groups.selecting: IconButton {
-            icon: @image-url("icons/more.svg");
-            size: 14px;
-            hint: T.hint.app_menu;
-            clicked => {
-                Groups.menu-app = root.app.key;
-                Groups.app-menu(root.group, root.app.key);
-            }
-        }
-    }
-    if !root.last: Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.badge;
-    }
-}
-
 // Плашка цели перетаскивания: «приложение → цель :порт», ниже — источник, если он опустеет.
 component DropPlate inherits Rectangle {
     in property <string> drop;
@@ -936,29 +885,112 @@ component DropPlate inherits Rectangle {
     }
 }
 
-// Приложения раскрытой группы списком.
-component AppList inherits Rectangle {
+// Приложения раскрытой группы сеткой: столбцов — сколько влезет чипов от 120px.
+component AppGrid inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <[AppChip]> apps;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.badge;
-    background: Theme.card;
-    clip: true;
-    VerticalLayout {
-        padding: 1px;
-        for a[i] in root.apps: AppLine {
-            group: root.group;
-            gone: root.gone;
-            app: a;
-            last: i == root.apps.length - 1;
-        }
+    property <int> cols: Math.max(2, Math.floor((root.width + 6px) / 126px));
+    property <length> cell: (root.width - (root.cols - 1) * 6px) / root.cols;
+    height: Math.max(0px, Math.ceil(root.apps.length / root.cols) * 30px - 6px);
+    for a[i] in root.apps: Chip {
+        x: Math.mod(i, root.cols) * (root.cell + 6px);
+        y: Math.floor(i / root.cols) * 30px;
+        width: root.cell;
+        max-width: root.cell;
+        group: root.group;
+        gone: root.gone;
+        app: a;
     }
 }
 
-// Карточка обычной группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели, как
-// у AutoLine.
+// «все N — в «Правилах»»: у раскрытой группы показаны не все приложения.
+component RestButton inherits HorizontalLayout {
+    in property <string> group;
+    in property <string> text;
+    TextButton {
+        width: 220px;
+        text: root.text;
+        icon: @image-url("icons/caret-right.svg");
+        clicked => { Groups.all-apps(root.group); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+// Текущий сервер свёрнутой карточки: флаг, имя, подписка, закреплённых, пинг. Щелчок раскрывает карточку.
+component CurrentLine inherits Rectangle {
+    in property <GroupCard> card;
+    height: 24px;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Groups.toggle(root.card.id); }
+    }
+    if root.card.has_current: HorizontalLayout {
+        spacing: 8px;
+        Pic {
+            source: root.card.current.flag;
+            w: 20px;
+            h: 14px;
+        }
+        Text {
+            text: root.card.current.name;
+            font-size: Theme.body;
+            color: root.card.current.missing ? Theme.red : area.has-hover ? Theme.accent : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            // имя не сжимается ради подписки
+            min-width: min(self.preferred-width, 150px);
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: root.card.current.detail;
+            font-size: Theme.small;
+            color: root.card.current.missing ? Theme.red : Theme.grey;
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 100px;
+            horizontal-stretch: 0;
+        }
+        if root.card.pins != "": HorizontalLayout {
+            spacing: 3px;
+            horizontal-stretch: 0;
+            Icon {
+                source: @image-url("icons/pin-filled.svg");
+                size: 11px;
+                tint: Theme.grey;
+            }
+            Text {
+                text: root.card.pins;
+                font-size: Theme.small;
+                color: Theme.grey;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            width: 48px;
+            text: root.card.current.ping;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.tone(root.card.current.ping_tone);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    if !root.card.has_current: Text {
+        x: 0;
+        width: parent.width;
+        text: T.groups.free_empty;
+        font-size: Theme.small;
+        color: area.has-hover ? Theme.text : Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Карточка обычной группы. Свёрнута — строка текущего сервера и чипы, раскрыта (шеврон, строка сервера, «ещё N») —
+// серверы списком и приложения сеткой. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка
+// цели, как у AutoLine.
 component Card inherits Rectangle {
     in property <GroupCard> card;
     property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.card.id
@@ -1043,6 +1075,11 @@ component Card inherits Rectangle {
                         }
                         Rectangle { horizontal-stretch: 1; }
                         IconButton {
+                            icon: root.card.open ? @image-url("icons/caret-up.svg") : @image-url("icons/caret.svg");
+                            hint: root.card.open ? T.hint.group_collapse : T.hint.group_expand;
+                            clicked => { Groups.toggle(root.card.id); }
+                        }
+                        IconButton {
                             icon: @image-url("icons/more.svg");
                             hint: T.hint.group_menu;
                             clicked => { Groups.menu(root.card.id); }
@@ -1109,6 +1146,7 @@ component Card inherits Rectangle {
                             }
                         }
                     }
+                    if !root.card.open: CurrentLine { card: root.card; }
                 }
             }
             if root.card.port_error != "": HorizontalLayout {
@@ -1122,7 +1160,7 @@ component Card inherits Rectangle {
             }
         }
         // свободный слот, затем закреплённые
-        Rectangle {
+        if root.card.open: Rectangle {
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.border;
@@ -1166,7 +1204,7 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // приложения: свёрнуто — первые два и «ещё N», раскрыто — все с трафиком
+        // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
         if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
             spacing: 6px;
             for a in root.card.chips: Chip {
@@ -1176,14 +1214,13 @@ component Card inherits Rectangle {
             }
             if root.over: SlotChip { }
             if root.card.more != "": TextButton {
-                width: 72px;
                 text: root.card.more;
                 icon: @image-url("icons/caret.svg");
                 clicked => { Groups.toggle(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        if root.card.expanded && root.card.apps.length > 0: AppList {
+        if root.card.expanded && root.card.apps.length > 0: AppGrid {
             group: root.card.id;
             gone: root.card.gone;
             apps: root.card.apps;
@@ -1192,11 +1229,13 @@ component Card inherits Rectangle {
             drop: root.card.drop;
             port: root.card.drop_port;
         }
-        if root.card.expanded && !Groups.selecting: HorizontalLayout {
-            TextButton {
-                text: T.groups.collapse;
-                icon: @image-url("icons/caret-up.svg");
-                clicked => { Groups.toggle(root.card.id); }
+        // свернуть — шеврон в шапке; слева — «все N — в «Правилах»», если показаны не все
+        if root.card.open: HorizontalLayout {
+            if root.card.rest != "": TextButton {
+                width: 220px;
+                text: root.card.rest;
+                icon: @image-url("icons/caret-right.svg");
+                clicked => { Groups.all-apps(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
             SmallButton {
@@ -1449,7 +1488,7 @@ component AutoLine inherits Rectangle {
                 overflow: elide;
             }
         }
-        // приложения: свёрнуто — первые два и «ещё N», раскрыто — все с трафиком
+        // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
         if !root.it.expanded: HorizontalLayout {
             padding-left: 42px;
             spacing: 6px;
@@ -1460,7 +1499,6 @@ component AutoLine inherits Rectangle {
             }
             if root.over: SlotChip { }
             if root.it.more != "": TextButton {
-                width: 72px;
                 text: root.it.more;
                 icon: @image-url("icons/caret.svg");
                 clicked => { Groups.toggle(root.it.id); }
@@ -1480,11 +1518,16 @@ component AutoLine inherits Rectangle {
         if root.it.expanded: HorizontalLayout {
             padding-left: 42px;
             padding-right: 6px;
-            AppList {
+            AppGrid {
                 group: root.it.id;
                 gone: root.it.gone;
                 apps: root.it.apps;
             }
+        }
+        if root.it.expanded && root.it.rest != "": RestButton {
+            padding-left: 42px;
+            group: root.it.id;
+            text: root.it.rest;
         }
         // плашка цели: что будет с приложением и источником
         if root.over: HorizontalLayout {
