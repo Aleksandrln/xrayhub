@@ -8,6 +8,9 @@ class GroupList(list[Group]):
     def get(self, group_id: str) -> Group | None:
         return next((g for g in self if g.id == group_id), None)
 
+    def delete(self, group_id: str) -> None:
+        self[:] = [g for g in self if g.id != group_id]
+
     def manual(self) -> list[Group]:
         return [g for g in self if not g.auto]
 
