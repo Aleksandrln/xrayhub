@@ -181,6 +181,24 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert [r.name for r in s.rules] == ["a", "b", "b", "c"]
 
 
+def test_rules_merge_split(tmp_path, monkeypatch):
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    rules = c.store.rules
+    for r in (Rule("", ["a.exe"]), Rule("", ["b.exe"], ports=[443]), Rule("", ["c.exe", "A.exe"]),
+              Rule("", ["d.exe"], enabled=False), Rule("", ["e.exe"], action=BLOCK), Rule("", [], ports=[443])):
+        c.rules.save(r)
+    a, _, cc, *_ = rules
+    assert rules.mergeable(cc.id) == [a]  # другие условия, включённость, цель, нет приложений — не объединяются
+    c.rules.merge(cc.id, {a.id})
+    assert rules[0] is cc and cc.processes == ["c.exe", "A.exe"] and a not in rules
+    assert [r.processes for r in rules.split(cc.id)] == [["c.exe"], ["A.exe"]]
+    assert rules[0].id == cc.id and rules[1].action == cc.action and rules[2].ports == [443]
+    assert not rules.split(rules[0].id) and not rules.mergeable(rules.others.id)
+    s = Store(tmp_path)
+    s.load()
+    assert [r.processes for r in s.rules][:3] == [["c.exe", "A.exe"], ["b.exe"], ["d.exe"]]
+
+
 def test_traffic_speed():
     assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
 

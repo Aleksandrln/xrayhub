@@ -67,6 +67,39 @@ class RuleList(list[Rule]):
         self.insert(self.index(other) + after, r)
         return True
 
+    def mergeable(self, rule_id: str) -> list[Rule]:
+        """Правила, которые можно объединить с этим: приложения есть у обоих, цель, включённость и прочие условия
+        одинаковы — объединение меняет только порядок проверки."""
+        r = self.get(rule_id)
+        return [x for x in self if x is not r and _same_but_apps(r, x)] if r in self else []
+
+    def merge(self, rule_id: str, other_ids: set[str]) -> bool:
+        """Приложения правил other_ids (из mergeable) — в это правило; оно встаёт на место верхнего из них,
+        остальные удаляются. False — объединять нечего."""
+        r = self.get(rule_id)
+        others = [x for x in self.mergeable(rule_id) if x.id in other_ids]
+        if not others:
+            return False
+        at = min(self.index(x) for x in [r, *others])
+        for x in others:
+            have = {p.lower() for p in r.processes}
+            r.processes += [p for p in x.processes if p.lower() not in have]
+        self.delete({x.id for x in others} | {r.id})
+        self.insert(at, r)
+        return True
+
+    def split(self, rule_id: str) -> list[Rule]:
+        """Правило с несколькими приложениями — правила по одному на месте исходного (первое — с его id, имя
+        не переносится), прочие поля копируются; [] — правила нет или приложение одно."""
+        r = self.get(rule_id)
+        if r not in self or len(r.processes) < 2:
+            return []
+        parts = [replace(r, id=r.id if i == 0 else Rule().id, name="", processes=[p], domains=list(r.domains),
+                         ip_cidr=list(r.ip_cidr), ports=list(r.ports)) for i, p in enumerate(r.processes)]
+        i = self.index(r)
+        self[i:i + 1] = parts
+        return parts
+
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]
 
@@ -74,6 +107,14 @@ class RuleList(list[Rule]):
 def app_name(process: str) -> str:
     """Имя exe в нижнем регистре из имени или пути в списке приложений правила."""
     return PureWindowsPath(process).name.lower()
+
+
+def _same_but_apps(a: Rule, b: Rule) -> bool:
+    """У обоих правил есть приложения, остальное, кроме имени, совпадает."""
+    same = (a.action, a.group_id, a.enabled) == (b.action, b.group_id, b.enabled)
+    return bool(same and a.processes and b.processes) and all(
+        {str(x).lower() for x in getattr(a, f)} == {str(x).lower() for x in getattr(b, f)}
+        for f in ("domains", "ip_cidr", "ports"))
 
 
 def _has(rule: Rule, exe: str) -> bool:

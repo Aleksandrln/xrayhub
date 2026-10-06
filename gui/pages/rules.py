@@ -9,7 +9,7 @@ from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
-from gui.kit.menu import Item
+from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
 from gui.kit.ui import Rows
@@ -198,16 +198,34 @@ class RulesPage:
     def _on_move(self, rule_id: str, other_id: str) -> None:
         self._win.ctrl.rules.move_past(rule_id, other_id)
 
+    def _on_merge(self, rule_id: str, other_ids: set[str]) -> None:
+        self._win.ctrl.rules.merge(rule_id, other_ids)
+
+    def _on_split(self, rule_id: str) -> None:
+        self._win.ctrl.rules.split(rule_id)
+
+    def _merge_items(self, rule_id: str) -> list[MenuItem]:
+        """«Объединить с ›»: правила с той же целью и условиями (RuleList.mergeable), при нескольких — сначала все."""
+        rules = self._win.ctrl.store.rules.mergeable(rule_id)
+        each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
+                     hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in rules]
+        every = Item(T.rules.merge_all.format(n=len(rules)), lambda: self._on_merge(rule_id, {r.id for r in rules}))
+        return [every, "-", *each] if len(rules) > 1 else each
+
     def _on_menu(self, rule_id: str) -> None:
         """«···» и правый клик по строке правила; «Выше» и «Ниже» — мимо соседа в разделе: правила, скрытые
         поиском или из других разделов, остаются на месте."""
         if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
         up, down = self._near.get(rule_id, ("", ""))
+        merge = self._merge_items(rule_id)
         self._win.menu([
             Item(T.rules.menu_route, lambda: self._on_route(rule_id), "swap"),
             Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
             Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
+            bool(merge) and Item(T.rules.menu_merge, merge, "merge"),
+            len(rule.processes) > 1 and Item(T.rules.menu_split, lambda: self._on_split(rule_id), "split",
+                                             str(len(rule.processes))),
             up and Item(T.rules.menu_up, lambda: self._on_move(rule_id, up), "up"),
             down and Item(T.rules.menu_down, lambda: self._on_move(rule_id, down), "down"),
             "-",
