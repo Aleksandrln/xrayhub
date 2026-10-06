@@ -17,9 +17,9 @@ from app.state.models import Settings
 if TYPE_CHECKING:
     from app.controller import Emit
 
-# Программы, которые сами перехватывают трафик (TUN, WFP) и конфликтуют с маршрутизацией.
-_CONFLICTS = {"proxifier.exe": "Proxifier", "happ.exe": "Happ", "hiddify.exe": "Hiddify",
-              "hiddifycli.exe": "Hiddify"}
+PROXIFIER = "Proxifier"
+# Программы, которые тоже перехватывают трафик: Proxifier (раньше TUN, по приложениям) и программы со своим TUN.
+_CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
 
 
 class Tun:
@@ -30,6 +30,7 @@ class Tun:
         self._emit = emit
         self._config_path = config_path
         self.status = Status()
+        self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
@@ -47,6 +48,9 @@ class Tun:
         """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK). Маршрутизация
         выключена — sing-box останавливается."""
         config, problem = None, ""
+        if not s.routing_enabled and self.conflicts:
+            self.conflicts = []
+            self._emit("tun")
         if s.routing_enabled:
             ok, msg = exes.check_singbox(s.singbox_path)
             problem = "" if ok else msg
@@ -92,6 +96,8 @@ class Tun:
             self._emit("log", data["line"])
 
     def _warn_conflicts(self, singbox_path: str) -> None:
+        """Перехватчики трафика → conflicts; найдены — короткое предупреждение, как настроить — рамка на странице
+        «Правила»."""
         own = Path(singbox_path).resolve()
         found = set()
         for name, path in winapi.processes():
@@ -99,6 +105,8 @@ class Tun:
                 found.add(_CONFLICTS[name.lower()])
             elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
+        self.conflicts = sorted(found)
         if found:
-            self._emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(sorted(found))
-                       + ". Их TUN-режим или Proxifier конфликтует с маршрутизацией — выключите их.")
+            self._emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(self.conflicts)
+                       + ". Правила XrayHub действуют не для всех приложений — как настроить, на странице «Правила».")
+        self._emit("tun")

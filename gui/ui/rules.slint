@@ -40,6 +40,12 @@ export struct RuleSection {
     rules: [RuleRow],
 }
 
+// Строка рамки о других перехватчиках: kind — head (подзаголовок), text, ok (как надо), bad (как не надо).
+export struct NoteLine {
+    kind: string,
+    text: string,
+}
+
 export global Rules {
     in property <[RuleSection]> sections;
     in property <string> empty;  // текст вместо списка, "" — есть правила
@@ -52,6 +58,9 @@ export global Rules {
     in property <string> grouping;  // none, group, kind, state
     in-out property <string> search;
     in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
+    in property <string> conflict;  // заголовок рамки о других перехватчиках трафика, "" — рамки нет
+    in property <[NoteLine]> conflict-lines;
+    in property <bool> conflict-open;
     callback add();
     callback routing-changed(bool);
     callback open(string);
@@ -63,6 +72,7 @@ export global Rules {
     callback search-edited(string);
     callback fold(string);
     callback fallback-changed(string);
+    callback conflict-fold();
 }
 
 global RuleColumns {
@@ -347,6 +357,64 @@ component Fallback inherits HorizontalLayout {
     }
 }
 
+// Другие перехватчики трафика: как они работают вместе с XrayHub, как настроить и как не надо; заголовок сворачивает.
+component ConflictNote inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.yellow.transparentize(0.5);
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Rules.conflict-fold(); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Dot { tint: Theme.yellow; }
+                    Text {
+                        text: Rules.conflict;
+                        font-size: Theme.body;
+                        font-weight: 700;
+                        color: Theme.text;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Icon {
+                        source: Rules.conflict-open ? @image-url("icons/caret-up.svg") : @image-url("icons/caret.svg");
+                        tint: Theme.grey;
+                    }
+                }
+            }
+        }
+        if Rules.conflict-open: VerticalLayout {
+            padding-left: 16px;
+            spacing: 3px;
+            for l in Rules.conflict-lines: HorizontalLayout {
+                padding-top: l.kind == "head" ? 6px : 0;
+                spacing: 6px;
+                if l.kind == "ok" || l.kind == "bad": Icon {
+                    source: l.kind == "ok" ? @image-url("icons/check.svg") : @image-url("icons/close.svg");
+                    tint: l.kind == "ok" ? Theme.green : Theme.red;
+                    size: 14px;
+                }
+                Text {
+                    text: l.text;
+                    font-size: l.kind == "head" ? Theme.body : Theme.small;
+                    font-weight: l.kind == "head" ? 700 : 400;
+                    color: l.kind == "text" ? Theme.muted : Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
 // «Все остальные»: куда идут приложения без правила, кнопка «Через» — как у правила.
 component DefaultLine inherits Rectangle {
     height: RuleColumns.row;
@@ -440,6 +508,7 @@ export component RulesPage inherits Rectangle {
                 Fallback { }
             }
         }
+        if Rules.conflict != "": ConflictNote { }
         // правая граница — как у карточек списка (без полосы прокрутки)
         if Rules.filter == "": HorizontalLayout {
             padding-right: RuleColumns.scroll;

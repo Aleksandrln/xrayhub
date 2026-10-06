@@ -1,10 +1,12 @@
 """Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, отдельный сервер — автогруппа,
 напрямую, блок); «Если прокси не работает» — общее для правил; маршрутизация через sing-box — переключатель, статус.
-Правила — разделами по группировке (View.rules), внутри — в порядке проверки; поиск; фильтр — правила одной группы."""
+Правила — разделами по группировке (View.rules), внутри — в порядке проверки; поиск; фильтр — правила одной группы.
+Рамка над списком — другие перехватчики трафика (Tun.conflicts): как настроить их вместе с XrayHub."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.services.tun import PROXIFIER
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
@@ -21,10 +23,17 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _GONE = "gone"  # цель — удалённая группа
+_MARKS = {"# ": "head", "+ ": "ok", "- ": "bad"}  # начало строки T.conflict → NoteLine.kind
 
 
 def _short(items: list) -> str:
     return ", ".join(map(str, items))
+
+
+def _note(text: str) -> list[dict]:
+    """Текст T.conflict → строки рамки (NoteLine)."""
+    return [{"kind": _MARKS[s[:2]], "text": s[2:]} if s[:2] in _MARKS else {"kind": "text", "text": s}
+            for s in text.splitlines() if s]
 
 
 def _fits(r: Rule, query: str) -> bool:
@@ -85,13 +94,16 @@ class RulesPage:
         self._collapsed: set[str] = set()   # свёрнутые разделы, до выхода из приложения
         self._group = ""  # фильтр: id группы, "" — все правила
         self._near: dict[str, tuple[str, str]] = {}  # id правила → соседи в его разделе (выше, ниже), "" — нет
+        self._note = Rows()  # строки рамки о других перехватчиках
         g = win.ui.Rules
         g.sections = self._rows
+        g.conflict_lines = self._note
+        g.conflict_open = True
         g.grouping = win.ctrl.store.view.rules
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
                  toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter,
                  grouping_changed=self._on_grouping, search_edited=self._on_search, fold=self._on_fold,
-                 fallback_changed=self._on_fallback)
+                 fallback_changed=self._on_fallback, conflict_fold=self._on_conflict_fold)
 
     def show_group(self, group_id: str) -> None:
         """Только правила группы group_id; "" — все."""
@@ -104,6 +116,11 @@ class RulesPage:
         g.routing = ctrl.store.settings.routing_enabled
         g.status, g.status_tone = tun_status(ctrl)
         g.fallback = ctrl.store.settings.on_port_down
+        found = ctrl.tun.conflicts if g.routing else []
+        tun = [c for c in found if c != PROXIFIER]
+        g.conflict = T.conflict.title.format(names=", ".join(found)) if found else ""
+        self._note.show(_note("\n".join([T.conflict.proxifier] * (PROXIFIER in found)
+                                         + [T.conflict.tun.format(names=", ".join(tun))] * bool(tun))))
         group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
         g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
@@ -155,6 +172,10 @@ class RulesPage:
     def _on_fold(self, key: str) -> None:
         self._collapsed ^= {key}
         self.refresh()
+
+    def _on_conflict_fold(self) -> None:
+        g = self._win.ui.Rules
+        g.conflict_open = not g.conflict_open
 
     def _on_fallback(self, action: str) -> None:
         self._win.ctrl.rules.set_on_port_down(action)
