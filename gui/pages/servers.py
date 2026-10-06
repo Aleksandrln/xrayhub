@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.actions.groups import FreeChange
 from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import GREEN, MUTED, YELLOW, ping_text, plain, split_flag
+from gui.kit.theme import MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title
+from .groups.shared import undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -332,12 +332,7 @@ class ServersPage:
         elif not store.selected_group() and store.groups.manual():
             self._win.toast(T.section.no_target, YELLOW)
         elif change := self._win.ctrl.groups.connect(server):
-            old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
-            self._win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
-                            (T.section.revert, lambda: self._on_revert(change)))
-
-    def _on_revert(self, change: FreeChange) -> None:
-        self._win.ctrl.groups.revert_free(change)
+            undo_free(self._win, change)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):

@@ -248,6 +248,10 @@ def test_connect_free_slot(tmp_path, monkeypatch):
     assert (other.port, c.store.selected_group()) == (0, other)
     c.groups.connect(x)                                               # порта нет — группа не включается
     assert (other.free.server_id, other.enabled) == (x.id, False)
+
+    change = c.groups.set_free(g.id, x)                               # выбор в карточке: не выбранная группа
+    assert (g.free.server_id, g.working, c.store.selected_group()) == (x.id, x.id, g)
+    assert (change.old_name, change.new_name) == ("z", "x")
     c.groups.set_enabled(other.id, True)                        # включение назначает следующий за наибольшим порт
     assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
 

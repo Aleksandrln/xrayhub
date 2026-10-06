@@ -7,13 +7,14 @@ import { Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, P
 import { Menu } from "list.slint";
 import { Dialogs } from "dialogs.slint";
 
-// Сервер в карточке: закреплённый или свободный. key — id сервера.
+// Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).
 export struct SlotRow {
     key: string,
     name: string,
     detail: string,  // подписка или «нет в подписке»
     missing: bool,
     flag: image,
+    has_flag: bool,
     ping: string,
     ping_tone: string,
     working: bool,
@@ -49,7 +50,6 @@ export struct GroupCard {
     traffic: string,
     pinned_title: string,
     pinned: [SlotRow],
-    has_free: bool,
     free: SlotRow,
     chips: [AppChip],  // приложения — как у AutoRow
     apps: [AppChip],
@@ -130,6 +130,7 @@ export global Groups {
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
+    callback change-free(string);  // выбор свободного сервера (место — Dialogs.server-*)
     // выбор сервера автогруппы (место — Dialogs.server-*), раскрытие (автогруппа — с выбором), меню приложения,
     // «+ Приложение», «все N — в «Правилах»»
     callback change-server(string);
@@ -376,19 +377,113 @@ component ListHead inherits Rectangle {
     }
 }
 
-// Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг.
+// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Dialogs.server-*),
+// его открывает clicked. empty — сервер не выбран: name — приглашение.
+component ServerSelect inherits Rectangle {
+    in property <image> flag;
+    in property <bool> has-flag;
+    in property <string> name;
+    in property <string> source;
+    in property <bool> missing;  // сервера нет в подписке: имя зачёркнуто
+    in property <bool> empty;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 600;
+    callback clicked();
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.border : transparent;
+    background: area.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Rectangle {
+            width: 20px;
+            if root.has-flag: Pic {
+                source: root.flag;
+                w: 20px;
+                h: 14px;
+                opacity: root.missing ? 0.5 : 1;
+            }
+            if !root.has-flag: Icon {
+                source: root.empty ? @image-url("icons/slot.svg") : @image-url("icons/globe.svg");
+                size: 15px;
+                tint: Theme.grey;
+            }
+        }
+        // имя сжимается последним: сначала подписка
+        name := Text {
+            min-width: min(self.preferred-width, 140px);
+            max-width: self.preferred-width;
+            horizontal-stretch: 1;
+            text: root.name;
+            font-size: root.empty ? Theme.small : root.font-size;
+            font-weight: root.empty ? 400 : root.font-weight;
+            color: root.missing || root.empty ? Theme.muted : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            // зачёркивание: у Text его нет
+            if root.missing: Rectangle {
+                x: 0;
+                width: min(name.preferred-width, name.width);
+                height: 1px;
+                background: Theme.muted;
+            }
+        }
+        Text {
+            min-width: min(self.preferred-width, 80px);
+            max-width: self.preferred-width;
+            horizontal-stretch: 1;
+            text: root.source;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Icon {
+            source: @image-url("icons/caret.svg");
+            size: 14px;
+            tint: Theme.grey;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            Dialogs.server-x = root.absolute-position.x;
+            Dialogs.server-left = root.absolute-position.x + root.width;
+            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (self.has-hover && !root.empty) {
+                Hint.text = root.name;
+                Hint.x = root.absolute-position.x;
+                Hint.y = root.absolute-position.y + root.height + 4px;
+            } else if (Hint.text == root.name) {
+                Hint.text = "";
+            }
+        }
+    }
+}
+
+// Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг. У свободного вместо флага,
+// имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых); пустой — без булавки и кружка.
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
     in property <bool> free;
     in property <bool> last;
+    property <bool> empty: root.s.key == "";
     height: 34px;
-    background: s.working ? Theme.active : area.has-hover ? Theme.badge : transparent;
+    background: s.working ? Theme.active : area.has-hover && !root.empty ? Theme.badge : transparent;
     area := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.empty ? default : pointer;
         clicked => { Groups.slot-pick(root.group, root.s.key); }
         pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !root.empty) {
                 Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
                 Groups.slot-menu(root.group, root.s.key);
             }
@@ -399,7 +494,8 @@ component SlotLine inherits Rectangle {
         padding-left: 3px;  // значок булавки — под значком заголовка
         padding-right: 10px;
         spacing: 10px;
-        IconButton {
+        if root.empty: Rectangle { width: 52px; }  // булавка и кружок
+        if !root.empty: IconButton {
             icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
             size: 14px;
             tint: root.free ? Theme.grey : Theme.accent;
@@ -407,7 +503,7 @@ component SlotLine inherits Rectangle {
             clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
         // кружок: сервер рабочий
-        Rectangle {
+        if !root.empty: Rectangle {
             width: 16px;
             Rectangle {
                 width: 14px;
@@ -423,12 +519,28 @@ component SlotLine inherits Rectangle {
                 }
             }
         }
-        Pic {
+        if root.free: Rectangle {
+            horizontal-stretch: 1;
+            ServerSelect {
+                x: -9px;  // внутренний отступ и рамка кнопки
+                width: parent.width + 9px;
+                flag: root.s.flag;
+                has-flag: root.s.has_flag;
+                name: root.s.name;
+                source: root.s.detail;
+                missing: root.s.missing;
+                empty: root.empty;
+                font-size: Theme.body;
+                font-weight: 400;
+                clicked => { Groups.change-free(root.group); }
+            }
+        }
+        if !root.free: Pic {
             source: root.s.flag;
             w: 20px;
             h: 14px;
         }
-        Text {
+        if !root.free: Text {
             text: root.s.name;
             font-size: Theme.body;
             color: root.s.missing ? Theme.red : Theme.text;
@@ -436,7 +548,7 @@ component SlotLine inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Text {
+        if !root.free: Text {
             text: root.s.detail;
             font-size: Theme.small;
             color: root.s.missing ? Theme.red : Theme.grey;
@@ -702,89 +814,6 @@ component TextButton inherits Rectangle {
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-    }
-}
-
-// Выбор сервера автогруппы: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой.
-component ServerSelect inherits Rectangle {
-    in property <AutoRow> it;
-    height: 32px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: area.has-hover ? Theme.border : transparent;
-    background: area.has-hover ? Theme.hover : transparent;
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 8px;
-        Rectangle {
-            width: 20px;
-            if root.it.has_flag: Pic {
-                source: root.it.flag;
-                w: 20px;
-                h: 14px;
-                opacity: root.it.missing ? 0.5 : 1;
-            }
-            if !root.it.has_flag: Icon {
-                source: @image-url("icons/globe.svg");
-                size: 15px;
-                tint: Theme.grey;
-            }
-        }
-        // имя сжимается последним: сначала подписка
-        name := Text {
-            min-width: min(self.preferred-width, 140px);
-            max-width: self.preferred-width;
-            horizontal-stretch: 1;
-            text: root.it.name;
-            font-size: 14px;
-            font-weight: 600;
-            color: root.it.missing ? Theme.muted : Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
-            // зачёркивание: у Text его нет
-            if root.it.missing: Rectangle {
-                x: 0;
-                width: min(name.preferred-width, name.width);
-                height: 1px;
-                background: Theme.muted;
-            }
-        }
-        Text {
-            min-width: min(self.preferred-width, 80px);
-            max-width: self.preferred-width;
-            horizontal-stretch: 1;
-            text: root.it.source;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        Rectangle { horizontal-stretch: 1; }
-        Icon {
-            source: @image-url("icons/caret.svg");
-            size: 14px;
-            tint: Theme.grey;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            Hint.text = "";
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
-            Groups.change-server(root.it.id);
-        }
-        changed has-hover => {
-            if (self.has-hover) {
-                Hint.text = root.it.name;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.it.name) {
-                Hint.text = "";
-            }
-        }
     }
 }
 
@@ -1102,24 +1131,11 @@ component Card inherits Rectangle {
                     text: T.groups.free;
                     ping: true;
                 }
-                if root.card.has_free: SlotLine {
+                SlotLine {
                     group: root.card.id;
                     s: root.card.free;
                     free: true;
                     last: true;
-                }
-                if !root.card.has_free: Rectangle {
-                    height: 34px;
-                    DashStripe { x: 0; }
-                    Text {
-                        x: 12px;
-                        width: parent.width - 20px;
-                        text: T.groups.free_empty;
-                        font-size: Theme.small;
-                        color: Theme.grey;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
                 }
                 if root.card.pinned.length > 0: ListHead {
                     icon: @image-url("icons/pin-filled.svg");
@@ -1338,7 +1354,12 @@ component AutoLine inherits Rectangle {
             HorizontalLayout {
                 ServerSelect {
                     horizontal-stretch: 1;
-                    it: root.it;
+                    flag: root.it.flag;
+                    has-flag: root.it.has_flag;
+                    name: root.it.name;
+                    source: root.it.source;
+                    missing: root.it.missing;
+                    clicked => { Groups.change-server(root.it.id); }
                 }
                 if !Groups.selecting: IconButton {
                     icon: @image-url("icons/more.svg");

@@ -107,6 +107,14 @@ class Dialogs:
         плашка о слиянии. Без group — сразу серверы по подпискам."""
         self._panel.open({}, on_pick, group, merge)
 
+    def free_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
+        """Выбор свободного сервера группы под кнопкой карточки: текущий и быстрые, как у автогруппы; закреплённые
+        неактивны."""
+        found = self._win.ctrl.store.catalog.locate(group)
+        marks = {(srv.source, srv.id): {"hint": T.target.pinned, "disabled": True}
+                 for r in group.pinned if (srv := found.get(r.server_id))}
+        self._panel.open(marks, on_pick, group)
+
     def merge(self, target: Group, source: Group, on_merge: Callable[[Group, Group], None]) -> None:
         """«Объединить автогруппы»: по умолчанию остаётся target; on_merge(оставшаяся, удаляемая)."""
         self._merge.open(target, source, on_merge)
