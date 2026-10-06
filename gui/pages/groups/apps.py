@@ -57,7 +57,7 @@ class Apps:
         return [
             *self._move_items([rule_id], group_id),
             "-",
-            Item(T.groups.select_many, lambda: self._on_select_start(rule_id), "select"),
+            Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
 
     def _moved(self, change: AutoChange, target: Group | None) -> None:
@@ -125,10 +125,17 @@ class Apps:
 
     # --- обработчики: режим выбора ---
 
-    def _on_select_start(self, rule_id: str) -> None:
-        """Все группы раскрыты, у приложений флажки; это приложение уже отмечено."""
+    def _on_select_start(self, group_id: str, rule_id: str) -> None:
+        """Все группы раскрыты, у приложений флажки; это приложение уже отмечено, его группа становится выбранной."""
+        win = self._win
+        if (g := win.ctrl.store.groups.get(group_id)) and g.auto:
+            win.groups.autos.select(group_id)
+        elif g:
+            win.groups.autos.deselect()
+            win.ctrl.groups.select(group_id)
         self._picked = {rule_id}
-        self._win.groups.refresh()
+        win.servers.refresh_groups()
+        win.groups.refresh()
 
     def _on_pick_app(self, rule_id: str) -> None:
         if self._picked is not None:
