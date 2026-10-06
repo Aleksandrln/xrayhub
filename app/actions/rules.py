@@ -42,6 +42,16 @@ class Rules:
         if self._store.rules.move_past(rule_id, other_id):
             self._changes.rules()
 
+    def merge(self, rule_id: str, other_ids: set[str]) -> None:
+        """«Объединить с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
+        if self._store.rules.merge(rule_id, other_ids):
+            self._changes.rules()
+
+    def split(self, rule_id: str) -> None:
+        """«Разгруппировать»: по правилу на приложение (RuleList.split)."""
+        if self._store.rules.split(rule_id):
+            self._changes.rules()
+
     def set_enabled(self, rule_id: str, on: bool) -> None:
         if r := self._store.rules.get(rule_id):
             r.enabled = on
