@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from dataclasses import asdict, dataclass
 
 _PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
@@ -35,6 +36,14 @@ class Server:
         return f"{self.protocol}|{self.address}|{self.port}|{_user(ob.get('settings') or {})}"
 
     @property
+    def local_ports(self) -> set[int]:
+        """Порты на этом компьютере (127.0.0.0/8, ::1, localhost), к которым подключается xray ради сервера: там
+        слушает другая программа-прокси. Для xray-JSON — все outbounds, включая цепочки dialerProxy."""
+        obs = (self.config.get("outbounds") or []) if self.config else [self.outbound or {}]
+        return {int(port) for ob in obs for host, port in _endpoints(ob.get("settings") or {})
+                if _is_loopback(host) and str(port).isdigit()}
+
+    @property
     def label(self) -> str:
         """Строка вида 'VLESS / XHTTP / REALITY'."""
         ob = self.outbound or main_outbound(self.config or {})
@@ -60,6 +69,25 @@ def _user(settings: dict) -> str:
     node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
     user = (node.get("users") or [node])[0]
     return str(user.get("id") or user.get("password") or user.get("user") or "")
+
+
+def _endpoints(settings: dict) -> list[tuple[str, object]]:
+    """(адрес, порт) outbound: vnext, servers, peers (endpoint «host:port») или сами settings."""
+    nodes = settings.get("vnext") or settings.get("servers") or [settings]
+    out = [(str(n.get("address", "")), n.get("port")) for n in nodes]
+    for peer in settings.get("peers") or []:
+        host, _, port = str(peer.get("endpoint", "")).rpartition(":")
+        out.append((host.strip("[]"), port))
+    return out
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def main_outbound(cfg: dict) -> dict | None:

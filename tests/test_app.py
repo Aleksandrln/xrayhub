@@ -154,6 +154,27 @@ def test_routing_off(tmp_path, monkeypatch):
     assert applied[-1] is None and c.tun.status == Status(State.FAILED, "Не найден sing-box.exe")
 
 
+def test_local_proxy_goes_direct(tmp_path, monkeypatch):
+    """Сервер группы на 127.0.0.1 — программа на этом порту всегда напрямую, пока порт группы поднят."""
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.catalog.set_servers("sub", parse_text("socks://127.0.0.1:2080#local\n")[0])
+    (local,) = c.store.catalog.servers["sub"]
+    c.store.groups.append(Group("l", [Catalog.ref(local)], working=local.id, port=10809, enabled=True))
+    monkeypatch.setattr(tun.winapi, "listeners", lambda: {2080: "happd.exe", 10808: "xray"})
+    happd = "(?i)(^|[\\\\/])happd\\.exe$"
+    c._sync_routing()
+    assert happd not in applied[-1]["route"]["rules"][2]["process_path_regex"]       # порт группы не поднят
+    c.ports._ports[10809] = ports._Port(("", "", ""), None)
+    c._sync_routing()
+    c._sync_routing()
+    assert happd in applied[-1]["route"]["rules"][2]["process_path_regex"]
+    logs = []
+    while not c.events.empty():
+        kind, *args = c.events.get()
+        logs += [a for a in args if kind == "log"]
+    assert len([x for x in logs if "happd.exe слушает порт 2080" in x]) == 1
+
+
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     for name in "abcd":

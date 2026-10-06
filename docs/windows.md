@@ -2,7 +2,7 @@
 
 ## winapi
 
-- `common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок, UAC) на Linux — заглушки, в песочнице не исполняется; `processes` на Linux читает `/proc`, `is_admin` — `euid == 0`.
+- `common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок, UAC) на Linux — заглушки, в песочнице не исполняется; `processes` и `listeners` на Linux читают `/proc`, `is_admin` — `euid == 0`. `listeners` на Windows — `GetExtendedTcpTable` (владельцы слушающих портов IPv4 и IPv6, имя exe — из снимка процессов: видно и без прав); в песочнице не исполняется — проверять на Windows.
 - Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
 - Сообщение до создания окна, выбор файла, тёмный заголовок и вывод окна на передний план — `winapi` (`message_box`, `pick_file` — в отдельном потоке, `style_windows`).
 - Название и значок exe — `winapi.exe_info`: FileDescription из ресурсов версии (язык из `\VarFileInfo\Translation`, иначе английский) и первый большой значок (`ExtractIconExW`) в RGBA; значок без альфа-канала получает прозрачность из маски. В песочнице не исполняется — проверять на Windows.

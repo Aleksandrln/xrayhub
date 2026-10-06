@@ -77,3 +77,17 @@ def test_subscription_url():
     assert subscription_url("https://1.2.3.4:8443") is None
     assert subscription_url("happ://crypt4/abc") is None
     assert subscription_url(VLESS_REALITY) is None
+
+
+def test_local_ports():
+    """Порты на этом компьютере, к которым подключается xray: ссылка и все outbounds xray-JSON."""
+    assert parse_text("socks://127.0.0.1:2080#a\n")[0][0].local_ports == {2080}
+    assert parse_text("trojan://pass@h.com:443#a\n")[0][0].local_ports == set()
+    cfg = {"outbounds": [
+        {"protocol": "vless", "settings": {"vnext": [{"address": "x.com", "port": 443}]},
+         "streamSettings": {"sockopt": {"dialerProxy": "chain"}}},
+        {"tag": "chain", "protocol": "socks", "settings": {"servers": [{"address": "localhost", "port": 1080}]}},
+        {"protocol": "wireguard", "settings": {"peers": [{"endpoint": "[::1]:51820"}]}},
+        {"protocol": "freedom", "settings": {}}]}
+    srv = parse_text(json.dumps(cfg))[0][0]
+    assert srv.is_json and srv.local_ports == {1080, 51820}
