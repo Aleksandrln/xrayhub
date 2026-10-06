@@ -61,7 +61,7 @@ export struct GroupCard {
     drop_port: string,
 }
 
-// Строка автогруппы: сервер, состояние · подписка · адрес · пинг, приложения · трафик.
+// Строка автогруппы: сервер · подписка, состояние · адрес · пинг, приложения · трафик.
 export struct AutoRow {
     id: string,
     name: string,
@@ -703,7 +703,7 @@ component TextButton inherits Rectangle {
     }
 }
 
-// Выбор сервера автогруппы: флаг (без страны — глобус), имя, ▾. Список серверов — под кнопкой.
+// Выбор сервера автогруппы: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой.
 component ServerSelect inherits Rectangle {
     in property <AutoRow> it;
     height: 32px;
@@ -729,27 +729,36 @@ component ServerSelect inherits Rectangle {
                 tint: Theme.grey;
             }
         }
-        Rectangle {
+        // имя сжимается последним: сначала подписка
+        name := Text {
+            min-width: min(self.preferred-width, 140px);
+            max-width: self.preferred-width;
             horizontal-stretch: 1;
-            name := Text {
-                x: 0;
-                width: parent.width;
-                height: parent.height;
-                text: root.it.name;
-                font-size: 14px;
-                font-weight: 600;
-                color: root.it.missing ? Theme.muted : Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+            text: root.it.name;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.it.missing ? Theme.muted : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
             // зачёркивание: у Text его нет
             if root.it.missing: Rectangle {
                 x: 0;
-                width: min(name.preferred-width, parent.width);
+                width: min(name.preferred-width, name.width);
                 height: 1px;
                 background: Theme.muted;
             }
         }
+        Text {
+            min-width: min(self.preferred-width, 80px);
+            max-width: self.preferred-width;
+            horizontal-stretch: 1;
+            text: root.it.source;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { horizontal-stretch: 1; }
         Icon {
             source: @image-url("icons/caret.svg");
             size: 14px;
@@ -1308,7 +1317,7 @@ component AutoLine inherits Rectangle {
                 clicked => { Groups.menu(root.it.id); }
             }
         }
-        // состояние · подписка · адрес, справа пинг; отступ — под кнопкой питания
+        // состояние · адрес, справа пинг; отступ — под кнопкой питания
         line := HorizontalLayout {
             padding-left: 42px;
             padding-right: 6px;
@@ -1329,23 +1338,8 @@ component AutoLine inherits Rectangle {
                 color: Theme.tone(root.it.status_tone);
                 vertical-alignment: center;
                 overflow: elide;
-                // состояние не сжимается ради подписки
                 min-width: min(self.preferred-width, 170px);
                 max-width: 170px;
-                horizontal-stretch: 0;
-            }
-            if !root.it.editing: Text {
-                text: "·";
-                font-size: Theme.small;
-                color: Theme.line;
-                vertical-alignment: center;
-            }
-            if !root.it.editing: Text {
-                text: root.it.source;
-                font-size: Theme.small;
-                color: Theme.grey;
-                vertical-alignment: center;
-                overflow: elide;
                 horizontal-stretch: 0;
             }
             if !root.it.editing && !root.it.missing: Text {
