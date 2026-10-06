@@ -1,36 +1,96 @@
 """Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, отдельный сервер — автогруппа,
-напрямую, блок), маршрутизация через sing-box — переключатель, статус. Фильтр — правила одной группы."""
+напрямую, блок); «Если прокси не работает» — общее для правил; маршрутизация через sing-box — переключатель, статус.
+Правила — разделами по группировке (View.rules), внутри — в порядке проверки; поиск; фильтр — правила одной группы."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
+from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
+from gui.kit.menu import Item
 from gui.kit.texts import T
-from gui.kit.theme import fmt_speed
+from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
 from gui.kit.ui import Rows
 from gui.present import exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status
 
 if TYPE_CHECKING:
+    from app.controller import Controller
+    from app.state.store import Store
     from gui.window import MainWindow
+
+_GONE = "gone"  # цель — удалённая группа
 
 
 def _short(items: list) -> str:
     return ", ".join(map(str, items))
 
 
+def _fits(r: Rule, query: str) -> bool:
+    """Поиск: имя правила, приложения, хосты, адреса, порты."""
+    return any(query in str(x).lower() for x in (rule_title(r), *r.processes, *r.domains, *r.ip_cidr, *r.ports))
+
+
+def _target_key(store: Store, r: Rule) -> str:
+    """Цель правила: «g:id группы», _GONE, DIRECT или BLOCK."""
+    if r.action != GROUP:
+        return r.action
+    return f"g:{r.group_id}" if store.groups.get(r.group_id) else _GONE
+
+
+def _plain_head(title: str, dot: str = "") -> dict:
+    return {"title": title, "detail": "", "detail_tone": GREY, "dot_tone": dot, "auto": False, "cc": ""}
+
+
+def _target_head(ctrl: Controller, r: Rule) -> dict:
+    """Заголовок раздела цели — как кнопка «Через» её правил."""
+    t = rule_target(ctrl, r)
+    return {"title": t.pop("target")} | t
+
+
+def _rule_sections(ctrl: Controller, rules: list[Rule], by: str) -> list[tuple[str, dict | None, list[Rule]]]:
+    """Разделы группировки by: (ключ, заголовок, правила в порядке проверки); пустых нет. group — по цели: обычные
+    группы, временные, удалённая группа, «Напрямую», «Блокировать»; kind — по виду цели; state — включены
+    и выключены; иначе один раздел без заголовка (None). Заголовок — поля _plain_head."""
+    store = ctrl.store
+    if by == "group":
+        buckets: dict[str, list[Rule]] = {}
+        for r in rules:
+            buckets.setdefault(_target_key(store, r), []).append(r)
+        order = [f"g:{g.id}" for g in store.groups.manual()] + [f"g:{g.id}" for g in store.groups.auto()] + \
+            [_GONE, DIRECT, BLOCK]
+        return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
+    if by == "kind":
+        autos = {g.id for g in store.groups.auto()}
+        buckets = {}
+        for r in rules:
+            k = r.action if r.action != GROUP else "autos" if r.group_id in autos else "groups"
+            buckets.setdefault(k, []).append(r)
+        heads = {"groups": _plain_head(T.rules.kind_groups), "autos": _plain_head(T.rules.kind_autos),
+                 DIRECT: _plain_head(T.rules.direct, GREY), BLOCK: _plain_head(T.rules.block, RED)}
+        return [(f"kind:{k}", heads[k], buckets[k]) for k in heads if k in buckets]
+    if by == "state":
+        on, off = [r for r in rules if r.enabled], [r for r in rules if not r.enabled]
+        return [(f"state:{k}", _plain_head(title, dot), part) for k, title, dot, part in
+                (("on", T.rules.state_on, GREEN, on), ("off", T.rules.state_off, GREY, off)) if part]
+    return [("none", None, rules)] if rules else []
+
+
 class RulesPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
         self._rows = Rows()
-        self._selected: str | None = None
+        self._models: dict[str, Rows] = {}  # ключ раздела → его строки: обновляются на месте
+        self._collapsed: set[str] = set()   # свёрнутые разделы, до выхода из приложения
         self._group = ""  # фильтр: id группы, "" — все правила
-        win.ui.Rules.rows = self._rows
-        win.bind(win.ui.Rules, add=self._on_add, edit=self._on_edit, duplicate=self._on_duplicate,
-                 remove=self._on_delete, up=self._on_up, down=self._on_down, routing_changed=win.on_set_routing,
-                 select=self._on_select, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter)
+        g = win.ui.Rules
+        g.sections = self._rows
+        g.grouping = win.ctrl.store.view.rules
+        win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
+                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter,
+                 grouping_changed=self._on_grouping, search_edited=self._on_search, fold=self._on_fold,
+                 fallback_changed=self._on_fallback)
 
     def show_group(self, group_id: str) -> None:
         """Только правила группы group_id; "" — все."""
@@ -42,15 +102,27 @@ class RulesPage:
         ctrl, g = self._win.ctrl, self._win.ui.Rules
         g.routing = ctrl.store.settings.routing_enabled
         g.status, g.status_tone = tun_status(ctrl)
+        g.fallback = ctrl.store.settings.on_port_down
         group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
         g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
-        rules = [r for r in ctrl.store.rules if not group or r.action == GROUP and r.group_id == group.id]
-        if self._selected not in {r.id for r in rules}:
-            self._selected = None
+        q = g.search.strip().lower()
+        rules = [r for r in ctrl.store.rules if (not group or r.action == GROUP and r.group_id == group.id)
+                 and (not q or _fits(r, q))]
         down = rule_speeds(ctrl)
         g.others = self._rule_row(ctrl.store.rules.others, down)
-        self._rows.show([self._rule_row(r, down) for r in rules])
+        g.empty = "" if rules else T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
+        shown = []
+        for key, head, part in _rule_sections(ctrl, rules, ctrl.store.view.rules):
+            model = self._models.get(key) or Rows()
+            model.show([self._rule_row(r, down) for r in part])
+            head = head or _plain_head("")
+            shown.append({"key": key, "head": bool(head["title"]), "title": head["title"],
+                          "detail": head["detail"], "detail_tone": head["detail_tone"], "dot_tone": head["dot_tone"],
+                          "auto": head["auto"], "flag": flag(head["cc"]), "count": str(len(part)),
+                          "collapsed": key in self._collapsed, "rules": model})
+        self._models = {s["key"]: s["rules"] for s in shown}
+        self._rows.show(shown)
 
     def _rule_row(self, r: Rule, down: dict[str, float]) -> dict:
         t = rule_target(self._win.ctrl, r)
@@ -59,27 +131,34 @@ class RulesPage:
         procs = _short(r.processes) if r.name or any(exe_name(p) != p for p in r.processes) else ""
         path = " · ".join(x for x in (procs or (not r.processes and T.rules.any),
                                       _short(r.domains + r.ip_cidr + r.ports)) if x)
-        return {"id": r.id, "letter": title[:1].upper(), "title": title, "path": path,
-                "enabled": r.enabled, "selected": r.id == self._selected, "target": t["target"],
-                "detail": t["detail"], "detail_tone": t["detail_tone"], "dot_tone": t["dot_tone"],
-                "auto": t["auto"], "flag": flag(t["cc"]),
+        return {"id": r.id, "letter": title[:1].upper(), "hue": app_hue(title), "title": title, "path": path,
+                "enabled": r.enabled, "target": t["target"], "detail": t["detail"], "detail_tone": t["detail_tone"],
+                "dot_tone": t["dot_tone"], "auto": t["auto"], "flag": flag(t["cc"]),
                 "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""}
-
-    def _current(self) -> Rule | None:
-        return self._win.ctrl.store.rules.get(self._selected) if self._selected else None
 
     # --- обработчики ---
 
     def _on_clear_filter(self) -> None:
         self.show_group("")
 
-    def _on_select(self, rule_id: str) -> None:
-        self._selected = rule_id
+    def _on_grouping(self, key: str) -> None:
+        self._win.ui.Rules.grouping = key
+        self._win.ctrl.set_view(rules=key)
         self.refresh()
 
+    def _on_search(self, _text: str) -> None:
+        self.refresh()
+
+    def _on_fold(self, key: str) -> None:
+        self._collapsed ^= {key}
+        self.refresh()
+
+    def _on_fallback(self, action: str) -> None:
+        self._win.ctrl.rules.set_on_port_down(action)
+
     def _on_open(self, rule_id: str) -> None:
-        self._on_select(rule_id)
-        self._on_edit()
+        if rule := self._win.ctrl.store.rules.get(rule_id):
+            self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
         self._win.ctrl.rules.set_enabled(rule_id, on)
@@ -100,43 +179,34 @@ class RulesPage:
     def _on_add(self) -> None:
         self._win.dialogs.rule(self._on_save)
 
-    def _on_edit(self) -> None:
-        if rule := self._current():
-            self._win.dialogs.rule(self._on_save, rule)
-
     def _on_save(self, rule: Rule) -> None:
-        self._selected = rule.id
         self._win.ctrl.rules.save(rule)
 
-    def _on_duplicate(self) -> None:
-        if (rule := self._current()) and (copy := self._win.ctrl.rules.duplicate(rule.id)):
-            self._selected = copy.id
-            self.refresh()
+    def _on_duplicate(self, rule_id: str) -> None:
+        self._win.ctrl.rules.duplicate(rule_id)
 
-    def _on_delete(self) -> None:
-        if rule := self._current():
-            self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
-                              lambda: self._on_delete_confirmed(rule.id))
+    def _on_delete(self, rule: Rule) -> None:
+        self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
+                          lambda: self._on_delete_confirmed(rule.id))
 
     def _on_delete_confirmed(self, rule_id: str) -> None:
         self._win.ctrl.rules.remove(rule_id)
 
-    def _on_up(self) -> None:
-        if rule := self._current():
-            self._win.ctrl.rules.move(rule.id, -1)
-
-    def _on_down(self) -> None:
-        if rule := self._current():
-            self._win.ctrl.rules.move(rule.id, 1)
+    def _on_move(self, rule_id: str, delta: int) -> None:
+        self._win.ctrl.rules.move(rule_id, delta)
 
     def _on_menu(self, rule_id: str) -> None:
-        self._on_select(rule_id)
+        """«···» и правый клик по строке правила; «Выше» и «Ниже» — в общем порядке проверки."""
+        rules = self._win.ctrl.store.rules
+        if not (rule := rules.get(rule_id)):
+            return
+        i = rules.index(rule)
         self._win.menu([
-            (T.rules.menu_route, lambda: self._on_route(rule_id)),
-            (T.rules.menu_edit, self._on_edit),
-            (T.rules.menu_duplicate, self._on_duplicate),
-            (T.rules.menu_up, self._on_up),
-            (T.rules.menu_down, self._on_down),
+            Item(T.rules.menu_route, lambda: self._on_route(rule_id), "swap"),
+            Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
+            Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
+            i > 0 and Item(T.rules.menu_up, lambda: self._on_move(rule_id, -1), "up"),
+            i < len(rules) - 1 and Item(T.rules.menu_down, lambda: self._on_move(rule_id, 1), "down"),
             "-",
-            (T.rules.menu_delete, self._on_delete),
-        ])
+            Item(T.rules.menu_delete, lambda: self._on_delete(rule), "trash", danger=True),
+        ], rule_title(rule))

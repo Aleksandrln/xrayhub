@@ -51,6 +51,7 @@ class Settings(_Record):
     routing_enabled: bool = False
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
+    on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
 
     @property
     def listen(self) -> str:
@@ -136,17 +137,17 @@ class Group(_Record):
 @dataclass
 class View(_Record):
     """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
-    sort — "", name, ping (пусто — порядок подписки)."""
+    sort — "", name, ping (пусто — порядок подписки); rules — разделы правил: group, kind, state, none."""
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
+    rules: str = "group"
 
 
 @dataclass
 class Rule(_Record):
     """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
-    action: GROUP (порт группы group_id), DIRECT или BLOCK; on_port_down — DIRECT или BLOCK,
-    если группы нет, у неё нет порта, он выключен или не поднят."""
+    action: GROUP (порт группы group_id), DIRECT или BLOCK; группа не работает — Settings.on_port_down."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
@@ -154,7 +155,6 @@ class Rule(_Record):
     ports: list[int | str] = field(default_factory=list)  # порты и диапазоны назначения
     action: str = DIRECT
     group_id: str = ""
-    on_port_down: str = BLOCK
     enabled: bool = True
     id: str = field(default_factory=_new_id)
 

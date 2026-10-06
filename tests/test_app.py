@@ -96,7 +96,8 @@ def _routing_ctrl(tmp_path, monkeypatch):
 
 def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
-    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id, on_port_down=DIRECT))
+    c.rules.set_on_port_down(DIRECT)
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     c.rules.save(Rule("torrent", ["qbittorrent.exe"], action=BLOCK))
     c.rules.save(Rule("off", ["x.exe"], enabled=False))
     rules = applied[-1]["route"]["rules"]
@@ -127,14 +128,14 @@ def test_others_through_group(tmp_path, monkeypatch):
     others = c.store.rules.others
     c.rules.route_to_group(OTHERS, g.id)
     assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1] == {"action": "reject"}
-    c.rules.set_on_port_down(OTHERS, DIRECT)                                         # порт не поднят
+    c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
     assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1]["action"] != "reject"
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c._sync_routing()
     assert applied[-1]["route"]["final"] == "port-10808"
     s = Store(tmp_path)
     s.load()
-    assert (s.rules.others.action, s.rules.others.group_id, s.rules.others.on_port_down) == (GROUP, g.id, DIRECT)
+    assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
 
     (srv,) = c.store.catalog.servers[MANUAL]
     c.autos.move_to_server([OTHERS], srv)                     # отдельный сервер: автогруппа держится на «Все остальные»

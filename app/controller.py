@@ -118,7 +118,7 @@ class Controller:
         if rule.action != GROUP:
             return rule.action
         g = self.store.groups.get(rule.group_id)
-        return g.port if g and self.ports.group_up(g) else rule.on_port_down
+        return g.port if g and self.ports.group_up(g) else self.store.settings.on_port_down
 
     def _resync_routing(self) -> None:
         self._ops.submit(self._sync_routing)

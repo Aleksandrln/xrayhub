@@ -142,7 +142,7 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
            "dot_tone": RED if rule.action == BLOCK else GREY}
     if rule.action != GROUP:
         return out
-    fallback = action_name(rule.on_port_down)
+    fallback = action_name(ctrl.store.settings.on_port_down)
     g = ctrl.store.groups.get(rule.group_id)
     if not g:
         return out | {"target": T.rules.group_gone, "detail": T.rules.fallback.format(action=fallback),
