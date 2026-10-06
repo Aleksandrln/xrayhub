@@ -49,7 +49,7 @@ export global Rules {
     in property <string> fallback;  // «Если прокси не работает»: direct, block
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
-    in property <string> grouping;  // group, kind, state, none
+    in property <string> grouping;  // none, group, kind, state
     in-out property <string> search;
     in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
     callback add();
@@ -457,10 +457,10 @@ export component RulesPage inherits Rectangle {
             Segmented {
                 value: Rules.grouping;
                 items: [
+                    { key: "none", text: T.view.by_none },
                     { key: "group", text: T.view.by_group },
                     { key: "kind", text: T.rules.by_kind },
                     { key: "state", text: T.rules.by_state },
-                    { key: "none", text: T.view.by_none },
                 ];
                 picked(key) => { Rules.grouping-changed(key); }
             }
