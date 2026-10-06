@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -39,10 +38,6 @@ if IS_WINDOWS:
     _k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     _k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                 ctypes.POINTER(wintypes.DWORD))
-    _iphlp = ctypes.WinDLL("iphlpapi")
-    _iphlp.GetExtendedTcpTable.restype = wintypes.DWORD
-    _iphlp.GetExtendedTcpTable.argtypes = (wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
-                                           wintypes.ULONG, ctypes.c_int, wintypes.ULONG)
     _shell32 = ctypes.WinDLL("shell32")
     _shell32.ShellExecuteW.restype = ctypes.c_ssize_t  # HINSTANCE: > 32 — успех
     _shell32.ShellExecuteW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
@@ -192,33 +187,7 @@ def processes() -> list[tuple[str, str]]:
     """Запущенные процессы: (имя exe, полный путь). Путь пустой, если к процессу нет доступа."""
     if not IS_WINDOWS:
         return _proc_linux()
-    return [(name, _process_path(pid)) for pid, name in _pids().items()]
-
-
-def listeners() -> dict[int, str]:
-    """Слушающие TCP-порты (IPv4 и IPv6) → имя exe владельца. Имя видно и у процессов с правами администратора."""
-    if not IS_WINDOWS:
-        return _listeners_linux()
-    names, out = _pids(), {}
-    # (семейство, размер строки, смещение порта, смещение pid): MIB_TCPROW_OWNER_PID, MIB_TCP6ROW_OWNER_PID
-    for family, row, at_port, at_pid in ((2, 24, 8, 20), (23, 56, 20, 52)):
-        size = wintypes.DWORD(0)
-        _iphlp.GetExtendedTcpTable(None, ctypes.byref(size), False, family, 3, 0)  # TCP_TABLE_OWNER_PID_LISTENER
-        size.value += 4096  # таблица могла вырасти между вызовами
-        buf = ctypes.create_string_buffer(size.value)
-        if _iphlp.GetExtendedTcpTable(buf, ctypes.byref(size), False, family, 3, 0):
-            continue
-        for i in range(struct.unpack_from("<I", buf)[0]):
-            (port,) = struct.unpack_from(">H", buf, 4 + i * row + at_port)
-            (pid,) = struct.unpack_from("<I", buf, 4 + i * row + at_pid)
-            if pid in names:
-                out[port] = names[pid]
-    return out
-
-
-def _pids() -> dict[int, str]:
-    """pid → имя exe."""
-    out = {}
+    out = []
     snap = _k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if snap in (None, _INVALID_HANDLE):
         return out
@@ -227,7 +196,7 @@ def _pids() -> dict[int, str]:
         entry.dwSize = ctypes.sizeof(entry)
         ok = _k32.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
-            out[entry.th32ProcessID] = entry.szExeFile
+            out.append((entry.szExeFile, _process_path(entry.th32ProcessID)))
             ok = _k32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         _k32.CloseHandle(snap)
@@ -257,34 +226,6 @@ def _proc_linux() -> list[tuple[str, str]]:
         except OSError:
             continue
         out.append((name, path))
-    return out
-
-
-def _listeners_linux() -> dict[int, str]:
-    """Сокеты чужих пользователей без прав не видны: их порты не попадают в ответ."""
-    inodes = {}
-    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
-        try:
-            lines = Path(table).read_text().splitlines()[1:]
-        except OSError:
-            continue
-        for line in lines:
-            f = line.split()
-            if f[3] == "0A":  # LISTEN
-                inodes[f[9]] = int(f[1].rsplit(":", 1)[1], 16)
-    out = {}
-    for d in Path("/proc").glob("[0-9]*"):
-        try:
-            fds, name = list((d / "fd").iterdir()), (d / "comm").read_text().strip()
-        except OSError:
-            continue
-        for fd in fds:
-            try:
-                link = os.readlink(fd)
-            except OSError:  # дескриптор уже закрыт
-                continue
-            if link.startswith("socket:[") and (port := inodes.get(link[8:-1])) is not None:
-                out[port] = name
     return out
 
 

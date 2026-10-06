@@ -17,8 +17,9 @@ from app.state.models import Settings
 if TYPE_CHECKING:
     from app.controller import Emit
 
-# Программы со своим TUN: конфликтуют с маршрутизацией. Proxifier — отдельное предупреждение (_warn_conflicts).
-_CONFLICTS = {"happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
+# Программы, которые сами перехватывают трафик (TUN, WFP) и конфликтуют с маршрутизацией.
+_CONFLICTS = {"proxifier.exe": "Proxifier", "happ.exe": "Happ", "hiddify.exe": "Hiddify",
+              "hiddifycli.exe": "Hiddify"}
 
 
 class Tun:
@@ -29,7 +30,6 @@ class Tun:
         self._emit = emit
         self._config_path = config_path
         self.status = Status()
-        self._looped: set[str] = set()  # программы-прокси из _local_proxies, уже записанные в «Лог»
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
@@ -43,18 +43,16 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def update(self, s: Settings, routes: list[singconf.Route], default: int | str, local: set[int]) -> None:
-        """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK); local — порты
-        на этом компьютере, к которым xray подключается ради серверов групп (Server.local_ports). Маршрутизация
+    def update(self, s: Settings, routes: list[singconf.Route], default: int | str) -> None:
+        """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK). Маршрутизация
         выключена — sing-box останавливается."""
         config, problem = None, ""
         if s.routing_enabled:
             ok, msg = exes.check_singbox(s.singbox_path)
             problem = "" if ok else msg
         if s.routing_enabled and not problem:
-            own = {Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
-                                          exes.exe_name("sing-box")) if p}
-            protect = sorted(own | self._local_proxies(local, own))
+            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
+                                                      exes.exe_name("sing-box")) if p})
             config = singconf.config(routes, default, protect, s.clash_api_port, s.clash_api_secret,
                                      s.loglevel, loopback.ipv6())
             if self.status.state == State.STOPPED:
@@ -93,33 +91,14 @@ class Tun:
         elif kind == "log":
             self._emit("log", data["line"])
 
-    def _local_proxies(self, ports: set[int], own: set[str]) -> set[str]:
-        """Программы, которые слушают порты ports (как авто-правила Proxifier): их трафик всегда идёт напрямую, иначе
-        он вернётся в TUN и по правилу снова в xray — петля. Новая программа — строка в «Лог»."""
-        listening = winapi.listeners() if ports else {}
-        skip = {n.lower() for n in own}
-        found = {p: n for p in sorted(ports) if (n := listening.get(p)) and n.lower() not in skip}
-        for p, name in found.items():
-            if name not in self._looped:
-                self._emit("log", f"[xrayhub] {name} слушает порт {p} сервера группы на этом компьютере — "
-                                  "его трафик всегда напрямую (защита от петли)")
-        self._looped = set(found.values())
-        return self._looped
-
     def _warn_conflicts(self, singbox_path: str) -> None:
         own = Path(singbox_path).resolve()
-        found, proxifier = set(), False
+        found = set()
         for name, path in winapi.processes():
-            if name.lower() == "proxifier.exe":
-                proxifier = True
-            elif name.lower() in _CONFLICTS:
+            if name.lower() in _CONFLICTS:
                 found.add(_CONFLICTS[name.lower()])
             elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         if found:
             self._emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(sorted(found))
-                       + ". Их TUN-режим конфликтует с маршрутизацией — выключите его.")
-        if proxifier:
-            self._emit("error", "Запущен Proxifier: он перехватывает соединения раньше — правила XrayHub не действуют "
-                                "для его приложений. Для sing-box.exe и xray.exe в нём нужно правило Direct, "
-                                "иначе возможна петля.")
+                       + ". Их TUN-режим или Proxifier конфликтует с маршрутизацией — выключите их.")

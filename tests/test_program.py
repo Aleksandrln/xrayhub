@@ -4,7 +4,6 @@ import threading
 
 import pytest
 
-from common import loopback, winapi
 from common.runtime.models import Executable
 from common.runtime.program import Program
 
@@ -56,9 +55,3 @@ def test_call_and_spawn_errors():
         p.call(["-c", "import time; time.sleep(5)"], timeout=0.3)
     with pytest.raises(OSError):
         Program(Executable("/nonexistent/xray")).spawn([])
-
-
-def test_listeners_own_socket():
-    """Слушающий порт этого процесса виден с именем exe."""
-    with loopback.listen() as s:
-        assert winapi.listeners().get(s.getsockname()[1])
