@@ -144,7 +144,8 @@ class Groups:
         self._changes.groups()
 
     def rename(self, group_id: str, name: str) -> str:
-        """Имя обычной группы. '' или текст ошибки: пустое имя и имя другой группы не принимаются."""
+        """Имя группы; автогруппа становится обычной. '' или текст ошибки: пустое имя и имя другой группы
+        не принимаются."""
         g = self._store.groups.get(group_id)
         name = name.strip()
         if not g:
@@ -153,6 +154,8 @@ class Groups:
             return "введите название"
         if any(x.name == name for x in self._store.groups.manual() if x is not g):
             return f"группа «{name}» уже есть"
+        if g.auto:
+            promote(self._store, g)
         g.name = name
         self._changes.groups()
         return ""

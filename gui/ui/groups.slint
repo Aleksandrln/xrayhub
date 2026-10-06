@@ -1,5 +1,6 @@
-// Панель «Группы»: плашка «включить/выключить все», вкладки «Группы» (карточки: закреплённые серверы и свободный)
-// и «Автогруппы» (строки: выбор сервера, состояние и адрес, приложения; перетаскивание приложений, режим выбора).
+// Панель «Группы»: плашка «включить/выключить все», один список — карточки обычных групп (закреплённые серверы
+// и свободный, приложения), затем сворачиваемый блок «Временные» (строки автогрупп: выбор сервера, состояние и адрес,
+// приложения). Приложения перетаскиваются между любыми группами, режим выбора — во всех.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine } from "theme.slint";
@@ -16,6 +17,16 @@ export struct SlotRow {
     ping: string,
     ping_tone: string,
     working: bool,
+}
+
+// Приложение группы (правило): key — id правила, значок — буква на цветном квадрате (Theme.app).
+export struct AppChip {
+    key: string,
+    name: string,
+    letter: string,
+    hue: int,
+    traffic: string,  // скорость или «нет трафика»
+    checked: bool,  // отмечено в режиме выбора
 }
 
 export struct GroupCard {
@@ -41,16 +52,13 @@ export struct GroupCard {
     pinned: [SlotRow],
     has_free: bool,
     free: SlotRow,
-}
-
-// Приложение автогруппы (правило): key — id правила, значок — буква на цветном квадрате (Theme.app).
-export struct AppChip {
-    key: string,
-    name: string,
-    letter: string,
-    hue: int,
-    traffic: string,  // скорость или «нет трафика»
-    checked: bool,  // отмечено в режиме выбора
+    chips: [AppChip],  // приложения — как у AutoRow
+    apps: [AppChip],
+    more: string,
+    expanded: bool,
+    gone: string,
+    drop: string,
+    drop_port: string,
 }
 
 // Строка автогруппы: сервер, состояние · подписка · адрес · пинг, приложения · трафик.
@@ -64,7 +72,6 @@ export struct AutoRow {
     power_tone: string,
     live: bool,
     selected: bool,  // цель клика по списку серверов
-    expanded: bool,
     status: string,
     status_tone: string,
     source: string,
@@ -75,6 +82,8 @@ export struct AutoRow {
     chips: [AppChip],  // первые два приложения
     apps: [AppChip],
     more: string,  // «ещё N», "" — приложений не больше двух
+    expanded: bool,  // все приложения списком: раскрыта или режим выбора
+    gone: string,  // имя автогруппы, если она опустеет без единственного приложения
     traffic: string,
     editing: bool,
     draft: string,
@@ -86,9 +95,8 @@ export struct AutoRow {
 export global Groups {
     in property <[GroupCard]> cards;
     in property <[AutoRow]> autos;
-    in property <string> tab;  // groups, auto
-    in property <int> n_groups;
     in property <int> n_auto;
+    in property <bool> autos_shown;  // блок «Временные» развёрнут
     in property <bool> empty;
     in property <string> count;
     in property <string> auto_count;
@@ -115,20 +123,20 @@ export global Groups {
     callback save-port(string, string);
     callback cancel-port();
     callback port-typed(string);
-    callback show-tab(string);
+    callback fold-autos();
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
-    // автогруппы: выбор сервера (место — Dialogs.server-*), выбор и раскрытие, меню приложения, «+ Приложение»
+    // выбор сервера автогруппы (место — Dialogs.server-*), раскрытие (автогруппа — с выбором), меню приложения,
+    // «+ Приложение»
     callback change-server(string);
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
-    callback open-rules();
-    // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — автогруппа-источник,
+    // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
-    // drag-x/y — курсор в окне, drag-over — автогруппа под курсором, drag-new — курсор на пустом месте под
-    // автогруппами. Бросок — drop(правило, автогруппа или ""), на пустое место — drop-new(правило).
+    // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
+    // группами. Бросок — drop(правило, группа или ""), на пустое место — drop-new(правило).
     in-out property <string> drag-app;
     in-out property <string> drag-from;
     in-out property <string> drag-name;
@@ -142,7 +150,7 @@ export global Groups {
     callback drop(string, string);
     callback drop-new(string);
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
-    // Режим выбора: автогруппы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
+    // Режим выбора: группы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
     in property <bool> selecting;
     in property <int> picked;
     in property <string> picked_text;
@@ -450,200 +458,6 @@ component SlotLine inherits Rectangle {
     }
 }
 
-component Card inherits Rectangle {
-    in property <GroupCard> card;
-    background: card.live ? Theme.live : Theme.card;
-    border-radius: 14px;
-    border-width: card.selected ? 2px : 1px;
-    border-color: card.selected ? Theme.accent : card.live ? Theme.live-border : Theme.border;
-    TouchArea {
-        clicked => { Groups.select(root.card.id); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Groups.menu(root.card.id);
-            }
-        }
-    }
-    VerticalLayout {
-        padding: 14px;
-        spacing: 12px;
-        VerticalLayout {
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 12px;
-                // кнопка питания, под ней время работы
-                VerticalLayout {
-                    width: 60px;
-                    alignment: center;
-                    spacing: 7px;
-                    HorizontalLayout {
-                        alignment: center;
-                        PowerButton {
-                            size: 44px;
-                            tint: Theme.tone(root.card.power_tone);
-                            on: root.card.enabled;
-                            hint: T.hint.group_power;
-                            clicked => { Groups.switch(root.card.id, !root.card.enabled); }
-                        }
-                    }
-                    Text {
-                        text: root.card.timer;
-                        font-size: Theme.tiny;
-                        font-family: Theme.mono;
-                        color: Theme.tone(root.card.timer_tone);
-                        horizontal-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 6px;
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        height: 28px;
-                        spacing: 8px;
-                        Text {
-                            text: root.card.name;
-                            font-size: Theme.title;
-                            font-weight: 700;
-                            color: root.card.dim ? Theme.muted : Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 0;
-                        }
-                        Pill {
-                            text: root.card.status;
-                            tone: root.card.status_tone;
-                            horizontal-stretch: 0;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        IconButton {
-                            icon: @image-url("icons/more.svg");
-                            hint: T.hint.group_menu;
-                            clicked => { Groups.menu(root.card.id); }
-                        }
-                    }
-                    // адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени) и скорость
-                    addr := Rectangle {
-                        height: 28px;
-                        HorizontalLayout {
-                            x: !root.card.editing && root.card.has_port ? -8px : 0;
-                            width: parent.width - self.x;
-                            spacing: 4px;
-                            if root.card.editing: PortEditor {
-                                horizontal-stretch: 0;
-                                group: root.card.id;
-                                area-origin: addr.absolute-position;
-                                area-width: addr.width;
-                                area-height: addr.height;
-                                listen: root.card.listen;
-                                draft: root.card.draft;
-                                error: root.card.port_error;
-                            }
-                            if !root.card.editing && root.card.has_port: AddressButton {
-                                group: root.card.id;
-                                listen: root.card.listen;
-                                port: root.card.port;
-                            }
-                            if !root.card.editing && root.card.has_port: IconButton {
-                                icon: @image-url("icons/pencil.svg");
-                                size: 14px;
-                                hint: T.hint.edit_port;
-                                clicked => { Groups.edit-port(root.card.id); }
-                            }
-                            if !root.card.editing && root.card.has_port: IconButton {
-                                icon: @image-url("icons/copy.svg");
-                                size: 14px;
-                                hint: T.hint.copy;
-                                clicked => { Groups.copy(root.card.id); }
-                            }
-                            if !root.card.editing && !root.card.has_port: Text {
-                                text: T.groups.no_port;
-                                font-size: Theme.small;
-                                color: Theme.grey;
-                                vertical-alignment: center;
-                            }
-                            if !root.card.editing && !root.card.has_port: Rectangle { width: 6px; }
-                            if !root.card.editing && !root.card.has_port: VerticalLayout {
-                                alignment: center;
-                                SmallButton {
-                                    width: 120px;
-                                    icon: @image-url("icons/pencil.svg");
-                                    text: T.groups.set_port;
-                                    hint: T.hint.set_port;
-                                    clicked => { Groups.edit-port(root.card.id); }
-                                }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                            Text {
-                                text: root.card.traffic;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.muted;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
-            }
-            if root.card.port_error != "": HorizontalLayout {
-                padding-left: 72px;
-                Text {
-                    text: root.card.port_error;
-                    font-size: Theme.small;
-                    color: Theme.red;
-                    overflow: elide;
-                }
-            }
-        }
-        // свободный слот, затем закреплённые
-        Rectangle {
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.border;
-            background: Theme.hover;
-            clip: true;
-            VerticalLayout {
-                padding: 1px;
-                ListHead {
-                    icon: @image-url("icons/slot.svg");
-                    text: T.groups.free;
-                    ping: true;
-                }
-                if root.card.has_free: SlotLine {
-                    group: root.card.id;
-                    s: root.card.free;
-                    free: true;
-                    last: true;
-                }
-                if !root.card.has_free: Rectangle {
-                    height: 34px;
-                    DashStripe { x: 0; }
-                    Text {
-                        x: 12px;
-                        width: parent.width - 20px;
-                        text: T.groups.free_empty;
-                        font-size: Theme.small;
-                        color: Theme.grey;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-                if root.card.pinned.length > 0: ListHead {
-                    icon: @image-url("icons/pin-filled.svg");
-                    text: root.card.pinned_title;
-                    top-line: true;
-                }
-                for s[i] in root.card.pinned: SlotLine {
-                    group: root.card.id;
-                    s: s;
-                    last: i == root.card.pinned.length - 1;
-                }
-            }
-        }
-    }
-}
-
 // Значок приложения: первая буква на цветном квадрате.
 component AppIcon inherits Rectangle {
     in property <string> letter;
@@ -665,10 +479,12 @@ component AppIcon inherits Rectangle {
     }
 }
 
-// Нажатие на приложение автогруппы: щелчок — меню приложения (в режиме выбора — отметка), сдвиг на 6px с зажатой
-// кнопкой — перетаскивание на другую автогруппу (Groups.drag-*), отпускание — Groups.drop.
+// Нажатие на приложение группы: щелчок — меню приложения (в режиме выбора — отметка), сдвиг на 6px с зажатой
+// кнопкой — перетаскивание на другую группу (Groups.drag-*), отпускание — Groups.drop. gone — имя группы, если она
+// опустеет без этого приложения.
 component AppGrip inherits TouchArea {
-    in property <AutoRow> auto;
+    in property <string> group;
+    in property <string> gone;
     in property <AppChip> app;
     property <length> press-x;
     property <length> press-y;
@@ -678,7 +494,7 @@ component AppGrip inherits TouchArea {
     function open-menu() {
         Hint.text = "";
         Groups.menu-app = root.app.key;
-        Groups.app-menu(root.auto.id, root.app.key);
+        Groups.app-menu(root.group, root.app.key);
     }
     pointer-event(e) => {
         if e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !Groups.selecting {
@@ -712,11 +528,11 @@ component AppGrip inherits TouchArea {
                 && (Math.abs(self.mouse-x - root.press-x) > 6px || Math.abs(self.mouse-y - root.press-y) > 6px) {
             root.moving = true;
             Hint.text = "";
-            Groups.drag-from = root.auto.id;
+            Groups.drag-from = root.group;
             Groups.drag-name = root.app.name;
             Groups.drag-letter = root.app.letter;
             Groups.drag-hue = root.app.hue;
-            Groups.drag-gone = root.auto.apps.length == 1 ? root.auto.name : "";
+            Groups.drag-gone = root.gone;
             Groups.drag-over = "";
             Groups.drag-new = false;
             Groups.drag-app = root.app.key;
@@ -748,10 +564,11 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Приложение в свёрнутой строке автогруппы: ширина не от имени, длинное обрезается. Пока его тянут — пунктирная
-// дырка, пока открыто его меню — подсвечено.
+// Приложение в свёрнутой группе: ширина не от имени, длинное обрезается. Пока его тянут — пунктирная дырка, пока
+// открыто его меню — подсвечено.
 component Chip inherits Rectangle {
-    in property <AutoRow> auto;
+    in property <string> group;
+    in property <string> gone;
     in property <AppChip> app;
     property <bool> hole: Groups.drag-app == root.app.key;
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
@@ -782,12 +599,13 @@ component Chip inherits Rectangle {
         }
     }
     grip := AppGrip {
-        auto: root.auto;
+        group: root.group;
+        gone: root.gone;
         app: root.app;
     }
 }
 
-// «+ сюда»: место приложения в автогруппе под курсором.
+// «+ сюда»: место приложения в группе под курсором.
 component SlotChip inherits Rectangle {
     width: 72px;
     height: 24px;
@@ -992,16 +810,18 @@ component ChangeButton inherits Rectangle {
     }
 }
 
-// Приложение в раскрытой автогруппе: значок, имя, трафик, меню; в режиме выбора — флажок слева, без меню.
+// Приложение в раскрытой группе: значок, имя, трафик, меню; в режиме выбора — флажок слева, без меню.
 component AppLine inherits Rectangle {
-    in property <AutoRow> auto;
+    in property <string> group;
+    in property <string> gone;
     in property <AppChip> app;
     in property <bool> last;
     height: 40px;
     opacity: Groups.drag-app == root.app.key ? 0.4 : 1;
     background: grip.has-hover ? Theme.hover : transparent;
     grip := AppGrip {
-        auto: root.auto;
+        group: root.group;
+        gone: root.gone;
         app: root.app;
     }
     HorizontalLayout {
@@ -1037,7 +857,7 @@ component AppLine inherits Rectangle {
             hint: T.hint.app_menu;
             clicked => {
                 Groups.menu-app = root.app.key;
-                Groups.app-menu(root.auto.id, root.app.key);
+                Groups.app-menu(root.group, root.app.key);
             }
         }
     }
@@ -1048,10 +868,353 @@ component AppLine inherits Rectangle {
     }
 }
 
-// «Новая автогруппа»: место под автогруппами, пока тянут приложение. Курсор ниже последней автогруппы —
+// Плашка цели перетаскивания: «приложение → цель :порт», ниже — источник, если он опустеет.
+component DropPlate inherits Rectangle {
+    in property <string> drop;
+    in property <string> port;
+    border-radius: 6px;
+    background: Theme.accent.transparentize(0.88);
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        Icon {
+            source: @image-url("icons/drop.svg");
+            size: 14px;
+            tint: Theme.accent;
+        }
+        // без переноса строк (раскладка не считает высоту перенесённого текста): обрезается имя цели
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    text: Groups.drag-name;
+                    font-size: Theme.small;
+                    color: Theme.accent;
+                    overflow: elide;
+                    max-width: 140px;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: root.drop;
+                    font-size: Theme.small;
+                    color: Theme.accent;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: root.port;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: Theme.accent;
+                    horizontal-stretch: 0;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if Groups.drag-gone != "": HorizontalLayout {
+                spacing: 4px;
+                Text {
+                    text: Groups.drag-gone;
+                    font-size: Theme.small;
+                    color: Theme.yellow;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: T.groups.drop_gone;
+                    font-size: Theme.small;
+                    color: Theme.yellow;
+                    horizontal-stretch: 0;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+// Приложения раскрытой группы списком.
+component AppList inherits Rectangle {
+    in property <string> group;
+    in property <string> gone;
+    in property <[AppChip]> apps;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.badge;
+    background: Theme.card;
+    clip: true;
+    VerticalLayout {
+        padding: 1px;
+        for a[i] in root.apps: AppLine {
+            group: root.group;
+            gone: root.gone;
+            app: a;
+            last: i == root.apps.length - 1;
+        }
+    }
+}
+
+// Карточка обычной группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели, как
+// у AutoLine.
+component Card inherits Rectangle {
+    in property <GroupCard> card;
+    property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.card.id
+        && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
+        && Groups.drag-y >= root.absolute-position.y && Groups.drag-y < root.absolute-position.y + root.height;
+    property <bool> over: Groups.drag-app != "" && Groups.drag-over == root.card.id;
+    changed hit => {
+        if self.hit {
+            Groups.drag-over = root.card.id;
+        } else if Groups.drag-over == root.card.id {
+            Groups.drag-over = "";
+        }
+    }
+    background: over ? Theme.drop : card.live ? Theme.live : Theme.card;
+    border-radius: 14px;
+    border-width: over ? 0 : card.selected ? 2px : 1px;
+    border-color: card.selected ? Theme.accent : card.live ? Theme.live-border : Theme.border;
+    if root.over: Dashed {
+        radius: 14px;
+        stroke: 2px;
+        tint: Theme.accent;
+    }
+    TouchArea {
+        clicked => { Groups.select(root.card.id); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Groups.menu(root.card.id);
+            }
+        }
+    }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 12px;
+                // кнопка питания, под ней время работы
+                VerticalLayout {
+                    width: 60px;
+                    alignment: center;
+                    spacing: 7px;
+                    HorizontalLayout {
+                        alignment: center;
+                        PowerButton {
+                            size: 44px;
+                            tint: Theme.tone(root.card.power_tone);
+                            on: root.card.enabled;
+                            hint: T.hint.group_power;
+                            clicked => { Groups.switch(root.card.id, !root.card.enabled); }
+                        }
+                    }
+                    Text {
+                        text: root.card.timer;
+                        font-size: Theme.tiny;
+                        font-family: Theme.mono;
+                        color: Theme.tone(root.card.timer_tone);
+                        horizontal-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 8px;
+                        Text {
+                            text: root.card.name;
+                            font-size: Theme.title;
+                            font-weight: 700;
+                            color: root.card.dim ? Theme.muted : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 0;
+                        }
+                        Pill {
+                            text: root.card.status;
+                            tone: root.card.status_tone;
+                            horizontal-stretch: 0;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        IconButton {
+                            icon: @image-url("icons/more.svg");
+                            hint: T.hint.group_menu;
+                            clicked => { Groups.menu(root.card.id); }
+                        }
+                    }
+                    // адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени) и скорость
+                    addr := Rectangle {
+                        height: 28px;
+                        HorizontalLayout {
+                            x: !root.card.editing && root.card.has_port ? -8px : 0;
+                            width: parent.width - self.x;
+                            spacing: 4px;
+                            if root.card.editing: PortEditor {
+                                horizontal-stretch: 0;
+                                group: root.card.id;
+                                area-origin: addr.absolute-position;
+                                area-width: addr.width;
+                                area-height: addr.height;
+                                listen: root.card.listen;
+                                draft: root.card.draft;
+                                error: root.card.port_error;
+                            }
+                            if !root.card.editing && root.card.has_port: AddressButton {
+                                group: root.card.id;
+                                listen: root.card.listen;
+                                port: root.card.port;
+                            }
+                            if !root.card.editing && root.card.has_port: IconButton {
+                                icon: @image-url("icons/pencil.svg");
+                                size: 14px;
+                                hint: T.hint.edit_port;
+                                clicked => { Groups.edit-port(root.card.id); }
+                            }
+                            if !root.card.editing && root.card.has_port: IconButton {
+                                icon: @image-url("icons/copy.svg");
+                                size: 14px;
+                                hint: T.hint.copy;
+                                clicked => { Groups.copy(root.card.id); }
+                            }
+                            if !root.card.editing && !root.card.has_port: Text {
+                                text: T.groups.no_port;
+                                font-size: Theme.small;
+                                color: Theme.grey;
+                                vertical-alignment: center;
+                            }
+                            if !root.card.editing && !root.card.has_port: Rectangle { width: 6px; }
+                            if !root.card.editing && !root.card.has_port: VerticalLayout {
+                                alignment: center;
+                                SmallButton {
+                                    width: 120px;
+                                    icon: @image-url("icons/pencil.svg");
+                                    text: T.groups.set_port;
+                                    hint: T.hint.set_port;
+                                    clicked => { Groups.edit-port(root.card.id); }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: root.card.traffic;
+                                font-size: Theme.small;
+                                font-family: Theme.mono;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.card.port_error != "": HorizontalLayout {
+                padding-left: 72px;
+                Text {
+                    text: root.card.port_error;
+                    font-size: Theme.small;
+                    color: Theme.red;
+                    overflow: elide;
+                }
+            }
+        }
+        // свободный слот, затем закреплённые
+        Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.hover;
+            clip: true;
+            VerticalLayout {
+                padding: 1px;
+                ListHead {
+                    icon: @image-url("icons/slot.svg");
+                    text: T.groups.free;
+                    ping: true;
+                }
+                if root.card.has_free: SlotLine {
+                    group: root.card.id;
+                    s: root.card.free;
+                    free: true;
+                    last: true;
+                }
+                if !root.card.has_free: Rectangle {
+                    height: 34px;
+                    DashStripe { x: 0; }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 20px;
+                        text: T.groups.free_empty;
+                        font-size: Theme.small;
+                        color: Theme.grey;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                if root.card.pinned.length > 0: ListHead {
+                    icon: @image-url("icons/pin-filled.svg");
+                    text: root.card.pinned_title;
+                    top-line: true;
+                }
+                for s[i] in root.card.pinned: SlotLine {
+                    group: root.card.id;
+                    s: s;
+                    last: i == root.card.pinned.length - 1;
+                }
+            }
+        }
+        // приложения: свёрнуто — первые два и «ещё N», раскрыто — все с трафиком
+        if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
+            spacing: 6px;
+            for a in root.card.chips: Chip {
+                group: root.card.id;
+                gone: root.card.gone;
+                app: a;
+            }
+            if root.over: SlotChip { }
+            if root.card.more != "": TextButton {
+                width: 72px;
+                text: root.card.more;
+                icon: @image-url("icons/caret.svg");
+                clicked => { Groups.toggle(root.card.id); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.card.expanded && root.card.apps.length > 0: AppList {
+            group: root.card.id;
+            gone: root.card.gone;
+            apps: root.card.apps;
+        }
+        if root.over: DropPlate {
+            drop: root.card.drop;
+            port: root.card.drop_port;
+        }
+        if root.card.expanded && !Groups.selecting: HorizontalLayout {
+            TextButton {
+                text: T.groups.collapse;
+                icon: @image-url("icons/caret-up.svg");
+                clicked => { Groups.toggle(root.card.id); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            SmallButton {
+                width: 120px;
+                height: 28px;
+                icon: @image-url("icons/plus.svg");
+                text: T.groups.add_app;
+                hint: T.hint.add_app;
+                clicked => { Groups.add-app(root.card.id); }
+            }
+        }
+    }
+}
+
+// «Новая временная группа»: место под группами, пока тянут приложение. Курсор ниже последней автогруппы —
 // Groups.drag-new (вид — по нему, как у AutoLine), панель серверов откроется у карточки.
 component NewAuto inherits Rectangle {
-    in property <length> bottom;  // низ списка автогрупп в окне
+    in property <length> bottom;  // низ списка групп в окне
     property <bool> hit: Groups.drag-app != ""
         && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
         && Groups.drag-y >= root.absolute-position.y - 8px && Groups.drag-y < root.bottom;
@@ -1182,7 +1345,7 @@ component AutoLine inherits Rectangle {
             }
             if !Groups.selecting: IconButton {
                 icon: @image-url("icons/more.svg");
-                hint: T.hint.auto_menu;
+                hint: T.hint.group_menu;
                 clicked => { Groups.menu(root.it.id); }
             }
         }
@@ -1291,7 +1454,8 @@ component AutoLine inherits Rectangle {
             padding-left: 42px;
             spacing: 6px;
             for a in root.it.chips: Chip {
-                auto: root.it;
+                group: root.it.id;
+                gone: root.it.gone;
                 app: a;
             }
             if root.over: SlotChip { }
@@ -1316,89 +1480,19 @@ component AutoLine inherits Rectangle {
         if root.it.expanded: HorizontalLayout {
             padding-left: 42px;
             padding-right: 6px;
-            Rectangle {
-                border-radius: 8px;
-                border-width: 1px;
-                border-color: Theme.badge;
-                background: Theme.card;
-                clip: true;
-                VerticalLayout {
-                    padding: 1px;
-                    for a[i] in root.it.apps: AppLine {
-                        auto: root.it;
-                        app: a;
-                        last: i == root.it.apps.length - 1;
-                    }
-                }
+            AppList {
+                group: root.it.id;
+                gone: root.it.gone;
+                apps: root.it.apps;
             }
         }
         // плашка цели: что будет с приложением и источником
         if root.over: HorizontalLayout {
             padding-left: 42px;
             padding-right: 6px;
-            Rectangle {
-                border-radius: 6px;
-                background: Theme.accent.transparentize(0.88);
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    spacing: 8px;
-                    Icon {
-                        source: @image-url("icons/drop.svg");
-                        size: 14px;
-                        tint: Theme.accent;
-                    }
-                    // без переноса строк (раскладка не считает высоту перенесённого текста): обрезается имя сервера
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 2px;
-                        HorizontalLayout {
-                            spacing: 4px;
-                            Text {
-                                text: Groups.drag-name;
-                                font-size: Theme.small;
-                                color: Theme.accent;
-                                overflow: elide;
-                                max-width: 140px;
-                                horizontal-stretch: 0;
-                            }
-                            Text {
-                                text: root.it.drop;
-                                font-size: Theme.small;
-                                color: Theme.accent;
-                                overflow: elide;
-                                horizontal-stretch: 0;
-                            }
-                            Text {
-                                text: root.it.drop_port;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.accent;
-                                horizontal-stretch: 0;
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                        if Groups.drag-gone != "": HorizontalLayout {
-                            spacing: 4px;
-                            Text {
-                                text: Groups.drag-gone;
-                                font-size: Theme.small;
-                                color: Theme.yellow;
-                                overflow: elide;
-                                horizontal-stretch: 0;
-                            }
-                            Text {
-                                text: T.groups.drop_gone;
-                                font-size: Theme.small;
-                                color: Theme.yellow;
-                                horizontal-stretch: 0;
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                    }
-                }
+            DropPlate {
+                drop: root.it.drop;
+                port: root.it.drop_port;
             }
         }
         if root.it.expanded && !Groups.selecting: HorizontalLayout {
@@ -1424,90 +1518,32 @@ component AutoLine inherits Rectangle {
     }
 }
 
-// Вкладка без автогрупп: откуда они берутся.
-component AutoEmpty inherits Rectangle {
-    height: 176px;
-    Dashed { radius: 12px; }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            Icon {
-                source: @image-url("icons/apps.svg");
-                size: 28px;
-                tint: Theme.grey;
-            }
-        }
-        Text {
-            text: T.groups.auto_empty;
-            font-size: 14px;
-            font-weight: 700;
-            color: Theme.text;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: T.groups.auto_hint;
-            font-size: Theme.small;
-            color: Theme.grey;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: center;
-            padding-top: 4px;
-            SmallButton {
-                width: 176px;
-                height: 28px;
-                icon: @image-url("icons/rules.svg");
-                text: T.groups.open_rules;
-                clicked => { Groups.open-rules(); }
-            }
-        }
-    }
-}
-
-// Вкладка панели: подпись и счётчик, у активной счётчик подсвечен.
-component Tab inherits Rectangle {
-    in property <string> key;
-    in property <string> text;
-    in property <int> count;
-    property <bool> on: Groups.tab == key;
+// Заголовок блока «Временные»: щелчок сворачивает и разворачивает.
+component AutosHead inherits Rectangle {
+    height: 28px;
     border-radius: 6px;
-    background: on ? Theme.badge : area.has-hover ? Theme.hover : transparent;
+    background: area.has-hover ? Theme.hover : transparent;
     HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        Text {
-            text: root.text;
-            font-size: Theme.title;
-            font-weight: 600;
-            color: root.on ? Theme.text : Theme.muted;
-            vertical-alignment: center;
+        padding-left: 4px;
+        spacing: 6px;
+        Icon {
+            source: Groups.autos_shown ? @image-url("icons/caret.svg") : @image-url("icons/caret-right.svg");
+            size: 12px;
+            tint: Theme.muted;
         }
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                height: 18px;
-                width: max(18px, num.preferred-width + 10px);
-                border-radius: 9px;
-                background: root.on ? Theme.accent.transparentize(0.82) : Theme.border;
-                num := Text {
-                    text: root.count;
-                    font-size: Theme.tiny;
-                    font-weight: 600;
-                    color: root.on ? Theme.accent : Theme.muted;
-                }
-            }
+        Text {
+            text: Groups.auto_count;
+            font-size: Theme.small;
+            font-weight: 600;
+            color: Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
         }
     }
     area := TouchArea {
         mouse-cursor: pointer;
-        clicked => {
-            Hint.text = "";
-            Groups.show-tab(root.key);
-        }
+        clicked => { Groups.fold-autos(); }
     }
 }
 
@@ -1567,26 +1603,7 @@ export component GroupsPanel inherits Rectangle {
                     }
                 }
             }
-            Rectangle {
-                height: 40px;
-                border-radius: 8px;
-                background: Theme.card;
-                HorizontalLayout {
-                    padding: 3px;
-                    spacing: 3px;
-                    Tab {
-                        key: "groups";
-                        text: T.groups.tab_groups;
-                        count: Groups.n_groups;
-                    }
-                    Tab {
-                        key: "auto";
-                        text: T.groups.tab_auto;
-                        count: Groups.n_auto;
-                    }
-                }
-            }
-            if Groups.tab == "groups": HorizontalLayout {
+            HorizontalLayout {
                 spacing: 10px;
                 AddButton {
                     clicked => { Groups.add(); }
@@ -1599,16 +1616,8 @@ export component GroupsPanel inherits Rectangle {
                     overflow: elide;
                 }
             }
-            if Groups.tab == "auto": Text {
-                height: 28px;
-                text: Groups.auto_count;
-                font-size: Theme.small;
-                color: Theme.muted;
-                vertical-alignment: center;
-                overflow: elide;
-            }
         }
-        if Groups.tab == "groups" && Groups.empty: Text {
+        if Groups.empty: Text {
             text: T.groups.empty;
             font-size: Theme.body;
             color: Theme.muted;
@@ -1616,51 +1625,38 @@ export component GroupsPanel inherits Rectangle {
             vertical-stretch: 1;
             vertical-alignment: top;
         }
-        if Groups.tab == "groups" && !Groups.empty: sv := ScrollView {
+        if !Groups.empty: sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
-            content-height: cards.preferred-height;
-            cards := VerticalLayout {
+            content-height: list.preferred-height;
+            list := VerticalLayout {
                 width: sv.visible-width;
                 padding-right: 10px;
                 spacing: 10px;
                 alignment: start;
                 for card in Groups.cards: Card { card: card; }
-            }
-        }
-        if Groups.tab == "auto" && Groups.n_auto == 0: HorizontalLayout {
-            padding-right: 10px;
-            alignment: stretch;
-            AutoEmpty { }
-        }
-        if Groups.tab == "auto" && Groups.n_auto == 0: Rectangle { vertical-stretch: 1; }
-        if Groups.tab == "auto" && Groups.n_auto > 0: av := ScrollView {
-            vertical-stretch: 1;
-            content-width: self.visible-width;
-            content-height: autos.preferred-height;
-            autos := VerticalLayout {
-                width: av.visible-width;
-                padding-right: 10px;
-                spacing: 8px;
-                alignment: start;
-                for row in Groups.autos: AutoLine { it: row; }
-                if Groups.drag-app != "": NewAuto { bottom: av.absolute-position.y + av.height; }
+                if Groups.n_auto > 0: AutosHead { }
+                if Groups.n_auto > 0 && Groups.autos_shown: VerticalLayout {
+                    spacing: 8px;
+                    for row in Groups.autos: AutoLine { it: row; }
+                }
+                if Groups.drag-app != "": NewAuto { bottom: sv.absolute-position.y + sv.height; }
             }
             // перетаскивание у верхнего или нижнего края списка (40px) прокручивает его
             Timer {
                 interval: 16ms;
-                running: Groups.drag-app != "" && (Groups.drag-y < av.absolute-position.y + 40px
-                    || Groups.drag-y > av.absolute-position.y + av.height - 40px);
+                running: Groups.drag-app != "" && (Groups.drag-y < sv.absolute-position.y + 40px
+                    || Groups.drag-y > sv.absolute-position.y + sv.height - 40px);
                 triggered => {
-                    if Groups.drag-y < av.absolute-position.y + 40px {
-                        av.content-y = min(0px, av.content-y + 8px);
+                    if Groups.drag-y < sv.absolute-position.y + 40px {
+                        sv.content-y = min(0px, sv.content-y + 8px);
                     } else {
-                        av.content-y = max(min(0px, av.visible-height - av.content-height), av.content-y - 8px);
+                        sv.content-y = max(min(0px, sv.visible-height - sv.content-height), sv.content-y - 8px);
                     }
                 }
             }
         }
-        if Groups.tab == "auto" && Groups.selecting: HorizontalLayout {
+        if Groups.selecting: HorizontalLayout {
             padding-right: 10px;
             alignment: center;
             Rectangle {

@@ -1,14 +1,15 @@
-"""Общее для карточек групп и строк автогрупп: адрес порта, состояние, поля строк, пункты меню, тосты с отменой."""
+"""Общее для карточек групп и строк автогрупп: адрес порта, состояние, поля строк и приложений, пункты меню, тосты
+с отменой."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
-from app.state.models import Group
-from gui.kit.menu import Item, MenuHead
+from app.state.models import OTHERS, Group, Rule
+from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from gui.kit.texts import T
-from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, ping_text, plain, split_flag
+from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, fmt_speed, ping_text, plain, split_flag
 from gui.present import apps_text, group_status, group_title, rule_title
 
 if TYPE_CHECKING:
@@ -36,11 +37,30 @@ def base_row(g: Group, tone: str) -> dict:
             "port": str(g.port) if g.port else ""}
 
 
+def apps_row(g: Group, rules: list[Rule], speeds: dict[str, float], picked: set[str] | None, expanded: bool,
+             target: str) -> dict:
+    """Поля приложений карточки и строки автогруппы: свёрнуто — первые два чипа и «ещё N», раскрыто (и в режиме
+    выбора) — все с трафиком. gone — имя автогруппы, которая опустеет, если унести её единственное приложение;
+    drop — плашка цели перетаскивания: «→ target», за ним drop_port."""
+    apps = [_chip(r, speeds, r.id in (picked or ())) for r in rules]
+    return {"chips": apps[:2], "apps": apps, "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
+            "expanded": expanded or picked is not None, "gone": group_title(g) if g.auto and len(apps) == 1 else "",
+            "drop": T.groups.drop_to.format(server=target), "drop_port": f":{g.port}" if g.port else ""}
+
+
+def _chip(r: Rule, speeds: dict[str, float], checked: bool) -> dict:
+    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
+    title = rule_title(r)
+    return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
+            "traffic": T.groups.down.format(speed=fmt_speed(speeds[r.id])) if r.id in speeds
+            else T.groups.no_traffic, "checked": checked}
+
+
 def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
     """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина."""
     status, tone = row_status(ctrl, g)
     return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete,
-                    T.groups.menu_delete_auto if g.auto else T.groups.menu_delete)
+                    T.groups.menu_delete)
 
 
 def copy_item(win: MainWindow, g: Group) -> Item | None:
@@ -55,28 +75,33 @@ def copy_item(win: MainWindow, g: Group) -> Item | None:
     ], "copy")
 
 
-def auto_entry(ctrl: Controller, g: Group, full: bool) -> dict:
-    """Поля пункта автогруппы: флаг (без страны — глобус), сервер, «:порт · состояние · приложения» и пинг
-    справа (full) или «:порт · N приложений»."""
+def _auto_entry(ctrl: Controller, g: Group) -> dict:
+    """Поля пункта автогруппы: флаг (без страны — глобус), сервер, «:порт · состояние · приложения», пинг справа."""
     srv = ctrl.store.catalog.resolve(g)
     cc, name = split_flag(srv.name if srv else g.name)
-    rules = ctrl.store.rules.of(g)
-    if full:
-        ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
-        detail = (f":{g.port}", row_status(ctrl, g)[0], ", ".join(rule_title(r) for r in rules))
-    else:
-        ping, tone, detail = "", "", (f":{g.port}", apps_text(len(rules)))
+    ping, tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
+    detail = (f":{g.port}", row_status(ctrl, g)[0], ", ".join(rule_title(r) for r in ctrl.store.rules.of(g)))
     return {"text": plain(name or g.name), "flag": cc, "icon": "" if cc else "globe",
             "detail": plain(" · ".join(x for x in detail if x)), "right": ping, "right_tone": tone}
 
 
-def group_entry(ctrl: Controller, g: Group, apps: bool) -> dict:
-    """Поля пункта обычной группы: точка состояния, имя, «рабочий сервер · :порт[ · N приложений]»."""
+def _group_entry(ctrl: Controller, g: Group) -> dict:
+    """Поля пункта обычной группы: точка состояния, имя, «рабочий сервер · :порт · N приложений»."""
     srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
-              apps_text(len(ctrl.store.rules.of(g))) if apps else "")
+              apps_text(len(ctrl.store.rules.of(g))))
     return {"text": plain(group_title(g)), "dot": GREEN if ctrl.ports.group_up(g) else GREY,
             "detail": plain(" · ".join(x for x in detail if x))}
+
+
+def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], query: str = "") -> list[MenuItem]:
+    """Группы, кроме skip, подходящие под query: обычные, затем «ВРЕМЕННЫЕ» (автогруппы) с пингом
+    и приложениями."""
+    q = query.strip().lower()
+    fits = [g for g in ctrl.store.groups if g.id != skip and q in group_title(g).lower()]
+    manual = [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if not g.auto]
+    auto = [Item(**_auto_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if g.auto]
+    return manual + (["-"] if manual and auto else []) + ([Label(T.groups.list_temp)] if auto else []) + auto
 
 
 def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:

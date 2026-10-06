@@ -1,5 +1,6 @@
-"""Панель «Группы»: плашка «включить/выключить все» (состояние, время работы, трафик), вкладки и общие колбэки строк
-(меню, питание, копирование адреса). Карточки — `Cards`, автогруппы — `Autos`, их приложения — `Apps`."""
+"""Панель «Группы»: плашка «включить/выключить все» (состояние, время работы, трафик), один список — карточки обычных
+групп, затем сворачиваемый блок «Временные» (автогруппы), и общие колбэки (меню, питание, адрес, раскрытие).
+Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`."""
 from __future__ import annotations
 
 import time
@@ -10,10 +11,11 @@ import slint
 
 from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed
-from gui.present import group_status
+from gui.present import group_status, rule_speeds
 from .apps import Apps
 from .autos import Autos
 from .cards import Cards
+from .menu import GroupMenu
 from .port import PortEdit
 from .shared import address
 
@@ -25,37 +27,46 @@ class GroupsPanel:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
+        self._open = ""  # id раскрытой группы: приложения списком
         self._port = PortEdit(win)
         self._cards = Cards(win, self._port)
         self.autos = Autos(win, self._port)
+        self._menu = GroupMenu(win, self._port)
         self._apps = Apps(win)
         g = win.ui.Groups
-        g.tab = "groups"
-        win.bind(g, power=self._on_power, show_tab=self.on_show_tab, menu=self._on_menu, switch=self._on_switch,
-                 copy=self._on_copy)
+        g.autos_shown = True
+        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
+                 toggle=self._on_toggle, fold_autos=self._on_fold_autos)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
     def refresh(self) -> None:
         """Карточки и строки автогрупп по store: интерфейс получает только изменённые."""
         self._track()
-        store, ui = self._win.ctrl.store, self._win.ui.Groups
-        manual, auto = store.groups.manual(), store.groups.auto()
-        picked = self._apps.picked(auto)
-        ui.empty = not manual
-        ui.n_groups, ui.n_auto = len(manual), len(auto)
-        ui.count = T.groups.count.format(n=len(manual), on=sum(g.enabled for g in manual))
-        ui.auto_count = T.groups.auto_count.format(n=len(auto), on=sum(g.enabled for g in auto))
+        ctrl, ui = self._win.ctrl, self._win.ui.Groups
+        groups = ctrl.store.groups
+        manual, auto = groups.manual(), groups.auto()
+        picked = self._apps.picked(list(groups))
+        ui.empty = not groups
+        ui.n_auto = len(auto)
+        ui.count = T.groups.count.format(n=len(groups), on=sum(g.enabled for g in groups))
+        ui.auto_count = T.groups.auto_count.format(n=len(auto))
         ui.port_editing = self._port.check()
         ui.selecting = picked is not None
         ui.picked = len(picked or ())
         ui.picked_text = T.groups.picked.format(n=ui.picked)
-        self._cards.show(manual, self._since)
-        # Пока тянут приложение, строки автогрупп не обновляются: новая модель чипов пересоздала бы чип под
-        # курсором вместе с его нажатием.
+        # Пока тянут приложение, строки не обновляются: новая модель чипов пересоздала бы чип под курсором вместе
+        # с его нажатием.
         if not ui.drag_app:
-            self.autos.show(auto, picked)
+            speeds = rule_speeds(ctrl)
+            self._cards.show(manual, self._since, speeds, picked, self._open)
+            self.autos.show(auto, speeds, picked, self._open)
         self._show_power()
+
+    def replaced(self, old: str, new: str) -> None:
+        """Автогруппа old слилась с new: раскрытие переходит на new."""
+        if self._open == old:
+            self._open = new
 
     def _track(self) -> None:
         ctrl, now = self._win.ctrl, time.monotonic()
@@ -92,19 +103,28 @@ class GroupsPanel:
         ctrl = self._win.ctrl
         ctrl.groups.set_all(not any(g.enabled for g in ctrl.store.groups))
 
-    def on_show_tab(self, key: str) -> None:
-        """Щелчок по вкладке, в том числе открытой, завершает режим выбора и снимает выбор группы и автогруппы: у клика
-        по списку серверов цели нет, пока её не выберут."""
-        self._win.ui.Groups.tab = key
-        self._apps.stop()
-        self._win.ctrl.groups.select("")
-        self.autos.reset()
-        self.refresh()
+    def _on_toggle(self, group_id: str) -> None:
+        """Щелчок по строке автогруппы, «ещё N», «свернуть»: другая группа раскрывается (автогруппа по щелчку
+        по строке ещё и выбирается), раскрытая сворачивается."""
+        g = self._win.ctrl.store.groups.get(group_id)
+        if not g:
+            return
+        if self._open == group_id:
+            self._open = ""
+        else:
+            self._open = group_id
+            if g.auto:
+                self.autos.select(group_id)
         self._win.servers.refresh_groups()
+        self.refresh()
+
+    def _on_fold_autos(self) -> None:
+        ui = self._win.ui.Groups
+        ui.autos_shown = not ui.autos_shown
 
     def _on_menu(self, group_id: str) -> None:
         if g := self._win.ctrl.store.groups.get(group_id):
-            (self.autos if g.auto else self._cards).menu(g)
+            self._menu.open(g)
 
     def _on_switch(self, group_id: str, on: bool) -> None:
         self._win.ctrl.groups.set_enabled(group_id, on)

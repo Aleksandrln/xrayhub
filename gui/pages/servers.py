@@ -230,7 +230,7 @@ class ServersPage:
         return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
     def _target_group(self) -> Group | None:
-        """Цель клика по серверу: выбранная автогруппа на вкладке «Автогруппы», иначе выбранная группа."""
+        """Цель клика по серверу: выбранная автогруппа или выбранная группа."""
         return self._win.groups.autos.target() or self._win.ctrl.store.selected_group()
 
     def _find_state(self) -> None:
@@ -322,7 +322,7 @@ class ServersPage:
         self._head_menu(sub_id)
 
     def _on_connect(self, server_id: str) -> None:
-        """Клик по серверу: сервер выбранной автогруппы на её вкладке, иначе свободный слот выбранной группы;
+        """Клик по серверу: сервер выбранной автогруппы, иначе свободный слот выбранной группы;
         заменённый свободный можно вернуть из тоста. Цели нет, а группы есть — подсказка."""
         if not (server := self._servers.get(server_id)):
             return

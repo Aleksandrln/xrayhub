@@ -315,7 +315,7 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.groups.rename(g.id, " y2 ") == "" and g.name == "y2"
     assert c.groups.rename(g.id, "y2") == ""                    # своё же имя
     assert c.store.selected == g2.id
-    c.groups.select("")                                         # смена вкладки: выбора нет, клик ничего не меняет
+    c.groups.select("")                                         # выбрана автогруппа: выбора группы нет, клик ничего не меняет
     assert c.store.selected_group() is None and c.groups.connect(z) is None
     assert len(c.store.groups) == 2 and g.free.server_id == x.id and g2.free.server_id == y.id
     c.groups.select(g2.id)
@@ -323,6 +323,10 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.store.selected == g.id
     c.groups.remove(g.id)
     assert c.store.selected == ""
+    c.rules.save(Rule("tg", ["tg.exe"]))
+    c.autos.move_to_server([c.store.rules[0].id], z)
+    auto = c.store.auto_group(z)
+    assert c.groups.rename(auto.id, "Игры") == "" and not auto.auto and auto.name == "Игры"  # автогруппа стала группой
 
 
 def test_choose_fastest(tmp_path, monkeypatch):
@@ -435,6 +439,12 @@ def test_auto_server_change(tmp_path, monkeypatch):
     c.autos.revert(change)                                      # правило и автогруппа на прежних местах
     assert c.store.rules == [tg, discord, steam] and c.store.rules.of(c.store.groups.get(ay.id)) == [steam]
     assert c.autos.remove_app(steam.id) and c.autos.remove_app(tg.id) and c.store.rules == [discord]
+    manual = c.groups.new(a)
+    c.autos.move_apps([discord.id], manual.id)
+    change = c.autos.remove_app(discord.id)                     # из обычной группы: она остаётся
+    assert c.store.rules == [] and c.store.groups.get(manual.id)
+    c.autos.revert(change)
+    assert c.store.rules.of(manual) == [discord]
 
 
 def test_move_apps(tmp_path, monkeypatch):

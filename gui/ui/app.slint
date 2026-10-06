@@ -443,7 +443,7 @@ export component MainWindow inherits Window {
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    Pill {
+                    if Menu.head-status != "": Pill {
                         text: Menu.head-status;
                         tone: Menu.head-tone;
                         horizontal-stretch: 0;
