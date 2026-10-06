@@ -113,22 +113,23 @@ def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
-def _matches(rule: Rule, path: str) -> bool:
-    """Процесс соединения подходит под приложения правила: имя exe или полный путь, без учёта регистра."""
-    name, path = exe_name(path).lower(), path.lower()
-    return any(p.lower() in (name, path) for p in rule.processes)
-
-
 def rule_speeds(ctrl: Controller) -> dict[str, float]:
     """id правила → скорость загрузки его соединений: соединение относится к первому включённому правилу,
-    под приложения которого подходит его процесс."""
-    rules = [r for r in ctrl.store.rules if r.enabled and r.processes]
+    в приложениях которого есть имя exe или полный путь его процесса (без учёта регистра). Вызывается в GUI-потоке
+    на каждый опрос соединений: правило ищется один раз на путь процесса, у одного процесса соединений много."""
+    rules = [(r.id, {p.lower() for p in r.processes}) for r in ctrl.store.rules if r.enabled and r.processes]
+    owners: dict[str, str | None] = {}
     out: dict[str, float] = {}
     for c in ctrl.conns.items:
         speed = ctrl.conns.speeds.get(c.get("id", ""))
         path = (c.get("metadata") or {}).get("processPath", "")
-        if speed and path and (r := next((r for r in rules if _matches(r, path)), None)):
-            out[r.id] = out.get(r.id, 0) + speed.down
+        if not (speed and path):
+            continue
+        if path not in owners:
+            keys = {exe_name(path).lower(), path.lower()}
+            owners[path] = next((rule_id for rule_id, procs in rules if not procs.isdisjoint(keys)), None)
+        if rule_id := owners[path]:
+            out[rule_id] = out.get(rule_id, 0) + speed.down
     return out
 
 
