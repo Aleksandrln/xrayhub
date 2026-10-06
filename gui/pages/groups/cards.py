@@ -1,5 +1,5 @@
-"""Вкладка «Группы»: карточки обычных групп (порт, закреплённые серверы и свободный, трафик, время работы),
-меню группы и сервера карточки."""
+"""Карточки обычных групп: порт, закреплённые серверы и свободный, трафик, время работы, приложения; меню сервера
+карточки."""
 from __future__ import annotations
 
 import time
@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING
 from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
-from gui.kit.menu import Item
 from gui.kit.texts import T
-from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain, plural, split_flag
+from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
 from .port import PortEdit
-from .shared import base_row, copy_item, menu_head
+from .shared import apps_row, base_row
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -30,9 +29,12 @@ class Cards:
         win.bind(g, add=self._on_add, select=self._on_select, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
                  slot_menu=self._on_slot_menu)
 
-    def show(self, groups: list[Group], since: dict[str, float]) -> None:
-        """since — id группы → time.monotonic() перехода в «работает»."""
-        self._rows.show([self._card(g, since) for g in groups])
+    def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
+        """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
+        группа."""
+        rules = self._win.ctrl.store.rules
+        self._rows.show([self._card(g, since) | apps_row(g, rules.of(g), picked, g.id == open_id, group_title(g))
+                         for g in groups])
 
     def _card(self, g: Group, since: dict[str, float]) -> dict:
         ctrl, store = self._win.ctrl, self._win.ctrl.store
@@ -61,27 +63,6 @@ class Cards:
                 "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing, "flag": flag(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
-    def menu(self, g: Group) -> None:
-        ctrl = self._win.ctrl
-        n = len(g.pinned)
-        pinned = plural(n, T.groups.head_pinned_one, T.groups.head_pinned, T.groups.head_pinned).format(n=n)
-        servers = " + ".join(x for x in (g.pinned and pinned, g.free and T.groups.head_free) if x) or T.status.empty
-        self._win.menu([
-            Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
-            len(ctrl.store.catalog.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
-            Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
-            "-",
-            copy_item(self._win, g),
-            Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._port.on_edit(g.id),
-                 "pencil", str(g.port or "")),
-            Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename"),
-            "-",
-            Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
-                 T.groups.apps_hint.format(n=len(ctrl.store.rules.of(g)))),
-            "-",
-            Item(T.groups.menu_delete, lambda: self._on_delete(g), "trash", danger=True),
-        ], head=menu_head(ctrl, g, servers))
-
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
         ref = next((r for r in g.refs if r.server_id == server_id), None) if g else None
@@ -93,6 +74,8 @@ class Cards:
         self._win.ctrl.groups.add(T.groups.default_name)
 
     def _on_select(self, group_id: str) -> None:
+        """Выбранная группа одна: выбор автогруппы снимается."""
+        self._win.groups.autos.deselect()
         self._win.ctrl.groups.select(group_id)
         self._win.servers.refresh_groups()
         self._win.groups.refresh()
@@ -129,32 +112,3 @@ class Cards:
 
     def _on_remove(self, group_id: str, server_id: str) -> None:
         self._win.ctrl.groups.remove_server(group_id, server_id)
-
-    def _on_ping_all(self, g: Group) -> None:
-        self._win.ctrl.probe.ping_group(g)
-
-    def _on_fastest(self, g: Group) -> None:
-        self._win.ctrl.probe.fastest(g.id)
-
-    def _on_pin_panel(self, g: Group) -> None:
-        self._win.dialogs.pin_server(g, lambda s: self._on_pin_server(g, s))
-
-    def _on_pin_server(self, g: Group, server: Server) -> None:
-        self._win.ctrl.groups.add_pinned(g.id, server)
-
-    def _on_rename(self, g: Group) -> None:
-        self._win.dialogs.rename(g, self._on_save_name)
-
-    def _on_save_name(self, group_id: str, name: str) -> str:
-        return self._win.ctrl.groups.rename(group_id, name)
-
-    def _on_apps(self, g: Group) -> None:
-        self._win.show_rules(g.id)
-
-    def _on_delete(self, g: Group) -> None:
-        port = T.groups.delete_port.format(port=g.port) if g.port else ""
-        self._win.confirm(T.groups.delete_title.format(name=group_title(g)), port + T.groups.delete_apps,
-                          lambda: self._on_delete_confirmed(g))
-
-    def _on_delete_confirmed(self, g: Group) -> None:
-        self._win.ctrl.groups.remove(g.id)

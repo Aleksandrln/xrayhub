@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from engine import singconf
 from app.state.models import GROUP, Rule
+from app.state.rules import app_name
 from app.state.store import Store
 from .changes import Changes
 
@@ -50,25 +51,48 @@ class Rules:
             r.action, r.group_id = GROUP, group_id
             self._changes.rules()
 
+    def set_on_port_down(self, rule_id: str, action: str) -> None:
+        """DIRECT или BLOCK, если порт группы правила не работает."""
+        if r := self._store.rules.get(rule_id):
+            r.on_port_down = action
+            self._changes.rules()
+
     def route_direct(self, rule_id: str, action: str) -> None:
         """DIRECT или BLOCK."""
         if r := self._store.rules.get(rule_id):
             r.action, r.group_id = action, ""
             self._changes.rules()
 
-    def add_app(self, group_id: str, exe: str) -> Rule | None:
-        """«+ Приложение»: правило exe → группа. Своё правило у приложения уже есть — оно перенаправляется; exe —
-        одно из приложений общего правила или условий у него больше — новое правило ставится перед ним, иначе
-        в конец. Возвращает правило приложения."""
+    def add_app(self, group_id: str, exe: str, path: str = "") -> Rule | None:
+        """Привязка exe к группе («+ Приложение», «Добавить приложения»). Своё правило у приложения уже есть — оно
+        перенаправляется; exe — одно из приложений общего правила или условий у него больше — новое правило
+        ставится перед ним, иначе в конец. path — путь exe для известных приложений. Возвращает правило
+        приложения."""
         rules = self._store.rules
         if not self._store.groups.get(group_id):
             return None
         old = rules.for_app(exe)
-        if old and len(old.processes) == 1 and not (old.domains or old.ip_cidr or old.ports):
+        if old and old.single_app:
             rule = old
         else:
             rule = Rule(processes=[exe])
             rules.insert(rules.index(old) if old else len(rules), rule)
         rule.action, rule.group_id, rule.enabled = GROUP, group_id, True
+        if path:
+            self._store.remember_apps(path)
         self._changes.rules()
         return rule
+
+    def unbind_app(self, exe: str) -> None:
+        """exe больше не привязан к группе: своё правило удаляется, из общего exe убирается; правило с одним exe
+        и другими условиями выключается — условия остаются в «Правилах»."""
+        if not (r := self._store.rules.bound(exe)):
+            return
+        rest = [p for p in r.processes if app_name(p) != exe.lower()]
+        if rest:
+            r.processes = rest
+        elif r.domains or r.ip_cidr or r.ports:
+            r.enabled = False
+        else:
+            self._store.rules.delete({r.id})
+        self._changes.rules()

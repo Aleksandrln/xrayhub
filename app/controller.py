@@ -127,7 +127,7 @@ class Controller:
         """В пуле _ops: цели правил зависят от набора поднятых портов."""
         routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports)
                   for r in self.store.rules if r.enabled]
-        self.tun.update(self.store.settings, routes)
+        self.tun.update(self.store.settings, routes, self._rule_target(self.store.rules.others))
 
     def set_routing(self, on: bool) -> None:
         """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""
@@ -136,11 +136,6 @@ class Controller:
         self.store.settings.routing_enabled = on
         self.store.save()
         self.emit("tun")
-        self._resync_routing()
-
-    def set_default_action(self, action: str) -> None:
-        self.store.settings.default_action = action
-        self.store.save()
         self._resync_routing()
 
     # --- соединения (Clash API) ---

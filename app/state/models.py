@@ -23,6 +23,8 @@ AUTO_GROUP = "auto"
 # Rule.action
 GROUP = "group"
 
+OTHERS = "others"  # Rule.id «Все остальные»: правило без условий после всех (RuleList.others)
+
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:8]
@@ -47,7 +49,6 @@ class Settings(_Record):
     close_to_tray: bool = True
     singbox_path: str = ""
     routing_enabled: bool = False
-    default_action: str = DIRECT     # DIRECT / BLOCK: трафик, не попавший под правила
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
 
@@ -156,3 +157,8 @@ class Rule(_Record):
     on_port_down: str = BLOCK
     enabled: bool = True
     id: str = field(default_factory=_new_id)
+
+    @property
+    def single_app(self) -> bool:
+        """Правило одного приложения: один exe, других условий нет."""
+        return len(self.processes) == 1 and not (self.domains or self.ip_cidr or self.ports)

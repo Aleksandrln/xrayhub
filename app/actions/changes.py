@@ -22,7 +22,9 @@ class Changes:
         self._sync()
 
     def rules(self) -> None:
-        """Правила изменились: автогруппы без правил удаляются, событие rules, затем как groups."""
+        """Правила изменились: их приложения — в известные, автогруппы без правил удаляются, событие rules, затем
+        как groups."""
+        self._store.remember_apps()
         self._store.drop_empty_autos()
         self.emit("rules")
         self.groups()

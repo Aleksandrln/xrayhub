@@ -13,10 +13,10 @@ from common.parser.models import Server
 from .catalog import MANUAL, Catalog
 from .groups import GroupList
 from .models import Group, Rule, Settings, Subscription, View
-from .rules import RuleList
+from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
-_VERSION = 2
+_VERSION = 3
 
 
 def _app_dir() -> Path:
@@ -40,6 +40,7 @@ class _State(NamedTuple):
     collapsed: set[str]
     selected: str
     view: View
+    apps: dict[str, str]
 
 
 def _parse(d: dict) -> _State:
@@ -49,10 +50,12 @@ def _parse(d: dict) -> _State:
         settings=Settings.from_dict(d.get("settings", {})),
         catalog=Catalog([Subscription.from_dict(s) for s in d.get("subscriptions", [])], servers),
         groups=GroupList(Group.from_dict(g) for g in d.get("groups", [])),
-        rules=RuleList(Rule.from_dict(r) for r in d.get("rules", [])),
+        rules=RuleList((Rule.from_dict(r) for r in d.get("rules", [])),
+                       Rule.from_dict(d["others"]) if "others" in d else None),
         collapsed=set(d.get("collapsed", [])),
         selected=d.get("selected", ""),
         view=View.from_dict(d.get("view", {})),
+        apps=dict(d.get("apps", {})),
     )
 
 
@@ -72,12 +75,14 @@ class Store:
         self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
         self.selected = ""                 # id выбранной обычной группы: клик по серверу ставит его в неё
         self.view = View()
+        self.apps: dict[str, str] = {}     # известные приложения: имя exe в нижнем регистре → путь, "" — неизвестен
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
         if self.path.exists():
             (self.settings, self.catalog, self.groups, self.rules, self.collapsed,
-             self.selected, self.view) = _parse(json.loads(self.path.read_text("utf-8")))
+             self.selected, self.view, self.apps) = _parse(json.loads(self.path.read_text("utf-8")))
+        self.remember_apps()
 
     def save(self) -> None:
         """Вызывается из GUI и из фоновых загрузок подписок. Запись под блокировкой: общий .tmp без неё
@@ -91,14 +96,24 @@ class Store:
                 "servers": {k: [s.to_dict() for s in v] for k, v in list(self.catalog.servers.items())},
                 "groups": [asdict(g) for g in list(self.groups)],
                 "rules": [asdict(r) for r in list(self.rules)],
+                "others": asdict(self.rules.others),
                 "collapsed": sorted(self.collapsed),
                 "selected": self.selected,
                 "view": asdict(self.view),
+                "apps": dict(self.apps),
             }
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
             tmp.replace(self.path)
+
+    def remember_apps(self, *processes: str) -> None:
+        """Приложения правил и processes (имена exe или пути) — в известные; путь запоминается, если он указан."""
+        for p in [p for r in self.rules for p in r.processes] + list(processes):
+            name = app_name(p)
+            path = p if p.lower() != name else ""
+            if path or name not in self.apps:
+                self.apps[name] = path
 
     def selected_group(self) -> Group | None:
         """Выбранная обычная группа или None. Автогруппы не выбираются."""
@@ -131,7 +146,7 @@ class Store:
         self.collapsed.discard(f"group:{group_id}")
 
     def drop_empty_autos(self) -> None:
-        """Автогруппа без приложений удаляется, её порт освобождается."""
+        """Автогруппа без приложений и «Все остальные» удаляется, её порт освобождается."""
         for g in self.groups.auto():
             if not self.rules.of(g):
                 self.remove_group(g.id)

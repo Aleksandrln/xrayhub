@@ -9,7 +9,7 @@ from app.controller import Controller
 from app.services import ports, tun
 from app.services.conns import _Traffic, _Totals
 from app.services.loader import _parse_answer
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
@@ -120,6 +120,28 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.groups.remove(g.id)                                       # приложения группы — в «Все остальные»
     assert [r.name for r in c.store.rules] == ["torrent", "off"]
     assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["reject"]
+
+
+def test_others_through_group(tmp_path, monkeypatch):
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
+    others = c.store.rules.others
+    c.rules.route_to_group(OTHERS, g.id)
+    assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1] == {"action": "reject"}
+    c.rules.set_on_port_down(OTHERS, DIRECT)                                         # порт не поднят
+    assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1]["action"] != "reject"
+    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c._sync_routing()
+    assert applied[-1]["route"]["final"] == "port-10808"
+    s = Store(tmp_path)
+    s.load()
+    assert (s.rules.others.action, s.rules.others.group_id, s.rules.others.on_port_down) == (GROUP, g.id, DIRECT)
+
+    (srv,) = c.store.catalog.servers[MANUAL]
+    c.autos.move_to_server([OTHERS], srv)                     # отдельный сервер: автогруппа держится на «Все остальные»
+    auto = c.store.auto_group(srv)
+    assert auto and c.store.rules.of(auto) == [others] and c.store.rules.of(g) == []
+    c.groups.remove(auto.id)                                  # группы нет — «Если порт остановлен»
+    assert (others.action, others.group_id) == (DIRECT, "")
 
 
 def test_routing_off(tmp_path, monkeypatch):
@@ -293,7 +315,7 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.groups.rename(g.id, " y2 ") == "" and g.name == "y2"
     assert c.groups.rename(g.id, "y2") == ""                    # своё же имя
     assert c.store.selected == g2.id
-    c.groups.select("")                                         # смена вкладки: выбора нет, клик ничего не меняет
+    c.groups.select("")                                         # выбрана автогруппа: выбора группы нет, клик ничего не меняет
     assert c.store.selected_group() is None and c.groups.connect(z) is None
     assert len(c.store.groups) == 2 and g.free.server_id == x.id and g2.free.server_id == y.id
     c.groups.select(g2.id)
@@ -301,6 +323,10 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.store.selected == g.id
     c.groups.remove(g.id)
     assert c.store.selected == ""
+    c.rules.save(Rule("tg", ["tg.exe"]))
+    c.autos.move_to_server([c.store.rules[0].id], z)
+    auto = c.store.auto_group(z)
+    assert c.groups.rename(auto.id, "Игры") == "" and not auto.auto and auto.name == "Игры"  # автогруппа стала группой
 
 
 def test_choose_fastest(tmp_path, monkeypatch):
@@ -413,6 +439,12 @@ def test_auto_server_change(tmp_path, monkeypatch):
     c.autos.revert(change)                                      # правило и автогруппа на прежних местах
     assert c.store.rules == [tg, discord, steam] and c.store.rules.of(c.store.groups.get(ay.id)) == [steam]
     assert c.autos.remove_app(steam.id) and c.autos.remove_app(tg.id) and c.store.rules == [discord]
+    manual = c.groups.new(a)
+    c.autos.move_apps([discord.id], manual.id)
+    change = c.autos.remove_app(discord.id)                     # из обычной группы: она остаётся
+    assert c.store.rules == [] and c.store.groups.get(manual.id)
+    c.autos.revert(change)
+    assert c.store.rules.of(manual) == [discord]
 
 
 def test_move_apps(tmp_path, monkeypatch):
@@ -475,6 +507,34 @@ def test_add_app(tmp_path, monkeypatch):
     assert c.store.rules == [tg, zoom, chat] and zoom.processes == ["zoom.exe"]
     new = c.rules.add_app(g.id, "steam.exe")
     assert c.store.rules[-1] is new and c.store.rules.of(g) == [tg, zoom, chat, new]
+
+
+def test_bind_apps(tmp_path, monkeypatch):
+    """Привязка приложения к группе — правило: первое включённое правило приложения с действием «группа».
+    Отвязка: своё правило удаляется, из общего exe убирается, правило с условиями выключается."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g, h = c.groups.new(x), c.groups.new(y)
+    c.rules.save(Rule("off", ["skype.exe"], action=GROUP, group_id=h.id, enabled=False))
+    c.rules.save(Rule("chat", ["slack.exe", "C:\\Apps\\Zoom.exe"], action=GROUP, group_id=h.id))
+    c.rules.save(Rule("web", ["firefox.exe"], domains=["example.com"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("direct", ["curl.exe"]))
+    off, chat, web, direct = c.store.rules
+    bound = c.store.rules.bound
+    assert bound("SKYPE.exe") is None and bound("zoom.exe") is chat and bound("curl.exe") is None
+    assert c.store.rules.apps_of(h.id) == ["slack.exe", "zoom.exe"] and c.store.rules.apps_of(g.id) == ["firefox.exe"]
+    tg = c.rules.add_app(g.id, "telegram.exe", "C:\\Apps\\Telegram.exe")
+    assert bound("telegram.exe") is tg and c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
+    assert c.store.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe" and c.store.apps["skype.exe"] == ""
+    c.rules.unbind_app("telegram.exe")
+    c.rules.unbind_app("zoom.exe")
+    c.rules.unbind_app("firefox.exe")
+    c.rules.unbind_app("curl.exe")
+    assert c.store.rules == [off, chat, web, direct] and chat.processes == ["slack.exe"]
+    assert not web.enabled and bound("firefox.exe") is None and direct.action == DIRECT
+    assert "telegram.exe" in c.store.apps                       # отвязанное остаётся известным
+    s = Store(tmp_path)
+    s.load()
+    assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
 
 
 def test_server_key_survives_update(tmp_path, monkeypatch):

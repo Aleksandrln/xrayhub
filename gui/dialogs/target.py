@@ -1,10 +1,11 @@
-"""Диалог «Через»: куда идёт приложение — группа, отдельный сервер (его автогруппа), напрямую или блок."""
+"""Диалог «Через»: куда идёт приложение или «Все остальные» — группа, отдельный сервер (его автогруппа), напрямую
+или блок; у группы — что делать, если её порт остановлен."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.state.models import AUTO_GROUP, GROUP, Rule
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
@@ -43,11 +44,13 @@ class TargetDialog:
         self._rule = rule
         self._group, self._server, self._action = on_group, on_server, on_action
         self._list.show(self._items)
-        self._layer.open("target", T.target.title.format(app=rule_title(rule)), "", self._layer.close)
+        title = T.target.title_others if rule.id == OTHERS else T.target.title.format(app=rule_title(rule))
+        self._layer.open("target", title, "", self._layer.close)
 
     def _items(self, query: str) -> list[MenuItem]:
         """Без поиска: группы, серверы автогрупп, _FAST_TARGETS быстрых по пингу и «Все серверы…» (панель по
-        подпискам); с поиском — все подходящие серверы."""
+        подпискам); с поиском — все подходящие серверы. Цель — группа: внизу «Если порт остановлен» (щелчок
+        переключает «Блокировать» и «Напрямую», окно остаётся открытым)."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
         q = query.strip().lower()
         current = store.groups.get(r.group_id) if r.action == GROUP else None
@@ -91,6 +94,9 @@ class TargetDialog:
             "-",
             Item(action_name(DIRECT), lambda: self._on_action(DIRECT), dot=GREY, checked=r.action == DIRECT),
             Item(action_name(BLOCK), lambda: self._on_action(BLOCK), dot=RED, checked=r.action == BLOCK),
+            r.action == GROUP and "-",
+            r.action == GROUP and Item(T.rule_dialog.on_port_down, self._on_port_down, "power",
+                                       action_name(r.on_port_down)),
         ]
 
     # --- обработчики ---
@@ -101,6 +107,11 @@ class TargetDialog:
         current = store.groups.get(self._rule.group_id) if self._rule.action == GROUP else None
         working = store.catalog.resolve(current) if current and current.kind == AUTO_GROUP else None
         self._panel.open({(working.source, working.id): {"checked": True}} if working else {}, self._on_server)
+
+    def _on_port_down(self) -> None:
+        r = self._rule
+        self._win.ctrl.rules.set_on_port_down(r.id, DIRECT if r.on_port_down == BLOCK else BLOCK)
+        self._list.refresh()
 
     def _on_group(self, group_id: str) -> None:
         self._layer.close()

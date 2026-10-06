@@ -1,24 +1,42 @@
 """Список правил маршрутизации по приложениям: порядок значим, срабатывает первое совпадение."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import PureWindowsPath
 
-from .models import GROUP, Group, Rule
+from .models import GROUP, OTHERS, Group, Rule
 
 
 class RuleList(list[Rule]):
+    """others — «Все остальные»: трафик, не попавший под правила. В списке его нет, get и of его находят."""
+
+    def __init__(self, rules: Iterable[Rule] = (), others: Rule | None = None) -> None:
+        super().__init__(rules)
+        self.others = others or Rule()
+        self.others.id = OTHERS
+
     def get(self, rule_id: str) -> Rule | None:
-        return next((r for r in self if r.id == rule_id), None)
+        return self.others if rule_id == OTHERS else next((r for r in self if r.id == rule_id), None)
 
     def of(self, g: Group) -> list[Rule]:
-        """Правила (приложения), которые отправляют трафик в группу."""
-        return [r for r in self if r.action == GROUP and r.group_id == g.id]
+        """Правила (приложения), которые отправляют трафик в группу; «Все остальные» — последним."""
+        return [r for r in [*self, self.others] if r.action == GROUP and r.group_id == g.id]
 
     def for_app(self, exe: str) -> Rule | None:
         """Первое правило, под которое подходит приложение exe (имя или путь в списке приложений правила)."""
-        exe = exe.lower()
-        return next((r for r in self if any(PureWindowsPath(p).name.lower() == exe for p in r.processes)), None)
+        return next((r for r in self if _has(r, exe)), None)
+
+    def bound(self, exe: str) -> Rule | None:
+        """Правило, которым приложение exe привязано к группе: первое включённое, под которое оно подходит, если
+        его действие — группа."""
+        r = next((r for r in self if r.enabled and _has(r, exe)), None)
+        return r if r and r.action == GROUP else None
+
+    def apps_of(self, group_id: str) -> list[str]:
+        """Приложения правил (имена exe в нижнем регистре), привязанные к группе (bound)."""
+        names = dict.fromkeys(app_name(p) for r in self for p in r.processes)
+        return [n for n in names if (r := self.bound(n)) and r.group_id == group_id]
 
     def put(self, rule: Rule) -> None:
         """Новое правило — в конец списка, существующее (тот же id) заменяется на месте."""
@@ -51,3 +69,13 @@ class RuleList(list[Rule]):
 
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]
+
+
+def app_name(process: str) -> str:
+    """Имя exe в нижнем регистре из имени или пути в списке приложений правила."""
+    return PureWindowsPath(process).name.lower()
+
+
+def _has(rule: Rule, exe: str) -> bool:
+    exe = exe.lower()
+    return any(app_name(p) == exe for p in rule.processes)

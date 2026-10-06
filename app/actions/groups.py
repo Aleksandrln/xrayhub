@@ -144,7 +144,8 @@ class Groups:
         self._changes.groups()
 
     def rename(self, group_id: str, name: str) -> str:
-        """Имя обычной группы. '' или текст ошибки: пустое имя и имя другой группы не принимаются."""
+        """Имя группы; автогруппа становится обычной. '' или текст ошибки: пустое имя и имя другой группы
+        не принимаются."""
         g = self._store.groups.get(group_id)
         name = name.strip()
         if not g:
@@ -153,6 +154,8 @@ class Groups:
             return "введите название"
         if any(x.name == name for x in self._store.groups.manual() if x is not g):
             return f"группа «{name}» уже есть"
+        if g.auto:
+            promote(self._store, g)
         g.name = name
         self._changes.groups()
         return ""
@@ -168,11 +171,13 @@ class Groups:
             self._store.save()
 
     def remove(self, group_id: str) -> None:
-        """Приложения группы переходят в «Все остальные»: их правила удаляются. Вместо выбранной выбирается
-        первая оставшаяся обычная группа."""
+        """Приложения группы переходят в «Все остальные»: их правила удаляются; «Все остальные» через группу
+        получают своё «Если порт остановлен». Вместо выбранной выбирается первая оставшаяся обычная группа."""
         s = self._store
         if g := s.groups.get(group_id):
             s.rules.delete({r.id for r in s.rules.of(g)})
+            if (others := s.rules.others) in s.rules.of(g):
+                others.action, others.group_id = others.on_port_down, ""
             s.remove_group(group_id)
             if s.selected == group_id:
                 s.selected = next((x.id for x in s.groups.manual()), "")

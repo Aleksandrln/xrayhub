@@ -43,8 +43,9 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def update(self, s: Settings, routes: list[singconf.Route]) -> None:
-        """Правила → конфиг sing-box; маршрутизация выключена — sing-box останавливается."""
+    def update(self, s: Settings, routes: list[singconf.Route], default: int | str) -> None:
+        """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK). Маршрутизация
+        выключена — sing-box останавливается."""
         config, problem = None, ""
         if s.routing_enabled:
             ok, msg = exes.check_singbox(s.singbox_path)
@@ -52,7 +53,7 @@ class Tun:
         if s.routing_enabled and not problem:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
                                                       exes.exe_name("sing-box")) if p})
-            config = singconf.config(routes, s.default_action, protect, s.clash_api_port, s.clash_api_secret,
+            config = singconf.config(routes, default, protect, s.clash_api_port, s.clash_api_secret,
                                      s.loglevel, loopback.ipv6())
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)

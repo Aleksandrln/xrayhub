@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.state.models import GROUP, Group, Rule
+from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.core import State
 from engine.singconf import BLOCK
@@ -106,6 +106,8 @@ def group_choice(g: Group) -> str:
 
 def rule_title(rule: Rule) -> str:
     """Имя правила или имена его exe."""
+    if rule.id == OTHERS:
+        return T.rules.others
     return rule.name or ", ".join(exe_name(p) for p in rule.processes) or T.rules.unnamed
 
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from common import loopback
 from common.parser.models import Server
 from app.services.ports import Ports
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule
 from app.state.store import Store
 from .changes import Changes
 from .groups import free_port, promote
@@ -76,14 +76,14 @@ class Autos:
         return change
 
     def remove_app(self, rule_id: str) -> AutoChange | None:
-        """«Убрать правило» приложения автогруппы: оно идёт через «Все остальные». Последнее приложение ушло —
-        автогруппа удаляется; «Вернуть» восстанавливает и её."""
+        """«Убрать правило» приложения группы: оно идёт через «Все остальные». Последнее приложение автогруппы
+        ушло — она удаляется; «Вернуть» восстанавливает и её."""
         rules = self._store.rules
         r = rules.get(rule_id)
         g = self._store.groups.get(r.group_id) if r and r.action == GROUP else None
-        if not r or not g or not g.auto:
+        if not r or r.id == OTHERS or not g:
             return None
-        change = replace(self._auto_change(g), removed=((rules.index(r), r),))
+        change = replace(self._auto_change(g) if g.auto else AutoChange((), ()), removed=((rules.index(r), r),))
         rules.delete({rule_id})
         self._changes.rules()
         return change
