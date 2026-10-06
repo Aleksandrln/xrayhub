@@ -61,7 +61,7 @@ export struct GroupCard {
     drop_port: string,
 }
 
-// Строка автогруппы: слева питание, состояние, время работы; справа сервер · подписка, адрес · пинг, приложения · трафик.
+// Строка автогруппы: слева питание, время работы, состояние; справа сервер · подписка, адрес · пинг, приложения · трафик.
 export struct AutoRow {
     id: string,
     name: string,
@@ -1300,7 +1300,7 @@ component AutoLine inherits Rectangle {
         padding-left: 6px;
         padding-right: 6px;
         spacing: 6px;
-        // кнопка питания, под ней состояние и время работы
+        // кнопка питания, под ней время работы и состояние
         VerticalLayout {
             width: 70px;
             alignment: start;
@@ -1316,6 +1316,13 @@ component AutoLine inherits Rectangle {
                 }
             }
             Text {
+                text: root.it.timer;
+                font-size: Theme.tiny;
+                font-family: Theme.mono;
+                color: Theme.tone(root.it.timer_tone);
+                horizontal-alignment: center;
+            }
+            Text {
                 max-height: 3 * Theme.tiny * 1.3;
                 text: root.it.status;
                 font-size: Theme.tiny;
@@ -1323,13 +1330,6 @@ component AutoLine inherits Rectangle {
                 horizontal-alignment: center;
                 wrap: word-wrap;
                 overflow: elide;
-            }
-            Text {
-                text: root.it.timer;
-                font-size: Theme.tiny;
-                font-family: Theme.mono;
-                color: Theme.tone(root.it.timer_tone);
-                horizontal-alignment: center;
             }
         }
         VerticalLayout {
