@@ -127,7 +127,7 @@ class Store:
                 g.drop(r)
 
     def remove_group(self, group_id: str) -> None:
-        self.groups[:] = [g for g in self.groups if g.id != group_id]
+        self.groups.remove(group_id)
         self.collapsed.discard(f"group:{group_id}")
 
     def drop_empty_autos(self) -> None:

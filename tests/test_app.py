@@ -11,6 +11,7 @@ from app.services.conns import _Traffic, _Totals
 from app.services.loader import _parse_answer
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
+from app.state.groups import GroupList
 from app.state.store import Store
 from common import loopback
 from common.parser.parse import parse_text
@@ -49,7 +50,7 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
     ga = Group("a", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1080, enabled=True)
     gb = Group("b", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1081, enabled=True)
-    c.store.groups[:] = [ga, gb]
+    c.store.groups = GroupList([ga, gb])
     c._sync()
     gb.working = b.id
     c._sync()
@@ -83,7 +84,7 @@ def _routing_ctrl(tmp_path, monkeypatch):
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.catalog.servers[MANUAL]
     g = Group("g", [Catalog.ref(srv)], working=srv.id, port=10808, enabled=True)
-    c.store.groups[:] = [g]
+    c.store.groups = GroupList([g])
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
     monkeypatch.setattr(tun.winapi, "processes", lambda: [])
@@ -446,8 +447,7 @@ def test_move_apps(tmp_path, monkeypatch):
     change = c.autos.move_apps([r.id for r in c.store.rules.of(ax)], manual.id)  # «Объединить с» обычной группой
     assert c.store.groups.get(ax.id) is None and c.store.rules.of(manual) == [tg, discord]
     assert (manual.port, manual.working) == (10808, a.id)
-    c.groups.new(z)                                             # прежний порт автогруппы занят
-    c.store.groups[-1].port = 10810
+    c.groups.new(z).port = 10810                                # прежний порт автогруппы занят
     (moved,) = c.autos.revert(change)
     assert moved == (c.store.groups.get(ax.id), 10810) and c.store.groups.get(ax.id).port == 10812
 
