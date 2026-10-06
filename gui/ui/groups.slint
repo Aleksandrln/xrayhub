@@ -61,7 +61,7 @@ export struct GroupCard {
     drop_port: string,
 }
 
-// Строка автогруппы: сервер · подписка, состояние · адрес · пинг, приложения · трафик.
+// Строка автогруппы: слева питание, состояние, время работы; справа сервер · подписка, адрес · пинг, приложения · трафик.
 export struct AutoRow {
     id: string,
     name: string,
@@ -74,6 +74,8 @@ export struct AutoRow {
     selected: bool,  // цель клика по списку серверов
     status: string,
     status_tone: string,
+    timer: string,
+    timer_tone: string,
     source: string,
     address: string,  // «127.0.0.1:10811»
     listen: string,  // «127.0.0.1:» — перед полем правки порта
@@ -1292,184 +1294,181 @@ component AutoLine inherits Rectangle {
             }
         }
     }
-    VerticalLayout {
+    HorizontalLayout {
         padding-top: 10px;
         padding-bottom: 10px;
-        padding-left: 10px;
+        padding-left: 6px;
         padding-right: 6px;
         spacing: 6px;
-        HorizontalLayout {
-            spacing: 10px;
-            PowerButton {
-                size: 32px;
-                tint: Theme.tone(root.it.power_tone);
-                on: root.it.enabled;
-                hint: T.hint.group_power;
-                clicked => { Groups.switch(root.it.id, !root.it.enabled); }
-            }
-            ServerSelect {
-                horizontal-stretch: 1;
-                it: root.it;
-            }
-            if !Groups.selecting: IconButton {
-                icon: @image-url("icons/more.svg");
-                hint: T.hint.group_menu;
-                clicked => { Groups.menu(root.it.id); }
-            }
-        }
-        // состояние · адрес, справа пинг; отступ — под кнопкой питания
-        line := HorizontalLayout {
-            padding-left: 42px;
-            padding-right: 6px;
-            spacing: 6px;
-            min-height: 18px;
-            Rectangle {
-                width: 6px;
-                Rectangle {
-                    width: 6px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: Theme.tone(root.it.status_tone);
+        // кнопка питания, под ней состояние и время работы
+        VerticalLayout {
+            width: 70px;
+            alignment: start;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: center;
+                PowerButton {
+                    size: 32px;
+                    tint: Theme.tone(root.it.power_tone);
+                    on: root.it.enabled;
+                    hint: T.hint.group_power;
+                    clicked => { Groups.switch(root.it.id, !root.it.enabled); }
                 }
             }
             Text {
+                max-height: 3 * Theme.tiny * 1.3;
                 text: root.it.status;
-                font-size: Theme.small;
+                font-size: Theme.tiny;
                 color: Theme.tone(root.it.status_tone);
-                vertical-alignment: center;
+                horizontal-alignment: center;
+                wrap: word-wrap;
                 overflow: elide;
-                min-width: min(self.preferred-width, 170px);
-                max-width: 170px;
-                horizontal-stretch: 0;
             }
-            if !root.it.editing && !root.it.missing: Text {
-                text: "·";
-                font-size: Theme.small;
-                color: Theme.line;
-                vertical-alignment: center;
-            }
-            if !root.it.editing && !root.it.missing: Text {
-                text: root.it.address;
-                font-size: Theme.small;
+            Text {
+                text: root.it.timer;
+                font-size: Theme.tiny;
                 font-family: Theme.mono;
-                color: copy-area.has-hover ? Theme.text : Theme.grey;
-                vertical-alignment: center;
-                horizontal-stretch: 0;
-                copy-area := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        Hint.text = "";
-                        Groups.copy(root.it.id);
-                    }
-                    changed has-hover => {
-                        if (self.has-hover) {
-                            Hint.text = T.hint.copy;
-                            Hint.x = self.absolute-position.x;
-                            Hint.y = self.absolute-position.y + self.height + 4px;
-                        } else if (Hint.text == T.hint.copy) {
+                color: Theme.tone(root.it.timer_tone);
+                horizontal-alignment: center;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            HorizontalLayout {
+                ServerSelect {
+                    horizontal-stretch: 1;
+                    it: root.it;
+                }
+                if !Groups.selecting: IconButton {
+                    icon: @image-url("icons/more.svg");
+                    hint: T.hint.group_menu;
+                    clicked => { Groups.menu(root.it.id); }
+                }
+            }
+            // адрес, справа пинг
+            if !root.it.missing || root.it.editing: line := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 6px;
+                min-height: 18px;
+                if !root.it.editing: Text {
+                    text: root.it.address;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: copy-area.has-hover ? Theme.text : Theme.grey;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                    copy-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
                             Hint.text = "";
+                            Groups.copy(root.it.id);
+                        }
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                Hint.text = T.hint.copy;
+                                Hint.x = self.absolute-position.x;
+                                Hint.y = self.absolute-position.y + self.height + 4px;
+                            } else if (Hint.text == T.hint.copy) {
+                                Hint.text = "";
+                            }
                         }
                     }
                 }
+                if root.it.editing: PortEditor {
+                    horizontal-stretch: 0;
+                    group: root.it.id;
+                    area-origin: line.absolute-position;
+                    area-width: line.width;
+                    area-height: line.height;
+                    listen: root.it.listen;
+                    draft: root.it.draft;
+                    error: root.it.port_error;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.it.editing: Text {
+                    width: 48px;
+                    text: root.it.ping;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: Theme.tone(root.it.ping_tone);
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
             }
-            if root.it.editing: PortEditor {
-                horizontal-stretch: 0;
+            if root.it.port_error != "": HorizontalLayout {
+                Text {
+                    text: root.it.port_error;
+                    font-size: Theme.small;
+                    color: Theme.red;
+                    overflow: elide;
+                }
+            }
+            // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
+            if !root.it.expanded: HorizontalLayout {
+                spacing: 6px;
+                for a in root.it.chips: Chip {
+                    group: root.it.id;
+                    gone: root.it.gone;
+                    app: a;
+                }
+                if root.over: SlotChip { }
+                if root.it.more != "": TextButton {
+                    text: root.it.more;
+                    icon: @image-url("icons/caret.svg");
+                    clicked => { Groups.toggle(root.it.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.it.missing: ChangeButton { group: root.it.id; }
+                if !root.it.missing: Text {
+                    width: 76px;
+                    text: root.it.traffic;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: Theme.muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            if root.it.expanded: HorizontalLayout {
+                padding-right: 6px;
+                AppGrid {
+                    group: root.it.id;
+                    gone: root.it.gone;
+                    apps: root.it.apps;
+                }
+            }
+            if root.it.expanded && root.it.rest != "": RestButton {
                 group: root.it.id;
-                area-origin: line.absolute-position;
-                area-width: line.width;
-                area-height: line.height;
-                listen: root.it.listen;
-                draft: root.it.draft;
-                error: root.it.port_error;
+                text: root.it.rest;
             }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.it.editing: Text {
-                width: 48px;
-                text: root.it.ping;
-                font-size: Theme.small;
-                font-family: Theme.mono;
-                color: Theme.tone(root.it.ping_tone);
-                horizontal-alignment: right;
-                vertical-alignment: center;
+            // плашка цели: что будет с приложением и источником
+            if root.over: HorizontalLayout {
+                padding-right: 6px;
+                DropPlate {
+                    drop: root.it.drop;
+                    port: root.it.drop_port;
+                }
             }
-        }
-        if root.it.port_error != "": HorizontalLayout {
-            padding-left: 42px;
-            Text {
-                text: root.it.port_error;
-                font-size: Theme.small;
-                color: Theme.red;
-                overflow: elide;
-            }
-        }
-        // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
-        if !root.it.expanded: HorizontalLayout {
-            padding-left: 42px;
-            spacing: 6px;
-            for a in root.it.chips: Chip {
-                group: root.it.id;
-                gone: root.it.gone;
-                app: a;
-            }
-            if root.over: SlotChip { }
-            if root.it.more != "": TextButton {
-                text: root.it.more;
-                icon: @image-url("icons/caret.svg");
-                clicked => { Groups.toggle(root.it.id); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.it.missing: ChangeButton { group: root.it.id; }
-            if !root.it.missing: Text {
-                width: 76px;
-                text: root.it.traffic;
-                font-size: Theme.small;
-                font-family: Theme.mono;
-                color: Theme.muted;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-        }
-        if root.it.expanded: HorizontalLayout {
-            padding-left: 42px;
-            padding-right: 6px;
-            AppGrid {
-                group: root.it.id;
-                gone: root.it.gone;
-                apps: root.it.apps;
-            }
-        }
-        if root.it.expanded && root.it.rest != "": RestButton {
-            padding-left: 42px;
-            group: root.it.id;
-            text: root.it.rest;
-        }
-        // плашка цели: что будет с приложением и источником
-        if root.over: HorizontalLayout {
-            padding-left: 42px;
-            padding-right: 6px;
-            DropPlate {
-                drop: root.it.drop;
-                port: root.it.drop_port;
-            }
-        }
-        if root.it.expanded && !Groups.selecting: HorizontalLayout {
-            padding-left: 42px;
-            padding-right: 6px;
-            TextButton {
-                text: T.groups.collapse;
-                icon: @image-url("icons/caret-up.svg");
-                clicked => { Groups.toggle(root.it.id); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.it.missing: ChangeButton { group: root.it.id; }
-            if root.it.missing: Rectangle { width: 6px; }
-            SmallButton {
-                width: 120px;
-                height: 28px;
-                icon: @image-url("icons/plus.svg");
-                text: T.groups.add_app;
-                hint: T.hint.add_app;
-                clicked => { Groups.add-app(root.it.id); }
+            if root.it.expanded && !Groups.selecting: HorizontalLayout {
+                padding-right: 6px;
+                TextButton {
+                    text: T.groups.collapse;
+                    icon: @image-url("icons/caret-up.svg");
+                    clicked => { Groups.toggle(root.it.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.it.missing: ChangeButton { group: root.it.id; }
+                if root.it.missing: Rectangle { width: 6px; }
+                SmallButton {
+                    width: 120px;
+                    height: 28px;
+                    icon: @image-url("icons/plus.svg");
+                    text: T.groups.add_app;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.it.id); }
+                }
             }
         }
     }

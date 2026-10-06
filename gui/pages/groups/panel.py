@@ -59,7 +59,7 @@ class GroupsPanel:
         # с его нажатием.
         if not ui.drag_app:
             self._cards.show(manual, self._since, picked, self._open)
-            self.autos.show(auto, picked, self._open)
+            self.autos.show(auto, self._since, picked, self._open)
         self._show_power()
 
     def replaced(self, old: str, new: str) -> None:

@@ -9,7 +9,7 @@ from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.texts import T
-from gui.kit.theme import RED, fmt_speed, ping_text, split_flag
+from gui.kit.theme import ACCENT, GREY, RED, fmt_clock, fmt_speed, ping_text, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title
 from .port import PortEdit
@@ -29,11 +29,12 @@ class Autos:
         g.autos = self._rows
         win.bind(g, change_server=self._on_change_server)
 
-    def show(self, groups: list[Group], picked: set[str] | None, open_id: str) -> None:
-        """picked — режим выбора: все строки раскрыты, у приложений флажки; open_id — раскрытая группа."""
-        self._rows.show([self._auto_row(g, picked, open_id) for g in groups])
+    def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
+        """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора: все строки раскрыты,
+        у приложений флажки; open_id — раскрытая группа."""
+        self._rows.show([self._auto_row(g, since, picked, open_id) for g in groups])
 
-    def _auto_row(self, g: Group, picked: set[str] | None, open_id: str) -> dict:
+    def _auto_row(self, g: Group, since: dict[str, float], picked: set[str] | None, open_id: str) -> dict:
         """Сервера нет в подписке — красная строка, вместо адреса — когда обновлялась подписка, справа — «Сменить
         сервер»."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
@@ -51,7 +52,9 @@ class Autos:
         return row | self._port.fields(g) | apps_row(g, store.rules.of(g), picked, g.id == open_id, name or ref.name) | {
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
             "power_tone": RED if missing else row["power_tone"], "selected": g.id == self._selected,
-            "status": status, "status_tone": tone, "source": source, "listen": f"{LOOPBACK}:",
+            "status": status, "status_tone": tone, "source": source,
+            "timer": fmt_clock(time.monotonic() - since[g.id] if g.id in since else 0),
+            "timer_tone": ACCENT if row["live"] else GREY, "listen": f"{LOOPBACK}:",
             "address": address(g), "ping": ping, "ping_tone": ping_tone,
             "traffic": T.groups.down.format(speed=fmt_speed(stats["down"])) if stats else "",
         }
