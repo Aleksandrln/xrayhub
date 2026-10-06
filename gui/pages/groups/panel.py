@@ -27,7 +27,7 @@ class GroupsPanel:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
-        self._open = ""  # id раскрытой группы: серверы списком, приложения сеткой
+        self._open = ""  # id раскрытой группы: приложения сеткой
         self._port = PortEdit(win)
         self._cards = Cards(win, self._port)
         self.autos = Autos(win, self._port)
@@ -103,8 +103,8 @@ class GroupsPanel:
         ctrl.groups.set_all(not any(g.enabled for g in ctrl.store.groups))
 
     def _on_toggle(self, group_id: str) -> None:
-        """Щелчок по строке автогруппы, «ещё N», «свернуть», шеврон и строка сервера карточки: другая группа
-        раскрывается (автогруппа ещё и выбирается), раскрытая сворачивается."""
+        """Щелчок по строке автогруппы, «ещё N», «свернуть»: другая группа раскрывается (автогруппа ещё и
+        выбирается), раскрытая сворачивается."""
         g = self._win.ctrl.store.groups.get(group_id)
         if not g:
             return

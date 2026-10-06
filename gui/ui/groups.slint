@@ -51,10 +51,6 @@ export struct GroupCard {
     pinned: [SlotRow],
     has_free: bool,
     free: SlotRow,
-    open: bool,  // раскрыта: серверы списком; свёрнута — строка текущего сервера
-    current: SlotRow,  // рабочий сервер, иначе первый
-    has_current: bool,
-    pins: string,  // закреплённых, "" — нет
     chips: [AppChip],  // приложения — как у AutoRow
     apps: [AppChip],
     more: string,
@@ -917,80 +913,8 @@ component RestButton inherits HorizontalLayout {
     Rectangle { horizontal-stretch: 1; }
 }
 
-// Текущий сервер свёрнутой карточки: флаг, имя, подписка, закреплённых, пинг. Щелчок раскрывает карточку.
-component CurrentLine inherits Rectangle {
-    in property <GroupCard> card;
-    height: 24px;
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Groups.toggle(root.card.id); }
-    }
-    if root.card.has_current: HorizontalLayout {
-        spacing: 8px;
-        Pic {
-            source: root.card.current.flag;
-            w: 20px;
-            h: 14px;
-        }
-        Text {
-            text: root.card.current.name;
-            font-size: Theme.body;
-            color: root.card.current.missing ? Theme.red : area.has-hover ? Theme.accent : Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
-            // имя не сжимается ради подписки
-            min-width: min(self.preferred-width, 150px);
-            horizontal-stretch: 0;
-        }
-        Text {
-            text: root.card.current.detail;
-            font-size: Theme.small;
-            color: root.card.current.missing ? Theme.red : Theme.grey;
-            vertical-alignment: center;
-            overflow: elide;
-            max-width: 100px;
-            horizontal-stretch: 0;
-        }
-        if root.card.pins != "": HorizontalLayout {
-            spacing: 3px;
-            horizontal-stretch: 0;
-            Icon {
-                source: @image-url("icons/pin-filled.svg");
-                size: 11px;
-                tint: Theme.grey;
-            }
-            Text {
-                text: root.card.pins;
-                font-size: Theme.small;
-                color: Theme.grey;
-                vertical-alignment: center;
-            }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        Text {
-            width: 48px;
-            text: root.card.current.ping;
-            font-size: Theme.small;
-            font-family: Theme.mono;
-            color: Theme.tone(root.card.current.ping_tone);
-            horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-    }
-    if !root.card.has_current: Text {
-        x: 0;
-        width: parent.width;
-        text: T.groups.free_empty;
-        font-size: Theme.small;
-        color: area.has-hover ? Theme.text : Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-// Карточка обычной группы. Свёрнута — строка текущего сервера и чипы, раскрыта (шеврон, строка сервера, «ещё N») —
-// серверы списком и приложения сеткой. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка
-// цели, как у AutoLine.
+// Карточка обычной группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели, как
+// у AutoLine.
 component Card inherits Rectangle {
     in property <GroupCard> card;
     property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.card.id
@@ -1075,11 +999,6 @@ component Card inherits Rectangle {
                         }
                         Rectangle { horizontal-stretch: 1; }
                         IconButton {
-                            icon: root.card.open ? @image-url("icons/caret-up.svg") : @image-url("icons/caret.svg");
-                            hint: root.card.open ? T.hint.group_collapse : T.hint.group_expand;
-                            clicked => { Groups.toggle(root.card.id); }
-                        }
-                        IconButton {
                             icon: @image-url("icons/more.svg");
                             hint: T.hint.group_menu;
                             clicked => { Groups.menu(root.card.id); }
@@ -1146,7 +1065,6 @@ component Card inherits Rectangle {
                             }
                         }
                     }
-                    if !root.card.open: CurrentLine { card: root.card; }
                 }
             }
             if root.card.port_error != "": HorizontalLayout {
@@ -1160,7 +1078,7 @@ component Card inherits Rectangle {
             }
         }
         // свободный слот, затем закреплённые
-        if root.card.open: Rectangle {
+        Rectangle {
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.border;
@@ -1225,17 +1143,19 @@ component Card inherits Rectangle {
             gone: root.card.gone;
             apps: root.card.apps;
         }
+        if root.card.expanded && root.card.rest != "": RestButton {
+            group: root.card.id;
+            text: root.card.rest;
+        }
         if root.over: DropPlate {
             drop: root.card.drop;
             port: root.card.drop_port;
         }
-        // свернуть — шеврон в шапке; слева — «все N — в «Правилах»», если показаны не все
-        if root.card.open: HorizontalLayout {
-            if root.card.rest != "": TextButton {
-                width: 220px;
-                text: root.card.rest;
-                icon: @image-url("icons/caret-right.svg");
-                clicked => { Groups.all-apps(root.card.id); }
+        if root.card.expanded && !Groups.selecting: HorizontalLayout {
+            TextButton {
+                text: T.groups.collapse;
+                icon: @image-url("icons/caret-up.svg");
+                clicked => { Groups.toggle(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
             SmallButton {
