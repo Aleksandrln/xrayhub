@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
+from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from gui.kit.texts import T
@@ -103,6 +104,17 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
     manual = [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if not g.auto]
     auto = [Item(**_auto_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if g.auto]
     return manual + (["-"] if manual and auto else []) + ([Label(T.groups.list_temp)] if auto else []) + auto
+
+
+def undo_free(win: MainWindow, change: FreeChange) -> None:
+    """Тост замены свободного сервера с «Вернуть»."""
+    old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
+    win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
+              (T.section.revert, lambda: _on_undo_free(win, change)))
+
+
+def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
+    win.ctrl.groups.revert_free(change)
 
 
 def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:

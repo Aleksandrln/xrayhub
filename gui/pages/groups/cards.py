@@ -13,7 +13,7 @@ from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
 from .port import PortEdit
-from .shared import apps_row, base_row
+from .shared import apps_row, base_row, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -27,7 +27,7 @@ class Cards:
         g = win.ui.Groups
         g.cards = self._rows
         win.bind(g, add=self._on_add, select=self._on_select, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
-                 slot_menu=self._on_slot_menu)
+                 slot_menu=self._on_slot_menu, change_free=self._on_change_free)
 
     def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
         """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
@@ -50,8 +50,7 @@ class Cards:
             "traffic": fmt_traffic(stats["up"], stats["down"]) if stats else "",
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
-            "has_free": g.free is not None,
-            "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", ""), {}),
+            "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", "", "", T.groups.free_empty), {}),
         }
 
     def _slot(self, g: Group, ref: Ref, found: dict[str, Server]) -> dict:
@@ -60,7 +59,8 @@ class Cards:
         cc, name = split_flag(srv.name if srv else ref.name)
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         return {"key": ref.server_id, "name": name or ref.name, "missing": srv is None and bool(ref.server_id),
-                "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing, "flag": flag(cc),
+                "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing if ref.server_id else "",
+                "flag": flag(cc), "has_flag": bool(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
@@ -106,6 +106,15 @@ class Cards:
             "-",
             (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
         ], plain(split_flag(ref.name)[1] or ref.name))
+
+    def _on_change_free(self, group_id: str) -> None:
+        """Выбор свободного сервера под кнопкой карточки (место панели — Dialogs.server-*)."""
+        if (g := self._win.ctrl.store.groups.get(group_id)) and not g.auto:
+            self._win.dialogs.free_server(g, lambda s: self._on_free(group_id, s))
+
+    def _on_free(self, group_id: str, server: Server) -> None:
+        if change := self._win.ctrl.groups.set_free(group_id, server):
+            undo_free(self._win, change)
 
     def _on_ping(self, server: Server) -> None:
         self._win.ctrl.probe.ping([server])

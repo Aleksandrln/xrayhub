@@ -102,10 +102,16 @@ class Dialogs:
         self._panel.open(marks, on_pick)
 
     def auto_server(self, group: Group | None, on_pick: Callable[[Server], None], merge: bool) -> None:
-        """Выбор сервера автогруппы: текущий и быстрые по пингу, «Все серверы» — по подпискам, поиск — плоский
-        список. Сервер другой автогруппы подписан её портом и приложениями; merge — при наведении на него
-        плашка о слиянии. Без group — сразу серверы по подпискам."""
+        """Выбор сервера автогруппы: серверы по подпискам, текущий отмечен, поиск — плоский список. Сервер другой
+        автогруппы подписан её портом и приложениями; merge — при наведении на него плашка о слиянии."""
         self._panel.open({}, on_pick, group, merge)
+
+    def free_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
+        """Выбор свободного сервера группы под кнопкой карточки, как у автогруппы; закреплённые неактивны."""
+        found = self._win.ctrl.store.catalog.locate(group)
+        marks = {(srv.source, srv.id): {"hint": T.target.pinned, "disabled": True}
+                 for r in group.pinned if (srv := found.get(r.server_id))}
+        self._panel.open(marks, on_pick, group)
 
     def merge(self, target: Group, source: Group, on_merge: Callable[[Group, Group], None]) -> None:
         """«Объединить автогруппы»: по умолчанию остаётся target; on_merge(оставшаяся, удаляемая)."""

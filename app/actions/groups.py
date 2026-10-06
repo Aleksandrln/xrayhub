@@ -14,7 +14,7 @@ _MIN_PORT = 1024
 
 @dataclass(frozen=True)
 class FreeChange:
-    """Клик по серверу заменил свободный сервер группы: прежнее состояние для «Вернуть»."""
+    """Свободный сервер группы заменён: прежнее состояние для «Вернуть»."""
     group_id: str
     free: Ref | None
     working: str
@@ -70,14 +70,21 @@ class Groups:
         return g
 
     def connect(self, server: Server) -> FreeChange | None:
-        """Клик по серверу в общем списке: он рабочий в выбранной обычной группе (закреплённый остаётся на месте,
-        остальные ставятся в свободный слот вместо прежнего), порт группы включается. Обычных групп нет —
-        новая группа, есть, но ни одна не выбрана — ничего. FreeChange — замена прежнего свободного, её можно
-        отменить (revert_free)."""
+        """Клик по серверу в общем списке: set_free для выбранной обычной группы. Обычных групп нет — новая
+        группа, есть, но ни одна не выбрана — ничего. FreeChange — замена прежнего свободного, её можно отменить
+        (revert_free)."""
         g = self._store.selected_group()
         if not g:
             if not self._store.groups.manual():
                 self.new(server)
+            return None
+        return self.set_free(g.id, server)
+
+    def set_free(self, group_id: str, server: Server) -> FreeChange | None:
+        """Сервер — рабочий группы: закреплённый остаётся на месте, остальные встают в свободный слот вместо
+        прежнего; группа становится выбранной, порт включается."""
+        g = self._store.groups.get(group_id)
+        if not g or g.auto:
             return None
         change = None
         if ref := self._store.catalog.ref_of(g, server):
