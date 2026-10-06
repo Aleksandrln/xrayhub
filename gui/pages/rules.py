@@ -84,6 +84,7 @@ class RulesPage:
         self._models: dict[str, Rows] = {}  # ключ раздела → его строки: обновляются на месте
         self._collapsed: set[str] = set()   # свёрнутые разделы, до выхода из приложения
         self._group = ""  # фильтр: id группы, "" — все правила
+        self._near: dict[str, tuple[str, str]] = {}  # id правила → соседи в его разделе (выше, ниже), "" — нет
         g = win.ui.Rules
         g.sections = self._rows
         g.grouping = win.ctrl.store.view.rules
@@ -112,8 +113,10 @@ class RulesPage:
         down = rule_speeds(ctrl)
         g.others = self._rule_row(ctrl.store.rules.others, down)
         g.empty = "" if rules else T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
-        shown = []
+        shown, self._near = [], {}
         for key, head, part in _rule_sections(ctrl, rules, ctrl.store.view.rules):
+            ids = ["", *(r.id for r in part), ""]
+            self._near |= {ids[i]: (ids[i - 1], ids[i + 1]) for i in range(1, len(ids) - 1)}
             model = self._models.get(key) or Rows()
             model.show([self._rule_row(r, down) for r in part])
             head = head or _plain_head("")
@@ -192,21 +195,21 @@ class RulesPage:
     def _on_delete_confirmed(self, rule_id: str) -> None:
         self._win.ctrl.rules.remove(rule_id)
 
-    def _on_move(self, rule_id: str, delta: int) -> None:
-        self._win.ctrl.rules.move(rule_id, delta)
+    def _on_move(self, rule_id: str, other_id: str) -> None:
+        self._win.ctrl.rules.move_past(rule_id, other_id)
 
     def _on_menu(self, rule_id: str) -> None:
-        """«···» и правый клик по строке правила; «Выше» и «Ниже» — в общем порядке проверки."""
-        rules = self._win.ctrl.store.rules
-        if not (rule := rules.get(rule_id)):
+        """«···» и правый клик по строке правила; «Выше» и «Ниже» — мимо соседа в разделе: правила, скрытые
+        поиском или из других разделов, остаются на месте."""
+        if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
-        i = rules.index(rule)
+        up, down = self._near.get(rule_id, ("", ""))
         self._win.menu([
             Item(T.rules.menu_route, lambda: self._on_route(rule_id), "swap"),
             Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
             Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
-            i > 0 and Item(T.rules.menu_up, lambda: self._on_move(rule_id, -1), "up"),
-            i < len(rules) - 1 and Item(T.rules.menu_down, lambda: self._on_move(rule_id, 1), "down"),
+            up and Item(T.rules.menu_up, lambda: self._on_move(rule_id, up), "up"),
+            down and Item(T.rules.menu_down, lambda: self._on_move(rule_id, down), "down"),
             "-",
             Item(T.rules.menu_delete, lambda: self._on_delete(rule), "trash", danger=True),
         ], rule_title(rule))

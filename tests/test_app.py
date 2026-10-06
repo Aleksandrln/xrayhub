@@ -156,16 +156,19 @@ def test_routing_off(tmp_path, monkeypatch):
 
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
-    for name in "abc":
+    for name in "abcd":
         c.rules.save(Rule(name, [f"{name}.exe"]))
-    a = c.store.rules[0]
-    c.rules.move(a.id, 1)
-    c.rules.move(a.id, 5)
-    assert [r.name for r in c.store.rules] == ["b", "c", "a"]
-    dup = c.rules.duplicate(c.store.rules[0].id)
-    assert [r.name for r in c.store.rules] == ["b", "b", "c", "a"] and dup.id != c.store.rules[0].id
+    a, b, _, d = c.store.rules
+    c.rules.move_past(a.id, d.id)  # соседи в разделе: между ними правила других разделов
+    assert [r.name for r in c.store.rules] == ["b", "c", "d", "a"]
+    c.rules.move_past(a.id, b.id)
+    assert [r.name for r in c.store.rules] == ["a", "b", "c", "d"]
+    c.rules.move_past(a.id, a.id)
+    c.store.rules.remove(d)
+    dup = c.rules.duplicate(c.store.rules[1].id)
+    assert [r.name for r in c.store.rules] == ["a", "b", "b", "c"] and dup.id != c.store.rules[1].id
     dup.processes.append("z.exe")
-    assert c.store.rules[0].processes == ["b.exe"]
+    assert c.store.rules[1].processes == ["b.exe"]
 
     assert c.rules.check(Rule(ports=[443, "8000-9000"], ip_cidr=["10.0.0.0/8"])) == ""
     assert "порт" in c.rules.check(Rule(ports=["99999"]))
@@ -175,7 +178,7 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
 
     s = Store(tmp_path)
     s.load()
-    assert [r.name for r in s.rules] == ["b", "b", "c", "a"]
+    assert [r.name for r in s.rules] == ["a", "b", "b", "c"]
 
 
 def test_traffic_speed():

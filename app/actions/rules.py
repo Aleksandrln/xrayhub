@@ -37,8 +37,9 @@ class Rules:
         self._store.rules.delete({rule_id})
         self._changes.rules()
 
-    def move(self, rule_id: str, delta: int) -> None:
-        if self._store.rules.move(rule_id, delta):
+    def move_past(self, rule_id: str, other_id: str) -> None:
+        """«Выше» и «Ниже»: other — соседнее показанное правило (RuleList.move_past)."""
+        if self._store.rules.move_past(rule_id, other_id):
             self._changes.rules()
 
     def set_enabled(self, rule_id: str, on: bool) -> None:
