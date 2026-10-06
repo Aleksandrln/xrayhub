@@ -154,6 +154,20 @@ def test_routing_off(tmp_path, monkeypatch):
     assert applied[-1] is None and c.tun.status == Status(State.FAILED, "Не найден sing-box.exe")
 
 
+def test_conflicts(tmp_path, monkeypatch):
+    """Другие перехватчики — при запуске sing-box: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    monkeypatch.setattr(tun.winapi, "processes", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
+    c._sync_routing()
+    assert c.tun.conflicts == ["Happ", "Proxifier"]
+    events = []
+    while not c.events.empty():
+        events.append(c.events.get())
+    assert any(kind == "error" and "Happ, Proxifier" in args[0] for kind, *args in events)
+    c.set_routing(False)
+    assert c.tun.conflicts == []
+
+
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     for name in "abcd":
