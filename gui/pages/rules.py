@@ -115,8 +115,8 @@ class RulesPage:
         g.empty = "" if rules else T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
         shown, self._near = [], {}
         for key, head, part in _rule_sections(ctrl, rules, ctrl.store.view.rules):
-            ids = ["", *(r.id for r in part), ""]
-            self._near |= {ids[i]: (ids[i - 1], ids[i + 1]) for i in range(1, len(ids) - 1)}
+            ids = [r.id for r in part]
+            self._near |= {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
             model = self._models.get(key) or Rows()
             model.show([self._rule_row(r, down) for r in part])
             head = head or _plain_head("")
