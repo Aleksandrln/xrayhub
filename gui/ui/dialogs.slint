@@ -35,7 +35,6 @@ export global Dialogs {
     in-out property <string> ports;
     in property <[string]> actions;  // Direct, Block, группы
     in-out property <int> action;
-    in-out property <int> down;      // 0 — Block, 1 — Direct
     // цель правила
     in-out property <string> target-query;
     in property <[ListRow]> target-items;
@@ -370,23 +369,11 @@ component RuleForm inherits Card {
             TextLine { text <=> Dialogs.ports; }
         }
     }
-    HorizontalLayout {
-        spacing: 12px;
-        Field {
-            label: T.rule_dialog.action;
-            ComboBox {
-                model: Dialogs.actions;
-                current-index <=> Dialogs.action;
-            }
-        }
-        // запасное действие нужно только действию «группа» (пункты после Direct и Block)
-        Field {
-            label: T.rule_dialog.on_port_down;
-            ComboBox {
-                enabled: Dialogs.action >= 2;
-                model: [T.rules.block, T.rules.direct];
-                current-index <=> Dialogs.down;
-            }
+    Field {
+        label: T.rule_dialog.action;
+        ComboBox {
+            model: Dialogs.actions;
+            current-index <=> Dialogs.action;
         }
     }
     Buttons { }

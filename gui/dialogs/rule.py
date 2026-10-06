@@ -1,4 +1,4 @@
-"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие, при недоступном порте."""
+"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие."""
 from __future__ import annotations
 
 import re
@@ -42,7 +42,6 @@ class RuleDialog:
         g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
         current = (r.action, r.group_id if r.action == GROUP else "")
         g.action = choices.index(current) if current in choices else -1
-        g.down = 0 if r.on_port_down == BLOCK else 1
         self._layer.open("rule", T.rule_dialog.title_edit if rule else T.rule_dialog.title_new,
                          T.dialog.save if rule else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
 
@@ -64,8 +63,7 @@ class RuleDialog:
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
         rule = replace(r, name=g.rule_name.strip(),
                        processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
-                       domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id,
-                       on_port_down=BLOCK if g.down == 0 else DIRECT)
+                       domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
         if err := self._win.ctrl.rules.check(rule):
             self._layer.error(err)
             return

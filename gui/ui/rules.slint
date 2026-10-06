@@ -1,16 +1,20 @@
-// Страница «Правила»: приложения и куда идёт их трафик (кнопка «Через»), маршрутизация через sing-box.
+// Страница «Правила»: разделы правил (группировка) карточками, строка — приложение и куда идёт его трафик (кнопка
+// «Через»); над списком — маршрутизация с «Если прокси не работает» в одной строке и «Все остальные».
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed } from "theme.slint";
+import {
+    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine
+} from "theme.slint";
+import { Menu } from "list.slint";
 
-// Цель правила на кнопке «Через»: группа (точка состояния) или автогруппа (флаг сервера и метка «авто»).
+// Цель правила на кнопке «Через»: группа (точка состояния) или автогруппа (флаг сервера и метка «временная»).
 export struct RuleRow {
     id: string,
     letter: string,
+    hue: int,
     title: string,
     path: string,
     enabled: bool,
-    selected: bool,
     target: string,
     detail: string,
     detail_tone: string,
@@ -20,61 +24,101 @@ export struct RuleRow {
     traffic: string,
 }
 
+// Раздел: заголовок — цель (как кнопка «Через»), вид цели или состояние; без группировки заголовка нет (head).
+// dot_tone "" — без точки.
+export struct RuleSection {
+    key: string,
+    head: bool,
+    title: string,
+    detail: string,
+    detail_tone: string,
+    dot_tone: string,
+    auto: bool,
+    flag: image,
+    count: string,
+    collapsed: bool,
+    rules: [RuleRow],
+}
+
 export global Rules {
-    in property <[RuleRow]> rows;
+    in property <[RuleSection]> sections;
+    in property <string> empty;  // текст вместо списка, "" — есть правила
     in property <bool> routing;
     in property <string> status;
     in property <string> status_tone;
+    in property <string> fallback;  // «Если прокси не работает»: direct, block
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
+    in property <string> grouping;  // none, group, kind, state
+    in-out property <string> search;
+    in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
     callback add();
-    callback edit();
-    callback duplicate();
-    callback remove();
-    callback up();
-    callback down();
     callback routing-changed(bool);
-    callback select(string);
     callback open(string);
     callback menu(string);
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
+    callback grouping-changed(string);
+    callback search-edited(string);
+    callback fold(string);
+    callback fallback-changed(string);
 }
 
 global RuleColumns {
-    out property <length> switch: 56px;
+    out property <length> switch: 36px;
     out property <length> route: 260px;
-    out property <length> traffic: 110px;
+    out property <length> traffic: 96px;
+    out property <length> more: 28px;  // IconButton
+    out property <length> row: 52px;
+    out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
 
-// Плитка приложения: первая буква exe.
+// Значок приложения: первая буква на цветном квадрате, как у приложений групп; выключенное — серое.
 component AppTile inherits Rectangle {
     in property <string> letter;
+    in property <int> hue;
     in property <bool> dim;
-    width: 30px;
-    min-height: 30px;
+    width: 28px;
+    min-height: 28px;
     Rectangle {
-        width: 30px;
-        height: 30px;
+        width: 28px;
+        height: 28px;
         border-radius: 7px;
-        background: root.dim ? Theme.badge : Theme.live-border;
+        background: root.dim ? Theme.badge : Theme.app(root.hue);
         Text {
             text: root.letter;
-            font-size: Theme.title;
+            font-size: Theme.body;
             font-weight: 700;
             color: root.dim ? Theme.muted : Theme.text;
         }
     }
 }
 
-// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние).
+// Метка «временная» у автогруппы.
+component AutoMark inherits VerticalLayout {
+    alignment: center;
+    Rectangle {
+        width: auto-text.preferred-width + 14px;
+        height: 18px;
+        Dashed { radius: 9px; }
+        auto-text := Text {
+            text: T.rules.auto;
+            font-size: Theme.tiny;
+            color: Theme.muted;
+        }
+    }
+}
+
+// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние); brief — без неё (она в заголовке
+// раздела цели).
 component RouteButton inherits Rectangle {
     in property <RuleRow> r;
+    in property <bool> brief;
     callback clicked();
-    height: 42px;
+    height: 40px;
     border-radius: 8px;
-    background: Theme.badge;
+    background: area.has-hover ? Theme.hover : Theme.badge;
     border-width: 1px;
     border-color: area.has-hover ? Theme.line : Theme.border;
     HorizontalLayout {
@@ -96,26 +140,14 @@ component RouteButton inherits Rectangle {
                 color: Theme.text;
                 overflow: elide;
             }
-            if root.r.detail != "": Text {
+            if root.r.detail != "" && !root.brief: Text {
                 text: root.r.detail;
                 font-size: Theme.small;
                 color: Theme.tone(root.r.detail_tone);
                 overflow: elide;
             }
         }
-        if root.r.auto: VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: auto-text.preferred-width + 14px;
-                height: 18px;
-                Dashed { radius: 9px; }
-                auto-text := Text {
-                    text: T.rules.auto;
-                    font-size: Theme.tiny;
-                    color: Theme.muted;
-                }
-            }
-        }
+        if root.r.auto && !root.brief: AutoMark { }
         Icon { source: @image-url("icons/caret.svg"); size: 14px; }
     }
     area := TouchArea {
@@ -127,30 +159,34 @@ component RouteButton inherits Rectangle {
     }
 }
 
+// Строка правила в карточке раздела: двойной щелчок — правка, правый щелчок и «···» — меню.
 component RuleLine inherits Rectangle {
     in property <RuleRow> r;
-    height: 56px;
-    border-radius: 10px;
-    background: r.selected ? Theme.active : area.has-hover ? Theme.hover : Theme.card;
-    border-width: 1px;
-    border-color: r.selected ? Theme.live-border : Theme.badge;
+    in property <bool> top-line;  // разделитель сверху: строка не первая в карточке
+    property <bool> on: Menu.shown && Rules.menu-rule == root.r.id;
+    height: RuleColumns.row;
+    background: root.on ? Theme.active : area.has-hover ? Theme.hover : transparent;
+    if root.top-line: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.badge;
+    }
     area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Rules.select(root.r.id); }
         double-clicked => { Rules.open(root.r.id); }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                 Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Rules.menu-rule = root.r.id;
                 Rules.menu(root.r.id);
             }
         }
     }
     HorizontalLayout {
         padding-left: 12px;
-        padding-right: 12px;
+        padding-right: 8px;
         spacing: 12px;
         Rectangle {
-            width: RuleColumns.switch - 24px;
+            width: RuleColumns.switch;
             Toggle {
                 checked: root.r.enabled;
                 toggled(on) => { Rules.toggle(root.r.id, on); }
@@ -158,6 +194,7 @@ component RuleLine inherits Rectangle {
         }
         AppTile {
             letter: root.r.letter;
+            hue: root.r.hue;
             dim: !root.r.enabled;
         }
         VerticalLayout {
@@ -170,7 +207,7 @@ component RuleLine inherits Rectangle {
                 color: root.r.enabled ? Theme.text : Theme.muted;
                 overflow: elide;
             }
-            Text {
+            if root.r.path != "": Text {
                 text: root.r.path;
                 font-size: Theme.tiny;
                 font-family: Theme.mono;
@@ -183,10 +220,8 @@ component RuleLine inherits Rectangle {
             alignment: center;
             RouteButton {
                 r: root.r;
-                clicked => {
-                    Rules.select(root.r.id);
-                    Rules.route(root.r.id);
-                }
+                brief: Rules.grouping == "group";
+                clicked => { Rules.route(root.r.id); }
             }
         }
         Text {
@@ -198,18 +233,129 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
+        IconButton {
+            icon: @image-url("icons/more.svg");
+            hint: T.hint.rule_menu;
+            clicked => {
+                Rules.menu-rule = root.r.id;
+                Rules.menu(root.r.id);
+            }
+        }
+    }
+}
+
+// Заголовок раздела: свернуть, цель (точка или флаг), под ней сервер · пинг · порт или состояние, число правил.
+component SectionHead inherits Rectangle {
+    in property <RuleSection> s;
+    height: 44px;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Rules.fold(root.s.key); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 8px;
+        Icon {
+            source: root.s.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            tint: Theme.grey;
+        }
+        if root.s.auto: Pic {
+            source: root.s.flag;
+            w: 20px;
+            h: 14px;
+        }
+        if !root.s.auto && root.s.dot_tone != "": Dot { tint: Theme.tone(root.s.dot_tone); }
+        Text {
+            text: root.s.title;
+            font-size: Theme.title;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 0;
+        }
+        if root.s.auto: AutoMark { }
+        Text {
+            text: root.s.detail;
+            font-size: Theme.small;
+            color: Theme.tone(root.s.detail_tone);
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.s.count;
+            font-size: Theme.body;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Раздел карточкой, как группа на странице «Серверы».
+component SectionCard inherits Rectangle {
+    in property <RuleSection> s;
+    background: Theme.card;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+    VerticalLayout {
+        padding: 1px;
+        if root.s.head: SectionHead { s: root.s; }
+        if !root.s.collapsed: VerticalLayout {
+            for r[i] in root.s.rules: RuleLine {
+                r: r;
+                top-line: root.s.head || i > 0;
+            }
+        }
+    }
+}
+
+// «Если прокси не работает»: что делать с трафиком правил, группа которых не работает, — одно на все правила;
+// пояснение — подсказкой при наведении на подпись.
+component Fallback inherits HorizontalLayout {
+    spacing: 8px;
+    label := Text {
+        text: T.rules.fallback_title;
+        font-size: Theme.small;
+        color: Theme.muted;
+        vertical-alignment: center;
+        TouchArea {
+            changed has-hover => {
+                if (self.has-hover) {
+                    Hint.text = T.rules.fallback_hint;
+                    Hint.x = label.absolute-position.x;
+                    Hint.y = label.absolute-position.y + label.height + 4px;
+                } else if (Hint.text == T.rules.fallback_hint) {
+                    Hint.text = "";
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            value: Rules.fallback;
+            items: [
+                { key: "block", text: T.rules.block },
+                { key: "direct", text: T.rules.direct },
+            ];
+            picked(key) => { Rules.fallback-changed(key); }
+        }
     }
 }
 
 // «Все остальные»: куда идут приложения без правила, кнопка «Через» — как у правила.
 component DefaultLine inherits Rectangle {
-    height: 56px;
-    Dashed { radius: 10px; }
+    height: RuleColumns.row;
+    Dashed { radius: 12px; }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 13px;
+        padding-right: 9px;
         spacing: 12px;
-        Rectangle { width: RuleColumns.switch - 24px; }
+        Rectangle { width: RuleColumns.switch; }
         AppTile {
             letter: "*";
             dim: true;
@@ -239,7 +385,7 @@ component DefaultLine inherits Rectangle {
                 clicked => { Rules.route(Rules.others.id); }
             }
         }
-        Rectangle { width: RuleColumns.traffic; }
+        Rectangle { width: RuleColumns.traffic + RuleColumns.more + 12px; }
     }
 }
 
@@ -247,6 +393,7 @@ export component RulesPage inherits Rectangle {
     background: Theme.bg;
     VerticalLayout {
         padding: 16px;
+        padding-right: 12px;
         spacing: 10px;
         HorizontalLayout {
             spacing: 8px;
@@ -259,35 +406,14 @@ export component RulesPage inherits Rectangle {
                 primary: true;
                 clicked => { Rules.add(); }
             }
-            Button {
-                text: T.rules.edit;
-                clicked => { Rules.edit(); }
-            }
-            Button {
-                text: T.rules.duplicate;
-                clicked => { Rules.duplicate(); }
-            }
-            Button {
-                text: T.rules.delete;
-                clicked => { Rules.remove(); }
-            }
-            IconButton {
-                icon: @image-url("icons/up.svg");
-                hint: T.rules.up;
-                clicked => { Rules.up(); }
-            }
-            IconButton {
-                icon: @image-url("icons/down.svg");
-                hint: T.rules.down;
-                clicked => { Rules.down(); }
-            }
         }
         Rectangle {
             background: Theme.card;
             border-radius: 8px;
             HorizontalLayout {
-                padding: 10px;
+                padding: 6px;
                 padding-left: 12px;
+                padding-right: 8px;
                 spacing: 8px;
                 Toggle {
                     checked: Rules.routing;
@@ -311,32 +437,38 @@ export component RulesPage inherits Rectangle {
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }
+                Fallback { }
             }
         }
+        // правая граница — как у карточек списка (без полосы прокрутки)
+        if Rules.filter == "": HorizontalLayout {
+            padding-right: RuleColumns.scroll;
+            DefaultLine { }
+        }
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 12px;
-            height: 18px;
-            Rectangle { width: RuleColumns.switch - 24px; }
+            spacing: 10px;
+            padding-right: RuleColumns.scroll;
             Text {
-                text: T.rules.col_app;
+                text: T.view.grouping;
                 font-size: Theme.small;
-                color: Theme.grey;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Segmented {
+                value: Rules.grouping;
+                items: [
+                    { key: "none", text: T.view.by_none },
+                    { key: "group", text: T.view.by_group },
+                    { key: "kind", text: T.rules.by_kind },
+                    { key: "state", text: T.rules.by_state },
+                ];
+                picked(key) => { Rules.grouping-changed(key); }
+            }
+            TextLine {
                 horizontal-stretch: 1;
-            }
-            Text {
-                width: RuleColumns.route;
-                text: T.rules.col_route;
-                font-size: Theme.small;
-                color: Theme.grey;
-            }
-            Text {
-                width: RuleColumns.traffic;
-                text: T.rules.col_traffic;
-                font-size: Theme.small;
-                color: Theme.grey;
-                horizontal-alignment: right;
+                placeholder-text: T.rules.search;
+                text <=> Rules.search;
+                edited(text) => { Rules.search-edited(text); }
             }
         }
         if Rules.filter != "": HorizontalLayout {
@@ -368,18 +500,18 @@ export component RulesPage inherits Rectangle {
                 }
             }
         }
-        if Rules.filter == "": DefaultLine { }
         sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
             content-height: list.preferred-height;
             list := VerticalLayout {
                 width: sv.visible-width;
+                padding-right: RuleColumns.scroll;
                 alignment: start;
-                spacing: 8px;
-                for r in Rules.rows: RuleLine { r: r; }
-                if Rules.rows.length == 0: Text {
-                    text: Rules.filter != "" ? T.rules.filter_empty : T.rules.empty;
+                spacing: 10px;
+                for s in Rules.sections: SectionCard { s: s; }
+                if Rules.empty != "": Text {
+                    text: Rules.empty;
                     font-size: Theme.body;
                     color: Theme.muted;
                     wrap: word-wrap;

@@ -56,16 +56,16 @@ class RuleList(list[Rule]):
         self.insert(self.index(r) + 1, copy)
         return copy
 
-    def move(self, rule_id: str, delta: int) -> bool:
-        """Сдвинуть правило на delta позиций в пределах списка. False — ничего не изменилось."""
-        r = self.get(rule_id)
-        if not r:
+    def move_past(self, rule_id: str, other_id: str) -> bool:
+        """Переставить правило по другую сторону от other: сразу после него, если было выше, иначе сразу перед ним;
+        правила между ними не двигаются. False — правила нет или это одно и то же."""
+        r, other = self.get(rule_id), self.get(other_id)
+        if not r or not other or r is other:
             return False
-        i = self.index(r)
-        j = max(0, min(len(self) - 1, i + delta))
-        if i != j:
-            self.insert(j, self.pop(i))
-        return i != j
+        after = self.index(r) < self.index(other)
+        self.remove(r)
+        self.insert(self.index(other) + after, r)
+        return True
 
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]
