@@ -11,7 +11,7 @@ from pathlib import PureWindowsPath
 import slint
 
 from app.state.store import Store
-from common import winapi
+from common import processes, winapi
 from gui.kit.menu import App
 from gui.kit.theme import app_hue
 
@@ -53,7 +53,7 @@ def _running() -> dict[str, str]:
     Windows), своих ядер и самой программы."""
     system = os.environ.get("SystemRoot", r"C:\Windows").lower().rstrip("\\") + "\\"
     out: dict[str, str] = {}
-    for name, path in winapi.processes():
+    for name, path in processes.running():
         exe = name.lower()
         if not path or path.lower().startswith(system) or path == sys.executable \
                 or PureWindowsPath(exe).stem in _OWN:

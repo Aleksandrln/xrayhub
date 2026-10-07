@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from common import winapi
+from common import processes
 from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
 
@@ -89,7 +89,7 @@ class Connections:
         new = [c for c in items if c.get("id", "") not in known]
         if not (find and new):
             return known
-        owners = winapi.socket_owners()
+        owners = processes.socket_owners()
         cmds = {p.pid: p.cmdline for p in known.values() if p.pid}
         for c in new:
             meta = c.get("metadata") or {}
@@ -100,7 +100,7 @@ class Connections:
                 addr = ""
             pid = owners.get((net, addr, port)) or owners.get((net, "", port)) or 0
             if pid and pid not in cmds:
-                cmds[pid] = winapi.command_line(pid)
+                cmds[pid] = processes.command_line(pid)
             known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""))
         return known
 

@@ -87,7 +87,7 @@ def _routing_ctrl(tmp_path, monkeypatch):
     c.store.groups[:] = [g]
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
-    monkeypatch.setattr(tun.winapi, "processes", lambda: [])
+    monkeypatch.setattr(tun.processes, "running", lambda: [])
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     applied = []
@@ -170,7 +170,7 @@ def test_routing_off(tmp_path, monkeypatch):
 def test_conflicts(tmp_path, monkeypatch):
     """Другие перехватчики — при запуске sing-box: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    monkeypatch.setattr(tun.winapi, "processes", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
+    monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
     c._sync_routing()
     assert c.tun.conflicts == ["Happ", "Proxifier"]
     events = []
@@ -233,9 +233,9 @@ def test_traffic_speed():
 def test_conn_procs(monkeypatch):
     """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз."""
     calls = []
-    monkeypatch.setattr(conns.winapi, "socket_owners",
+    monkeypatch.setattr(conns.processes, "socket_owners",
                         lambda: calls.append(1) or {("tcp", "172.19.0.1", 5): 7, ("udp", "", 6): 8})
-    monkeypatch.setattr(conns.winapi, "command_line", lambda pid: f"cmd{pid}")
+    monkeypatch.setattr(conns.processes, "command_line", lambda pid: f"cmd{pid}")
     c = Connections(lambda *a: None)
     items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
              {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},

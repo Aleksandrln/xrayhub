@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Нужен Python 3.14+. Интерфейс — [Slint](https://docs.slint.dev/latest/docs/python/) (пакет `slint`, версия закреплена в `requirements.txt`: Python-привязки Slint в бете, API между версиями меняется).
+Нужен Python 3.14+. Интерфейс — [Slint](https://docs.slint.dev/latest/docs/python/) (пакет `slint`, версия закреплена в `requirements.txt`: Python-привязки Slint в бете, API между версиями меняется), процессы и сокеты — [psutil](https://github.com/giampaolo/psutil).
 
 ```
 pip install -r requirements.txt
@@ -125,7 +125,9 @@ xray, sing-box ─────────────────────�
 | `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
 | `common/fetch.py` | HTTP GET: тело и заголовки ответа → результат переданной фабрики |
 | `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `emit("error", текст)` |
-| `common/winapi.py` | ctypes: Job Object, трей, mutex единственного экземпляра, тёмный заголовок, список процессов, название и значок exe, права администратора, запуск через UAC |
+| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC |
+| `common/wintray.py` | ctypes: значок и меню в трее |
+| `common/processes.py` | psutil: запущенные процессы, владельцы сокетов, строка запуска |
 | `engine/xrayconf.py` | базовый конфиг ядра и фрагменты «порт → сервер»; шаблоны — `assets/xray.toml` |
 | `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
 | `engine/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |

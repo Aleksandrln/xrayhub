@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from common import loopback, winapi
+from common import loopback, processes, winapi
 from common.runtime import exes
 from common.runtime.singbox import ClashApi
 from common.threads import ThreadPool
@@ -102,7 +102,7 @@ class Tun:
         «Правила»."""
         own = Path(singbox_path).resolve()
         found = set()
-        for name, path in winapi.processes():
+        for name, path in processes.running():
             if name.lower() in _CONFLICTS:
                 found.add(_CONFLICTS[name.lower()])
             elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
