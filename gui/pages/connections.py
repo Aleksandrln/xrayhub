@@ -257,7 +257,7 @@ class ConnectionsPage:
             bool(target) and Item(T.conns.host_rule.format(app=exe or target), lambda: self._on_host_rule(key), "plus"),
             rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
                                                             lambda: self._on_edit_rule(rule.id), "pencil"),
-            group is not None and Item(T.conns.show_group, lambda: self._on_show_group(group.id), "server"),
+            group is not None and Item(T.conns.show_group, lambda: self._on_show_group(group.id), "go"),
         ]
 
     def _on_rule_menu(self, key: str) -> None:
