@@ -27,6 +27,12 @@ class RuleList(list[Rule]):
         """Первое правило, под которое подходит приложение exe (имя или путь в списке приложений правила)."""
         return next((r for r in self if _has(r, exe)), None)
 
+    def own(self, exe: str) -> Rule | None:
+        """Своё правило приложения exe: первое, под которое оно подходит, если в нём один exe и других условий
+        нет."""
+        r = self.for_app(exe)
+        return r if r and r.single_app else None
+
     def bound(self, exe: str) -> Rule | None:
         """Правило, которым приложение exe привязано к группе: первое включённое, под которое оно подходит, если
         его действие — группа."""

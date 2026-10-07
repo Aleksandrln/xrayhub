@@ -32,7 +32,8 @@ class RuleDialog:
         self._picker = picker
         win.bind(self._g, browse=self._on_browse, running=self._on_running)
 
-    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None) -> None:
+    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False) -> None:
+        """new — rule не из списка, а заполненные поля нового правила."""
         g, ctrl = self._g, self._win.ctrl
         r = rule or Rule()
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
@@ -42,8 +43,9 @@ class RuleDialog:
         g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
         current = (r.action, r.group_id if r.action == GROUP else "")
         g.action = choices.index(current) if current in choices else -1
-        self._layer.open("rule", T.rule_dialog.title_edit if rule else T.rule_dialog.title_new,
-                         T.dialog.save if rule else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
+        edit = rule is not None and not new
+        self._layer.open("rule", T.rule_dialog.title_edit if edit else T.rule_dialog.title_new,
+                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
 
     def _add_process(self, name: str) -> None:
         lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]

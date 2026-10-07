@@ -134,9 +134,10 @@ class Dialogs:
 
     # --- правило ---
 
-    def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None) -> None:
-        """on_save получает новое правило или копию rule с тем же id."""
-        self._rule.open(on_save, rule)
+    def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False) -> None:
+        """on_save получает новое правило или копию rule с тем же id; new — rule не из списка, а заполненные поля
+        нового правила."""
+        self._rule.open(on_save, rule, new)
 
     def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
                on_action: Callable[[str, str], None]) -> None:

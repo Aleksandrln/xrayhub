@@ -73,23 +73,36 @@ class Rules:
             r.action, r.group_id = action, ""
             self._changes.rules()
 
-    def add_app(self, group_id: str, exe: str, path: str = "") -> Rule | None:
-        """Привязка exe к группе («+ Приложение», «Добавить приложения»). Своё правило у приложения уже есть — оно
-        перенаправляется; exe — одно из приложений общего правила или условий у него больше — новое правило
-        ставится перед ним, иначе в конец. path — путь exe для известных приложений. Возвращает правило
-        приложения."""
+    def add_before(self, rule: Rule, other_id: str) -> None:
+        """Новое правило перед other_id — проверяется раньше него («Правило для хоста» в «Соединениях»);
+        other_id нет в списке («Все остальные») — в конец."""
         rules = self._store.rules
-        if not self._store.groups.get(group_id):
-            return None
-        old = rules.for_app(exe)
-        if old and old.single_app:
-            rule = old
-        else:
+        other = rules.get(other_id)
+        rules.insert(rules.index(other) if other in rules else len(rules), rule)
+        self._changes.rules()
+
+    def app_rule(self, exe: str, path: str = "") -> Rule:
+        """Своё правило приложения (один exe, без других условий), включённое. Нет — новое «Напрямую»: перед первым
+        правилом, под которое exe подходит, иначе в конец. Изменение сообщает следующая команда (цель правила).
+        path — путь exe для известных приложений."""
+        rules = self._store.rules
+        rule = rules.own(exe)
+        if not rule:
+            old = rules.for_app(exe)
             rule = Rule(processes=[exe])
             rules.insert(rules.index(old) if old else len(rules), rule)
-        rule.action, rule.group_id, rule.enabled = GROUP, group_id, True
+        rule.enabled = True
         if path:
             self._store.remember_apps(path)
+        return rule
+
+    def add_app(self, group_id: str, exe: str, path: str = "") -> Rule | None:
+        """Привязка exe к группе («+ Приложение», «Добавить приложения») — его правилом (app_rule). Возвращает
+        правило приложения."""
+        if not self._store.groups.get(group_id):
+            return None
+        rule = self.app_rule(exe, path)
+        rule.action, rule.group_id = GROUP, group_id
         self._changes.rules()
         return rule
 

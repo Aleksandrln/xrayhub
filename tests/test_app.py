@@ -579,6 +579,29 @@ def test_add_app(tmp_path, monkeypatch):
     assert c.store.rules[-1] is new and c.store.rules.of(g) == [tg, zoom, chat, new]
 
 
+def test_rules_from_connections(tmp_path, monkeypatch):
+    """«Соединения»: своё правило приложения (app_rule) и правило для хоста перед сработавшим (add_before)."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    c.rules.save(Rule("web", ["firefox.exe"], domains=["example.com"]))
+    c.rules.save(Rule("tg", ["telegram.exe"], action=BLOCK, enabled=False))
+    web, tg = c.store.rules
+    own = c.store.rules.own
+    assert own("firefox.exe") is None and own("TELEGRAM.exe") is tg and own("x.exe") is None
+    assert c.rules.app_rule("telegram.exe") is tg and tg.enabled and tg.action == BLOCK
+    ff = c.rules.app_rule("firefox.exe", "C:\\Apps\\firefox.exe")
+    assert c.store.rules == [ff, web, tg] and ff.action == DIRECT and c.store.apps["firefox.exe"]
+    c.autos.move_to_server([ff.id], y)
+    host = Rule("", ["firefox.exe"], domains=["claude.ai"], action=DIRECT)
+    c.rules.add_before(host, ff.id)
+    other = Rule("", [], ip_cidr=["1.2.3.4/32"], action=BLOCK)
+    c.rules.add_before(other, OTHERS)
+    assert c.store.rules == [host, ff, web, tg, other]
+    s = Store(tmp_path)
+    s.load()
+    assert [r.id for r in s.rules] == [host.id, ff.id, web.id, tg.id, other.id]
+    assert s.rules[1].group_id == c.store.auto_group(y).id and s.rules[3].enabled
+
+
 def test_bind_apps(tmp_path, monkeypatch):
     """Привязка приложения к группе — правило: первое включённое правило приложения с действием «группа».
     Отвязка: своё правило удаляется, из общего exe убирается, правило с условиями выключается."""
