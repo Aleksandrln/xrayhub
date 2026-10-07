@@ -254,6 +254,7 @@ component RuleLine inherits Rectangle {
             IconButton {
                 icon: @image-url("icons/trash.svg");
                 hint: T.hint.rule_delete;
+                danger: true;
                 clicked => { Rules.delete(root.r.id); }
             }
             IconButton {
