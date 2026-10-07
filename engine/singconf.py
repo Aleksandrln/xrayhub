@@ -20,7 +20,7 @@ from common import loopback
 
 DIRECT, BLOCK = "direct", "block"  # цели правила, кроме порта xray
 RULE_TAG = "rule-"  # начало тега outbound правила: «rule-<id>»
-CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
+_CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
 
@@ -156,7 +156,7 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
                   "final": DIRECT if default == BLOCK else _tag(default, default_id),
                   "default_domain_resolver": "local"},
         "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
-                         "cache_file": {"enabled": True, "path": CACHE_FILE, "store_fakeip": True}},
+                         "cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},
     }
 
 
@@ -181,7 +181,7 @@ class _Dns:
     """Запросы приходят от службы DNS Windows (svchost), не от приложения, поэтому адрес — FakeIP: соединение
     приложения на него sing-box сопоставляет с доменом и отправляет по правилу приложения. Через порт xray уходит
     домен, его резолвит сервер прокси; напрямую — системный DNS из sing-box (default_domain_resolver). Записи HTTPS
-    (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в CACHE_FILE: после
+    (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в _CACHE_FILE: после
     перезапуска sing-box адреса из кэша DNS приложений остаются верными."""
     FAKE4, FAKE6 = "198.18.0.0/15", "fc00::/18"
     # Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).

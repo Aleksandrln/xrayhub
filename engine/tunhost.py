@@ -1,7 +1,7 @@
 """sing-box с правами администратора при обычных правах приложения.
 
 TUN требует прав администратора, а XrayHub работает без них. Через UAC запускается только посредник
-(`run.pyw --tun-helper <порт> <токен>`): он подключается к 127.0.0.1:<порт> приложения, предъявляет
+(командная строка — common/runtime/helper.py): он подключается к 127.0.0.1:<порт> приложения, предъявляет
 токен и держит `Router` — процесс sing-box. По сокету — строки JSON:
   приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null}
   посредник → приложение  {"token"}, затем события Router {"kind", "data"}
@@ -17,34 +17,17 @@ from typing import Callable
 
 from common import loopback
 from common.loopback import JsonLines
+from common.runtime import helper
 from common.runtime.singbox import ClashApi
 from .core import State
 from .router import Router
-from .singconf import CACHE_FILE
 
-HELPER_FLAG = "--tun-helper"
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
-# Что посредник с правами администратора соглашается запустить: только конфиг singconf; файл — только cache_file
-# с фиксированным именем в каталоге конфига.
-_ALLOWED = {"log", "dns", "inbounds", "outbounds", "route", "experimental"}
 
 
-def _check_config(config: dict) -> None:
-    """ValueError — конфиг не похож на собранный singconf (например, пишет файлы от имени администратора)."""
-    exp = config.get("experimental", {})
-    api = exp.get("clash_api", {})
-    if (set(config) - _ALLOWED or "output" in config.get("log", {}) or set(exp) != {"clash_api", "cache_file"}
-            or set(api) != {"external_controller", "secret"}
-            or not str(api["external_controller"]).startswith(f"{loopback.HOST}:")
-            or exp["cache_file"] != {"enabled": True, "path": CACHE_FILE, "store_fakeip": True}):
-        raise ValueError("конфиг отклонён посредником")
-
-
-def main(argv: list[str]) -> None:
-    """Точка входа посредника: argv — [HELPER_FLAG, порт, токен]."""
-    i = argv.index(HELPER_FLAG)
-    port, token = int(argv[i + 1]), argv[i + 2]
-    link = JsonLines(loopback.connect(port, timeout=10))
+def main(args: helper.Args) -> None:
+    """Точка входа посредника."""
+    link = JsonLines(loopback.connect(args.port, timeout=10))
     link.sock.settimeout(None)
 
     def send(kind: str, data: dict) -> None:
@@ -54,16 +37,16 @@ def main(argv: list[str]) -> None:
 
     router: Router | None = None
     try:
-        link.send({"token": token})
+        link.send({"token": args.token})
         for msg in link:
             if "init" in msg:
                 router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
             elif "apply" in msg and router:
                 try:
-                    if msg["apply"] is not None:
-                        _check_config(msg["apply"])
-                    router.apply(msg["apply"])
-                except ValueError as e:
+                    if not isinstance(msg["apply"], dict | None):
+                        raise TypeError("конфиг sing-box — не объект JSON")
+                    router.apply(msg["apply"])  # синтаксис проверяет sing-box check
+                except (TypeError, ValueError) as e:
                     router.stop()
                     send("state", {"state": State.FAILED, "detail": str(e)})
     except (OSError, ValueError):
@@ -77,12 +60,12 @@ def main(argv: list[str]) -> None:
 class RemoteRouter:
     """Интерфейс `Router`, а sing-box — в посреднике с правами администратора.
 
-    spawn(args) запускает посредник с правами администратора (через UAC) и возвращает False, если
+    spawn(helper.Args) запускает посредник с правами администратора (через UAC) и возвращает False, если
     запуск отклонён. Посредник живёт, пока не вызван `close`: повторный запуск sing-box не спрашивает
     UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`."""
 
     def __init__(self, exe: str, config_path: Path, on_event: Callable[[str, dict], None],
-                 spawn: Callable[[list[str]], bool]) -> None:
+                 spawn: Callable[[helper.Args], bool]) -> None:
         self._exe, self._path, self._on_event, self._spawn = exe, config_path, on_event, spawn
         self._link: JsonLines | None = None
         self._lock = threading.RLock()
@@ -139,7 +122,7 @@ class RemoteRouter:
         with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
             self._set_state(State.STARTING)
-            if not self._spawn([HELPER_FLAG, str(srv.getsockname()[1]), token]):
+            if not self._spawn(helper.Args(srv.getsockname()[1], token)):
                 self.declined = True
                 self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
                 return False
