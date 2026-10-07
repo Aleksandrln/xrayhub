@@ -4,10 +4,19 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from app.state.store import Store
-from common import winapi, wintray
-from engine import tunhost
+from common import winapi
 from gui.kit.texts import T
+
+try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки
+    from app.controller import Controller
+    from app.state.store import Store
+    from common import wintray
+    from engine import tunhost
+    from gui.tray import tray_menu
+    from gui.window import MainWindow
+except ImportError as _e:
+    winapi.message_box(T.app.name, str(_e), error=True)
+    sys.exit(1)
 
 _ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -16,13 +25,6 @@ def _main() -> None:
     if tunhost.HELPER_FLAG in sys.argv:  # посредник sing-box с правами администратора, без окна
         tunhost.main(sys.argv)
         return
-    try:
-        from app.controller import Controller
-        from gui.tray import tray_menu
-        from gui.window import MainWindow
-    except ImportError:
-        winapi.message_box(T.app.name, T.app.need_packages, error=True)
-        sys.exit(1)
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
         sys.exit(0)

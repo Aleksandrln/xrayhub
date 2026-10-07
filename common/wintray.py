@@ -2,14 +2,13 @@
 а меню он собирает заранее, а не при открытии."""
 from __future__ import annotations
 
+import ctypes
 import sys
 import threading
 from collections.abc import Callable
+from ctypes import wintypes as w
 
 if sys.platform == "win32":
-    import ctypes
-    from ctypes import wintypes as w
-
     _LRESULT = ctypes.c_ssize_t
     _WNDPROC = ctypes.WINFUNCTYPE(_LRESULT, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 

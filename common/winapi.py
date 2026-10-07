@@ -2,18 +2,17 @@
 Процессы и сокеты — common/processes.py, трей — common/wintray.py."""
 from __future__ import annotations
 
+import ctypes
 import os
 import struct
 import subprocess
 import sys
+from ctypes import wintypes as w
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 if IS_WINDOWS:
-    import ctypes
-    from ctypes import wintypes as w
-
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _k32.CreateJobObjectW.restype = w.HANDLE
     _k32.CreateJobObjectW.argtypes = (w.LPVOID, w.LPCWSTR)
