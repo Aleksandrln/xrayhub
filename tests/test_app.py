@@ -240,9 +240,10 @@ def test_conn_procs(monkeypatch):
     items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
              {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},
              {"id": "c", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "9"}}]
-    c.procs = c._find_procs(items)
+    assert c._find_procs(items, False) == {} and not calls                  # не на странице «Соединения»
+    c.procs = c._find_procs(items, True)
     assert c.procs == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8"), "c": Proc()}
-    assert c._find_procs(items[:2]) == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8")} and len(calls) == 1
+    assert c._find_procs(items[:2], True) == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8")} and len(calls) == 1
     c.close()
 
 

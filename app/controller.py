@@ -141,8 +141,9 @@ class Controller:
 
     # --- соединения (Clash API) ---
 
-    def poll_connections(self) -> None:
-        self.conns.poll(self.tun.api)
+    def poll_connections(self, procs: bool = False) -> None:
+        """procs — искать процессы соединений (страница «Соединения»)."""
+        self.conns.poll(self.tun.api, procs)
 
     def disconnect(self, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""

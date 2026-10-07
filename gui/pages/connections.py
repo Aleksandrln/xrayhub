@@ -110,7 +110,8 @@ class ConnectionsPage:
         return self._win.ctrl
 
     def poll(self) -> None:
-        self.ctrl.poll_connections()
+        """Процессы соединений ищутся, только пока открыта эта страница; «Правилам» нужна только скорость."""
+        self.ctrl.poll_connections(procs=self._win.page() == "conns")
 
     def show(self) -> None:
         """Данные контроллера → список. Меняются только изменённые строки."""
