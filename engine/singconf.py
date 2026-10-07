@@ -124,8 +124,7 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
            loglevel: str = "warning", ipv6: bool = True, default_id: str = "") -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
     default — трафик без правил: локальный порт, DIRECT или BLOCK; default_id — id его правила (тег outbound).
-    ipv6 — адрес IPv6 у TUN: при выключенном в системе IPv6 sing-box с ним не запускается (add address: operation
-    not supported)."""
+    ipv6 — адрес IPv6 у TUN: только если у системы есть маршрут IPv6 в интернет."""
     targets = [(r.target, r.id) for r in routes] + [(default, default_id)]
     outbounds = {_tag(t, i): _outbound(_tag(t, i), t) for t, i in targets if t != BLOCK}
     outbounds.pop(DIRECT, None)
