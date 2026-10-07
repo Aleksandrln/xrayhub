@@ -331,10 +331,6 @@ class MainWindow:
         elif action == "show":
             self.show()
             slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
-        elif action == "start_all":
-            self.ctrl.groups.set_all(True)
-        elif action == "stop_all":
-            self.ctrl.groups.set_all(False)
         elif action == "exit":
             self._quit()
 
