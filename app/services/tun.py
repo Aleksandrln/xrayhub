@@ -24,10 +24,10 @@ _CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hi
 _IPV6_PROBE = "2001:4860:4860::8888"  # любой глобальный адрес IPv6: к нему только выбирается маршрут
 
 
-def _ipv6_mode() -> str:
-    """IPv6 для TUN (singconf.IPV6_*): маршрут в интернет — UDP connect к глобальному адресу (connect у UDP пакетов
+def _ipv6_mode() -> singconf.IPv6:
+    """IPv6 для TUN: маршрут в интернет — UDP connect к глобальному адресу (connect у UDP пакетов
     не шлёт); стек — bind на ::1."""
-    probes = ((singconf.IPV6_ROUTE, "connect", (_IPV6_PROBE, 53)), (singconf.IPV6_LOCAL, "bind", ("::1", 0)))
+    probes = ((singconf.IPv6.ROUTE, "connect", (_IPV6_PROBE, 53)), (singconf.IPv6.LOCAL, "bind", ("::1", 0)))
     for mode, op, addr in probes:
         try:
             with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
@@ -35,7 +35,7 @@ def _ipv6_mode() -> str:
             return mode
         except OSError:
             pass
-    return singconf.IPV6_OFF
+    return singconf.IPv6.OFF
 
 
 class Tun:
@@ -48,7 +48,7 @@ class Tun:
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self.targets: dict[str, int | str] = {}  # id правила → цель в текущем конфиге sing-box (порт, DIRECT, BLOCK)
-        self._ipv6 = ""  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
+        self._ipv6: singconf.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
