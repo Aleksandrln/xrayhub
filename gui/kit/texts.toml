@@ -3,7 +3,7 @@
 
 [app]
 name = "XrayHub"
-need_slint = "Нужен пакет slint: pip install -r requirements.txt"
+need_packages = "Нужны пакеты slint и psutil: pip install -r requirements.txt"
 running = "XrayHub уже запущен — значок в трее."
 state_unreadable = "Не удалось прочитать {path}:\n{error}\nБудет создано новое состояние."
 tooltip = "XrayHub — {status}"

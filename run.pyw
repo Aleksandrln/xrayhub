@@ -4,9 +4,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from app.controller import Controller
 from app.state.store import Store
-from common import winapi
+from common import winapi, wintray
 from engine import tunhost
 from gui.kit.texts import T
 
@@ -18,10 +17,11 @@ def _main() -> None:
         tunhost.main(sys.argv)
         return
     try:
+        from app.controller import Controller
         from gui.tray import tray_menu
         from gui.window import MainWindow
     except ImportError:
-        winapi.message_box(T.app.name, T.app.need_slint, error=True)
+        winapi.message_box(T.app.name, T.app.need_packages, error=True)
         sys.exit(1)
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
@@ -37,8 +37,8 @@ def _main() -> None:
     ctrl = Controller(store)
     win = MainWindow(ctrl)
     try:
-        win.attach_tray(winapi.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.emit("tray", a),
-                                    str(_ASSETS / "xrayhub.ico")))
+        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.emit("tray", a),
+                                     str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if not ("--minimized" in sys.argv and win.tray):

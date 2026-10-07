@@ -8,12 +8,12 @@
 - `docs/engine.md` — `engine/`, `common/runtime/`, `app/services/`, `assets/xray.toml`: xray, sing-box, проба задержки.
 - `docs/state.md` — `app/state/`, `app/actions/`, формат state.json: группы, автогруппы, правила.
 - `docs/gui.md` — `gui/`: Slint, перерисовка, меню и диалоги, тексты, оформление.
-- `docs/windows.md` — `common/winapi.py`, `gui/tray.py`, сборка exe.
+- `docs/windows.md` — `common/winapi.py`, `common/wintray.py`, `common/processes.py`, `gui/tray.py`, сборка exe.
 - `docs/testing.md` — перед проверкой в песочнице: второй xray, sing-box, GUI в Xvfb.
 
 ## Команды
 
-Python — всегда 3.14+, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14`, venv с `pytest` и `slint` (версия — из `requirements.txt`; для Python старше 3.12 pip находит только старую 1.9). Колесу slint на Linux нужны системные библиотеки: `apt-get install libinput10 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libgbm1 libgl1 libegl1`.
+Python — всегда 3.14+, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14`, venv с `pytest` и пакетами из `requirements.txt` (`slint`, `psutil`; для Python старше 3.12 pip находит только старую 1.9). Колесу slint на Linux нужны системные библиотеки: `apt-get install libinput10 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libgbm1 libgl1 libegl1`.
 
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)

@@ -2,14 +2,16 @@
 
 ## winapi
 
-- `common/winapi.py` (Job Object, трей `Shell_NotifyIconW`, mutex, тёмный заголовок, UAC) на Linux — заглушки, в песочнице не исполняется; `processes` на Linux читает `/proc`, `is_admin` — `euid == 0`.
+- Сторонние пакеты — только лёгкие: `psutil` (`common/processes.py`: процессы, владельцы сокетов, строка запуска; работает и на Linux). Остальное — ctypes: в psutil и Slint этого нет, а `pywin32` (десятки МБ) и `pystray` (нужен Pillow, меню собирается заранее) тяжелее своего кода.
+- `common/winapi.py` (Job Object, mutex, тёмный заголовок, выбор файла, значок exe, UAC) и `common/wintray.py` (трей `Shell_NotifyIconW`) на Linux — заглушки, в песочнице не исполняются; `is_admin` на Linux — `euid == 0`.
 - Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
 - Сообщение до создания окна, выбор файла, тёмный заголовок и вывод окна на передний план — `winapi` (`message_box`, `pick_file` — в отдельном потоке, `style_windows`).
-- Название и значок exe — `winapi.exe_info`: FileDescription из ресурсов версии (язык из `\VarFileInfo\Translation`, иначе английский) и первый большой значок (`ExtractIconExW`) в RGBA; значок без альфа-канала получает прозрачность из маски. В песочнице не исполняется — проверять на Windows.
-- Процесс соединения sing-box — `winapi.socket_owners` (`GetExtendedTcpTable`/`GetExtendedUdpTable` с PID, IPv4 и IPv6) по локальному адресу и порту соединения, строка запуска — `winapi.command_line` (`NtQueryInformationProcess`, `ProcessCommandLineInformation`, Windows 8.1+, права `PROCESS_QUERY_LIMITED_INFORMATION`). На Linux `socket_owners` пуст, `command_line` читает `/proc`. В песочнице не исполняется — проверять на Windows.
+- Название и значок exe — `winapi.exe_info`: FileDescription из ресурсов версии (язык из `\VarFileInfo\Translation`, иначе английский) и первый большой значок (`ExtractIconExW`, пиксели — `GetDIBits`) в RGBA; значок без альфа-канала (старый формат с маской) не берётся — вместо него буква. В песочнице не исполняется — проверять на Windows.
+- Процесс соединения sing-box — `processes.socket_owners` (`psutil.net_connections`) по локальному адресу и порту соединения, строка запуска — `processes.command_line`: psutil отдаёт аргументы списком, в Windows строка собирается обратно `subprocess.list2cmdline` (кавычки могут отличаться от исходных). К процессу с правами выше доступа нет — строка пустая.
 - Значок: окна — `xrayhub.png` (`MainWindow.icon` в `app.slint`), трея — `xrayhub.ico` размером `SM_CXSMICON` (зависит от масштаба экрана), exe — `icon` в `deploy/xrayhub.spec`. При запуске из python (`sys.frozen` нет) `run.pyw` задаёт свой AppUserModelID (`winapi.set_app_id`), иначе панель задач группирует окно с python и показывает его значок.
+- Окно трея — верхнего уровня (не message-only): только такие получают `TaskbarCreated` после перезапуска Проводника; при запуске с правами администратора оно пропускается `ChangeWindowMessageFilterEx`.
 - Закрытие окна крестиком завершает цикл Slint: с треем и «Закрывать в трей» `MainWindow.run` запускает его снова, окно остаётся скрытым.
-- Меню трея собирается при каждом открытии в потоке трея (`gui/tray.py` → `winapi.Tray`): только чтение состояния, без объектов Slint; пункт возвращается событием `tray` (`MainWindow._on_tray`).
+- Меню трея собирается при каждом открытии в потоке трея (`gui/tray.py` → `wintray.Tray`): только чтение состояния, без объектов Slint; пункт возвращается событием `tray` (`MainWindow._on_tray`).
 
 ## Сборка exe
 
