@@ -183,6 +183,13 @@ def acquire_single_instance(name: str) -> bool:
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
 
 
+def set_app_id(app_id: str) -> None:
+    """Свой AppUserModelID: при запуске из python панель задач показывает значок окна, а не python."""
+    if IS_WINDOWS:
+        _shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = (wintypes.LPCWSTR,)
+        _shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+
+
 def is_admin() -> bool:
     if not IS_WINDOWS:
         return os.geteuid() == 0
@@ -478,6 +485,7 @@ class Tray:
         u32.LoadImageW.restype = w.HANDLE
         u32.LoadIconW.argtypes = (w.HINSTANCE, w.LPVOID)
         u32.LoadIconW.restype = w.HICON
+        u32.GetSystemMetrics.argtypes = (ctypes.c_int,)
         u32.CreatePopupMenu.restype = w.HMENU
         u32.AppendMenuW.argtypes = (w.HMENU, w.UINT, ctypes.c_size_t, w.LPCWSTR)
         u32.TrackPopupMenu.argtypes = (w.HMENU, w.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, w.LPVOID)
@@ -559,7 +567,8 @@ class Tray:
 
         hicon = None
         if self._icon_path:
-            hicon = u32.LoadImageW(None, self._icon_path, 1, 16, 16, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
+            size = u32.GetSystemMetrics(49) or 16  # SM_CXSMICON: 16 при 100 %, больше при масштабе экрана
+            hicon = u32.LoadImageW(None, self._icon_path, 1, size, size, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
         hicon = hicon or u32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
 
         nid = NOTIFYICONDATAW()
