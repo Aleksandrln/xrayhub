@@ -1,5 +1,7 @@
 """Зависимости между пакетами проекта: каждый импортирует только из разрешённых."""
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -54,3 +56,11 @@ def test_no_parent_relative_imports():
            for p in [*_ROOT.glob("*/**/*.py"), _ROOT / "run.pyw"] if ".venv" not in p.parts
            for n in ast.walk(ast.parse(p.read_text("utf-8"))) if isinstance(n, ast.ImportFrom) and n.level > 1]
     assert not bad, "импорт через «..»: " + ", ".join(bad)
+
+
+def test_helper_without_gui():
+    """Посредник sing-box (run.pyw --tun-helper) стартует до импорта GUI: без slint, psutil, app и gui."""
+    code = ("import sys, common.winapi, engine.tunhost, gui.kit.texts; "
+            "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
+    loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
+    assert set(loaded.stdout.split()) <= {"gui", "gui.kit", "gui.kit.texts"}
