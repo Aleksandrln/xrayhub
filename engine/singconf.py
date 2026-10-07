@@ -18,6 +18,8 @@ from common import loopback
 DIRECT, BLOCK = "direct", "block"
 RULE_TAG = "rule-"  # начало тега outbound правила: «rule-<id>»
 _TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
+IPV6_ROUTE, IPV6_LOCAL, IPV6_OFF = "route", "local", "off"  # IPv6 у TUN: адрес и маршруты, только адрес, нет
+_DNS = "1.1.1.1"  # DNS через прокси «Все остальные»: системный DNS (роутер, провайдер) через прокси недоступен
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
 
@@ -121,11 +123,13 @@ def _sb_rule(r: Route) -> dict:
 
 
 def config(routes: list[Route], default: int | str, protect: list[str], api_port: int, secret: str,
-           loglevel: str = "warning", ipv6: bool = True, default_id: str = "") -> dict:
+           loglevel: str = "warning", ipv6: str = IPV6_ROUTE, default_id: str = "",
+           direct_dns: list[str] | None = None) -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
     default — трафик без правил: локальный порт, DIRECT или BLOCK; default_id — id его правила (тег outbound).
-    ipv6 — адрес IPv6 у TUN: только если у системы есть маршрут IPv6 в интернет. strict_route — только с ним:
-    без адреса IPv6 sing-box в Windows запрещает фильтром WFP весь IPv6, включая ::1 (localhost)."""
+    ipv6 — IPV6_ROUTE (у системы есть маршрут IPv6 в интернет), IPV6_LOCAL (стек есть, маршрута нет), IPV6_OFF.
+    DNS идёт туда же, куда «Все остальные» (при BLOCK — напрямую); direct_dns — домены, которые резолвятся
+    напрямую: адреса серверов xray, иначе xray не подключится к серверу, через который идёт DNS."""
     targets = [(r.target, r.id) for r in routes] + [(default, default_id)]
     outbounds = {_tag(t, i): _outbound(_tag(t, i), t) for t, i in targets if t != BLOCK}
     outbounds.pop(DIRECT, None)
@@ -140,13 +144,43 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
     level = _LEVELS.get(loglevel)
     return {
         "log": {"level": level} if level else {"disabled": True},
-        "dns": {"servers": [{"type": "local", "tag": "local"}]},
-        "inbounds": [{
-            "type": "tun", "tag": "tun-in", "address": [_TUN4, _TUN6] if ipv6 else [_TUN4],
-            "auto_route": True, "strict_route": ipv6, "stack": "mixed",
-        }],
+        "dns": _dns(default, default_id, ipv6, direct_dns or []),
+        "inbounds": [_tun(ipv6)],
         "outbounds": [*outbounds.values(), _outbound(DIRECT, DIRECT)],
         "route": {"auto_detect_interface": True, "find_process": True, "rules": rules,
                   "final": DIRECT if default == BLOCK else _tag(default, default_id)},
         "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret}},
     }
+
+
+def _tun(ipv6: str) -> dict:
+    """Адрес IPv6 нужен и без маршрута IPv6: без него strict_route в Windows запрещает фильтром WFP весь IPv6,
+    включая ::1 (localhost). Без маршрута IPv6 в TUN не идёт: direct его не дозвонится, приложение увидело бы
+    сброс вместо «сеть недоступна» и не перешло бы на IPv4. С выключенным IPv6 адрес IPv6 не даёт запустить
+    sing-box."""
+    tun = {"type": "tun", "tag": "tun-in", "address": [_TUN4] if ipv6 == IPV6_OFF else [_TUN4, _TUN6],
+           "auto_route": True, "strict_route": True, "stack": "mixed"}
+    if ipv6 == IPV6_LOCAL:
+        tun["route_exclude_address"] = ["::/0"]
+    return tun
+
+
+def _dns(default: int | str, default_id: str, ipv6: str, direct_dns: list[str]) -> dict:
+    local = {"type": "local", "tag": "local"}
+    dns: dict = {"servers": [local]}
+    if isinstance(default, int):
+        dns["servers"].append({"type": "tcp", "tag": "remote", "server": _DNS, "detour": _tag(default, default_id)})
+        dns["final"] = "remote"
+        if domains := [d for d in direct_dns if not _ip_literal(d)]:
+            dns["rules"] = [{"domain": domains, "server": "local"}]
+    if ipv6 != IPV6_ROUTE:
+        dns["strategy"] = "ipv4_only"  # IPv6 не маршрутизируется: адреса AAAA приложениям не нужны
+    return dns
+
+
+def _ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False

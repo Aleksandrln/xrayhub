@@ -3,6 +3,7 @@ import base64
 import json
 
 from engine import xrayconf
+from common.parser.models import Server
 from common.parser.parse import _parse_link, parse_text, subscription_url
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
@@ -17,6 +18,16 @@ def test_vless_reality_xhttp():
     assert ss["xhttpSettings"] == {"path": "/x", "mode": "auto"}
     assert ss["realitySettings"]["publicKey"].startswith("Z84J")
     assert s.outbound["settings"]["vnext"][0]["users"][0]["encryption"] == "none"
+
+
+def test_server_hosts():
+    """Адреса всех proxy outbounds: у xray-JSON — и цепочки; direct/blackhole не считаются."""
+    assert _parse_link("trojan://pass@h.com:443?sni=h.com#tr").hosts == {"h.com"}
+    cfg = {"outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": "a.com"}]}},
+                         {"protocol": "shadowsocks", "settings": {"servers": [{"address": "b.com"}]}},
+                         {"protocol": "vless", "settings": {"address": "c.com"}},
+                         {"protocol": "freedom", "settings": {"address": "d.com"}}]}
+    assert Server("j", "json", "a.com", 1, raw="{}", config=cfg).hosts == {"a.com", "b.com", "c.com"}
 
 
 def test_vmess_trojan_ss():

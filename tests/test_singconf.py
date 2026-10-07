@@ -25,8 +25,28 @@ def test_fixed_rule_order_and_outbounds():
     assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
     assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
     assert len(c["inbounds"][0]["address"]) == 2
-    tun = singconf.config([], DIRECT, [], 1, "", ipv6=False)["inbounds"][0]
-    assert tun["address"] == ["172.19.0.1/30"] and not tun["strict_route"]
+    assert "route_exclude_address" not in c["inbounds"][0]
+
+
+def test_ipv6_modes():
+    """Без маршрута IPv6 адрес IPv6 остаётся (иначе strict_route закрывает ::1), но IPv6 в TUN не идёт."""
+    local = singconf.config([], DIRECT, [], 1, "", ipv6=singconf.IPV6_LOCAL)
+    assert len(local["inbounds"][0]["address"]) == 2 and local["inbounds"][0]["strict_route"]
+    assert local["inbounds"][0]["route_exclude_address"] == ["::/0"]
+    assert local["dns"]["strategy"] == "ipv4_only"
+    off = singconf.config([], DIRECT, [], 1, "", ipv6=singconf.IPV6_OFF)["inbounds"][0]
+    assert off["address"] == ["172.19.0.1/30"] and off["strict_route"] and "route_exclude_address" not in off
+
+
+def test_dns_follows_default():
+    """DNS — туда же, куда «Все остальные»; адреса серверов xray — напрямую, IP в правило не попадают."""
+    c = singconf.config([], 10808, [], 1, "", default_id="others", direct_dns=["a.example", "1.2.3.4", "[::1]"])
+    assert c["dns"]["servers"][1] == {"type": "tcp", "tag": "remote", "server": "1.1.1.1", "detour": "rule-others"}
+    assert c["dns"]["final"] == "remote"
+    assert c["dns"]["rules"] == [{"domain": ["a.example"], "server": "local"}]
+    for default in (DIRECT, BLOCK):
+        assert singconf.config([], default, [], 1, "", direct_dns=["a.example"])["dns"] == {
+            "servers": [{"type": "local", "tag": "local"}]}
 
 
 def test_rule_outbounds_by_id():
