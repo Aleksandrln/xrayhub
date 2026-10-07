@@ -58,16 +58,6 @@ def port_free(port: int) -> bool:
             return False
 
 
-def ipv6() -> bool:
-    """IPv6 в системе работает."""
-    try:
-        with socket.socket(socket.AF_INET6) as s:
-            s.bind(("::1", 0))
-        return True
-    except OSError:
-        return False
-
-
 def http_request(port: int, method: str, path: str, headers: dict[str, str],
                  timeout: float = 3) -> tuple[int, bytes]:
     """(код, тело) ответа. OSError — нет связи."""

@@ -1,7 +1,10 @@
 """Страница «Соединения»: соединения sing-box из Clash API разделами по приложениям — выход (группа или напрямую),
-правило XrayHub, трафик, скорость, время, PID и строка запуска процесса; поиск, сортировка, разрыв, «Сведения»."""
+правило XrayHub, трафик, скорость, время, PID и строка запуска процесса; поиск, сортировка, разрыв, «Сведения».
+Меню правила: куда идёт приложение (его правило), правило для хоста, изменить сработавшее правило, группа выхода
+на странице «Серверы»."""
 from __future__ import annotations
 
+import ipaddress
 import re
 import time
 from datetime import datetime, timedelta
@@ -10,7 +13,9 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.services.conns import Proc
-from gui.kit.menu import Item
+from app.state.models import GROUP, OTHERS, Rule
+from common.parser.models import Server
+from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime, plural
 from gui.kit.ui import Rows
@@ -72,6 +77,7 @@ class _Conn:
         self.raw = c
         self.id = c.get("id", "")
         self.path = meta.get("processPath", "")
+        self.domain, self.ip = meta.get("host", ""), meta.get("destinationIP", "")
         self.rule_id = conn_rule(c)
         self.app = CORES if self.rule_id == CORES else exe_name(self.path).lower()
         rule = ctrl.store.rules.get(self.rule_id) if self.rule_id not in ("", CORES) else None
@@ -116,6 +122,7 @@ class _Conn:
         pid = T.conns.pid.format(pid=self.proc.pid) if self.proc.pid else ""
         return {"kind": "conn", "key": self.id, "host": self.host,
                 "detail": " · ".join(x for x in (pid, self.proc.cmdline) if x), "out": self.out, "rule": self.rule,
+                "routable": self.app != CORES,
                 "up": T.conns.up.format(size=fmt_bytes(self.up)),
                 "down": T.conns.down.format(size=fmt_bytes(self.down)), "speed": _speed(self.up_speed, self.down_speed),
                 "time": fmt_uptime(int(self.age)) if self.age else ""}
@@ -138,7 +145,7 @@ class ConnectionsPage:
         g.rows = self._rows
         g.sort = self._sort
         win.bind(g, close=self._on_close, close_all=self._on_close_all, fold=self._on_fold, sort_by=self._on_sort,
-                 search_edited=self._on_search, menu=self._on_menu, info=self._on_info)
+                 search_edited=self._on_search, menu=self._on_menu, rule_menu=self._on_rule_menu, info=self._on_info)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, _REFRESH, self._on_tick)
 
@@ -200,6 +207,7 @@ class ConnectionsPage:
                 "count": _conns_text(len(part)), "collapsed": app in self._collapsed,
                 "host": ", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
                 "detail": "", "out": _distinct([c.out for c in part]), "rule": _distinct([c.rule for c in part]),
+                "routable": app != CORES,
                 "up": T.conns.up.format(size=fmt_bytes(up)), "down": T.conns.down.format(size=fmt_bytes(down)),
                 "speed": _speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)), "time": ""}
 
@@ -230,12 +238,55 @@ class ConnectionsPage:
     def _on_close_all(self) -> None:
         self.ctrl.disconnect()
 
-    def _on_menu(self, conn_id: str) -> None:
-        if not (c := self._conns.get(conn_id)):
-            return
+    def _rule_items(self, key: str) -> list[MenuItem]:
+        """Пункты назначения правила для приложения (key — его ключ) или соединения (id): куда идёт приложение,
+        правило для хоста соединения; сработавшее правило (кроме «Все остальные») и его группа — общие у всех
+        соединений раздела."""
+        conn = self._conns.get(key)
+        part = [conn] if conn else [c for c in self._conns.values() if c.app == key]
+        if not part or part[0].app == CORES:
+            return []
+        first, store = part[0], self.ctrl.store
+        exe = exe_name(first.path)
+        rule = store.rules.get(first.rule_id) if all(c.rule_id == first.rule_id for c in part) else None
+        group = store.groups.get(rule.group_id) if rule and rule.action == GROUP else None
+        target = _host_target(conn) if conn else ""
+        return [
+            bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
+                               "rules"),
+            bool(target) and Item(T.conns.host_rule.format(app=exe or target), lambda: self._on_host_rule(key), "plus"),
+            rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
+                                                            lambda: self._on_edit_rule(rule.id), "pencil"),
+            group is not None and Item(T.conns.show_group, lambda: self._on_show_group(group.id), "go"),
+        ]
+
+    def _on_rule_menu(self, key: str) -> None:
+        c = self._conns.get(key)
+        self._win.menu(self._rule_items(key), c.host if c else self._title(key))
+
+    def _title(self, app: str) -> str:
+        c = next((c for c in self._conns.values() if c.app == app), None)
+        return exe_name(c.path) if c and c.path else T.conns.no_process
+
+    def _on_menu(self, key: str) -> None:
+        """Правый клик: key — id соединения или ключ приложения (раздел)."""
         win = self._win
+        rule_items = self._rule_items(key)
+        if not (c := self._conns.get(key)):
+            path = next((c.path for c in self._conns.values() if c.app == key), None)
+            if path is not None:
+                win.menu([
+                    *rule_items,
+                    bool(rule_items) and "-",
+                    bool(path) and Item(T.conns.copy_path, lambda: win.on_copy(path), "copy"),
+                    Item(T.conns.close, lambda: self._on_close(key), "close", danger=True),
+                ], self._title(key))
+            return
+        conn_id = key
         win.menu([
             Item(T.conns.details, lambda: self._on_info(conn_id), "info"),
+            *rule_items,
+            bool(rule_items) and "-",
             Item(T.conns.copy_host, lambda: win.on_copy(c.host), "copy"),
             bool(c.proc.cmdline) and Item(T.conns.copy_cmdline, lambda: win.on_copy(c.proc.cmdline), "copy"),
             bool(c.path) and Item(T.conns.copy_path, lambda: win.on_copy(c.path), "copy"),
@@ -247,3 +298,59 @@ class ConnectionsPage:
         if c := self._conns.get(conn_id):
             self._info_id, self._info_items = conn_id, c.info()
             self._win.dialogs.info(c.host, self._info_items)
+
+    def _on_route_app(self, exe: str, path: str) -> None:
+        """«Через» для своего правила приложения; его нет — оно создаётся при выборе цели (Rules.app_rule)."""
+        rule = self.ctrl.store.rules.own(exe) or Rule(processes=[exe], action="")
+        self._win.dialogs.target(rule, lambda _id, group_id: self._on_app_group(exe, path, group_id),
+                                 lambda _id, server: self._on_app_server(exe, path, server),
+                                 lambda _id, action: self._on_app_action(exe, path, action))
+
+    def _on_app_group(self, exe: str, path: str, group_id: str) -> None:
+        self.ctrl.rules.route_to_group(self.ctrl.rules.app_rule(exe, path).id, group_id)
+
+    def _on_app_server(self, exe: str, path: str, server: Server) -> None:
+        rule = self.ctrl.rules.app_rule(exe, path)
+        if not self.ctrl.autos.move_to_server([rule.id], server):  # уже там — сохранить включение правила
+            self.ctrl.rules.set_enabled(rule.id, True)
+
+    def _on_app_action(self, exe: str, path: str, action: str) -> None:
+        self.ctrl.rules.route_direct(self.ctrl.rules.app_rule(exe, path).id, action)
+
+    def _on_show_group(self, group_id: str) -> None:
+        self._win.show_group(group_id)
+
+    def _on_edit_rule(self, rule_id: str) -> None:
+        if rule := self.ctrl.store.rules.get(rule_id):
+            self._win.dialogs.rule(self._on_rule_saved, rule)
+
+    def _on_rule_saved(self, rule: Rule) -> None:
+        self.ctrl.rules.save(rule)
+
+    def _on_host_rule(self, conn_id: str) -> None:
+        """Новое правило: приложение и хост соединения, действие не выбрано; встаёт перед сработавшим правилом."""
+        if not (c := self._conns.get(conn_id)):
+            return
+        exe, target = exe_name(c.path), _host_target(c)
+        draft = Rule(processes=[exe] if exe else [], action="")
+        if _is_ip(target):
+            draft.ip_cidr = [str(ipaddress.ip_network(target))]
+        else:
+            draft.domains = [target]
+        self._win.dialogs.rule(lambda rule: self._on_host_rule_saved(rule, c.rule_id), draft, new=True)
+
+    def _on_host_rule_saved(self, rule: Rule, before_id: str) -> None:
+        self.ctrl.rules.add_before(rule, before_id)
+
+
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _host_target(c: _Conn) -> str:
+    """Хост соединения для правила: домен (sniff) или IP назначения; нет — ""."""
+    return c.domain or c.ip

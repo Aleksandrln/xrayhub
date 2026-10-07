@@ -34,6 +34,7 @@ export global Servers {
     in property <bool> alive;
     in property <string> sort;
     in-out property <string> search;
+    in-out property <int> reveal: -1;  // строка: список прокручивается к ней, затем -1
     callback search-edited(string);
     callback grouping-changed(string);
     callback alive-changed(bool);
@@ -361,6 +362,15 @@ export component ServersPage inherits Rectangle {
         }
         if !Servers.empty: ListView {
             vertical-stretch: 1;
+            // строка Servers.reveal — посередине видимой части, в пределах списка
+            property <int> reveal: Servers.reveal;
+            changed reveal => {
+                if self.reveal >= 0 {
+                    self.content-y = max(min(0px, self.visible-height - Servers.rows.length * Columns.row),
+                        min(0px, (self.visible-height - Columns.row) / 2 - self.reveal * Columns.row));
+                    Servers.reveal = -1;
+                }
+            }
             for row in Servers.rows: Rectangle {
                 height: Columns.row;
                 if row.kind == "head": SectionHead { item: row; }

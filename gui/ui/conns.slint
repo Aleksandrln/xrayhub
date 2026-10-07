@@ -2,7 +2,7 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, PageTitle, Pointer, TextLine, AppTile } from "theme.slint";
+import { Theme, Anchor, Icon, IconButton, PageTitle, Pointer, TextLine, AppTile } from "theme.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {
@@ -19,6 +19,7 @@ export struct ConnRow {
     detail: string,
     out: string,
     rule: string,
+    routable: bool,  // правило можно назначить: не ядра XrayHub
     up: string,
     down: string,
     speed: string,
@@ -36,7 +37,8 @@ export global Conns {
     callback fold(string);
     callback close(string);  // id соединения или ключ приложения
     callback close-all();
-    callback menu(string);
+    callback menu(string);  // правый клик: ключ приложения или id соединения
+    callback rule-menu(string);  // щелчок по правилу
     callback info(string);
 }
 
@@ -65,6 +67,38 @@ component Num inherits Cell {
     horizontal-alignment: right;
 }
 
+// Правило: щелчок — меню назначения правила, у ядер XrayHub не нажимается.
+component RuleCell inherits Rectangle {
+    in property <ConnRow> item;
+    height: 28px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : transparent;
+    background: area.has-hover ? Theme.badge : transparent;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 4px;
+        spacing: 4px;
+        Cell {
+            text: root.item.rule;
+            horizontal-stretch: 1;
+        }
+        if root.item.routable: Icon {
+            source: @image-url("icons/caret.svg");
+            size: 12px;
+        }
+    }
+    area := TouchArea {
+        enabled: root.item.routable;
+        mouse-cursor: root.item.routable ? pointer : default;
+        clicked => {
+            Anchor.x = root.absolute-position.x;
+            Anchor.y = root.absolute-position.y + root.height;
+            Conns.rule-menu(root.item.key);
+        }
+    }
+}
+
 // Колонки справа от имени: выход, правило, трафик, скорость, время, разрыв.
 component Tail inherits HorizontalLayout {
     in property <ConnRow> item;
@@ -75,9 +109,10 @@ component Tail inherits HorizontalLayout {
         text: root.item.out;
         color: Theme.text;
     }
-    Cell {
+    VerticalLayout {
         width: ConnColumns.rule;
-        text: root.item.rule;
+        alignment: center;
+        RuleCell { item: root.item; }
     }
     Num {
         width: ConnColumns.bytes;
@@ -111,6 +146,12 @@ component AppHead inherits Rectangle {
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { Conns.fold(root.item.key); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Conns.menu(root.item.key);
+            }
+        }
     }
     HorizontalLayout {
         padding-left: 6px;
@@ -273,10 +314,13 @@ export component ConnectionsPage inherits Rectangle {
                 key: "out";
                 text: T.conns.col_out + (Conns.sort == "out" ? " " + T.conns.sort_up : "");
             }
-            SortHeader {
+            HorizontalLayout {
                 width: ConnColumns.rule;
-                key: "rule";
-                text: T.conns.col_rule + (Conns.sort == "rule" ? " " + T.conns.sort_up : "");
+                padding-left: 7px;  // как текст RuleCell: рамка и отступ
+                SortHeader {
+                    key: "rule";
+                    text: T.conns.col_rule + (Conns.sort == "rule" ? " " + T.conns.sort_up : "");
+                }
             }
             SortHeader {
                 width: ConnColumns.bytes * 2 + ConnColumns.spacing;

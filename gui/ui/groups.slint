@@ -100,6 +100,10 @@ export global Groups {
     in property <[AutoRow]> autos;
     in property <int> n_auto;
     in property <bool> autos_shown;  // блок «Временные» развёрнут
+    // id группы: список прокручивается к её карточке или строке, затем ""; reveal-y — её верх в окне,
+    // после прокрутки — -100000px (иначе тот же верх в следующий раз не вызовет прокрутку)
+    in-out property <string> reveal;
+    in-out property <length> reveal-y: -100000px;
     in property <bool> empty;
     in property <string> count;
     in property <string> auto_count;
@@ -957,6 +961,13 @@ component RestButton inherits HorizontalLayout {
 // у AutoLine.
 component Card inherits Rectangle {
     in property <GroupCard> card;
+    property <bool> reveal: Groups.reveal == root.card.id;
+    changed reveal => {
+        if self.reveal {
+            Groups.reveal-y = self.absolute-position.y;
+            Groups.reveal = "";
+        }
+    }
     property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.card.id
         && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
         && Groups.drag-y >= root.absolute-position.y && Groups.drag-y < root.absolute-position.y + root.height;
@@ -1274,6 +1285,13 @@ component NewAuto inherits Rectangle {
 // режиме выбора).
 component AutoLine inherits Rectangle {
     in property <AutoRow> it;
+    property <bool> reveal: Groups.reveal == root.it.id;
+    changed reveal => {
+        if self.reveal {
+            Groups.reveal-y = self.absolute-position.y;
+            Groups.reveal = "";
+        }
+    }
     // Курсор над строкой другой автогруппы — она цель (Groups.drag-over). Вид строки зависит от drag-over, а не
     // от hit: плашка цели меняет высоту строки, а с ней положение, от которого зависит hit.
     property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.it.id
@@ -1526,6 +1544,14 @@ component AutosHead inherits Rectangle {
 
 export component GroupsPanel inherits Rectangle {
     background: Theme.panel;
+    // щелчок мимо карточек снимает выбор группы
+    TouchArea {
+        clicked => {
+            if !Groups.selecting {
+                Groups.select("");
+            }
+        }
+    }
     VerticalLayout {
         padding: 16px;
         padding-right: 6px;
@@ -1605,6 +1631,15 @@ export component GroupsPanel inherits Rectangle {
         if !Groups.empty: sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
+            // карточка Groups.reveal — вверху видимой части, в пределах списка
+            property <length> reveal-y: Groups.reveal-y;
+            changed reveal-y => {
+                if self.reveal-y > -100000px {
+                    self.content-y = max(min(0px, self.visible-height - self.content-height),
+                        min(0px, self.content-y - (self.reveal-y - self.absolute-position.y)));
+                    Groups.reveal-y = -100000px;
+                }
+            }
             content-height: list.preferred-height;
             list := VerticalLayout {
                 width: sv.visible-width;

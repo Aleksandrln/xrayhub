@@ -117,6 +117,13 @@ class GroupsPanel:
         self._win.servers.refresh_groups()
         self.refresh()
 
+    def reveal(self, group_id: str) -> None:
+        """Прокрутка к карточке группы или строке автогруппы (блок «Временные» раскрывается)."""
+        g = self._win.ctrl.store.groups.get(group_id)
+        if g and g.auto:
+            self._win.ui.Groups.autos_shown = True
+        self._win.ui.Groups.reveal = group_id
+
     def _on_all_apps(self, group_id: str) -> None:
         self._win.show_rules(group_id)
 
