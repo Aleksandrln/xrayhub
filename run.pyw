@@ -5,13 +5,18 @@ import sys
 from pathlib import Path
 
 from common import winapi
+from engine import tunhost
 from gui.kit.texts import T
+
+# Посредник sing-box с правами администратора (exes.spawn_helper) — до импорта GUI: ему не нужны slint и psutil.
+if tunhost.HELPER_FLAG in sys.argv:
+    tunhost.main(sys.argv)
+    sys.exit(0)
 
 try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки
     from app.controller import Controller
     from app.state.store import Store
     from common import wintray
-    from engine import tunhost
     from gui.tray import tray_menu
     from gui.window import MainWindow
 except ImportError as _e:
@@ -22,9 +27,6 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 
 
 def _main() -> None:
-    if tunhost.HELPER_FLAG in sys.argv:  # посредник sing-box с правами администратора, без окна
-        tunhost.main(sys.argv)
-        return
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
         sys.exit(0)
