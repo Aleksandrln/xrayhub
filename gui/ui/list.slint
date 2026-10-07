@@ -284,6 +284,45 @@ component ListItem inherits Rectangle {
     }
 }
 
+// Ширина строк по содержимому (preferred-width): невидимые строки с раскладкой ListItem без сокращения текста.
+// Пояснения (note) переносятся и в ширину не входят.
+export component ItemsWidth inherits VerticalLayout {
+    in property <[ListRow]> items;
+    visible: false;
+    for e in root.items: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: e.kind == "label" ? 10px : 8px;
+        spacing: 10px;
+        if e.kind == "app" || e.kind == "fold" || e.has_flag || e.dot != "" || e.has_icon: Rectangle {
+            width: e.kind == "fold" ? 14px : 20px;
+        }
+        if e.kind != "sep" && e.kind != "note": VerticalLayout {
+            Text {
+                text: e.text;
+                font-size: e.kind == "label" ? Theme.tiny : Theme.body;
+                font-family: e.mono ? Theme.mono : "";
+                font-weight: e.kind == "fold" ? 700 : 400;
+            }
+            if e.detail != "": Text {
+                text: e.detail;
+                font-size: Theme.small;
+            }
+        }
+        if e.hint != "": Text {
+            text: e.hint;
+            font-size: Theme.small;
+            max-width: e.kind == "app" ? 130px : 1000px;
+        }
+        if e.right != "": Text {
+            text: e.right;
+            font-size: Theme.small;
+            font-family: e.kind == "fold" ? "" : Theme.mono;
+        }
+        if e.undo != "": Rectangle { width: 24px; }
+        if e.kind == "app" || e.checked || e.submenu || (e.right != "" && e.kind == "item"): Rectangle { width: 14px; }
+    }
+}
+
 // Поле поиска (search) и строки под ним; без строк — текст empty, под строками — плашка warn строки под курсором.
 // Высота поля с отступом и плашки — _SEARCH_H и _WARN_H в gui/kit/menu.py. picked — строка и верх её строки
 // в окне. Строка со стрелкой, по которой щёлкнули, подсвечена, пока рядом открыт её список или панель (beside).

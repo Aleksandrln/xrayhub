@@ -162,6 +162,23 @@ class MainWindow:
         self._rules.show_group(group_id)
         self._nav("rules")
 
+    def show_group(self, group_id: str) -> None:
+        """Страница «Серверы»: группа выбрана, списки прокручены к ней и к её рабочему серверу."""
+        g = self.ctrl.store.groups.get(group_id)
+        if not g:
+            return
+        if g.auto:
+            self.groups.autos.select(g.id)
+        else:
+            self.groups.autos.deselect()
+            self.ctrl.groups.select(g.id)
+        self.groups.refresh()
+        self.servers.refresh_groups()
+        self._nav("subs")
+        self.groups.reveal(g.id)
+        if srv := self.ctrl.store.catalog.resolve(g):
+            self.servers.reveal(srv.id)
+
     # --- окно и цикл событий ---
 
     def show(self) -> None:

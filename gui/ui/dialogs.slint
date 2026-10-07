@@ -1,6 +1,7 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
 // Короткие диалоги (переименование, объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
-// 380px, сведения — 620px), кнопки в подвале, щелчок мимо — отмена.
+// 380px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора приложения (списки),
+// у форм — нет.
 import { Button, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
@@ -210,6 +211,7 @@ component Card inherits Rectangle {
     border-color: Theme.border;
     width: card-width;
     height: body.preferred-height;
+    TouchArea { }  // щелчок по диалогу его не закрывает
     body := VerticalLayout {
         padding: 18px;
         spacing: 10px;
@@ -669,8 +671,8 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        if Dialogs.open != "rename" && Dialogs.open != "merge" && Dialogs.open != "info": Backdrop { }
-        if Dialogs.open == "rename" || Dialogs.open == "merge" || Dialogs.open == "info": Veil {
+        if Dialogs.open == "sub" || Dialogs.open == "rule": Backdrop { }
+        if Dialogs.open != "sub" && Dialogs.open != "rule": Veil {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
@@ -711,7 +713,9 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        Backdrop { }
+        Veil {
+            clicked => { Dialogs.picker = false; }
+        }
         Picker { }
     }
     if Dialogs.confirm != "": FocusScope {

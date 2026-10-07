@@ -168,6 +168,18 @@ class ServersPage:
         self._find_state()
         self._draw()
 
+    def reveal(self, server_id: str) -> None:
+        """Прокрутка к строке сервера: его свёрнутый раздел раскрывается, поиск, который его скрыл, сбрасывается."""
+        if server_id not in self._index:
+            ctrl = self._win.ctrl
+            for plan, _ in self._sections:
+                if plan.key in ctrl.store.collapsed and any(s.id == server_id for s in plan.servers):
+                    ctrl.set_collapsed(plan.key, False)
+            self._filter = self._win.ui.Servers.search = ""
+            self.rebuild()
+        if rows := self._index.get(server_id):
+            self._win.ui.Servers.reveal = rows[0]
+
     def _draw(self) -> None:
         store = self._win.ctrl.store
         rows: list[dict] = []

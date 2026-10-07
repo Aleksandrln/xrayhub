@@ -1,6 +1,7 @@
 """Страница «Соединения»: соединения sing-box из Clash API разделами по приложениям — выход (группа или напрямую),
 правило XrayHub, трафик, скорость, время, PID и строка запуска процесса; поиск, сортировка, разрыв, «Сведения».
-Меню правила: куда идёт приложение (его правило), правило для хоста, изменить сработавшее правило."""
+Меню правила: куда идёт приложение (его правило), правило для хоста, изменить сработавшее правило, группа выхода
+на странице «Серверы»."""
 from __future__ import annotations
 
 import ipaddress
@@ -12,13 +13,13 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.services.conns import Proc
-from app.state.models import OTHERS, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime, plural
 from gui.kit.ui import Rows
-from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
+from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, group_title, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -239,7 +240,8 @@ class ConnectionsPage:
 
     def _rule_items(self, key: str) -> list[MenuItem]:
         """Пункты назначения правила для приложения (key — его ключ) или соединения (id): куда идёт приложение,
-        правило для хоста соединения, сработавшее правило — одно на все соединения раздела."""
+        правило для хоста соединения; сработавшее правило (кроме «Все остальные») и его группа — общие у всех
+        соединений раздела."""
         conn = self._conns.get(key)
         part = [conn] if conn else [c for c in self._conns.values() if c.app == key]
         if not part or part[0].app == CORES:
@@ -247,15 +249,16 @@ class ConnectionsPage:
         first, store = part[0], self.ctrl.store
         exe = exe_name(first.path)
         rule = store.rules.get(first.rule_id) if all(c.rule_id == first.rule_id for c in part) else None
+        group = store.groups.get(rule.group_id) if rule and rule.action == GROUP else None
         target = _host_target(conn) if conn else ""
         return [
             bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
                                "rules"),
             bool(target) and Item(T.conns.host_rule.format(host=target), lambda: self._on_host_rule(key), "plus"),
-            rule is not None and (
-                Item(T.conns.route_others, self._on_route_others, "rules") if rule.id == OTHERS
-                else Item(T.conns.edit_rule.format(rule=rule_title(rule)), lambda: self._on_edit_rule(rule.id),
-                          "pencil")),
+            rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
+                                                            lambda: self._on_edit_rule(rule.id), "pencil"),
+            group is not None and Item(T.conns.show_group.format(group=group_title(group)),
+                                       lambda: self._on_show_group(group.id), "server"),
         ]
 
     def _on_rule_menu(self, key: str) -> None:
@@ -315,18 +318,8 @@ class ConnectionsPage:
     def _on_app_action(self, exe: str, path: str, action: str) -> None:
         self.ctrl.rules.route_direct(self.ctrl.rules.app_rule(exe, path).id, action)
 
-    def _on_route_others(self) -> None:
-        self._win.dialogs.target(self.ctrl.store.rules.others, self._on_others_group, self._on_others_server,
-                                 self._on_others_action)
-
-    def _on_others_group(self, rule_id: str, group_id: str) -> None:
-        self.ctrl.rules.route_to_group(rule_id, group_id)
-
-    def _on_others_server(self, rule_id: str, server: Server) -> None:
-        self.ctrl.autos.move_to_server([rule_id], server)
-
-    def _on_others_action(self, rule_id: str, action: str) -> None:
-        self.ctrl.rules.route_direct(rule_id, action)
+    def _on_show_group(self, group_id: str) -> None:
+        self._win.show_group(group_id)
 
     def _on_edit_rule(self, rule_id: str) -> None:
         if rule := self.ctrl.store.rules.get(rule_id):

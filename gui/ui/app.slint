@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint } from "theme.slint";
-import { Menu, ListRow, ItemList } from "list.slint";
+import { Menu, ListRow, ItemList, ItemsWidth } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -175,7 +175,10 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    property <length> menu-width: 320px;
+    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с поиском — наибольшая: пункты меняются
+    property <length> menu-width: Menu.search ? 320px : clamp(12px + max(menu-items.preferred-width,
+        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
+        200px, 320px);
     // выше Menu.limit — прокрутка
     property <length> menu-height: min(Menu.height, Menu.limit, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
@@ -401,6 +404,53 @@ export component MainWindow inherits Window {
     }
 
     DialogLayer { }
+
+    // Невидимые замеры ширины меню. Положение и размер заданы явно: иначе их ограничения переходят на окно, и оно
+    // сжимается до минимального.
+    menu-items := ItemsWidth {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        items: Menu.search ? [] : Menu.items;
+    }
+    // шапка: имя, плашка, корзина (26px) — как в MenuPane ниже
+    menu-head := HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        visible: false;
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 8px;
+        Text {
+            text: Menu.head-name;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        if Menu.head-status != "": Pill { text: Menu.head-status; }
+        if Menu.head-delete != "": Rectangle { width: 26px; }
+    }
+    menu-detail := Text {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        visible: false;
+        text: Menu.head-detail;
+        font-size: Theme.small;
+        font-family: Theme.mono;
+    }
+    menu-title := Text {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        visible: false;
+        text: Menu.title;
+        font-size: Theme.small;
+    }
 
     // щелчок мимо меню; при открытой панели серверов его ловит её слой
     if Menu.shown && !Dialogs.server-panel: TouchArea {

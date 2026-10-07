@@ -361,9 +361,9 @@ copy_path = "Копировать путь"
 close = "Разорвать"
 details = "Сведения"
 route_app = "Куда идёт {app}…"
-route_others = "Куда идут все остальные…"
 host_rule = "Правило для {host}…"
 edit_rule = "Изменить правило «{rule}»…"
+show_group = "Группа «{group}» в «Серверах»"
 
 [conn_info]
 closed = "Соединение закрыто — показаны последние значения."
