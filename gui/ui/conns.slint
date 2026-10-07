@@ -37,6 +37,7 @@ export global Conns {
     callback close(string);  // id соединения или ключ приложения
     callback close-all();
     callback menu(string);
+    callback info(string);
 }
 
 // Ширины колонок; одинаковые у заголовка колонок и строк.
@@ -168,9 +169,16 @@ component ConnLine inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 50px;  // под заголовком приложения: стрелка и значок
+        padding-left: 17px;  // «Сведения» под значком приложения, хост — под его именем (50px)
         padding-right: 4px;
         spacing: ConnColumns.spacing;
+        IconButton {
+            icon: @image-url("icons/info.svg");
+            size: 13px;
+            hint: T.hint.conn_info;
+            anchor: false;
+            clicked => { Conns.info(root.item.key); }
+        }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
