@@ -33,6 +33,7 @@ if IS_WINDOWS:
     _WNDENUMPROC = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     _u32.EnumWindows.argtypes = (_WNDENUMPROC, w.LPARAM)
     _u32.GetWindowThreadProcessId.argtypes = (w.HWND, ctypes.POINTER(w.DWORD))
+    _u32.IsWindow.argtypes = (w.HWND,)
     _u32.IsWindowVisible.argtypes = (w.HWND,)
     _u32.IsIconic.argtypes = (w.HWND,)
     _u32.ShowWindow.argtypes = (w.HWND, ctypes.c_int)
@@ -83,6 +84,7 @@ if IS_WINDOWS:
 
 _job = None
 _mutex = None
+_app_windows: list[int] = []  # окна процесса, видимые при последнем style_windows
 
 
 def bind_to_lifetime(proc: subprocess.Popen) -> bool:
@@ -235,15 +237,20 @@ def _own_windows() -> list[int]:
 
 
 def style_windows(front: bool = False) -> None:
-    """Тёмный заголовок у окон процесса; front — развернуть свёрнутое и вывести на передний план.
-    Вызывать после показа окна: до него окна нет."""
+    """Тёмный заголовок у окон процесса; front — показать скрытое, развернуть свёрнутое и вывести на передний план.
+    Вызывать после показа окна: до него окна нет. Окно, скрытое чужой программой (Tray It!), Slint считает
+    показанным, и его show ничего не делает: такое окно находится по дескриптору, запомненному, пока оно было видно."""
+    global _app_windows
     if not IS_WINDOWS:
         return
+    _app_windows = _own_windows() or [h for h in _app_windows if _u32.IsWindow(h)]
     dark = ctypes.c_int(1)
-    for hwnd in _own_windows():
+    for hwnd in _app_windows:
         # 20 — DWMWA_USE_IMMERSIVE_DARK_MODE
         _dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
         if front:
+            if not _u32.IsWindowVisible(hwnd):
+                _u32.ShowWindow(hwnd, 5)  # SW_SHOW
             if _u32.IsIconic(hwnd):
                 _u32.ShowWindow(hwnd, 9)  # SW_RESTORE
             _u32.SetForegroundWindow(hwnd)
