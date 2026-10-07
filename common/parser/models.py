@@ -35,13 +35,6 @@ class Server:
         return f"{self.protocol}|{self.address}|{self.port}|{_user(ob.get('settings') or {})}"
 
     @property
-    def hosts(self) -> set[str]:
-        """Адреса серверов всех proxy outbounds (у xray-JSON их может быть несколько: цепочки, балансировщики)."""
-        obs = (self.config or {}).get("outbounds", []) if self.config else [self.outbound or {}]
-        return {str(node.get("address")) for ob in obs if ob.get("protocol") in _PROXY_PROTOCOLS
-                for node in _nodes(ob.get("settings") or {}) if node.get("address")}
-
-    @property
     def label(self) -> str:
         """Строка вида 'VLESS / XHTTP / REALITY'."""
         ob = self.outbound or main_outbound(self.config or {})
@@ -62,14 +55,9 @@ class Server:
         return cls(**d)
 
 
-def _nodes(settings: dict) -> list[dict]:
-    """Серверы outbound: vnext, servers или сами settings (новый формат без них)."""
-    return settings.get("vnext") or settings.get("servers") or [settings]
-
-
 def _user(settings: dict) -> str:
     """uuid или пароль первого пользователя outbound."""
-    node = _nodes(settings)[0]
+    node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
     user = (node.get("users") or [node])[0]
     return str(user.get("id") or user.get("password") or user.get("user") or "")
 

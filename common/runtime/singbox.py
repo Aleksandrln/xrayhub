@@ -61,9 +61,11 @@ class SingBox(Program):
         return "" if r.code == 0 else (r.out + r.err).strip() or f"код {r.code}"
 
     def start(self, config: Path, api_port: int, secret: str) -> None:
-        """OSError — не удалось запустить."""
+        """Рабочий каталог — каталог конфига: относительные пути конфига (cache_file) — от него.
+        OSError — не удалось запустить."""
         self.api = ClashApi(api_port, secret)
-        self.spawn(["run", "--disable-color", "-c", str(config)])
+        config = config.resolve()
+        self.spawn(["run", "--disable-color", "-c", str(config), "-D", str(config.parent)])
 
     def wait_api(self, timeout: float) -> bool:
         """False — Clash API не ответил за timeout или sing-box завершился."""

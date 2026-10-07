@@ -1,6 +1,8 @@
 """Конфиг sing-box (1.14): TUN перехватывает трафик, правила по приложениям раскладывают его
 по локальным портам xray (outbound socks), direct или reject.
 
+DNS — FakeIP (_dns): домен резолвится по маршруту приложения, а не там, куда шлёт запросы служба DNS Windows.
+
 Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → правила
 пользователя → остальное (default). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
 
@@ -19,7 +21,10 @@ DIRECT, BLOCK = "direct", "block"
 RULE_TAG = "rule-"  # начало тега outbound правила: «rule-<id>»
 _TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
 IPV6_ROUTE, IPV6_LOCAL, IPV6_OFF = "route", "local", "off"  # IPv6 у TUN: адрес и маршруты, только адрес, нет
-_DNS = "1.1.1.1"  # DNS через прокси «Все остальные»: системный DNS (роутер, провайдер) через прокси недоступен
+_FAKE4, _FAKE6 = "198.18.0.0/15", "fc00::/18"
+CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
+# Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).
+_REAL_SUFFIXES = ["lan", "local", "localdomain", "home.arpa", "internal", "msftncsi.com", "msftconnecttest.com"]
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
 
@@ -123,13 +128,11 @@ def _sb_rule(r: Route) -> dict:
 
 
 def config(routes: list[Route], default: int | str, protect: list[str], api_port: int, secret: str,
-           loglevel: str = "warning", ipv6: str = IPV6_ROUTE, default_id: str = "",
-           direct_dns: list[str] | None = None) -> dict:
+           loglevel: str = "warning", ipv6: str = IPV6_ROUTE, default_id: str = "") -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
     default — трафик без правил: локальный порт, DIRECT или BLOCK; default_id — id его правила (тег outbound).
     ipv6 — IPV6_ROUTE (у системы есть маршрут IPv6 в интернет), IPV6_LOCAL (стек есть, маршрута нет), IPV6_OFF.
-    DNS идёт туда же, куда «Все остальные» (при BLOCK — напрямую); direct_dns — домены, которые резолвятся
-    напрямую: адреса серверов xray, иначе xray не подключится к серверу, через который идёт DNS."""
+    DNS — см. _dns: домен резолвится там, куда правило отправляет соединение приложения."""
     targets = [(r.target, r.id) for r in routes] + [(default, default_id)]
     outbounds = {_tag(t, i): _outbound(_tag(t, i), t) for t, i in targets if t != BLOCK}
     outbounds.pop(DIRECT, None)
@@ -144,12 +147,14 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
     level = _LEVELS.get(loglevel)
     return {
         "log": {"level": level} if level else {"disabled": True},
-        "dns": _dns(default, default_id, ipv6, direct_dns or []),
+        "dns": _dns(ipv6),
         "inbounds": [_tun(ipv6)],
         "outbounds": [*outbounds.values(), _outbound(DIRECT, DIRECT)],
         "route": {"auto_detect_interface": True, "find_process": True, "rules": rules,
-                  "final": DIRECT if default == BLOCK else _tag(default, default_id)},
-        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret}},
+                  "final": DIRECT if default == BLOCK else _tag(default, default_id),
+                  "default_domain_resolver": "local"},
+        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
+                         "cache_file": {"enabled": True, "path": CACHE_FILE, "store_fakeip": True}},
     }
 
 
@@ -165,22 +170,24 @@ def _tun(ipv6: str) -> dict:
     return tun
 
 
-def _dns(default: int | str, default_id: str, ipv6: str, direct_dns: list[str]) -> dict:
-    local = {"type": "local", "tag": "local"}
-    dns: dict = {"servers": [local]}
-    if isinstance(default, int):
-        dns["servers"].append({"type": "tcp", "tag": "remote", "server": _DNS, "detour": _tag(default, default_id)})
-        dns["final"] = "remote"
-        if domains := [d for d in direct_dns if not _ip_literal(d)]:
-            dns["rules"] = [{"domain": domains, "server": "local"}]
+def _dns(ipv6: str) -> dict:
+    """Запросы приходят от службы DNS Windows (svchost), не от приложения, поэтому адрес — FakeIP: соединение
+    приложения на него sing-box сопоставляет с доменом и отправляет по правилу приложения. Через порт xray уходит
+    домен, его резолвит сервер прокси; напрямую — системный DNS из sing-box (default_domain_resolver). Записи HTTPS
+    (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в cache_file: после
+    перезапуска sing-box адреса из кэша DNS приложений остаются верными."""
+    fake = {"type": "fakeip", "tag": "fakeip", "inet4_range": _FAKE4}
+    types = ["A"]
+    rules: list[dict] = [{"domain_suffix": _REAL_SUFFIXES, "domain_regex": [r"^[^.]+$"], "server": "local"}]
+    if ipv6 == IPV6_ROUTE:
+        fake["inet6_range"] = _FAKE6
+        types.append("AAAA")
+    else:
+        rules.append({"query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"})
+    rules += [{"query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR"},
+              {"query_type": types, "server": "fakeip"}]
+    dns = {"servers": [{"type": "local", "tag": "local"}, fake], "rules": rules, "final": "local"}
     if ipv6 != IPV6_ROUTE:
-        dns["strategy"] = "ipv4_only"  # IPv6 не маршрутизируется: адреса AAAA приложениям не нужны
+        dns["strategy"] = "ipv4_only"  # IPv6 не маршрутизируется: direct резолвит только IPv4
     return dns
 
-
-def _ip_literal(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return True
-    except ValueError:
-        return False

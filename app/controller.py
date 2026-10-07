@@ -128,8 +128,7 @@ class Controller:
         routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
                   for r in self.store.rules if r.enabled]
         others = self.store.rules.others
-        hosts = sorted({h for srvs in list(self.store.catalog.servers.values()) for srv in srvs for h in srv.hosts})
-        self.tun.update(self.store.settings, routes, singconf.Route(self._rule_target(others), id=others.id), hosts)
+        self.tun.update(self.store.settings, routes, singconf.Route(self._rule_target(others), id=others.id))
 
     def set_routing(self, on: bool) -> None:
         """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""

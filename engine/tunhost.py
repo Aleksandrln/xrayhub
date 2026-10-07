@@ -20,19 +20,23 @@ from common.loopback import JsonLines
 from common.runtime.singbox import ClashApi
 from .core import State
 from .router import Router
+from .singconf import CACHE_FILE
 
 HELPER_FLAG = "--tun-helper"
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
-# Что посредник с правами администратора соглашается запустить: только конфиг singconf, без путей к файлам.
+# Что посредник с правами администратора соглашается запустить: только конфиг singconf; файл — только cache_file
+# с фиксированным именем в каталоге конфига.
 _ALLOWED = {"log", "dns", "inbounds", "outbounds", "route", "experimental"}
 
 
 def _check_config(config: dict) -> None:
     """ValueError — конфиг не похож на собранный singconf (например, пишет файлы от имени администратора)."""
-    api = config.get("experimental", {}).get("clash_api", {})
-    if (set(config) - _ALLOWED or "output" in config.get("log", {}) or set(config.get("experimental", {})) != {
-            "clash_api"} or set(api) != {"external_controller", "secret"}
-            or not str(api["external_controller"]).startswith(f"{loopback.HOST}:")):
+    exp = config.get("experimental", {})
+    api = exp.get("clash_api", {})
+    if (set(config) - _ALLOWED or "output" in config.get("log", {}) or set(exp) != {"clash_api", "cache_file"}
+            or set(api) != {"external_controller", "secret"}
+            or not str(api["external_controller"]).startswith(f"{loopback.HOST}:")
+            or exp["cache_file"] != {"enabled": True, "path": CACHE_FILE, "store_fakeip": True}):
         raise ValueError("конфиг отклонён посредником")
 
 

@@ -62,9 +62,9 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def update(self, s: Settings, routes: list[singconf.Route], default: singconf.Route, hosts: list[str]) -> None:
-        """Правила → конфиг sing-box; default — «Все остальные»: его цель и id, условия не учитываются; hosts — адреса
-        серверов xray (резолвятся напрямую). Маршрутизация выключена — sing-box останавливается."""
+    def update(self, s: Settings, routes: list[singconf.Route], default: singconf.Route) -> None:
+        """Правила → конфиг sing-box; default — «Все остальные»: его цель и id, условия не учитываются. Маршрутизация
+        выключена — sing-box останавливается."""
         config, problem = None, ""
         if not s.routing_enabled and self.conflicts:
             self.conflicts = []
@@ -78,7 +78,7 @@ class Tun:
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
             config = singconf.config(routes, default.target, protect, s.clash_api_port, s.clash_api_secret,
-                                     s.loglevel, self._ipv6, default.id, hosts)
+                                     s.loglevel, self._ipv6, default.id)
             self.targets = {r.id: r.target for r in [*routes, default]}
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
