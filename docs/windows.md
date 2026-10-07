@@ -11,6 +11,7 @@
 - Значок: окна — `xrayhub.png` (`MainWindow.icon` в `app.slint`), трея — `xrayhub.ico` размером `SM_CXSMICON` (зависит от масштаба экрана), exe — `icon` в `deploy/xrayhub.spec`. При запуске из python (`sys.frozen` нет) `run.pyw` задаёт свой AppUserModelID (`winapi.set_app_id`), иначе панель задач группирует окно с python и показывает его значок.
 - Окно трея — верхнего уровня (не message-only): только такие получают `TaskbarCreated` после перезапуска Проводника; при запуске с правами администратора оно пропускается `ChangeWindowMessageFilterEx`.
 - Закрытие окна крестиком завершает цикл Slint: с треем и «Закрывать в трей» `MainWindow.run` запускает его снова, окно остаётся скрытым.
+- «Показать» из трея — `MainWindow.show` и `winapi.style_windows(front=True)`. Окно, скрытое чужой программой (Tray It! и т. п.: `ShowWindow(SW_HIDE)` мимо Slint), Slint считает видимым, `show` его не показывает — показывает `style_windows` по дескриптору, запомненному при последнем показе.
 - Меню трея собирается при каждом открытии в потоке трея (`gui/tray.py` → `wintray.Tray`): только чтение состояния, без объектов Slint; пункт возвращается событием `tray` (`MainWindow._on_tray`).
 
 ## Сборка exe
