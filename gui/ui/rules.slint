@@ -65,6 +65,7 @@ export global Rules {
     callback routing-changed(bool);
     callback open(string);
     callback menu(string);
+    callback delete(string);
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
@@ -79,7 +80,7 @@ global RuleColumns {
     out property <length> switch: 36px;
     out property <length> route: 260px;
     out property <length> traffic: 96px;
-    out property <length> more: 28px;  // IconButton
+    out property <length> tools: 84px;  // «Изменить», «Удалить», «···»: три IconButton
     out property <length> row: 52px;
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
@@ -243,12 +244,25 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        IconButton {
-            icon: @image-url("icons/more.svg");
-            hint: T.hint.rule_menu;
-            clicked => {
-                Rules.menu-rule = root.r.id;
-                Rules.menu(root.r.id);
+        HorizontalLayout {
+            width: RuleColumns.tools;
+            IconButton {
+                icon: @image-url("icons/pencil.svg");
+                hint: T.hint.rule_edit;
+                clicked => { Rules.open(root.r.id); }
+            }
+            IconButton {
+                icon: @image-url("icons/trash.svg");
+                hint: T.hint.rule_delete;
+                clicked => { Rules.delete(root.r.id); }
+            }
+            IconButton {
+                icon: @image-url("icons/more.svg");
+                hint: T.hint.rule_menu;
+                clicked => {
+                    Rules.menu-rule = root.r.id;
+                    Rules.menu(root.r.id);
+                }
             }
         }
     }
@@ -453,7 +467,7 @@ component DefaultLine inherits Rectangle {
                 clicked => { Rules.route(Rules.others.id); }
             }
         }
-        Rectangle { width: RuleColumns.traffic + RuleColumns.more + 12px; }
+        Rectangle { width: RuleColumns.traffic + RuleColumns.tools + 12px; }
     }
 }
 
