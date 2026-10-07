@@ -1544,6 +1544,14 @@ component AutosHead inherits Rectangle {
 
 export component GroupsPanel inherits Rectangle {
     background: Theme.panel;
+    // щелчок мимо карточек снимает выбор группы
+    TouchArea {
+        clicked => {
+            if !Groups.selecting {
+                Groups.select("");
+            }
+        }
+    }
     VerticalLayout {
         padding: 16px;
         padding-right: 6px;

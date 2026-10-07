@@ -19,7 +19,7 @@ from gui.kit.menu import Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime, plural
 from gui.kit.ui import Rows
-from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, group_title, rule_title
+from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -254,11 +254,10 @@ class ConnectionsPage:
         return [
             bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
                                "rules"),
-            bool(target) and Item(T.conns.host_rule.format(host=target), lambda: self._on_host_rule(key), "plus"),
+            bool(target) and Item(T.conns.host_rule.format(app=exe or target), lambda: self._on_host_rule(key), "plus"),
             rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
                                                             lambda: self._on_edit_rule(rule.id), "pencil"),
-            group is not None and Item(T.conns.show_group.format(group=group_title(group)),
-                                       lambda: self._on_show_group(group.id), "server"),
+            group is not None and Item(T.conns.show_group, lambda: self._on_show_group(group.id), "server"),
         ]
 
     def _on_rule_menu(self, key: str) -> None:
