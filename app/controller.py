@@ -125,9 +125,10 @@ class Controller:
 
     def _sync_routing(self) -> None:
         """В пуле _ops: цели правил зависят от набора поднятых портов."""
-        routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports)
+        routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
                   for r in self.store.rules if r.enabled]
-        self.tun.update(self.store.settings, routes, self._rule_target(self.store.rules.others))
+        others = self.store.rules.others
+        self.tun.update(self.store.settings, routes, singconf.Route(self._rule_target(others), id=others.id))
 
     def set_routing(self, on: bool) -> None:
         """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""

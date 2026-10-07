@@ -28,6 +28,21 @@ def test_fixed_rule_order_and_outbounds():
     assert singconf.config([], DIRECT, [], 1, "", ipv6=False)["inbounds"][0]["address"] == ["172.19.0.1/30"]
 
 
+def test_rule_outbounds_by_id():
+    """У правила с id свой outbound: Clash API отдаёт его тег в chains соединения."""
+    c = singconf.config([Route(10808, ["a.exe"], id="a"), Route(10808, ["b.exe"], id="b"), Route(BLOCK, id="x"),
+                         Route(DIRECT, ["d.exe"], id="d")], 10808, ["xray.exe"], 1, "", default_id="others")
+    assert [r.get("outbound", r["action"]) for r in c["route"]["rules"][3:]] == ["rule-a", "rule-b", "reject", "rule-d"]
+    assert c["outbounds"] == [
+        {"type": "socks", "tag": "rule-a", "server": "127.0.0.1", "server_port": 10808, "version": "5"},
+        {"type": "socks", "tag": "rule-b", "server": "127.0.0.1", "server_port": 10808, "version": "5"},
+        {"type": "direct", "tag": "rule-d"},
+        {"type": "socks", "tag": "rule-others", "server": "127.0.0.1", "server_port": 10808, "version": "5"},
+        {"type": "direct", "tag": DIRECT}]
+    assert c["route"]["final"] == "rule-others" and c["route"]["rules"][2]["outbound"] == DIRECT
+    assert singconf.config([], BLOCK, [], 1, "", default_id="o")["route"]["final"] == DIRECT
+
+
 def test_default_block_is_last_reject():
     rules = _cfg([Route(DIRECT, ["a.exe"])], default=BLOCK)["route"]["rules"]
     assert rules[-1] == {"action": "reject"} and rules[-2]["outbound"] == DIRECT

@@ -14,7 +14,7 @@ from gui.kit.menu import Item
 from gui.kit.texts import T
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime, plural
 from gui.kit.ui import Rows
-from gui.present import CORES, apps_text, conn_out, conn_rule, core_names, exe_name, rule_title
+from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -58,15 +58,15 @@ def _speed(up: float, down: float) -> str:
 class _Conn:
     """Соединение для таблицы: поля строки и ключи сортировки."""
 
-    def __init__(self, ctrl: Controller, c: dict, now: float, cores: set[str]) -> None:
+    def __init__(self, ctrl: Controller, c: dict, now: float) -> None:
         meta = c.get("metadata") or {}
         self.id = c.get("id", "")
         self.path = meta.get("processPath", "")
-        self.rule_id = conn_rule(ctrl, c, cores)
+        self.rule_id = conn_rule(c)
         self.app = CORES if self.rule_id == CORES else exe_name(self.path).lower()
         rule = ctrl.store.rules.get(self.rule_id) if self.rule_id not in ("", CORES) else None
         self.rule = T.conns.cores_rule if self.rule_id == CORES else rule_title(rule) if rule else "—"
-        self.host, self.out = _host(meta), conn_out(ctrl, c)
+        self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
         self.proc = ctrl.conns.procs.get(self.id) or Proc()
         self.up, self.down = c.get("upload", 0), c.get("download", 0)
         speed = ctrl.conns.speeds.get(self.id)
@@ -82,7 +82,8 @@ class _Conn:
         return {"kind": "conn", "key": self.id, "host": self.host,
                 "detail": " · ".join(x for x in (pid, self.proc.cmdline) if x), "out": self.out, "rule": self.rule,
                 "up": T.conns.up.format(size=fmt_bytes(self.up)),
-                "down": T.conns.down.format(size=fmt_bytes(self.down)), "speed": _speed(self.up_speed, self.down_speed), "time": fmt_uptime(int(self.age)) if self.age else ""}
+                "down": T.conns.down.format(size=fmt_bytes(self.down)), "speed": _speed(self.up_speed, self.down_speed),
+                "time": fmt_uptime(int(self.age)) if self.age else ""}
 
 
 class ConnectionsPage:
@@ -115,8 +116,7 @@ class ConnectionsPage:
         """Данные контроллера → список. Меняются только изменённые строки."""
         ctrl, g = self.ctrl, self._win.ui.Conns
         now = time.time()
-        cores = core_names(ctrl)
-        conns = [_Conn(ctrl, c, now, cores) for c in ctrl.conns.items]
+        conns = [_Conn(ctrl, c, now) for c in ctrl.conns.items]
         self._conns = {c.id: c for c in conns}
         apps = {c.app for c in conns}
         g.summary = "" if ctrl.tun.api is None else T.conns.summary.format(

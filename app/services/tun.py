@@ -22,12 +22,6 @@ PROXIFIER = "Proxifier"
 _CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
 
 
-def protected(s: Settings) -> list[str]:
-    """Имена exe ядер: в конфиге sing-box первым правилом идут напрямую, иначе петля."""
-    return sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
-                                          exes.exe_name("sing-box")) if p})
-
-
 class Tun:
     """Конфиг считается в update — в пуле Controller._ops (цели правил зависят от поднятых портов),
     router трогает только свой однопоточный пул tun: запуск sing-box и UAC долгие."""
@@ -37,6 +31,7 @@ class Tun:
         self._config_path = config_path
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
+        self.targets: dict[str, int | str] = {}  # id правила → цель в текущем конфиге sing-box (порт, DIRECT, BLOCK)
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
@@ -50,8 +45,8 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def update(self, s: Settings, routes: list[singconf.Route], default: int | str) -> None:
-        """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK). Маршрутизация
+    def update(self, s: Settings, routes: list[singconf.Route], default: singconf.Route) -> None:
+        """Правила → конфиг sing-box; default — «Все остальные»: его цель и id, условия не учитываются. Маршрутизация
         выключена — sing-box останавливается."""
         config, problem = None, ""
         if not s.routing_enabled and self.conflicts:
@@ -61,8 +56,11 @@ class Tun:
             ok, msg = exes.check_singbox(s.singbox_path)
             problem = "" if ok else msg
         if s.routing_enabled and not problem:
-            config = singconf.config(routes, default, protected(s), s.clash_api_port, s.clash_api_secret,
-                                     s.loglevel, loopback.ipv6())
+            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
+                                                      exes.exe_name("sing-box")) if p})
+            config = singconf.config(routes, default.target, protect, s.clash_api_port, s.clash_api_secret,
+                                     s.loglevel, loopback.ipv6(), default.id)
+            self.targets = {r.id: r.target for r in [*routes, default]}
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
         self._pool.submit(self._apply, config, problem)

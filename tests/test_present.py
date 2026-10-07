@@ -3,27 +3,20 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.controller import Controller
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Settings
+from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
 from engine.singconf import BLOCK
 from gui.pages.rules import _rule_sections
 from gui.present import rule_speeds
 
 
-def test_rule_speeds_first_enabled_match():
-    off = Rule(processes=["tool.exe"], enabled=False)
-    by_name = Rule(processes=["TOOL.EXE"])
-    by_path = Rule(processes=["c:\\apps\\other.exe"])
-    late = Rule(processes=["tool.exe"])
-    items = [{"id": "1", "metadata": {"processPath": "C:\\Apps\\tool.exe"}},
-             {"id": "2", "metadata": {"processPath": "C:\\Apps\\tool.exe"}},
-             {"id": "3", "metadata": {"processPath": "C:\\Apps\\Other.exe"}},
-             {"id": "4", "metadata": {"processPath": "D:\\other.exe"}},      # имя совпало, путь — нет
-             {"id": "5", "metadata": {"processPath": "C:\\Apps\\tool.exe"}}]  # скорости нет
+def test_rule_speeds_by_outbound_tag():
+    items = [{"id": "1", "chains": ["rule-a"]}, {"id": "2", "chains": ["rule-a"]}, {"id": "3", "chains": ["rule-b"]},
+             {"id": "4", "chains": ["direct"]},   # ядра XrayHub
+             {"id": "5", "chains": ["rule-b"]}]   # скорости нет
     speeds = {str(i): SimpleNamespace(down=float(i)) for i in range(1, 5)}
-    ctrl = SimpleNamespace(store=SimpleNamespace(rules=[off, by_name, by_path, late], settings=Settings()),
-                           conns=SimpleNamespace(items=items, speeds=speeds))
-    assert rule_speeds(ctrl) == {by_name.id: 3.0, by_path.id: 3.0}
+    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds))
+    assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 
 def test_rule_sections(tmp_path):

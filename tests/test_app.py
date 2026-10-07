@@ -8,7 +8,7 @@ from app.actions.subs import Subscriptions
 from app.controller import Controller
 from app.services import ports, tun
 from app.services import conns
-from app.services.conns import Connections, Proc, _Traffic, _Totals, match_rule
+from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
 from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
@@ -95,6 +95,16 @@ def _routing_ctrl(tmp_path, monkeypatch):
     return c, g, applied
 
 
+def _via(cfg: dict, tag: str) -> int | str:
+    """Цель outbound: порт или DIRECT."""
+    return next(o for o in cfg["outbounds"] if o["tag"] == tag).get("server_port", DIRECT)
+
+
+def _verdicts(cfg: dict) -> list[int | str]:
+    """Цели правил пользователя: порт, DIRECT или reject."""
+    return [_via(cfg, r["outbound"]) if "outbound" in r else r["action"] for r in cfg["route"]["rules"][3:]]
+
+
 def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.set_on_port_down(DIRECT)
@@ -102,22 +112,23 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.rules.save(Rule("torrent", ["qbittorrent.exe"], action=BLOCK))
     c.rules.save(Rule("off", ["x.exe"], enabled=False))
     rules = applied[-1]["route"]["rules"]
-    assert [r.get("outbound", r["action"]) for r in rules[3:]] == [DIRECT, "reject"]   # порт не поднят
+    assert _verdicts(applied[-1]) == [DIRECT, "reject"]                                # порт не поднят
     assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
 
     c.ports._ports[10808] = ports._Port(("", "", ""), None)                            # порт передан ядру
     c._sync_routing()
-    assert [r.get("outbound", r["action"]) for r in applied[-1]["route"]["rules"][3:]] == ["port-10808", "reject"]
+    assert _verdicts(applied[-1]) == [10808, "reject"]
+    assert c.tun.targets[c.store.rules[0].id] == 10808
     c.ports.errors[10808] = "порт занят другой программой"
     c._sync_routing()
-    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    assert _verdicts(applied[-1])[0] == DIRECT
 
     del c.ports.errors[10808]
     c.groups.set_enabled(g.id, False)                                                    # порт выключен
-    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    assert _verdicts(applied[-1])[0] == DIRECT
     c.store.rules[0].group_id = "nope"                                                  # группы нет
     c._sync_routing()
-    assert applied[-1]["route"]["rules"][3]["outbound"] == DIRECT
+    assert _verdicts(applied[-1])[0] == DIRECT
     c.store.rules[0].group_id = g.id
     c.groups.remove(g.id)                                       # приложения группы — в «Все остальные»
     assert [r.name for r in c.store.rules] == ["torrent", "off"]
@@ -130,10 +141,11 @@ def test_others_through_group(tmp_path, monkeypatch):
     c.rules.route_to_group(OTHERS, g.id)
     assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1] == {"action": "reject"}
     c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
-    assert applied[-1]["route"]["final"] == DIRECT and applied[-1]["route"]["rules"][-1]["action"] != "reject"
+    cfg = applied[-1]
+    assert _via(cfg, cfg["route"]["final"]) == DIRECT and cfg["route"]["rules"][-1]["action"] != "reject"
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c._sync_routing()
-    assert applied[-1]["route"]["final"] == "port-10808"
+    assert applied[-1]["route"]["final"] == f"rule-{OTHERS}" and _via(applied[-1], f"rule-{OTHERS}") == 10808
     s = Store(tmp_path)
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
@@ -216,24 +228,6 @@ def test_rules_merge_split(tmp_path, monkeypatch):
 
 def test_traffic_speed():
     assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
-
-
-def test_match_rule():
-    off = Rule(processes=["a.exe"], enabled=False)
-    host = Rule(processes=["A.EXE"], domains=["example.com"])
-    port = Rule(ip_cidr=["10.0.0.0/8"], ports=["8000-9000"])
-    path = Rule(processes=["C:\\Apps\\b.exe"])
-    rules = [off, host, port, path]
-
-    def meta(proc, h="", ip="1.1.1.1", p=443):
-        return {"processPath": proc, "host": h, "destinationIP": ip, "destinationPort": str(p)}
-
-    assert match_rule(rules, meta("C:\\x\\a.exe", "api.example.com")) is host
-    assert match_rule(rules, meta("C:\\x\\a.exe", "badexample.com")) is None
-    assert match_rule(rules, meta("C:\\x\\z.exe", ip="10.1.2.3", p=8080)) is port
-    assert match_rule(rules, meta("C:\\x\\z.exe", ip="10.1.2.3", p=443)) is None
-    assert match_rule(rules, meta("c:\\apps\\B.exe")) is path
-    assert match_rule(rules, meta("D:\\b.exe")) is None
 
 
 def test_conn_procs(monkeypatch):

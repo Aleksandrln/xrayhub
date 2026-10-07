@@ -1,17 +1,14 @@
-"""Соединения sing-box через Clash API: список, суммарная скорость, процесс соединения, правило XrayHub."""
+"""Соединения sing-box через Clash API: список, суммарная скорость, процесс соединения."""
 from __future__ import annotations
 
 import ipaddress
 import time
 from dataclasses import dataclass
-from pathlib import PurePath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from common import winapi
 from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
-from engine.singconf import port_items
-from app.state.models import Rule
 
 if TYPE_CHECKING:
     from app.controller import Emit
@@ -22,46 +19,6 @@ class Proc:
     """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт)."""
     pid: int = 0
     cmdline: str = ""
-
-
-def _ip_in(ip: str, nets: list[str]) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip)
-        return any(addr in ipaddress.ip_network(n, strict=False) for n in nets)
-    except ValueError:
-        return False
-
-
-def _port_in(port: int, ports: list[int | str]) -> bool:
-    try:
-        single, ranges = port_items(ports)
-    except ValueError:
-        return False
-    return port in single or any(int(a or 1) <= port <= int(b or 65535) for a, b in (r.split(":") for r in ranges))
-
-
-def match_rule(rules: list[Rule], meta: dict) -> Rule | None:
-    """Первое включённое правило, условия которого выполняются для соединения (metadata Clash API), — так же,
-    как проверяет sing-box: приложение — имя exe или полный путь без учёта регистра, хост — суффикс домена,
-    IP — подсеть, порт — порт или диапазон назначения."""
-    path = meta.get("processPath") or ""
-    keys = {path.lower(), (PureWindowsPath(path) if "\\" in path else PurePath(path)).name.lower()} - {""}
-    host, ip = (meta.get("host") or "").lower(), meta.get("destinationIP") or ""
-    port = int(meta.get("destinationPort") or 0)
-    for r in rules:
-        if not r.enabled:
-            continue
-        if r.processes and keys.isdisjoint(p.strip().strip('"').lower() for p in r.processes):
-            continue
-        if r.domains and not any(host == d.lower().lstrip(".") or host.endswith("." + d.lower().lstrip("."))
-                                 for d in r.domains):
-            continue
-        if r.ip_cidr and not _ip_in(ip, r.ip_cidr):
-            continue
-        if r.ports and not _port_in(port, r.ports):
-            continue
-        return r
-    return None
 
 
 @dataclass(frozen=True)
