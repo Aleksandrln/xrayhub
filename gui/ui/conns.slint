@@ -1,0 +1,310 @@
+// Страница «Соединения»: соединения sing-box разделами по приложениям одним списком (ListView создаёт только
+// видимые строки).
+import { Button, ListView } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme, Icon, IconButton, PageTitle, Pointer, TextLine, AppTile } from "theme.slint";
+
+// kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
+export struct ConnRow {
+    kind: string,
+    key: string,
+    // head
+    letter: string,
+    hue: int,
+    title: string,
+    count: string,
+    collapsed: bool,
+    // head — путь exe; conn — хост и PID со строкой запуска процесса
+    host: string,
+    detail: string,
+    out: string,
+    rule: string,
+    up: string,
+    down: string,
+    speed: string,
+    time: string,
+}
+
+export global Conns {
+    in property <[ConnRow]> rows;
+    in property <string> summary;
+    in property <string> empty;
+    in property <string> sort;
+    in-out property <string> search;
+    callback search-edited(string);
+    callback sort-by(string);
+    callback fold(string);
+    callback close(string);  // id соединения или ключ приложения
+    callback close-all();
+    callback menu(string);
+}
+
+// Ширины колонок; одинаковые у заголовка колонок и строк.
+global ConnColumns {
+    out property <length> out: 150px;
+    out property <length> rule: 170px;
+    out property <length> bytes: 76px;
+    out property <length> speed: 150px;
+    out property <length> time: 76px;
+    out property <length> close: 28px;  // IconButton
+    out property <length> row: 40px;
+    out property <length> spacing: 8px;
+    out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
+}
+
+component Cell inherits Text {
+    font-size: Theme.small;
+    color: Theme.muted;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Num inherits Cell {
+    font-family: Theme.mono;
+    horizontal-alignment: right;
+}
+
+// Колонки справа от имени: выход, правило, трафик, скорость, время, разрыв.
+component Tail inherits HorizontalLayout {
+    in property <ConnRow> item;
+    in property <string> close-hint;
+    spacing: ConnColumns.spacing;
+    Cell {
+        width: ConnColumns.out;
+        text: root.item.out;
+        color: Theme.text;
+    }
+    Cell {
+        width: ConnColumns.rule;
+        text: root.item.rule;
+    }
+    Num {
+        width: ConnColumns.bytes;
+        text: root.item.up;
+    }
+    Num {
+        width: ConnColumns.bytes;
+        text: root.item.down;
+    }
+    Num {
+        width: ConnColumns.speed;
+        text: root.item.speed;
+        color: Theme.text;
+    }
+    Num {
+        width: ConnColumns.time;
+        text: root.item.time;
+    }
+    IconButton {
+        icon: @image-url("icons/close.svg");
+        size: 12px;
+        hint: root.close-hint;
+        danger: true;
+        clicked => { Conns.close(root.item.key); }
+    }
+}
+
+component AppHead inherits Rectangle {
+    in property <ConnRow> item;
+    background: area.has-hover ? Theme.hover : Theme.panel;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Conns.fold(root.item.key); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 4px;
+        spacing: ConnColumns.spacing;
+        Icon {
+            source: root.item.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+        }
+        AppTile {
+            letter: root.item.letter;
+            hue: root.item.hue;
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            Text {
+                text: root.item.title;
+                font-size: Theme.body;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.count;
+                font-size: Theme.small;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.item.host;
+                font-size: Theme.tiny;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        Tail {
+            item: root.item;
+            close-hint: T.hint.conns_close_app;
+        }
+    }
+}
+
+component ConnLine inherits Rectangle {
+    in property <ConnRow> item;
+    background: area.has-hover ? Theme.hover : Theme.card;
+    area := TouchArea {
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+                Conns.menu(root.item.key);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 50px;  // под заголовком приложения: стрелка и значок
+        padding-right: 4px;
+        spacing: ConnColumns.spacing;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.host;
+                font-size: Theme.small;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if root.item.detail != "": Text {
+                text: root.item.detail;
+                font-size: Theme.tiny;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                overflow: elide;
+            }
+        }
+        Tail {
+            item: root.item;
+            close-hint: T.hint.conn_close;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component SortHeader inherits Text {
+    in property <string> key;
+    font-size: Theme.small;
+    color: Theme.grey;
+    vertical-alignment: center;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Conns.sort-by(root.key); }
+    }
+}
+
+export component ConnectionsPage inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        padding: 16px;
+        padding-right: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            PageTitle {
+                text: T.conns.title;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: T.conns.close_all;
+                clicked => { Conns.close-all(); }
+            }
+        }
+        Text {
+            text: Conns.summary;
+            font-size: Theme.small;
+            color: Theme.muted;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            TextLine {
+                placeholder-text: T.conns.search;
+                text <=> Conns.search;
+                edited(text) => { Conns.search-edited(text); }
+            }
+            if Conns.search != "": IconButton {
+                icon: @image-url("icons/close.svg");
+                hint: T.hint.clear;
+                clicked => {
+                    Conns.search = "";
+                    Conns.search-edited("");
+                }
+            }
+        }
+        // заголовок колонок: щелчок — сортировка
+        HorizontalLayout {
+            height: 18px;
+            padding-left: 50px;
+            padding-right: ConnColumns.scroll + 4px;
+            spacing: ConnColumns.spacing;
+            SortHeader {
+                key: "name";
+                text: T.conns.col_app + (Conns.sort == "name" ? " " + T.conns.sort_up : "");
+                horizontal-stretch: 1;
+            }
+            SortHeader {
+                width: ConnColumns.out;
+                key: "out";
+                text: T.conns.col_out + (Conns.sort == "out" ? " " + T.conns.sort_up : "");
+            }
+            SortHeader {
+                width: ConnColumns.rule;
+                key: "rule";
+                text: T.conns.col_rule + (Conns.sort == "rule" ? " " + T.conns.sort_up : "");
+            }
+            SortHeader {
+                width: ConnColumns.bytes * 2 + ConnColumns.spacing;
+                key: "total";
+                horizontal-alignment: right;
+                text: (Conns.sort == "total" ? T.conns.sort_down + " " : "") + T.conns.col_total;
+            }
+            SortHeader {
+                width: ConnColumns.speed;
+                key: "speed";
+                horizontal-alignment: right;
+                text: (Conns.sort == "speed" ? T.conns.sort_down + " " : "") + T.conns.col_speed;
+            }
+            SortHeader {
+                width: ConnColumns.time;
+                key: "time";
+                horizontal-alignment: right;
+                text: (Conns.sort == "time" ? T.conns.sort_down + " " : "") + T.conns.col_time;
+            }
+            Rectangle { width: ConnColumns.close; }
+        }
+        if Conns.empty != "": Text {
+            text: Conns.empty;
+            color: Theme.muted;
+            font-size: Theme.body;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+            vertical-alignment: top;
+        }
+        if Conns.empty == "": ListView {
+            vertical-stretch: 1;
+            for row in Conns.rows: Rectangle {
+                height: ConnColumns.row;
+                if row.kind == "head": AppHead { item: row; }
+                if row.kind == "conn": ConnLine { item: row; }
+            }
+        }
+    }
+}

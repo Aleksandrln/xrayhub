@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from app.actions.subs import Subscriptions
 from app.controller import Controller
 from app.services import ports, tun
-from app.services.conns import _Traffic, _Totals
+from app.services import conns
+from app.services.conns import Connections, Proc, _Traffic, _Totals, match_rule
 from app.services.loader import _parse_answer
 from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
@@ -215,6 +216,40 @@ def test_rules_merge_split(tmp_path, monkeypatch):
 
 def test_traffic_speed():
     assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
+
+
+def test_match_rule():
+    off = Rule(processes=["a.exe"], enabled=False)
+    host = Rule(processes=["A.EXE"], domains=["example.com"])
+    port = Rule(ip_cidr=["10.0.0.0/8"], ports=["8000-9000"])
+    path = Rule(processes=["C:\\Apps\\b.exe"])
+    rules = [off, host, port, path]
+
+    def meta(proc, h="", ip="1.1.1.1", p=443):
+        return {"processPath": proc, "host": h, "destinationIP": ip, "destinationPort": str(p)}
+
+    assert match_rule(rules, meta("C:\\x\\a.exe", "api.example.com")) is host
+    assert match_rule(rules, meta("C:\\x\\a.exe", "badexample.com")) is None
+    assert match_rule(rules, meta("C:\\x\\z.exe", ip="10.1.2.3", p=8080)) is port
+    assert match_rule(rules, meta("C:\\x\\z.exe", ip="10.1.2.3", p=443)) is None
+    assert match_rule(rules, meta("c:\\apps\\B.exe")) is path
+    assert match_rule(rules, meta("D:\\b.exe")) is None
+
+
+def test_conn_procs(monkeypatch):
+    """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз."""
+    calls = []
+    monkeypatch.setattr(conns.winapi, "socket_owners",
+                        lambda: calls.append(1) or {("tcp", "172.19.0.1", 5): 7, ("udp", "", 6): 8})
+    monkeypatch.setattr(conns.winapi, "command_line", lambda pid: f"cmd{pid}")
+    c = Connections(lambda *a: None)
+    items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
+             {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},
+             {"id": "c", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "9"}}]
+    c.procs = c._find_procs(items)
+    assert c.procs == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8"), "c": Proc()}
+    assert c._find_procs(items[:2]) == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8")} and len(calls) == 1
+    c.close()
 
 
 def test_store_save_concurrent(tmp_path):

@@ -4,12 +4,16 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
+from app.services.conns import match_rule
+from app.services.tun import protected
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.core import State
-from engine.singconf import BLOCK
+from engine.singconf import BLOCK, DIRECT
 from .kit.texts import T
 from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, plural, split_flag
+
+CORES = "cores"  # conn_rule: соединение ядра XrayHub (первое правило sing-box — ядра напрямую)
 
 # Тон состояния ядра и sing-box; остальные — GREY.
 _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
@@ -115,22 +119,43 @@ def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
+def core_names(ctrl: Controller) -> set[str]:
+    """Имена exe ядер в нижнем регистре: для conn_rule."""
+    return {n.lower() for n in protected(ctrl.store.settings)}
+
+
+def conn_rule(ctrl: Controller, c: dict, cores: set[str]) -> str:
+    """id правила XrayHub, по которому sing-box отправил соединение (Clash API): OTHERS — ни одно не подошло,
+    CORES — ядро XrayHub (cores — core_names), "" — не найдено (правила изменились после соединения)."""
+    if c.get("rule") == "final":
+        return OTHERS
+    meta = c.get("metadata") or {}
+    if exe_name(meta.get("processPath", "")).lower() in cores:
+        return CORES
+    r = match_rule(ctrl.store.rules, meta)
+    return r.id if r else ""
+
+
+def conn_out(ctrl: Controller, c: dict) -> str:
+    """Выход соединения: группа порта, «Напрямую» или порт, если группы с ним нет."""
+    tag = (c.get("chains") or [""])[0]
+    if tag == DIRECT:
+        return T.rules.direct
+    if tag.startswith("port-") and tag[5:].isdigit():
+        port = int(tag[5:])
+        g = next((g for g in ctrl.store.groups if g.port == port), None)
+        return group_title(g) if g else T.conns.port.format(port=port)
+    return tag
+
+
 def rule_speeds(ctrl: Controller) -> dict[str, float]:
-    """id правила → скорость загрузки его соединений: соединение относится к первому включённому правилу,
-    в приложениях которого есть имя exe или полный путь его процесса (без учёта регистра). Вызывается в GUI-потоке
-    на каждый опрос соединений: правило ищется один раз на путь процесса, у одного процесса соединений много."""
-    rules = [(r.id, {p.lower() for p in r.processes}) for r in ctrl.store.rules if r.enabled and r.processes]
-    owners: dict[str, str | None] = {}
+    """id правила → скорость загрузки его соединений (conn_rule). Вызывается в GUI-потоке на каждый опрос."""
     out: dict[str, float] = {}
+    cores = core_names(ctrl)
     for c in ctrl.conns.items:
-        speed = ctrl.conns.speeds.get(c.get("id", ""))
-        path = (c.get("metadata") or {}).get("processPath", "")
-        if not (speed and path):
+        if not (speed := ctrl.conns.speeds.get(c.get("id", ""))):
             continue
-        if path not in owners:
-            keys = {exe_name(path).lower(), path.lower()}
-            owners[path] = next((rule_id for rule_id, procs in rules if not procs.isdisjoint(keys)), None)
-        if rule_id := owners[path]:
+        if (rule_id := conn_rule(ctrl, c, cores)) not in ("", CORES):
             out[rule_id] = out.get(rule_id, 0) + speed.down
     return out
 

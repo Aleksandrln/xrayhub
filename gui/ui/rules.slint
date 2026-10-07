@@ -3,7 +3,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine
+    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
@@ -83,27 +83,6 @@ global RuleColumns {
     out property <length> tools: 84px;  // «Изменить», «Удалить», «···»: три IconButton
     out property <length> row: 52px;
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
-}
-
-// Значок приложения: первая буква на цветном квадрате, как у приложений групп; выключенное — серое.
-component AppTile inherits Rectangle {
-    in property <string> letter;
-    in property <int> hue;
-    in property <bool> dim;
-    width: 28px;
-    min-height: 28px;
-    Rectangle {
-        width: 28px;
-        height: 28px;
-        border-radius: 7px;
-        background: root.dim ? Theme.badge : Theme.app(root.hue);
-        Text {
-            text: root.letter;
-            font-size: Theme.body;
-            font-weight: 700;
-            color: root.dim ? Theme.muted : Theme.text;
-        }
-    }
 }
 
 // Метка «временная» у автогруппы.

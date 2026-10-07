@@ -1,55 +1,7 @@
-// Страницы «Соединения», «Лог», «Настройки».
-import { Button, ComboBox, ListView, StandardTableView, Switch } from "std-widgets.slint";
+// Страницы «Лог», «Настройки».
+import { Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, PageTitle, TextLine } from "theme.slint";
-
-export global Conns {
-    in property <[[StandardListViewItem]]> rows;
-    in property <string> summary;
-    callback close(int);
-    callback close-all();
-}
-
-export component ConnectionsPage inherits Rectangle {
-    background: Theme.bg;
-    VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            PageTitle {
-                text: T.conns.title;
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: T.conns.close;
-                enabled: table.current-row >= 0;
-                clicked => { Conns.close(table.current-row); }
-            }
-            Button {
-                text: T.conns.close_all;
-                clicked => { Conns.close-all(); }
-            }
-        }
-        Text {
-            text: Conns.summary;
-            font-size: Theme.small;
-            color: Theme.muted;
-        }
-        table := StandardTableView {
-            vertical-stretch: 1;
-            columns: [
-                { title: T.conns.col_process, min-width: 140px },
-                { title: T.conns.col_host, min-width: 220px },
-                { title: T.conns.col_out, min-width: 90px },
-                { title: T.conns.col_up, min-width: 80px },
-                { title: T.conns.col_down, min-width: 80px },
-                { title: T.conns.col_rule, min-width: 260px, horizontal-stretch: 1 },
-            ];
-            rows: Conns.rows;
-        }
-    }
-}
 
 export global Log {
     in property <[string]> lines;

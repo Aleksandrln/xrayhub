@@ -22,6 +22,12 @@ PROXIFIER = "Proxifier"
 _CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
 
 
+def protected(s: Settings) -> list[str]:
+    """Имена exe ядер: в конфиге sing-box первым правилом идут напрямую, иначе петля."""
+    return sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
+                                          exes.exe_name("sing-box")) if p})
+
+
 class Tun:
     """Конфиг считается в update — в пуле Controller._ops (цели правил зависят от поднятых портов),
     router трогает только свой однопоточный пул tun: запуск sing-box и UAC долгие."""
@@ -55,9 +61,7 @@ class Tun:
             ok, msg = exes.check_singbox(s.singbox_path)
             problem = "" if ok else msg
         if s.routing_enabled and not problem:
-            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
-                                                      exes.exe_name("sing-box")) if p})
-            config = singconf.config(routes, default, protect, s.clash_api_port, s.clash_api_secret,
+            config = singconf.config(routes, default, protected(s), s.clash_api_port, s.clash_api_secret,
                                      s.loglevel, loopback.ipv6())
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)

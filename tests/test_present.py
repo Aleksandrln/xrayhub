@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.controller import Controller
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule
+from app.state.models import AUTO_GROUP, GROUP, Group, Rule, Settings
 from app.state.store import Store
 from engine.singconf import BLOCK
 from gui.pages.rules import _rule_sections
@@ -21,7 +21,7 @@ def test_rule_speeds_first_enabled_match():
              {"id": "4", "metadata": {"processPath": "D:\\other.exe"}},      # имя совпало, путь — нет
              {"id": "5", "metadata": {"processPath": "C:\\Apps\\tool.exe"}}]  # скорости нет
     speeds = {str(i): SimpleNamespace(down=float(i)) for i in range(1, 5)}
-    ctrl = SimpleNamespace(store=SimpleNamespace(rules=[off, by_name, by_path, late]),
+    ctrl = SimpleNamespace(store=SimpleNamespace(rules=[off, by_name, by_path, late], settings=Settings()),
                            conns=SimpleNamespace(items=items, speeds=speeds))
     assert rule_speeds(ctrl) == {by_name.id: 3.0, by_path.id: 3.0}
 
