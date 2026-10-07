@@ -1,6 +1,7 @@
 """Системные функции Windows через ctypes. На других ОС — безопасные заглушки."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import subprocess
 import sys
@@ -8,6 +9,10 @@ from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+# Таблицы сокетов с PID владельца: (net, AF, TableClass, размер строки, смещения адреса, порта и PID в строке).
+# TCP_TABLE_OWNER_PID_ALL = 5, UDP_TABLE_OWNER_PID = 1; MIB_TCPROW_OWNER_PID, MIB_TCP6ROW_OWNER_PID, MIB_UDP*.
+_SOCKET_TABLES = (("tcp", 2, 5, 24, 4, 8, 20), ("tcp", 23, 5, 56, 0, 20, 52),
+                  ("udp", 2, 1, 12, 0, 4, 8), ("udp", 23, 1, 28, 0, 20, 24))
 
 if IS_WINDOWS:
     import ctypes
@@ -133,6 +138,19 @@ if IS_WINDOWS:
                                  ctypes.POINTER(_BITMAPINFOHEADER), wintypes.UINT)
     _gdi32.DeleteObject.argtypes = (wintypes.HGDIOBJ,)
 
+    _iphlp = ctypes.WinDLL("iphlpapi")
+    for _fn in (_iphlp.GetExtendedTcpTable, _iphlp.GetExtendedUdpTable):
+        _fn.restype = wintypes.DWORD
+        _fn.argtypes = (wintypes.LPVOID, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL, wintypes.ULONG,
+                        ctypes.c_int, wintypes.ULONG)
+    _ntdll = ctypes.WinDLL("ntdll")
+    _ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    _ntdll.NtQueryInformationProcess.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.ULONG,
+                                                 ctypes.POINTER(wintypes.ULONG))
+
+    class _UNICODE_STRING(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p)]
+
 _job_handle = None
 
 
@@ -163,6 +181,13 @@ def acquire_single_instance(name: str) -> bool:
         return True
     _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def set_app_id(app_id: str) -> None:
+    """Свой AppUserModelID: при запуске из python панель задач показывает значок окна, а не python."""
+    if IS_WINDOWS:
+        _shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = (wintypes.LPCWSTR,)
+        _shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
 
 
 def is_admin() -> bool:
@@ -227,6 +252,59 @@ def _proc_linux() -> list[tuple[str, str]]:
             continue
         out.append((name, path))
     return out
+
+
+def socket_owners() -> dict[tuple[str, str, int], int]:
+    """Локальные сокеты TCP и UDP → PID: (tcp|udp, адрес, порт) → pid; адрес "" — сокет на всех адресах.
+    Не Windows — пусто."""
+    out: dict[tuple[str, str, int], int] = {}
+    if not IS_WINDOWS:
+        return out
+    for net, af, table, row, addr_at, port_at, pid_at in _SOCKET_TABLES:
+        fn = _iphlp.GetExtendedTcpTable if net == "tcp" else _iphlp.GetExtendedUdpTable
+        size = wintypes.DWORD(0)
+        fn(None, ctypes.byref(size), False, af, table, 0)
+        for _ in range(3):  # таблица могла вырасти между запросами размера и данных
+            buf = ctypes.create_string_buffer(size.value + 4096)
+            size.value = len(buf)
+            err = fn(buf, ctypes.byref(size), False, af, table, 0)
+            if err != 122:  # ERROR_INSUFFICIENT_BUFFER
+                break
+        if err:
+            continue
+        data = buf.raw
+        for i in range(int.from_bytes(data[:4], "little")):
+            base = 4 + i * row
+            raw = data[base + addr_at:base + addr_at + (4 if af == 2 else 16)]
+            addr = "" if not any(raw) else str(ipaddress.ip_address(raw))
+            port = int.from_bytes(data[base + port_at:base + port_at + 2], "big")
+            out[(net, addr, port)] = int.from_bytes(data[base + pid_at:base + pid_at + 4], "little")
+    return out
+
+
+def command_line(pid: int) -> str:
+    """Строка запуска процесса; нет доступа (процесс с правами выше) — пусто."""
+    if not IS_WINDOWS:
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            return ""
+        return raw.rstrip(b"\0").replace(b"\0", b" ").decode(errors="replace")
+    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        size = wintypes.ULONG(0)
+        _ntdll.NtQueryInformationProcess(h, 60, None, 0, ctypes.byref(size))  # ProcessCommandLineInformation
+        if not size.value:
+            return ""
+        buf = ctypes.create_string_buffer(size.value)
+        if _ntdll.NtQueryInformationProcess(h, 60, buf, size.value, ctypes.byref(size)) != 0:
+            return ""
+        us = _UNICODE_STRING.from_buffer(buf)  # Buffer указывает внутрь buf
+        return ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer else ""
+    finally:
+        _k32.CloseHandle(h)
 
 
 def exe_info(path: str) -> tuple[str, tuple[int, int, bytes] | None]:
@@ -407,6 +485,7 @@ class Tray:
         u32.LoadImageW.restype = w.HANDLE
         u32.LoadIconW.argtypes = (w.HINSTANCE, w.LPVOID)
         u32.LoadIconW.restype = w.HICON
+        u32.GetSystemMetrics.argtypes = (ctypes.c_int,)
         u32.CreatePopupMenu.restype = w.HMENU
         u32.AppendMenuW.argtypes = (w.HMENU, w.UINT, ctypes.c_size_t, w.LPCWSTR)
         u32.TrackPopupMenu.argtypes = (w.HMENU, w.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.HWND, w.LPVOID)
@@ -488,7 +567,8 @@ class Tray:
 
         hicon = None
         if self._icon_path:
-            hicon = u32.LoadImageW(None, self._icon_path, 1, 16, 16, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
+            size = u32.GetSystemMetrics(49) or 16  # SM_CXSMICON: 16 при 100 %, больше при масштабе экрана
+            hicon = u32.LoadImageW(None, self._icon_path, 1, size, size, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
         hicon = hicon or u32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
 
         nid = NOTIFYICONDATAW()

@@ -31,6 +31,7 @@ class Tun:
         self._config_path = config_path
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
+        self.targets: dict[str, int | str] = {}  # id правила → цель в текущем конфиге sing-box (порт, DIRECT, BLOCK)
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
@@ -44,8 +45,8 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def update(self, s: Settings, routes: list[singconf.Route], default: int | str) -> None:
-        """Правила → конфиг sing-box; default — куда идёт остальное (порт, DIRECT или BLOCK). Маршрутизация
+    def update(self, s: Settings, routes: list[singconf.Route], default: singconf.Route) -> None:
+        """Правила → конфиг sing-box; default — «Все остальные»: его цель и id, условия не учитываются. Маршрутизация
         выключена — sing-box останавливается."""
         config, problem = None, ""
         if not s.routing_enabled and self.conflicts:
@@ -57,8 +58,9 @@ class Tun:
         if s.routing_enabled and not problem:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
                                                       exes.exe_name("sing-box")) if p})
-            config = singconf.config(routes, default, protect, s.clash_api_port, s.clash_api_secret,
-                                     s.loglevel, loopback.ipv6())
+            config = singconf.config(routes, default.target, protect, s.clash_api_port, s.clash_api_secret,
+                                     s.loglevel, loopback.ipv6(), default.id)
+            self.targets = {r.id: r.target for r in [*routes, default]}
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
         self._pool.submit(self._apply, config, problem)

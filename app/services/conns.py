@@ -1,15 +1,24 @@
-"""Соединения sing-box через Clash API: список и суммарная скорость."""
+"""Соединения sing-box через Clash API: список, суммарная скорость, процесс соединения."""
 from __future__ import annotations
 
+import ipaddress
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from common import winapi
 from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
 
 if TYPE_CHECKING:
     from app.controller import Emit
+
+
+@dataclass(frozen=True)
+class Proc:
+    """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт)."""
+    pid: int = 0
+    cmdline: str = ""
 
 
 @dataclass(frozen=True)
@@ -39,18 +48,20 @@ class Connections:
         self.items: list[dict] = []    # GET /connections → connections
         self.traffic = _Traffic()
         self.speeds: dict[str, _Traffic] = {}  # id соединения → скорость с прошлого опроса
+        self.procs: dict[str, Proc] = {}  # id соединения → процесс (poll с procs); ищется один раз на соединение
         self._prev: _Totals | None = None
         self._emit = emit
         self._pool = ThreadPool("conns", 1, emit)
 
-    def poll(self, api: ClashApi | None) -> None:
+    def poll(self, api: ClashApi | None, procs: bool = False) -> None:
+        """procs — искать процессы новых соединений: нужно только странице «Соединения»."""
         if not api:
-            self.items, self.traffic, self.speeds, self._prev = [], _Traffic(), {}, None
+            self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
             self._emit("conns")
             return
-        self._pool.submit(self._poll, api)
+        self._pool.submit(self._poll, api, procs)
 
-    def _poll(self, api: ClashApi) -> None:
+    def _poll(self, api: ClashApi, procs: bool) -> None:
         try:
             data = api.connections()
         except ClashError as e:
@@ -66,8 +77,32 @@ class Connections:
                     _Totals(self._prev.at, o.get("upload", 0), o.get("download", 0)))
                     for c in items if (o := old.get(c.get("id")))}
             self._prev = now
+            self.procs = self._find_procs(items, procs)
             self.items = items
         self._emit("conns")
+
+    def _find_procs(self, items: list[dict], find: bool) -> dict[str, Proc]:
+        """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
+        читаются, только когда find и появились новые соединения; строка запуска — одна на PID, пока у него есть
+        соединения. Без find — только уже найденные."""
+        known = {c.get("id", ""): self.procs[c.get("id", "")] for c in items if c.get("id", "") in self.procs}
+        new = [c for c in items if c.get("id", "") not in known]
+        if not (find and new):
+            return known
+        owners = winapi.socket_owners()
+        cmds = {p.pid: p.cmdline for p in known.values() if p.pid}
+        for c in new:
+            meta = c.get("metadata") or {}
+            net, port = meta.get("network", "tcp"), int(meta.get("sourcePort") or 0)
+            try:
+                addr = str(ipaddress.ip_address(meta.get("sourceIP") or ""))
+            except ValueError:
+                addr = ""
+            pid = owners.get((net, addr, port)) or owners.get((net, "", port)) or 0
+            if pid and pid not in cmds:
+                cmds[pid] = winapi.command_line(pid)
+            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""))
+        return known
 
     def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""
@@ -75,12 +110,13 @@ class Connections:
             self._pool.submit(self._disconnect, api, ids)
 
     def _disconnect(self, api: ClashApi, ids: list[str] | None) -> None:
+        """Разрывают со страницы «Соединения»: опрос после — с поиском процессов."""
         try:
             for cid in ids if ids is not None else [""]:
                 api.disconnect(cid)
         except ClashError as e:
             self._emit("error", f"Не удалось разорвать соединение: {e}")
-        self._poll(api)
+        self._poll(api, True)
 
     def close(self) -> None:
         self._pool.close()

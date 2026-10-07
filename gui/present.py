@@ -7,9 +7,11 @@ from app.controller import Controller
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.core import State
-from engine.singconf import BLOCK
+from engine.singconf import BLOCK, DIRECT, RULE_TAG
 from .kit.texts import T
 from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, plural, split_flag
+
+CORES = "cores"  # conn_rule: соединение ядра XrayHub (первое правило sing-box — ядра в общий direct)
 
 # Тон состояния ядра и sing-box; остальные — GREY.
 _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
@@ -115,22 +117,32 @@ def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
+def conn_rule(c: dict) -> str:
+    """id правила XrayHub соединения (Clash API) — из тега outbound правила «rule-<id>» (singconf.RULE_TAG);
+    CORES — ядра XrayHub (их правило — общий direct)."""
+    tag = (c.get("chains") or [""])[0]
+    return tag.removeprefix(RULE_TAG) if tag.startswith(RULE_TAG) else CORES if tag == DIRECT else ""
+
+
+def conn_out(ctrl: Controller, rule_id: str) -> str:
+    """Выход соединения правила rule_id — цель правила в текущем конфиге sing-box (при её смене sing-box
+    перезапускается, соединения рвутся): группа порта, «Напрямую» или порт, если группы с ним нет."""
+    target = DIRECT if rule_id == CORES else ctrl.tun.targets.get(rule_id)
+    if target == DIRECT:
+        return T.rules.direct
+    if isinstance(target, int):
+        g = next((g for g in ctrl.store.groups if g.port == target), None)
+        return group_title(g) if g else T.conns.port.format(port=target)
+    return ""
+
+
 def rule_speeds(ctrl: Controller) -> dict[str, float]:
-    """id правила → скорость загрузки его соединений: соединение относится к первому включённому правилу,
-    в приложениях которого есть имя exe или полный путь его процесса (без учёта регистра). Вызывается в GUI-потоке
-    на каждый опрос соединений: правило ищется один раз на путь процесса, у одного процесса соединений много."""
-    rules = [(r.id, {p.lower() for p in r.processes}) for r in ctrl.store.rules if r.enabled and r.processes]
-    owners: dict[str, str | None] = {}
+    """id правила → скорость загрузки его соединений (conn_rule). Вызывается в GUI-потоке на каждый опрос."""
     out: dict[str, float] = {}
     for c in ctrl.conns.items:
-        speed = ctrl.conns.speeds.get(c.get("id", ""))
-        path = (c.get("metadata") or {}).get("processPath", "")
-        if not (speed and path):
+        if not (speed := ctrl.conns.speeds.get(c.get("id", ""))):
             continue
-        if path not in owners:
-            keys = {exe_name(path).lower(), path.lower()}
-            owners[path] = next((rule_id for rule_id, procs in rules if not procs.isdisjoint(keys)), None)
-        if rule_id := owners[path]:
+        if (rule_id := conn_rule(c)) not in ("", CORES):
             out[rule_id] = out.get(rule_id, 0) + speed.down
     return out
 

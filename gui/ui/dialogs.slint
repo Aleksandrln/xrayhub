@@ -1,9 +1,9 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (переименование, объединение автогрупп, подтверждение) — Modal: 320px (объединение — 380px),
-// кнопки в подвале, щелчок мимо — отмена.
+// Короткие диалоги (переименование, объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
+// 380px, сведения — 620px), кнопки в подвале, щелчок мимо — отмена.
 import { Button, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, TextLine, TextBox } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
 import { ListRow, ItemList } from "list.slint";
 
 // Автогруппа в окне объединения: флаг, сервер, «:порт · состояние · пинг».
@@ -14,8 +14,14 @@ export struct MergeOption {
     has_flag: bool,
 }
 
+// Строка «Сведений»: подпись и значение.
+export struct InfoRow {
+    label: string,
+    value: string,
+}
+
 export global Dialogs {
-    in-out property <string> open;  // sub, rename, rule, target, merge; "" — закрыт
+    in-out property <string> open;  // sub, rename, rule, target, merge, info; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -53,6 +59,8 @@ export global Dialogs {
     in property <string> merge-move;
     in property <string> merge-stay;
     in property <string> merge-port;
+
+    in property <[InfoRow]> info-rows;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-query;
@@ -74,6 +82,7 @@ export global Dialogs {
     callback server-searched(string);
     callback server-picked(string);
     callback merge-picked(int);
+    callback info-copy(int);
 }
 
 component Backdrop inherits Rectangle {
@@ -124,6 +133,7 @@ component Modal inherits Rectangle {
     in property <string> title;
     in property <string> ok-text;
     in property <string> ok-kind;
+    in property <string> cancel-text: T.dialog.cancel;
     in property <length> card-width: 320px;
     callback ok();
     callback cancel();
@@ -174,7 +184,7 @@ component Modal inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     FlatButton {
-                        text: T.dialog.cancel;
+                        text: root.cancel-text;
                         clicked => { root.cancel(); }
                     }
                 }
@@ -587,6 +597,54 @@ component MergeForm inherits Modal {
     }
 }
 
+// «Сведения»: подпись слева, значение справа (переносится), значок — копировать значение.
+component InfoForm inherits Modal {
+    title: Dialogs.title;
+    ok-text: Dialogs.ok-text;
+    cancel-text: T.dialog.close;
+    card-width: 620px;
+    ok => { Dialogs.ok(); }
+    cancel => { Dialogs.cancel(); }
+    VerticalLayout {
+        for row[i] in Dialogs.info-rows: HorizontalLayout {
+            spacing: 10px;
+            Text {
+                width: 130px;
+                text: row.label;
+                font-size: Theme.small;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            Text {
+                // ширина задана: иначе высота перенесённого текста считается по одной строке
+                width: root.card-width - 36px - 130px - 2 * 10px - 23px;
+                text: row.value;
+                font-size: Theme.small;
+                font-family: Theme.mono;
+                color: Theme.text;
+                vertical-alignment: center;
+                wrap: char-wrap;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/copy.svg");
+                    size: 11px;
+                    hint: T.hint.copy_value;
+                    anchor: false;
+                    clicked => { Dialogs.info-copy(i); }
+                }
+            }
+        }
+    }
+    if Dialogs.error != "": Text {
+        text: Dialogs.error;
+        font-size: Theme.small;
+        color: Theme.yellow;
+        wrap: word-wrap;
+    }
+}
+
 component Confirm inherits Modal {
     title: Dialogs.confirm-title;
     ok-text: Dialogs.confirm-ok;
@@ -611,8 +669,8 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        if Dialogs.open != "rename" && Dialogs.open != "merge": Backdrop { }
-        if Dialogs.open == "rename" || Dialogs.open == "merge": Veil {
+        if Dialogs.open != "rename" && Dialogs.open != "merge" && Dialogs.open != "info": Backdrop { }
+        if Dialogs.open == "rename" || Dialogs.open == "merge" || Dialogs.open == "info": Veil {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
@@ -629,6 +687,10 @@ export component DialogLayer inherits Rectangle {
                 reject
             }
             MergeForm { }
+        }
+        if Dialogs.open == "info": FocusScope {
+            init => { self.focus(); }
+            InfoForm { }
         }
     }
     if Dialogs.server-panel: FocusScope {

@@ -26,6 +26,8 @@ def _main() -> None:
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
         sys.exit(0)
+    if not getattr(sys, "frozen", False):  # в exe значок панели задач — из самого exe
+        winapi.set_app_id("XrayHub")
 
     store = Store()
     try:

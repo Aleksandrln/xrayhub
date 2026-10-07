@@ -11,7 +11,7 @@ from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from engine.singconf import BLOCK, DIRECT
 from gui.kit.flags import flag
-from gui.kit.menu import Item, MenuItem
+from gui.kit.menu import Item, MenuHead, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
 from gui.kit.ui import Rows
@@ -101,8 +101,9 @@ class RulesPage:
         g.conflict_open = True
         g.grouping = win.ctrl.store.view.rules
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter,
-                 grouping_changed=self._on_grouping, search_edited=self._on_search, fold=self._on_fold,
+                 toggle=self._on_toggle, route=self._on_route, delete=self._on_remove,
+                 clear_filter=self._on_clear_filter, grouping_changed=self._on_grouping, search_edited=self._on_search,
+                 fold=self._on_fold,
                  fallback_changed=self._on_fallback, conflict_fold=self._on_conflict_fold)
 
     def show_group(self, group_id: str) -> None:
@@ -209,6 +210,10 @@ class RulesPage:
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)
 
+    def _on_remove(self, rule_id: str) -> None:
+        if rule := self._win.ctrl.store.rules.get(rule_id):
+            self._on_delete(rule)
+
     def _on_delete(self, rule: Rule) -> None:
         self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
                           lambda: self._on_delete_confirmed(rule.id))
@@ -226,7 +231,8 @@ class RulesPage:
         self._win.ctrl.rules.split(rule_id)
 
     def _merge_items(self, rule_id: str) -> list[MenuItem]:
-        """«Объединить с ›»: правила с той же целью и условиями (RuleList.mergeable), при нескольких — сначала все."""
+        """«Сгруппировать с ›»: правила с той же целью и условиями (RuleList.mergeable), при нескольких — сначала
+        все."""
         rules = self._win.ctrl.store.rules.mergeable(rule_id)
         each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
                      hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in rules]
@@ -234,14 +240,16 @@ class RulesPage:
         return [every, "-", *each] if len(rules) > 1 else each
 
     def _on_menu(self, rule_id: str) -> None:
-        """«···» и правый клик по строке правила; «Выше» и «Ниже» — мимо соседа в разделе: правила, скрытые
-        поиском или из других разделов, остаются на месте."""
+        """«···» и правый клик по строке правила. Шапка — куда идёт трафик, удаление — корзина в ней. «Выше»
+        и «Ниже» — мимо соседа в разделе: правила, скрытые поиском или из других разделов, остаются на месте."""
         if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
         up, down = self._near.get(rule_id, ("", ""))
         merge = self._merge_items(rule_id)
+        t = rule_target(self._win.ctrl, rule)
+        head = MenuHead(rule_title(rule), "", "", " · ".join(x for x in (t["target"], t["detail"]) if x),
+                        lambda: self._on_delete(rule), T.rules.delete_title)
         self._win.menu([
-            Item(T.rules.menu_route, lambda: self._on_route(rule_id), "swap"),
             Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
             Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
             bool(merge) and Item(T.rules.menu_merge, merge, "merge"),
@@ -249,6 +257,4 @@ class RulesPage:
                                              str(len(rule.processes))),
             up and Item(T.rules.menu_up, lambda: self._on_move(rule_id, up), "up"),
             down and Item(T.rules.menu_down, lambda: self._on_move(rule_id, down), "down"),
-            "-",
-            Item(T.rules.menu_delete, lambda: self._on_delete(rule), "trash", danger=True),
-        ], rule_title(rule))
+        ], head=head)

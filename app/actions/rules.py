@@ -43,7 +43,7 @@ class Rules:
             self._changes.rules()
 
     def merge(self, rule_id: str, other_ids: set[str]) -> None:
-        """«Объединить с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
+        """«Сгруппировать с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
         if self._store.rules.merge(rule_id, other_ids):
             self._changes.rules()
 

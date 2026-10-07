@@ -3,6 +3,9 @@
 
 Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → правила
 пользователя → остальное (default). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
+
+У правила с id свой outbound «rule-<id>» (socks на порт или direct): Clash API отдаёт тег в chains соединения,
+по нему находится правило. Без id — общий outbound цели (port-<порт>, direct).
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from dataclasses import dataclass, field
 from common import loopback
 
 DIRECT, BLOCK = "direct", "block"
+RULE_TAG = "rule-"  # начало тега outbound правила: «rule-<id>»
 _TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
@@ -26,10 +30,26 @@ class Route:
     domains: list[str] = field(default_factory=list)    # суффиксы
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"
+    id: str = ""  # id правила XrayHub: тег outbound — «rule-<id>»
 
 
 def _outbound_tag(port: int) -> str:
     return f"port-{port}"
+
+
+def _rule_tag(rule_id: str) -> str:
+    return f"{RULE_TAG}{rule_id}"
+
+
+def _tag(target: int | str, rule_id: str) -> str:
+    """Outbound цели (не BLOCK): своё у правила с id, иначе общее."""
+    return _rule_tag(rule_id) if rule_id else DIRECT if target == DIRECT else _outbound_tag(target)
+
+
+def _outbound(tag: str, target: int | str) -> dict:
+    if target == DIRECT:
+        return {"type": "direct", "tag": tag}
+    return {"type": "socks", "tag": tag, "server": loopback.HOST, "server_port": target, "version": "5"}
 
 
 def _process_regex(proc: str) -> str:
@@ -71,10 +91,10 @@ def check_cidr(values: list[str]) -> None:
             raise ValueError(f"неверный IP или подсеть: {v}") from e
 
 
-def _verdict(target: int | str) -> dict:
+def _verdict(target: int | str, rule_id: str = "") -> dict:
     if target == BLOCK:
         return {"action": "reject"}
-    return {"action": "route", "outbound": DIRECT if target == DIRECT else _outbound_tag(target)}
+    return {"action": "route", "outbound": _tag(target, rule_id)}
 
 
 def _sb_rule(r: Route) -> dict:
@@ -97,15 +117,18 @@ def _sb_rule(r: Route) -> dict:
         main["port_range"] = port_range
     if extra:
         main = {"type": "logical", "mode": "and", "rules": [main, *extra]}
-    return main | _verdict(r.target)
+    return main | _verdict(r.target, r.id)
 
 
 def config(routes: list[Route], default: int | str, protect: list[str], api_port: int, secret: str,
-           loglevel: str = "warning", ipv6: bool = True) -> dict:
+           loglevel: str = "warning", ipv6: bool = True, default_id: str = "") -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
-    default — трафик без правил: локальный порт, DIRECT или BLOCK. ipv6 — адрес IPv6 у TUN: при выключенном в системе
-    IPv6 sing-box с ним не запускается (add address: operation not supported)."""
-    ports = sorted({t for t in [*(r.target for r in routes), default] if isinstance(t, int)})
+    default — трафик без правил: локальный порт, DIRECT или BLOCK; default_id — id его правила (тег outbound).
+    ipv6 — адрес IPv6 у TUN: при выключенном в системе IPv6 sing-box с ним не запускается (add address: operation
+    not supported)."""
+    targets = [(r.target, r.id) for r in routes] + [(default, default_id)]
+    outbounds = {_tag(t, i): _outbound(_tag(t, i), t) for t, i in targets if t != BLOCK}
+    outbounds.pop(DIRECT, None)
     rules = [
         {"action": "sniff"},
         {"protocol": "dns", "action": "hijack-dns"},
@@ -122,12 +145,8 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
             "type": "tun", "tag": "tun-in", "address": [_TUN4, _TUN6] if ipv6 else [_TUN4],
             "auto_route": True, "strict_route": True, "stack": "mixed",
         }],
-        "outbounds": [
-            *({"type": "socks", "tag": _outbound_tag(p), "server": loopback.HOST, "server_port": p, "version": "5"}
-              for p in ports),
-            {"type": "direct", "tag": DIRECT},
-        ],
+        "outbounds": [*outbounds.values(), _outbound(DIRECT, DIRECT)],
         "route": {"auto_detect_interface": True, "find_process": True, "rules": rules,
-                  "final": _outbound_tag(default) if isinstance(default, int) else DIRECT},
+                  "final": DIRECT if default == BLOCK else _tag(default, default_id)},
         "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret}},
     }

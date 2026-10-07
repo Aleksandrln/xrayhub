@@ -3,7 +3,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine
+    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
@@ -65,6 +65,7 @@ export global Rules {
     callback routing-changed(bool);
     callback open(string);
     callback menu(string);
+    callback delete(string);
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
@@ -79,30 +80,9 @@ global RuleColumns {
     out property <length> switch: 36px;
     out property <length> route: 260px;
     out property <length> traffic: 96px;
-    out property <length> more: 28px;  // IconButton
+    out property <length> tools: 84px;  // «Изменить», «Удалить», «···»: три IconButton
     out property <length> row: 52px;
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
-}
-
-// Значок приложения: первая буква на цветном квадрате, как у приложений групп; выключенное — серое.
-component AppTile inherits Rectangle {
-    in property <string> letter;
-    in property <int> hue;
-    in property <bool> dim;
-    width: 28px;
-    min-height: 28px;
-    Rectangle {
-        width: 28px;
-        height: 28px;
-        border-radius: 7px;
-        background: root.dim ? Theme.badge : Theme.app(root.hue);
-        Text {
-            text: root.letter;
-            font-size: Theme.body;
-            font-weight: 700;
-            color: root.dim ? Theme.muted : Theme.text;
-        }
-    }
 }
 
 // Метка «временная» у автогруппы.
@@ -243,12 +223,26 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        IconButton {
-            icon: @image-url("icons/more.svg");
-            hint: T.hint.rule_menu;
-            clicked => {
-                Rules.menu-rule = root.r.id;
-                Rules.menu(root.r.id);
+        HorizontalLayout {
+            width: RuleColumns.tools;
+            IconButton {
+                icon: @image-url("icons/pencil.svg");
+                hint: T.hint.rule_edit;
+                clicked => { Rules.open(root.r.id); }
+            }
+            IconButton {
+                icon: @image-url("icons/trash.svg");
+                hint: T.hint.rule_delete;
+                danger: true;
+                clicked => { Rules.delete(root.r.id); }
+            }
+            IconButton {
+                icon: @image-url("icons/more.svg");
+                hint: T.hint.rule_menu;
+                clicked => {
+                    Rules.menu-rule = root.r.id;
+                    Rules.menu(root.r.id);
+                }
             }
         }
     }
@@ -453,7 +447,7 @@ component DefaultLine inherits Rectangle {
                 clicked => { Rules.route(Rules.others.id); }
             }
         }
-        Rectangle { width: RuleColumns.traffic + RuleColumns.more + 12px; }
+        Rectangle { width: RuleColumns.traffic + RuleColumns.tools + 12px; }
     }
 }
 

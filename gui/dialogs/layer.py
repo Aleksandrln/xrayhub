@@ -1,6 +1,6 @@
 """Слой диалогов: открыт один диалог (`Dialogs.open`), кнопка «OK» и Esc идут в его обработчики; поверх —
 панель серверов, выбор запущенного приложения и подтверждение. Здесь же короткие диалоги: подписка,
-переименование группы; правило, «Через» и объединение автогрупп — в своих модулях."""
+переименование группы; правило, «Через», объединение автогрупп и «Сведения» — в своих модулях."""
 from __future__ import annotations
 
 import uuid
@@ -13,6 +13,7 @@ from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url
 from gui.kit.texts import T
+from .info import InfoDialog
 from .merge import MergeDialog
 from .picker import AppPicker
 from .rule import RuleDialog
@@ -35,6 +36,7 @@ class Dialogs:
         self._rule = RuleDialog(win, self, self._picker)
         self._target = TargetDialog(win, self, self._panel)
         self._merge = MergeDialog(win, self)
+        self._details = InfoDialog(win, self)
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  confirmed=self._on_confirmed)
 
@@ -43,6 +45,10 @@ class Dialogs:
         g.title, g.ok_text, g.error = title, ok_text, ""
         self._ok = on_ok
         g.open = kind
+
+    def showing(self) -> str:
+        """Вид открытого диалога; "" — закрыт."""
+        return self._g.open
 
     def close(self) -> None:
         self._g.open = ""
@@ -116,6 +122,15 @@ class Dialogs:
     def merge(self, target: Group, source: Group, on_merge: Callable[[Group, Group], None]) -> None:
         """«Объединить автогруппы»: по умолчанию остаётся target; on_merge(оставшаяся, удаляемая)."""
         self._merge.open(target, source, on_merge)
+
+    def info(self, title: str, items: list[tuple[str, str]]) -> None:
+        """«Сведения»: (подпись, значение), пустые не показываются; обновляет info_update."""
+        self._details.open(title, items)
+
+    def info_update(self, items: list[tuple[str, str]], error: str = "") -> None:
+        """Новые значения, если «Сведения» открыты; error — строка под значениями."""
+        if self.showing() == "info":
+            self._details.update(items, error)
 
     # --- правило ---
 
