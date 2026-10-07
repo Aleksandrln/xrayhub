@@ -124,7 +124,8 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
            loglevel: str = "warning", ipv6: bool = True, default_id: str = "") -> dict:
     """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля).
     default — трафик без правил: локальный порт, DIRECT или BLOCK; default_id — id его правила (тег outbound).
-    ipv6 — адрес IPv6 у TUN: только если у системы есть маршрут IPv6 в интернет."""
+    ipv6 — адрес IPv6 у TUN: только если у системы есть маршрут IPv6 в интернет. strict_route — только с ним:
+    без адреса IPv6 sing-box в Windows запрещает фильтром WFP весь IPv6, включая ::1 (localhost)."""
     targets = [(r.target, r.id) for r in routes] + [(default, default_id)]
     outbounds = {_tag(t, i): _outbound(_tag(t, i), t) for t, i in targets if t != BLOCK}
     outbounds.pop(DIRECT, None)
@@ -142,7 +143,7 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
         "dns": {"servers": [{"type": "local", "tag": "local"}]},
         "inbounds": [{
             "type": "tun", "tag": "tun-in", "address": [_TUN4, _TUN6] if ipv6 else [_TUN4],
-            "auto_route": True, "strict_route": True, "stack": "mixed",
+            "auto_route": True, "strict_route": ipv6, "stack": "mixed",
         }],
         "outbounds": [*outbounds.values(), _outbound(DIRECT, DIRECT)],
         "route": {"auto_detect_interface": True, "find_process": True, "rules": rules,
