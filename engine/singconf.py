@@ -20,7 +20,11 @@ from common import loopback
 
 DIRECT, BLOCK = "direct", "block"  # цели правила, кроме порта xray
 RULE_TAG = "rule-"  # начало тега outbound правила: «rule-<id>»
+_TUN4, _TUN6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
+_FAKE4, _FAKE6 = "198.18.0.0/15", "fc00::/18"
 _CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
+# Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).
+_REAL_SUFFIXES = ["lan", "local", "localdomain", "home.arpa", "internal", "msftncsi.com", "msftconnecttest.com"]
 _LEVELS = {"debug": "debug", "info": "info", "warning": "warn", "error": "error"}  # xray → sing-box
 
 
@@ -161,16 +165,14 @@ def config(routes: list[Route], default: int | str, protect: list[str], api_port
 
 
 class _Tun:
-    """Inbound TUN. Адрес IPv6 нужен и без маршрута IPv6: без него strict_route в Windows запрещает фильтром WFP
-    весь IPv6, включая ::1 (localhost). Без маршрута IPv6 в TUN не идёт: direct его не дозвонится, приложение
-    увидело бы сброс вместо «сеть недоступна» и не перешло бы на IPv4. С выключенным IPv6 адрес IPv6 не даёт
-    запустить sing-box."""
-    ADDR4, ADDR6 = "172.19.0.1/30", "fdfe:dcba:9876::1/126"
+    """Адрес IPv6 нужен и без маршрута IPv6: без него strict_route в Windows запрещает фильтром WFP весь IPv6,
+    включая ::1 (localhost). Без маршрута IPv6 в TUN не идёт: direct его не дозвонится, приложение увидело бы
+    сброс вместо «сеть недоступна» и не перешло бы на IPv4. С выключенным IPv6 адрес IPv6 не даёт запустить
+    sing-box."""
 
     @staticmethod
     def inbound(ipv6: IPv6) -> dict:
-        tun = {"type": "tun", "tag": "tun-in",
-               "address": [_Tun.ADDR4] if ipv6 == IPv6.OFF else [_Tun.ADDR4, _Tun.ADDR6],
+        tun = {"type": "tun", "tag": "tun-in", "address": [_TUN4] if ipv6 == IPv6.OFF else [_TUN4, _TUN6],
                "auto_route": True, "strict_route": True, "stack": "mixed"}
         if ipv6 == IPv6.LOCAL:
             tun["route_exclude_address"] = ["::/0"]
@@ -181,20 +183,16 @@ class _Dns:
     """Запросы приходят от службы DNS Windows (svchost), не от приложения, поэтому адрес — FakeIP: соединение
     приложения на него sing-box сопоставляет с доменом и отправляет по правилу приложения. Через порт xray уходит
     домен, его резолвит сервер прокси; напрямую — системный DNS из sing-box (default_domain_resolver). Записи HTTPS
-    (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в _CACHE_FILE: после
+    (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в cache_file: после
     перезапуска sing-box адреса из кэша DNS приложений остаются верными."""
-    FAKE4, FAKE6 = "198.18.0.0/15", "fc00::/18"
-    # Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).
-    REAL_SUFFIXES = ("lan", "local", "localdomain", "home.arpa", "internal", "msftncsi.com", "msftconnecttest.com")
 
     @staticmethod
     def config(ipv6: IPv6) -> dict:
-        fake = {"type": "fakeip", "tag": "fakeip", "inet4_range": _Dns.FAKE4}
+        fake = {"type": "fakeip", "tag": "fakeip", "inet4_range": _FAKE4}
         types = ["A"]
-        rules: list[dict] = [{"domain_suffix": list(_Dns.REAL_SUFFIXES), "domain_regex": [r"^[^.]+$"],
-                              "server": "local"}]
+        rules: list[dict] = [{"domain_suffix": _REAL_SUFFIXES, "domain_regex": [r"^[^.]+$"], "server": "local"}]
         if ipv6 == IPv6.ROUTE:
-            fake["inet6_range"] = _Dns.FAKE6
+            fake["inet6_range"] = _FAKE6
             types.append("AAAA")
         else:
             rules.append({"query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"})
@@ -204,4 +202,3 @@ class _Dns:
         if ipv6 != IPv6.ROUTE:
             dns["strategy"] = "ipv4_only"  # IPv6 не маршрутизируется: direct резолвит только IPv4
         return dns
-
