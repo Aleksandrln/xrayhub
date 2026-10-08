@@ -60,13 +60,11 @@ def main(args: helper.Args) -> None:
 class RemoteRouter:
     """Интерфейс `Router`, а sing-box — в посреднике с правами администратора.
 
-    spawn(helper.Args) запускает посредник с правами администратора (через UAC) и возвращает False, если
-    запуск отклонён. Посредник живёт, пока не вызван `close`: повторный запуск sing-box не спрашивает
-    UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`."""
+    Посредник запускается через UAC (`helper.spawn`) и живёт, пока не вызван `close`: повторный запуск
+    sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`."""
 
-    def __init__(self, exe: str, config_path: Path, on_event: Callable[[str, dict], None],
-                 spawn: Callable[[helper.Args], bool]) -> None:
-        self._exe, self._path, self._on_event, self._spawn = exe, config_path, on_event, spawn
+    def __init__(self, exe: str, config_path: Path, on_event: Callable[[str, dict], None]) -> None:
+        self._exe, self._path, self._on_event = exe, config_path, on_event
         self._link: JsonLines | None = None
         self._lock = threading.RLock()
         self._config: dict | None = None
@@ -122,7 +120,7 @@ class RemoteRouter:
         with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
             self._set_state(State.STARTING)
-            if not self._spawn(helper.Args(srv.getsockname()[1], token)):
+            if not helper.spawn(helper.Args(srv.getsockname()[1], token)):
                 self.declined = True
                 self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
                 return False

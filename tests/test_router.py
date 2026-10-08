@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from common.runtime import helper
 from common.runtime.models import Executable
 from common.runtime.process import Process
 from common.loopback import free_port
@@ -113,7 +114,7 @@ def test_crash_restarts(router):
 
 
 @pytest.fixture
-def remote(router):
+def remote(router, monkeypatch):
     """RemoteRouter с посредником — дочерний python (в Windows его запускает UAC)."""
     _, _, tmp = router
     helpers = []
@@ -125,9 +126,10 @@ def remote(router):
         p.start(["-c", code, *args.argv()])
         helpers.append(p)
         return True
+    monkeypatch.setattr(helper, "spawn", spawn)
     events = []
     r = RemoteRouter(str(tmp / "sing-box"), tmp / "cfg" / "sing-box.json",
-                     lambda kind, data: events.append((kind, data)), spawn)
+                     lambda kind, data: events.append((kind, data)))
     yield r, events, helpers
     r.close()
     for p in helpers:
@@ -164,11 +166,11 @@ def test_remote_rejects_non_object(remote):
     assert "не объект JSON" in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
 
 
-def test_remote_declined(router):
+def test_remote_declined(router, monkeypatch):
     _, _, tmp = router
     events, calls = [], []
-    r = RemoteRouter("sing-box", tmp / "sb.json", lambda kind, data: events.append((kind, data)),
-                     lambda args: calls.append(args) or False)
+    monkeypatch.setattr(helper, "spawn", lambda args: calls.append(args) or False)
+    r = RemoteRouter("sing-box", tmp / "sb.json", lambda kind, data: events.append((kind, data)))
     r.apply(_config())
     r.apply(_config())                               # после отказа UAC больше не спрашивается
     assert len(calls) == 1 and _states(events)[-1] == State.FAILED
