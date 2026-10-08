@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from common import processes, winapi
-from common.runtime import exes, helper
+from common.runtime import exes
 from common.runtime.singbox import ClashApi
 from common.threads import ThreadPool
 from engine import singconf
@@ -56,7 +56,7 @@ class Tun:
         """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
         само приложение не перезапускается."""
         args = exe, self._config_path, self._on_router
-        return Router(*args) if winapi.is_admin() else RemoteRouter(*args, spawn=helper.spawn)
+        return Router(*args) if winapi.is_admin() else RemoteRouter(*args)
 
     @property
     def api(self) -> ClashApi | None:
