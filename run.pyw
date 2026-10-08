@@ -5,12 +5,13 @@ import sys
 from pathlib import Path
 
 from common import winapi
+from common.runtime import helper
 from engine import tunhost
 from gui.kit.texts import T
 
-# Посредник sing-box с правами администратора (exes.spawn_helper) — до импорта GUI: ему не нужны slint и psutil.
-if tunhost.HELPER_FLAG in sys.argv:
-    tunhost.main(sys.argv)
+# Посредник sing-box с правами администратора (helper.spawn) — до импорта GUI: ему не нужны slint и psutil.
+if _helper := helper.parse(sys.argv):
+    tunhost.main(_helper)
     sys.exit(0)
 
 try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки

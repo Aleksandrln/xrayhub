@@ -4,7 +4,7 @@ import re
 import pytest
 
 from engine import singconf
-from engine.singconf import BLOCK, DIRECT, Route
+from engine.singconf import BLOCK, DIRECT, IPv6, Route
 
 
 def _cfg(routes, default=DIRECT):
@@ -25,7 +25,29 @@ def test_fixed_rule_order_and_outbounds():
     assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
     assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
     assert len(c["inbounds"][0]["address"]) == 2
-    assert singconf.config([], DIRECT, [], 1, "", ipv6=False)["inbounds"][0]["address"] == ["172.19.0.1/30"]
+    assert "route_exclude_address" not in c["inbounds"][0]
+
+
+def test_ipv6_modes():
+    """Без маршрута IPv6 адрес IPv6 остаётся (иначе strict_route закрывает ::1), но IPv6 в TUN не идёт."""
+    local = singconf.config([], DIRECT, [], 1, "", ipv6=IPv6.LOCAL)
+    assert len(local["inbounds"][0]["address"]) == 2 and local["inbounds"][0]["strict_route"]
+    assert local["inbounds"][0]["route_exclude_address"] == ["::/0"]
+    assert local["dns"]["strategy"] == "ipv4_only" and "inet6_range" not in local["dns"]["servers"][1]
+    assert {"query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"} in local["dns"]["rules"]
+    off = singconf.config([], DIRECT, [], 1, "", ipv6=IPv6.OFF)["inbounds"][0]
+    assert off["address"] == ["172.19.0.1/30"] and off["strict_route"] and "route_exclude_address" not in off
+
+
+def test_dns_fakeip():
+    """A/AAAA — FakeIP (домен резолвится по маршруту приложения), локальные имена — настоящие, остальное — local."""
+    c = singconf.config([], 10808, [], 1, "")
+    dns = c["dns"]
+    assert [x["tag"] for x in dns["servers"]] == ["local", "fakeip"] and dns["final"] == "local"
+    assert dns["rules"][0]["server"] == "local" and "msftncsi.com" in dns["rules"][0]["domain_suffix"]
+    assert dns["rules"][-1] == {"query_type": ["A", "AAAA"], "server": "fakeip"}
+    assert c["route"]["default_domain_resolver"] == "local"
+    assert c["experimental"]["cache_file"] == {"enabled": True, "path": "cache.db", "store_fakeip": True}
 
 
 def test_rule_outbounds_by_id():

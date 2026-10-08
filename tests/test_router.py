@@ -120,7 +120,9 @@ def remote(router):
 
     def spawn(args):
         p = Process(Executable(sys.executable, str(Path(__file__).resolve().parents[1])))
-        p.start(["-c", "import sys; from engine import tunhost; tunhost.main(sys.argv)", *args])
+        code = ("import sys; from common.runtime import helper; from engine import tunhost; "
+                "tunhost.main(helper.parse(sys.argv))")
+        p.start(["-c", code, *args.argv()])
         helpers.append(p)
         return True
     events = []
@@ -155,13 +157,11 @@ def test_remote_router(remote):
     assert not helpers[0].alive
 
 
-def test_remote_rejects_foreign_config(remote):
+def test_remote_rejects_non_object(remote):
     r, events, _ = remote
-    c = _config()
-    c["log"]["output"] = "C:/Windows/System32/x.dll"
-    r.apply(c)
+    r.apply([])
     assert _wait(events, State.FAILED)
-    assert "отклонён" in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
+    assert "не объект JSON" in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
 
 
 def test_remote_declined(router):

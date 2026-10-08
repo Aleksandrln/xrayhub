@@ -14,8 +14,7 @@ log_error = "[ошибка] "
 [tray]
 title = "XrayHub · работает групп: {n}"
 show = "Открыть XrayHub"
-start_all = "Включить все группы"
-stop_all = "Выключить все группы"
+apps = "Приложения"
 exit = "Выход"
 
 [nav]

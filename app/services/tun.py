@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from common import processes, winapi
-from common.runtime import exes
+from common.runtime import exes, helper
 from common.runtime.singbox import ClashApi
 from common.threads import ThreadPool
 from engine import singconf
@@ -24,15 +24,18 @@ _CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hi
 _IPV6_PROBE = "2001:4860:4860::8888"  # любой глобальный адрес IPv6: к нему только выбирается маршрут
 
 
-def _ipv6_route() -> bool:
-    """У системы есть маршрут IPv6 в интернет. connect у UDP пакетов не шлёт. Нет маршрута — адрес IPv6 у TUN
-    сделал бы TUN маршрутом IPv6 по умолчанию: приложения пошли бы по IPv6, а direct его не дозвонится."""
-    try:
-        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
-            s.connect((_IPV6_PROBE, 53))
-        return True
-    except OSError:
-        return False
+def _ipv6_mode() -> singconf.IPv6:
+    """IPv6 для TUN: маршрут в интернет — UDP connect к глобальному адресу (connect у UDP пакетов
+    не шлёт); стек — bind на ::1."""
+    probes = ((singconf.IPv6.ROUTE, "connect", (_IPV6_PROBE, 53)), (singconf.IPv6.LOCAL, "bind", ("::1", 0)))
+    for mode, op, addr in probes:
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+                getattr(s, op)(addr)
+            return mode
+        except OSError:
+            pass
+    return singconf.IPv6.OFF
 
 
 class Tun:
@@ -45,7 +48,7 @@ class Tun:
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self.targets: dict[str, int | str] = {}  # id правила → цель в текущем конфиге sing-box (порт, DIRECT, BLOCK)
-        self._ipv6: bool | None = None  # _ipv6_route без sing-box: с ним маршрут IPv6 задаёт сам TUN
+        self._ipv6: singconf.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
         self._pool = ThreadPool("tun", 1, emit)
         self._router = self._new_router(settings.singbox_path)
 
@@ -53,7 +56,7 @@ class Tun:
         """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
         само приложение не перезапускается."""
         args = exe, self._config_path, self._on_router
-        return Router(*args) if winapi.is_admin() else RemoteRouter(*args, spawn=exes.spawn_helper)
+        return Router(*args) if winapi.is_admin() else RemoteRouter(*args, spawn=helper.spawn)
 
     @property
     def api(self) -> ClashApi | None:
@@ -72,8 +75,8 @@ class Tun:
         if s.routing_enabled and not problem:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
                                                       exes.exe_name("sing-box")) if p})
-            if self._ipv6 is None or self.status.state in (State.STOPPED, State.FAILED):
-                self._ipv6 = _ipv6_route()
+            if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
+                self._ipv6 = _ipv6_mode()
             config = singconf.config(routes, default.target, protect, s.clash_api_port, s.clash_api_secret,
                                      s.loglevel, self._ipv6, default.id)
             self.targets = {r.id: r.target for r in [*routes, default]}

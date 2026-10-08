@@ -1,19 +1,14 @@
-"""Исполняемые файлы ядер: поиск, проверка версии, запуск посредника sing-box."""
+"""Исполняемые файлы ядер: поиск, проверка версии."""
 from __future__ import annotations
 
 import shutil
 import sys
 from pathlib import Path
 
-from common import winapi
 from .singbox import SingBox
 from .xray import Xray
 
-_PROGRAM = Path(sys.argv[0]).resolve()  # run.pyw или собранный exe
-_DIR = _PROGRAM.parent
-# Интерпретатор посредника: pythonw — без консоли.
-_PYTHONW = Path(sys.executable).with_name("pythonw.exe")
-_PYTHON = str(_PYTHONW) if _PYTHONW.is_file() else sys.executable
+_DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 
 
 def exe_name(name: str) -> str:
@@ -47,9 +42,3 @@ def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[b
     except RuntimeError as e:
         return False, str(e)
 
-
-def spawn_helper(args: list[str]) -> bool:
-    """Посредник sing-box — этот же run.pyw под pythonw (без консоли) или собранный exe, с правами администратора."""
-    if getattr(sys, "frozen", False):  # PyInstaller: sys.executable — сам XrayHub.exe
-        return winapi.run_as_admin(sys.executable, args)
-    return winapi.run_as_admin(_PYTHON, [str(_PROGRAM), *args])

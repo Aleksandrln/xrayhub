@@ -119,7 +119,8 @@ xray, sing-box ─────────────────────�
 | `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
 | `common/runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
 | `common/runtime/singbox.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
-| `common/runtime/exes.py` | поиск и проверка версии exe ядер, запуск посредника sing-box с правами администратора |
+| `common/runtime/exes.py` | поиск и проверка версии exe ядер |
+| `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
 | `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
