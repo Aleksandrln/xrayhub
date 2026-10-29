@@ -265,10 +265,10 @@ class ServersPage:
         manual = server.source == MANUAL
         win.menu([
             target and (T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id)),
-            (T.section.pin_to, [(group_title(g), lambda g=g: self._on_pin_to(g, server)) for g in pin_to]),
+            (T.section.pin_to, [*((group_title(g), lambda g=g: self._on_pin_to(g, server)) for g in pin_to), "-",
+                                (T.section.new_group, lambda: self._on_new_group(server))]),
             ref and (T.section.remove_from.format(group=group_title(target)),
                      lambda: self._on_remove_from(target, server)),
-            (T.section.new_group, lambda: self._on_new_group(server)),
             "-",
             (T.section.check_ping, lambda: self._on_ping(server.id)),
             not server.is_json and (T.section.copy_link, lambda: win.on_copy(server.raw)),
