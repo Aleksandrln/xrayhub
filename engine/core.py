@@ -233,18 +233,26 @@ class XrayCore:
             self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
+        """Скорость и объём портов. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
+        ведёт (Fragment.users): в loopback порт счётчики inbound порта его не видят."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
+        live = dict(self._live)
+        names = {p: [f"inbound>>>{xrayconf.inbound_tag(p)}"] for p, f in live.items() if not f.users}
+        for f in live.values():
+            for user, p in f.users.items():
+                if p in names:
+                    names[p].append(f"user>>>{user}")
+
+        def total(keys: list[str], direction: str) -> tuple[int, float]:
+            keys = [f"{k}>>>traffic>>>{direction}" for k in keys]
+            return (sum(stats.get(k, 0) for k in keys),
+                    sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) for k in keys) / dt)
+
         out = {}
-        for port in list(self.active):
-            tag = xrayconf.inbound_tag(port)
-            up_k, down_k = f"inbound>>>{tag}>>>traffic>>>uplink", f"inbound>>>{tag}>>>traffic>>>downlink"
-            up, down = stats.get(up_k, 0), stats.get(down_k, 0)
-            out[port] = {
-                "up": max(up - prev.get(up_k, up), 0) / dt,
-                "down": max(down - prev.get(down_k, down), 0) / dt,
-                "up_total": up, "down_total": down,
-            }
+        for port, keys in names.items():
+            (up_total, up), (down_total, down) = total(keys, "uplink"), total(keys, "downlink")
+            out[port] = {"up": up, "down": down, "up_total": up_total, "down_total": down_total}
         return out

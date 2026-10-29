@@ -12,6 +12,7 @@ from common.runtime.models import Executable
 from common.runtime.process import Process
 from common.loopback import free_port
 from engine import singconf
+from engine.tunrules import DIRECT, Layout
 from engine.core import State
 from engine.router import Router
 from engine.tunhost import RemoteRouter
@@ -63,8 +64,8 @@ def router(tmp_path):
     r.stop()
 
 
-def _config(final=singconf.DIRECT):
-    c = singconf.config([singconf.Route(10808, ["a.exe"])], singconf.DIRECT, ["xray"], free_port(), "secret")
+def _config(final=DIRECT):
+    c = singconf.config(Layout(1, "g", free_port(), "pw"), ["xray"], free_port(), "secret")
     c["route"]["final"] = final
     return c
 

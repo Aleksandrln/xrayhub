@@ -49,6 +49,7 @@ class Ports:
         self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
+        self._hub: xrayconf.Fragment | None = None
         self._xray = ""
         self.core = self._new_core(settings)
 
@@ -64,35 +65,60 @@ class Ports:
         """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""
         return bool(g.port and g.enabled and self.up(g.port))
 
+    @property
+    def hub_busy(self) -> bool:
+        """Порт хаба маршрутизации по приложениям занят другой программой."""
+        return bool(self._hub and self._hub.port in self.errors)
+
     def apply(self, want: dict[int, Server], listen: str) -> None:
-        """Привести ядро к набору «порт → сервер»; пустой набор останавливает ядро."""
-        if not want:
+        """Привести ядро к набору «порт → сервер». Без xray порты ядру не передаются."""
+        if want and not self._xray_ok():
+            return
+        keep = set(want) | ({self._hub.port} if self._hub else set())
+        for port in [p for p in self.errors if p not in keep]:
+            del self.errors[port]
+        self._ports, errors = _plan(want, self._ports, self._gen, listen)
+        self.errors.update(errors)
+        self._push()
+
+    def set_hub(self, hub: xrayconf.Fragment | None) -> None:
+        """Хаб маршрутизации по приложениям (xrayconf.hub_fragment); None — маршрутизации нет."""
+        if hub != self._hub:
+            if self._hub and (not hub or hub.port != self._hub.port):
+                self.errors.pop(self._hub.port, None)
+            self._hub = hub
+            self._push()
+
+    def _push(self) -> None:
+        """Порты и хаб → ядро; ни того, ни другого — ядро останавливается."""
+        frags = {port: p.fragment for port, p in self._ports.items()}
+        if self._hub:
+            frags[self._hub.port] = self._hub
+        if not frags:
             if self.status.state != State.STOPPED:
                 self.core.stop()
-            self._ports.clear()
             self.core.apply({})
             self.errors.clear()
             self._post_event("groups")
             return
-
-        ok, msg = exes.check_xray(self._xray)
-        if not ok:
-            self._post_event("error", msg)
+        if not self._xray_ok():
             return
-
-        for port in [p for p in self.errors if p not in want]:
-            del self.errors[port]
-        self._ports, errors = _plan(want, self._ports, self._gen, listen)
-        self.errors.update(errors)
-        self.core.apply({port: p.fragment for port, p in self._ports.items()})
+        self.core.apply(frags)
         if self.status.state == State.STOPPED:
             self.core.start()
         self._post_event("groups")
 
+    def _xray_ok(self) -> bool:
+        ok, msg = exes.check_xray(self._xray)
+        if not ok:
+            self._post_event("error", msg)
+        return ok
+
     def restart(self, settings: Settings) -> None:
-        """Новое ядро (путь к xray, loglevel, адрес проверки). Порты передаются заново следующим apply."""
+        """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""
         self.core.stop()
         self._ports.clear()
+        self._hub = None
         self.core = self._new_core(settings)
 
     def close(self) -> None:

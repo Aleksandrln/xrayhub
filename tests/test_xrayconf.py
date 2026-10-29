@@ -49,3 +49,14 @@ def test_template_requires_empty_routing(tmp_path):
                  '[base.routing]\nrules = [{ outboundTag = "direct" }]\n', "utf-8")
     with pytest.raises(ValueError):
         xrayconf._load_templates(p)
+
+
+def test_hub_fragment():
+    """Пользователь хаба — в порт группы через loopback; без порта — правила нет (маршрут по умолчанию block)."""
+    f = xrayconf.hub_fragment(20001, "pw", ["slot-0", "slot-1", "slot-others"], {"slot-1": 10808, "slot-others": 10808})
+    assert f.inbound["tag"] == "hub" and f.inbound["listen"] == "127.0.0.1" and f.inbound["port"] == 20001
+    assert f.inbound["settings"]["accounts"][0] == {"user": "slot-0", "pass": "pw"}
+    assert f.outbounds == [{"tag": "lo-10808", "protocol": "loopback", "settings": {"inboundTag": "in-10808"}}]
+    assert [(r["user"], r["outboundTag"]) for r in f.rules] == [(["slot-1"], "lo-10808"), (["slot-others"], "lo-10808")]
+    assert f.users == {"slot-1": 10808, "slot-others": 10808}
+    assert xrayconf.base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}

@@ -5,17 +5,19 @@ from types import SimpleNamespace
 from app.controller import Controller
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
-from engine.singconf import BLOCK
+from engine.tunrules import BLOCK
 from gui.pages.rules import _rule_sections
 from gui.present import rule_speeds
 
 
-def test_rule_speeds_by_outbound_tag():
-    items = [{"id": "1", "chains": ["rule-a"]}, {"id": "2", "chains": ["rule-a"]}, {"id": "3", "chains": ["rule-b"]},
-             {"id": "4", "chains": ["direct"]},   # ядра XrayHub
-             {"id": "5", "chains": ["rule-b"]}]   # скорости нет
+def test_rule_speeds_by_selector():
+    items = [{"id": "1", "chains": ["xr-g-1", "sel-g-1"]}, {"id": "2", "chains": ["direct", "sel-g-1"]},
+             {"id": "3", "chains": ["xr-g-3", "sel-g-3"]},
+             {"id": "4", "chains": ["direct"]},             # ядра XrayHub
+             {"id": "5", "chains": ["xr-g-3", "sel-g-3"]}]  # скорости нет
     speeds = {str(i): SimpleNamespace(down=float(i)) for i in range(1, 5)}
-    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds))
+    tun = SimpleNamespace(rule_of=lambda chains: {"sel-g-1": "a", "sel-g-3": "b"}.get(chains[-1], ""))
+    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds), tun=tun)
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 

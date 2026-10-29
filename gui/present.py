@@ -7,7 +7,7 @@ from app.controller import Controller
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.core import State
-from engine.singconf import BLOCK, DIRECT, RULE_TAG
+from engine.tunrules import BLOCK, DIRECT
 from .kit.texts import T
 from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, plural, split_flag
 
@@ -117,16 +117,16 @@ def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
-def conn_rule(c: dict) -> str:
-    """id правила XrayHub соединения (Clash API) — из тега outbound правила «rule-<id>» (singconf.RULE_TAG);
-    CORES — ядра XrayHub (их правило — общий direct)."""
-    tag = (c.get("chains") or [""])[0]
-    return tag.removeprefix(RULE_TAG) if tag.startswith(RULE_TAG) else CORES if tag == DIRECT else ""
+def conn_rule(ctrl: Controller, c: dict) -> str:
+    """id правила XrayHub соединения (Clash API) — по selector слота правила в chains (Tun.rule_of);
+    CORES — ядра XrayHub (их правило — общий direct без selector)."""
+    chains = c.get("chains") or []
+    return CORES if chains == [DIRECT] else ctrl.tun.rule_of(chains)
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:
-    """Выход соединения правила rule_id — цель правила в текущем конфиге sing-box (при её смене sing-box
-    перезапускается, соединения рвутся): группа порта, «Напрямую» или порт, если группы с ним нет."""
+    """Выход соединения правила rule_id — текущая цель правила: группа порта, «Напрямую» или порт, если группы
+    с ним нет. Соединение, открытое до смены цели, остаётся на прежней."""
     target = DIRECT if rule_id == CORES else ctrl.tun.targets.get(rule_id)
     if target == DIRECT:
         return T.rules.direct
@@ -142,7 +142,7 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
     for c in ctrl.conns.items:
         if not (speed := ctrl.conns.speeds.get(c.get("id", ""))):
             continue
-        if (rule_id := conn_rule(c)) not in ("", CORES):
+        if (rule_id := conn_rule(ctrl, c)) not in ("", CORES):
             out[rule_id] = out.get(rule_id, 0) + speed.down
     return out
 

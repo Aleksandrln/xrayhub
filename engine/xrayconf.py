@@ -6,6 +6,8 @@
   obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
   bl-{port}-{gen}-{orig}           — балансировщик
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
+  hub, lo-{port}, hub-{user}        — хаб маршрутизации по приложениям (hub_fragment): inbound, loopback в порт,
+                                     правило пользователя
 gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
 в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
@@ -24,6 +26,7 @@ from common import loopback
 from common.parser.models import Server
 
 _OBS_PREFIX = "obs-"
+_HUB_TAG = "hub"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
 _TEMPLATE_PATH = Path(__file__).parents[1] / "assets" / "xray.toml"
@@ -80,6 +83,7 @@ class Fragment:
     outbounds: list[dict] = field(default_factory=list)
     rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
+    users: dict[str, int] = field(default_factory=dict)  # пользователь inbound → порт, в статистику которого идёт
 
     @property
     def outbound_tags(self) -> list[str]:
@@ -95,6 +99,19 @@ def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
     ob["tag"] = f"px-{port}-{gen}"
     rule = {"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [inbound_tag(port)], "outboundTag": ob["tag"]}
     return Fragment(port, _inbound(port, listen, auth=auth), [ob], [rule])
+
+
+def hub_fragment(port: int, secret: str, users: list[str], routes: dict[str, int]) -> Fragment:
+    """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила с пользователем socks его слота, routes —
+    пользователь → порт группы. В порт — loopback: действуют правила порта (балансировщики, JSON-конфиги).
+    Пользователь без порта уходит в block (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
+    ib = _inbound(port, loopback.HOST, tag=_HUB_TAG)
+    ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in users])
+    outbounds = [{"tag": f"lo-{p}", "protocol": "loopback", "settings": {"inboundTag": inbound_tag(p)}}
+                 for p in sorted(set(routes.values()))]
+    rules = [{"ruleTag": f"hub-{u}", "inboundTag": [_HUB_TAG], "user": [u], "outboundTag": f"lo-{p}"}
+             for u, p in routes.items()]
+    return Fragment(port, ib, outbounds, rules, users=dict(routes))
 
 
 def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragment:

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, fields
 from typing import Self
 
 from common import loopback
-from engine.singconf import BLOCK, DIRECT
+from engine.tunrules import BLOCK, DIRECT
 from engine.xrayconf import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"

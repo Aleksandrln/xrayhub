@@ -13,7 +13,7 @@ from typing import Protocol
 
 from common.runtime import exes
 from common.threads import ThreadPool
-from engine import singconf
+from engine.tunrules import Plan, Route
 from engine.probe import Pings
 from .actions.autos import Autos
 from .actions.changes import Changes
@@ -113,22 +113,36 @@ class Controller:
 
     # --- маршрутизация по приложениям ---
 
-    def _rule_target(self, rule: Rule) -> int | str:
-        """Куда правило отправляет трафик сейчас: локальный порт, DIRECT или BLOCK."""
+    def _rule_target(self, rule: Rule, hub: bool) -> int | str:
+        """Куда правило отправляет трафик сейчас: локальный порт, DIRECT или BLOCK; hub — через хаб xray можно."""
         if rule.action != GROUP:
             return rule.action
         g = self.store.groups.get(rule.group_id)
-        return g.port if g and self.ports.group_up(g) else self.store.settings.on_port_down
+        return g.port if hub and g and self.ports.group_up(g) else self.store.settings.on_port_down
 
     def _resync_routing(self) -> None:
         self._ops.submit(self._sync_routing)
 
     def _sync_routing(self) -> None:
-        """В пуле _ops: цели правил зависят от набора поднятых портов."""
-        routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
+        """В пуле _ops: цели правил зависят от поднятых портов. Хаб xray ставится до sing-box: трафик слота, ещё
+        не отведённого в порт, xray блокирует. Порт хаба занят другой программой — другой порт; не поднялся и он —
+        правила через прокси получают on_port_down."""
+        plan = self._routing_plan(hub=True)
+        if plan and self.ports.hub_busy:
+            self.tun.move_hub()
+            plan = self._routing_plan(hub=True)
+        if plan and self.ports.hub_busy:
+            plan = self._routing_plan(hub=False)
+        self.tun.update(self.store.settings, plan)
+
+    def _routing_plan(self, hub: bool) -> Plan | None:
+        """hub — хаб xray нужен: иначе цели через прокси — on_port_down, хаба нет."""
+        routes = [Route(self._rule_target(r, hub), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
                   for r in self.store.rules if r.enabled]
         others = self.store.rules.others
-        self.tun.update(self.store.settings, routes, singconf.Route(self._rule_target(others), id=others.id))
+        plan = self.tun.plan(self.store.settings, routes, Route(self._rule_target(others, hub), id=others.id))
+        self.ports.set_hub(self.tun.hub(plan) if hub else None)
+        return plan
 
     def set_routing(self, on: bool) -> None:
         """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""

@@ -85,7 +85,7 @@ class _Conn:
         self.id = c.get("id", "")
         self.path = meta.get("processPath", "")
         self.domain, self.ip = meta.get("host", ""), meta.get("destinationIP", "")
-        self.rule_id = conn_rule(c)
+        self.rule_id = conn_rule(ctrl, c)
         self.app = CORES if self.rule_id == CORES else exe_name(self.path).lower()
         rule = ctrl.store.rules.get(self.rule_id) if self.rule_id not in ("", CORES) else None
         self.rule = T.conns.cores_rule if self.rule_id == CORES else rule_title(rule) if rule else "—"

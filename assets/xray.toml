@@ -22,6 +22,11 @@ services = ["HandlerService", "RoutingService", "StatsService", "ObservatoryServ
 statsInboundUplink = true
 statsInboundDownlink = true
 
+# Трафик пользователей хаба (маршрутизация по приложениям): входит в статистику порта, куда ведёт пользователь.
+[base.policy.levels."0"]
+statsUserUplink = true
+statsUserDownlink = true
+
 # Пингует outbounds балансировщиков (теги с префиксом obs_prefix).
 [base.burstObservatory]
 subjectSelector = ["${obs_prefix}"]

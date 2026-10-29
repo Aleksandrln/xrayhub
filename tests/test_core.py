@@ -112,3 +112,13 @@ def test_output_without_own_time(running):
     c._on_output("Xray 26.1.1 started")
     assert [d["line"] for k, d in events if k == "log"] == [
         "[xray] [Info] [301] app/dispatcher: sniffed domain: a.com", "[xray] Xray 26.1.1 started"]
+
+
+def test_rates_include_hub_users(running):
+    """Трафик хаба идёт в порт через loopback: в статистику порта — счётчики его пользователей."""
+    c, _, _ = running
+    c._live[5] = xrayconf.hub_fragment(5, "pw", ["slot-0", "slot-1"], {"slot-0": 1, "slot-1": 1})
+    c._rates({"inbound>>>in-1>>>traffic>>>uplink": 10, "user>>>slot-0>>>traffic>>>uplink": 5})
+    rates = c._rates({"inbound>>>in-1>>>traffic>>>uplink": 20, "user>>>slot-0>>>traffic>>>uplink": 7,
+                      "user>>>slot-1>>>traffic>>>uplink": 3, "inbound>>>hub>>>traffic>>>uplink": 100})
+    assert set(rates) == {1, 2} and rates[1]["up_total"] == 30 and rates[1]["up"] > 0
