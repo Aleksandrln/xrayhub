@@ -12,7 +12,7 @@ from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
-from .port import PortEdit
+from .edit import FieldEdit
 from .shared import apps_row, base_row, undo_free
 
 if TYPE_CHECKING:
@@ -20,9 +20,9 @@ if TYPE_CHECKING:
 
 
 class Cards:
-    def __init__(self, win: MainWindow, port: PortEdit) -> None:
+    def __init__(self, win: MainWindow, edit: FieldEdit) -> None:
         self._win = win
-        self._port = port
+        self._edit = edit
         self._rows = Rows()
         g = win.ui.Groups
         g.cards = self._rows
@@ -42,7 +42,7 @@ class Cards:
         row = base_row(g, tone)
         found = store.catalog.locate(g)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
-        return row | self._port.fields(g) | {
+        return row | self._edit.fields(g) | {
             "dim": not g.port, "selected": store.selected_group() is g, "status": status, "status_tone": tone,
             "timer": fmt_clock(time.monotonic() - since[g.id] if g.id in since else 0),
             "timer_tone": ACCENT if row["live"] else GREY,

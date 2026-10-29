@@ -4,7 +4,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine } from "theme.slint";
-import { Menu } from "list.slint";
+import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
 
 // Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).
@@ -44,9 +44,9 @@ export struct GroupCard {
     listen: string,  // «127.0.0.1:»
     port: string,
     has_port: bool,
-    editing: bool,  // правка порта в карточке
+    editing: string,  // правка в карточке: port, name; "" — нет
     draft: string,
-    port_error: string,
+    error: string,
     traffic: string,
     pinned_title: string,
     pinned: [SlotRow],
@@ -88,9 +88,9 @@ export struct AutoRow {
     expanded: bool,  // приложения сеткой: раскрыта или режим выбора
     gone: string,  // имя автогруппы, если она опустеет без единственного приложения
     traffic: string,
-    editing: bool,
+    editing: string,  // port; "" — нет
     draft: string,
-    port_error: string,
+    error: string,
     drop: string,  // плашка цели перетаскивания: «→ сервер», за ним drop_port — «:порт»
     drop_port: string,
 }
@@ -114,8 +114,8 @@ export global Groups {
     in property <bool> power_on;
     in property <string> up;
     in property <string> down;
-    // Правка порта: слой поверх окна отменяет её щелчком мимо адресной строки (hole — её место в окне).
-    in property <bool> port_editing;
+    // Правка порта или имени: слой поверх окна отменяет её щелчком мимо строки правки (hole — её место в окне).
+    in property <bool> editing;
     in-out property <length> hole-x;
     in-out property <length> hole-y;
     in-out property <length> hole-width;
@@ -126,16 +126,16 @@ export global Groups {
     callback menu(string);
     callback switch(string, bool);
     callback copy(string);
-    callback edit-port(string);
-    callback save-port(string, string);
-    callback cancel-port();
-    callback port-typed(string);
+    callback edit(string, string);  // группа, port или name
+    callback save-edit(string, string, string);
+    callback cancel-edit();
+    callback edit-typed(string);
     callback fold-autos();
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
-    callback change-free(string);  // выбор свободного сервера (место — Dialogs.server-*)
-    // выбор сервера автогруппы (место — Dialogs.server-*), раскрытие (автогруппа — с выбором), меню приложения,
+    callback change-free(string);  // выбор свободного сервера (место — Side.*)
+    // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
     // «+ Приложение», «все N — в «Правилах»»
     callback change-server(string);
     callback toggle(string);
@@ -255,13 +255,14 @@ component AddressButton inherits Rectangle {
     }
 }
 
-// Правка порта: Enter и галочка сохраняют, Esc и крестик отменяют.
-component PortEditor inherits Rectangle {
+// Правка в строке группы (field: port, name): Enter и галочка сохраняют, Esc и крестик отменяют.
+component FieldEditor inherits Rectangle {
     in property <string> group;
-    in property <string> listen;
+    in property <string> field: "port";
+    in property <string> listen;  // перед полем порта
     in property <string> draft;
     in property <string> error;
-    in property <Point> area-origin;  // адресная строка в окне
+    in property <Point> area-origin;  // строка правки в окне
     in property <length> area-width;
     in property <length> area-height;
     function publish() {
@@ -277,7 +278,7 @@ component PortEditor inherits Rectangle {
     FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) {
-                Groups.cancel-port();
+                Groups.cancel-edit();
                 return accept;
             }
             reject
@@ -285,7 +286,7 @@ component PortEditor inherits Rectangle {
         HorizontalLayout {
             alignment: start;
             spacing: 4px;
-            Text {
+            if root.listen != "": Text {
                 text: root.listen;
                 font-size: 14px;
                 font-family: Theme.mono;
@@ -295,17 +296,20 @@ component PortEditor inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 input := InlineLine {
-                    width: 64px;
-                    input-type: number;
+                    width: root.field == "port" ? 64px : 180px;
+                    input-type: root.field == "port" ? InputType.number : InputType.text;
+                    mono: root.field == "port";
+                    font-size: root.field == "port" ? 14px : Theme.title;
+                    font-weight: root.field == "port" ? 600 : 700;
                     text: root.draft;
                     init => {
                         self.focus();
                         self.select-all();
                     }
-                    accepted(text) => { Groups.save-port(root.group, text); }
+                    accepted(text) => { Groups.save-edit(root.group, root.field, text); }
                     edited => {
                         if (root.error != "") {
-                            Groups.port-typed(root.group);
+                            Groups.edit-typed(root.group);
                         }
                     }
                 }
@@ -314,14 +318,14 @@ component PortEditor inherits Rectangle {
                 icon: @image-url("icons/check.svg");
                 size: 15px;
                 tint: Theme.accent;
-                hint: T.hint.save_port;
-                clicked => { Groups.save-port(root.group, input.text); }
+                hint: T.hint.save;
+                clicked => { Groups.save-edit(root.group, root.field, input.text); }
             }
             IconButton {
                 icon: @image-url("icons/close.svg");
                 size: 15px;
                 hint: T.hint.cancel;
-                clicked => { Groups.cancel-port(); }
+                clicked => { Groups.cancel-edit(); }
             }
         }
     }
@@ -381,7 +385,7 @@ component ListHead inherits Rectangle {
     }
 }
 
-// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Dialogs.server-*),
+// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Side.*),
 // его открывает clicked. empty — сервер не выбран: name — приглашение.
 component ServerSelect inherits Rectangle {
     in property <image> flag;
@@ -456,9 +460,9 @@ component ServerSelect inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             Hint.text = "";
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
             root.clicked();
         }
         changed has-hover => {
@@ -849,9 +853,9 @@ component ChangeButton inherits Rectangle {
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
             Groups.change-server(root.group);
         }
     }
@@ -1034,16 +1038,35 @@ component Card inherits Rectangle {
                     HorizontalLayout {
                         height: 28px;
                         spacing: 8px;
-                        Text {
-                            text: root.card.name;
-                            font-size: Theme.title;
-                            font-weight: 700;
-                            color: root.card.dim ? Theme.muted : Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
+                        // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
+                        if root.card.editing != "name": HorizontalLayout {
                             horizontal-stretch: 0;
+                            Text {
+                                text: root.card.name;
+                                font-size: Theme.title;
+                                font-weight: 700;
+                                color: root.card.dim ? Theme.muted : Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            IconButton {
+                                icon: @image-url("icons/pencil.svg");
+                                size: 14px;
+                                hint: T.groups.rename;
+                                clicked => { Groups.edit(root.card.id, "name"); }
+                            }
                         }
-                        Pill {
+                        if root.card.editing == "name": FieldEditor {
+                            horizontal-stretch: 0;
+                            group: root.card.id;
+                            field: "name";
+                            area-origin: self.absolute-position;
+                            area-width: self.width;
+                            area-height: self.height;
+                            draft: root.card.draft;
+                            error: root.card.error;
+                        }
+                        if root.card.editing != "name": Pill {
                             text: root.card.status;
                             tone: root.card.status_tone;
                             horizontal-stretch: 0;
@@ -1059,10 +1082,10 @@ component Card inherits Rectangle {
                     addr := Rectangle {
                         height: 28px;
                         HorizontalLayout {
-                            x: !root.card.editing && root.card.has_port ? -8px : 0;
+                            x: root.card.editing != "port" && root.card.has_port ? -8px : 0;
                             width: parent.width - self.x;
                             spacing: 4px;
-                            if root.card.editing: PortEditor {
+                            if root.card.editing == "port": FieldEditor {
                                 horizontal-stretch: 0;
                                 group: root.card.id;
                                 area-origin: addr.absolute-position;
@@ -1070,40 +1093,40 @@ component Card inherits Rectangle {
                                 area-height: addr.height;
                                 listen: root.card.listen;
                                 draft: root.card.draft;
-                                error: root.card.port_error;
+                                error: root.card.error;
                             }
-                            if !root.card.editing && root.card.has_port: AddressButton {
+                            if root.card.editing != "port" && root.card.has_port: AddressButton {
                                 group: root.card.id;
                                 listen: root.card.listen;
                                 port: root.card.port;
                             }
-                            if !root.card.editing && root.card.has_port: IconButton {
+                            if root.card.editing != "port" && root.card.has_port: IconButton {
                                 icon: @image-url("icons/pencil.svg");
                                 size: 14px;
                                 hint: T.hint.edit_port;
-                                clicked => { Groups.edit-port(root.card.id); }
+                                clicked => { Groups.edit(root.card.id, "port"); }
                             }
-                            if !root.card.editing && root.card.has_port: IconButton {
+                            if root.card.editing != "port" && root.card.has_port: IconButton {
                                 icon: @image-url("icons/copy.svg");
                                 size: 14px;
                                 hint: T.hint.copy;
                                 clicked => { Groups.copy(root.card.id); }
                             }
-                            if !root.card.editing && !root.card.has_port: Text {
+                            if root.card.editing != "port" && !root.card.has_port: Text {
                                 text: T.groups.no_port;
                                 font-size: Theme.small;
                                 color: Theme.grey;
                                 vertical-alignment: center;
                             }
-                            if !root.card.editing && !root.card.has_port: Rectangle { width: 6px; }
-                            if !root.card.editing && !root.card.has_port: VerticalLayout {
+                            if root.card.editing != "port" && !root.card.has_port: Rectangle { width: 6px; }
+                            if root.card.editing != "port" && !root.card.has_port: VerticalLayout {
                                 alignment: center;
                                 SmallButton {
                                     width: 120px;
                                     icon: @image-url("icons/pencil.svg");
                                     text: T.groups.set_port;
                                     hint: T.hint.set_port;
-                                    clicked => { Groups.edit-port(root.card.id); }
+                                    clicked => { Groups.edit(root.card.id, "port"); }
                                 }
                             }
                             Rectangle { horizontal-stretch: 1; }
@@ -1118,10 +1141,10 @@ component Card inherits Rectangle {
                     }
                 }
             }
-            if root.card.port_error != "": HorizontalLayout {
+            if root.card.error != "": HorizontalLayout {
                 padding-left: 72px;
                 Text {
-                    text: root.card.port_error;
+                    text: root.card.error;
                     font-size: Theme.small;
                     color: Theme.red;
                     overflow: elide;
@@ -1219,9 +1242,9 @@ component NewAuto inherits Rectangle {
     changed hit => {
         Groups.drag-new = self.hit;
         if self.hit {
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
         }
     }
     border-radius: 12px;
@@ -1386,12 +1409,12 @@ component AutoLine inherits Rectangle {
                 }
             }
             // адрес, справа пинг
-            if !root.it.missing || root.it.editing: line := HorizontalLayout {
+            if !root.it.missing || root.it.editing != "": line := HorizontalLayout {
                 padding-left: 8px;
                 padding-right: 6px;
                 spacing: 6px;
                 min-height: 18px;
-                if !root.it.editing: Text {
+                if root.it.editing == "": Text {
                     text: root.it.address;
                     font-size: Theme.small;
                     font-family: Theme.mono;
@@ -1415,7 +1438,7 @@ component AutoLine inherits Rectangle {
                         }
                     }
                 }
-                if root.it.editing: PortEditor {
+                if root.it.editing != "": FieldEditor {
                     horizontal-stretch: 0;
                     group: root.it.id;
                     area-origin: line.absolute-position;
@@ -1423,10 +1446,10 @@ component AutoLine inherits Rectangle {
                     area-height: line.height;
                     listen: root.it.listen;
                     draft: root.it.draft;
-                    error: root.it.port_error;
+                    error: root.it.error;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.it.editing: Text {
+                if root.it.editing == "": Text {
                     width: 48px;
                     text: root.it.ping;
                     font-size: Theme.small;
@@ -1436,9 +1459,9 @@ component AutoLine inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            if root.it.port_error != "": HorizontalLayout {
+            if root.it.error != "": HorizontalLayout {
                 Text {
-                    text: root.it.port_error;
+                    text: root.it.error;
                     font-size: Theme.small;
                     color: Theme.red;
                     overflow: elide;
@@ -1717,7 +1740,7 @@ export component GroupsPanel inherits Rectangle {
 
     // Esc отменяет перетаскивание, затем режим выбора: фокус ставится при их начале и возвращается, когда
     // закрываются меню и диалоги (у них свой фокус).
-    property <bool> keys-wanted: (Groups.drag-app != "" || Groups.selecting) && !Menu.shown && !Dialogs.server-panel
+    property <bool> keys-wanted: (Groups.drag-app != "" || Groups.selecting) && !Menu.shown && !Side.shown
         && Dialogs.open == "";
     changed keys-wanted => {
         if self.keys-wanted {

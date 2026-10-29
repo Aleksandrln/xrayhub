@@ -12,7 +12,7 @@ from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREY, RED, fmt_clock, fmt_speed, ping_text, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title
-from .port import PortEdit
+from .edit import FieldEdit
 from .shared import LOOPBACK, address, apps_row, base_row, row_status, undo_auto
 
 if TYPE_CHECKING:
@@ -20,9 +20,9 @@ if TYPE_CHECKING:
 
 
 class Autos:
-    def __init__(self, win: MainWindow, port: PortEdit) -> None:
+    def __init__(self, win: MainWindow, edit: FieldEdit) -> None:
         self._win = win
-        self._port = port
+        self._edit = edit
         self._rows = Rows()
         self._selected = ""  # id выбранной автогруппы
         g = win.ui.Groups
@@ -49,7 +49,7 @@ class Autos:
             source = T.groups.sub_updated.format(sub=source, ago=ago(time.time() - sub.updated))
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
-        return row | self._port.fields(g) | apps_row(g, store.rules.of(g), picked, g.id == open_id, name or ref.name) | {
+        return row | self._edit.fields(g) | apps_row(g, store.rules.of(g), picked, g.id == open_id, name or ref.name) | {
             "name": name or ref.name, "flag": flag(cc), "has_flag": bool(cc), "missing": missing,
             "power_tone": RED if missing else row["power_tone"], "selected": g.id == self._selected,
             "status": status, "status_tone": tone, "source": source,

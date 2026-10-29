@@ -1,6 +1,6 @@
 """Слой диалогов: открыт один диалог (`Dialogs.open`), кнопка «OK» и Esc идут в его обработчики; поверх —
-панель серверов, выбор запущенного приложения и подтверждение. Здесь же короткие диалоги: подписка,
-переименование группы; правило, «Через», объединение автогрупп и «Сведения» — в своих модулях."""
+панель серверов, выбор запущенного приложения и подтверждение. Здесь же диалог подписки; правило, «Через»,
+объединение автогрупп и «Сведения» — в своих модулях."""
 from __future__ import annotations
 
 import uuid
@@ -88,19 +88,8 @@ class Dialogs:
 
     # --- группа ---
 
-    def rename(self, group: Group, on_save: Callable[[str, str], str]) -> None:
-        """on_save(id, имя) → '' или ошибка (под полем)."""
-        self._g.group_name = group.name
-        self.open("rename", T.rename_dialog.title, T.dialog.save, lambda: self._on_rename_ok(group, on_save))
-
-    def _on_rename_ok(self, group: Group, on_save: Callable[[str, str], str]) -> None:
-        if err := on_save(group.id, self._g.group_name):
-            self.error(err)
-        else:
-            self.close()
-
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
-        """Панель «Закрепить сервер» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
+        """Панель «Выбрать VPN» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
         found = self._win.ctrl.store.catalog.locate(group)
         marks = {(srv.source, srv.id): {"hint": T.target.free} if r is group.free
                  else {"hint": T.target.pinned, "disabled": True}

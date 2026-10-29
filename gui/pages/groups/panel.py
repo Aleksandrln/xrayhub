@@ -16,7 +16,7 @@ from .apps import Apps
 from .autos import Autos
 from .cards import Cards
 from .menu import GroupMenu
-from .port import PortEdit
+from .edit import FieldEdit
 from .shared import address
 
 if TYPE_CHECKING:
@@ -28,15 +28,15 @@ class GroupsPanel:
         self._win = win
         self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
         self._open = ""  # id раскрытой группы: приложения сеткой
-        self._port = PortEdit(win)
-        self._cards = Cards(win, self._port)
-        self.autos = Autos(win, self._port)
-        self._menu = GroupMenu(win, self._port)
+        self._edit = FieldEdit(win)
+        self._cards = Cards(win, self._edit)
+        self.autos = Autos(win, self._edit)
+        self._menu = GroupMenu(win, self._edit)
         self._apps = Apps(win)
         g = win.ui.Groups
         g.autos_shown = True
-        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
-                 toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos)
+        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch,
+                 copy=self._on_copy, toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -51,7 +51,7 @@ class GroupsPanel:
         ui.n_auto = len(auto)
         ui.count = T.groups.count.format(n=len(groups), on=sum(g.enabled for g in groups))
         ui.auto_count = T.groups.auto_count.format(n=len(auto))
-        ui.port_editing = self._port.check()
+        ui.editing = self._edit.check()
         ui.selecting = picked is not None
         ui.picked = len(picked or ())
         ui.picked_text = T.groups.picked.format(n=ui.picked)

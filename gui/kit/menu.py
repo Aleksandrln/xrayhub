@@ -16,9 +16,10 @@ _icons: dict[str, slint.Image] = {}  # одна картинка на значо
 # Высоты в list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
 # раздел, поле поиска с отступом, плашка с отступом.
 _ITEM_H, _TALL_H, _SEP_H, _NOTE_H, _LABEL_H, _FOLD_H, _SEARCH_H, _WARN_H = 30, 42, 9, 62, 24, 34, 38, 62
+TITLE_H = 26  # заголовок меню и бокового списка (MenuTitle)
 _UNDO = "undo:"  # префикс ключа кнопки «Вернуть» строки процесса: его добавляет ItemList в list.slint
 _BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
-          "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False, "panel": False,
+          "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False,
           "danger": False, "mono": False, "disabled": False, "folded": False, "warn": "", "keep": False, "dim": False,
           "letter": "", "hue": 0, "running": False, "undo": ""}
 
@@ -33,15 +34,14 @@ def _icon(name: str) -> slint.Image:
 
 @dataclass(frozen=True)
 class Item:
-    """Пункт. action — функция или список пунктов (в меню — вложенный список рядом с пунктом, одного уровня);
-    search — поле поиска во вложенном списке: по введённому тексту даёт его пункты; panel — функция открывает
-    следующий список (панель серверов рядом с меню или диалогом), у пункта стрелка, как у вложенного. icon —
+    """Пункт. action — функция или список пунктов (в меню — боковой список рядом с пунктом, одного уровня);
+    search — поле поиска в боковом списке: по введённому тексту даёт его пункты (action тогда — пустой список);
+    panel — функция сама открывает боковой список (панель серверов), у пункта стрелка, как у списка. icon —
     значок из ui/icons, hint — серый текст справа, checked — галочка и подсветка, danger — красный пункт, mono —
     моноширинный текст, disabled — серый, не нажимается, dim — приглушённый текст, warn — плашка под списком, пока
-    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются), page — action открывает другое
-    меню на месте этого (стрелка, как у вложенного). Вложенный список: heading — заголовок над ним, placeholder —
-    подсказка поля поиска. Строка группы или сервера: flag — код страны (флаг вместо значка), dot — тон точки
-    состояния, detail — вторая строка, right — текст справа тоном right_tone (пинг)."""
+    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются). Боковой список: heading —
+    заголовок над ним, placeholder — подсказка поля поиска. Строка группы или сервера: flag — код страны (флаг вместо
+    значка), dot — тон точки состояния, detail — вторая строка, right — текст справа тоном right_tone (пинг)."""
     text: str
     action: Callable[[], None] | list
     icon: str = ""
@@ -60,7 +60,6 @@ class Item:
     warn: str = ""
     dim: bool = False
     keep: bool = False
-    page: bool = False
     heading: str = ""
     placeholder: str = ""
 
@@ -180,20 +179,20 @@ def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App
         elif isinstance(item, Fold):
             actions[key := str(len(actions))] = item
             rows.append(blank | {"kind": "fold", "id": key, "text": item.text, "right": item.count,
-                                 "folded": item.folded, "disabled": item.disabled})
+                                 "folded": item.folded, "disabled": item.disabled, "keep": True})
         elif item:
             if isinstance(item, tuple):
                 text, action, *mark = item
                 item = Item(text, action, checked=bool(mark and mark[0]))
-            if isinstance(item.action, list) and not item.action:
+            if isinstance(item.action, list) and not item.action and item.search is None:
                 continue
             actions[key := str(len(actions))] = item
             rows.append(blank | {"id": key, "text": item.text, "detail": item.detail, "icon": _icon(item.icon),
                                  "has_icon": bool(item.icon), "flag": flag(item.flag), "has_flag": bool(item.flag),
                                  "dot": item.dot, "hint": item.hint, "right": item.right,
                                  "right_tone": item.right_tone, "checked": item.checked,
-                                 "submenu": item.panel or item.page or isinstance(item.action, list),
-                                 "panel": item.panel, "danger": item.danger, "mono": item.mono,
+                                 "submenu": item.panel or isinstance(item.action, list),
+                                 "danger": item.danger, "mono": item.mono,
                                  "disabled": item.disabled, "warn": item.warn, "keep": item.keep, "dim": item.dim})
     while rows and rows[-1]["kind"] == "sep":
         rows.pop()

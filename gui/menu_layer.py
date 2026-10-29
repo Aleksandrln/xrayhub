@@ -1,20 +1,17 @@
-"""Меню окна (слой в app.slint): список пунктов, шапка или заголовок, поле поиска, вложенный список рядом
-с пунктом."""
+"""Меню окна (слой в app.slint): список пунктов, шапка или заголовок; список пункта со стрелкой — боковой
+(gui/side.py)."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from .kit.menu import App, Item, ItemList, MenuHead, MenuItem
-from .kit.texts import T
+from .kit.menu import TITLE_H, App, Fold, Item, ItemList, MenuHead, MenuItem
 
 if TYPE_CHECKING:
     from .window import MainWindow
 
-# Высоты в app.slint: заголовок, шапка с разделителем, отступы рамки.
-_TITLE_H, _HEAD_H, _PAD_H = 26, 61, 10
-# Предел высоты меню и вложенного списка, дальше — прокрутка; у меню с поиском — длинные списки.
-_LIMIT, _SEARCH_LIMIT = 520, 640
+# Высоты в app.slint: шапка с разделителем, отступы рамки.
+_HEAD_H, _PAD_H = 61, 10
 
 
 class MenuLayer:
@@ -22,16 +19,10 @@ class MenuLayer:
         self._win = win
         m = win.ui.Menu
         self._list = ItemList(m, "")
-        self._sub = ItemList(m, "sub_")
-        self._open = ""  # id пункта, чей вложенный список открыт
         self._on_delete: Callable[[], None] | None = None
-        win.bind(m, picked=self._on_picked, searched=self._on_searched, sub_picked=self._on_sub_picked,
-                 sub_searched=self._sub.on_search, head_deleted=self._on_head_deleted)
+        win.bind(m, picked=self._on_picked, head_deleted=self._on_head_deleted)
 
-    def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]], title: str, head: MenuHead | None,
-             search: str) -> None:
-        """search — подсказка поля поиска над пунктами, тогда items — функция «текст → пункты». Высота — по
-        пунктам без поиска и при поиске не меняется."""
+    def show(self, items: list[MenuItem], title: str, head: MenuHead | None) -> None:
         if not (height := self._list.show(items)):
             return
         m = self._win.ui.Menu
@@ -40,62 +31,28 @@ class MenuLayer:
             (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
         self._on_delete = head.on_delete if head else None
         m.head_delete = head.delete_hint if self._on_delete else ""
-        m.search, m.placeholder = bool(search), search
-        m.limit = _SEARCH_LIMIT if search else _LIMIT
-        m.height = height + _PAD_H + (_HEAD_H if head else _TITLE_H if title else 0)
-        self._open = ""
+        m.height = height + _PAD_H + (_HEAD_H if head else TITLE_H if title else 0)
         self._win.ui.open_menu()
 
     def close(self) -> None:
         m = self._win.ui.Menu
-        m.shown = m.sub_shown = False
-        self._open = m.active = ""
-
-    def _refresh(self) -> None:
-        """После пункта, который не закрывает меню: оба списка заново, высоты прежние."""
-        self._list.refresh()
-        if self._win.ui.Menu.sub_shown:
-            self._sub.refresh()
+        m.shown = False
+        m.active = ""
+        self._win.side.close()
 
     # --- обработчики ---
 
     def _on_picked(self, key: str) -> None:
-        """Пункт со списком — вложенный список рядом (место и подсветку пункта задаёт разметка), повторный щелчок
-        его закрывает; иначе действие."""
+        """Пункт со списком — боковой список рядом (место, подсветку пункта и повторный щелчок обрабатывает
+        разметка); иначе действие, после пункта keep меню перестраивается."""
         if not (item := self._list.item(key)):
             return
-        if not isinstance(item.action, list):
-            keep = isinstance(item, App) or isinstance(item, Item) and item.keep
-            if not keep:
-                self._open = ""
-            item.action()
-            if keep:
-                self._refresh()
-            return
-        m = self._win.ui.Menu
-        if self._open == key:  # разметка уже скрыла список
-            self._open = m.active = ""
-            return
-        self._open = key
-        m.sub_title = item.heading
-        m.sub_placeholder = item.placeholder or T.groups.menu_search
-        m.sub_search = item.search is not None
-        m.sub_height = self._sub.show(item.search or item.action) + _PAD_H + (_TITLE_H if item.heading else 0)
-        m.sub_shown = True
-
-    def _on_sub_picked(self, key: str) -> None:
-        if not (item := self._sub.item(key)) or not callable(item.action):
+        if isinstance(item, Item) and isinstance(item.action, list):
+            self._win.side.open(item.search or item.action, item.heading, item.placeholder)
             return
         item.action()
-        if isinstance(item, App) or isinstance(item, Item) and item.keep:
-            self._refresh()
-
-    def _on_searched(self, _text: str) -> None:
-        """Поиск меню закрывает вложенный список: его пункты могли уйти из меню."""
-        m = self._win.ui.Menu
-        m.sub_shown = False
-        self._open = m.active = ""
-        self._list.refresh()
+        if isinstance(item, App | Fold) or isinstance(item, Item) and item.keep:
+            self._list.refresh()
 
     def _on_head_deleted(self) -> None:
         if self._on_delete:

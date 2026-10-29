@@ -1,11 +1,11 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (переименование, объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
+// Короткие диалоги (объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
 // 380px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора приложения (списки),
 // у форм — нет.
 import { Button, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
-import { ListRow, ItemList } from "list.slint";
+import { ListRow, ItemList, Side } from "list.slint";
 
 // Автогруппа в окне объединения: флаг, сервер, «:порт · состояние · пинг».
 export struct MergeOption {
@@ -22,7 +22,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rename, rule, target, merge, info; "" — закрыт
+    in-out property <string> open;  // sub, rule, target, merge, info; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -32,8 +32,6 @@ export global Dialogs {
     in-out property <string> sub-name;
     in-out property <string> ua;
     in-out property <string> hwid;
-    // переименование группы
-    in-out property <string> group-name;
     // правило
     in-out property <string> rule-name;
     in-out property <string> procs;
@@ -45,15 +43,6 @@ export global Dialogs {
     // цель правила
     in-out property <string> target-query;
     in property <[ListRow]> target-items;
-    // панель серверов по подпискам («Все серверы…», «Закрепить сервер»): справа от server-x, без места
-    // справа — слева от server-left; верх — server-y
-    in-out property <bool> server-panel;
-    in-out property <length> server-x;
-    in-out property <length> server-left;
-    in-out property <length> server-y;
-    in-out property <string> server-query;
-    in property <[ListRow]> server-items;
-    in property <length> server-height;  // список с полем поиска и плашкой
     // объединение автогрупп: какую оставить (merge-pick), сводка — что куда уйдёт, какой порт освободится
     in property <[MergeOption]> merge-options;
     in property <int> merge-pick;
@@ -80,8 +69,6 @@ export global Dialogs {
     callback confirmed();
     callback target-searched(string);
     callback target-picked(string);
-    callback server-searched(string);
-    callback server-picked(string);
     callback merge-picked(int);
     callback info-copy(int);
 }
@@ -311,29 +298,6 @@ component SubscriptionForm inherits Card {
     Buttons { }
 }
 
-component RenameForm inherits Modal {
-    title: Dialogs.title;
-    ok-text: Dialogs.ok-text;
-    ok-kind: "primary";
-    ok => { Dialogs.ok(); }
-    cancel => { Dialogs.cancel(); }
-    init => {
-        name.focus();
-        name.select-all();
-    }
-    name := TextLine {
-        text <=> Dialogs.group-name;
-        accepted => { Dialogs.ok(); }
-        edited => { Dialogs.error = ""; }
-    }
-    if Dialogs.error != "": Text {
-        text: Dialogs.error;
-        font-size: Theme.small;
-        color: Theme.red;
-        wrap: word-wrap;
-    }
-}
-
 component RuleForm inherits Card {
     title: Dialogs.title;
     card-width: 600px;
@@ -391,47 +355,6 @@ component RuleForm inherits Card {
     Buttons { }
 }
 
-// Панель серверов: поиск и серверы по подпискам или быстрые (выбор сервера автогруппы). Щелчок мимо и Esc
-// закрывают её. Высота — по списку без поиска (server-height): поиск её не меняет, сворачивание подписок — меняет.
-// Верх ставится при открытии и дальше не двигается: сворачивание меняет только низ, заголовок остаётся под курсором.
-component ServerPanel inherits Rectangle {
-    property <length> panel-width: 360px;
-    property <length> top;
-    TouchArea {
-        clicked => { Dialogs.server-panel = false; }
-    }
-    Rectangle {
-        x: Dialogs.server-x + root.panel-width <= root.width - 8px ? Dialogs.server-x
-            : max(8px, Dialogs.server-left - root.panel-width);
-        y: root.top;
-        width: root.panel-width;
-        height: min(Dialogs.server-height + 12px, root.height - root.top - 8px);
-        background: Theme.panel;
-        border-radius: 10px;
-        border-width: 1px;
-        border-color: Theme.border;
-        drop-shadow-blur: 16px;
-        drop-shadow-color: #00000080;
-        // щелчок по панели её не закрывает, прокрутка не уходит к окну под ней
-        TouchArea {
-            scroll-event(e) => { accept }
-        }
-        ItemList {
-            padding: 6px;
-            items: Dialogs.server-items;
-            search: true;
-            placeholder: T.target.server_search;
-            query <=> Dialogs.server-query;
-            empty: T.target.not_found;
-            picked(e) => { Dialogs.server-picked(e.id); }
-            searched(text) => { Dialogs.server-searched(text); }
-        }
-    }
-    init => {
-        root.top = max(8px, min(Dialogs.server-y, root.height - Dialogs.server-height - 20px));
-    }
-}
-
 component TargetForm inherits Card {
     title: Dialogs.title;
     card-width: 400px;
@@ -441,13 +364,13 @@ component TargetForm inherits Card {
         search: true;
         placeholder: T.target.search;
         query <=> Dialogs.target-query;
-        beside: Dialogs.server-panel;
+        beside: Side.shown;
         list-background: Theme.card;
         picked(e, top) => {
             // панель «Все серверы…» открывается справа от строки
-            Dialogs.server-x = self.absolute-position.x + self.width + 8px;
-            Dialogs.server-left = self.absolute-position.x - 8px;
-            Dialogs.server-y = top;
+            Side.x = self.absolute-position.x + self.width + 8px;
+            Side.left = self.absolute-position.x - 8px;
+            Side.y = top;
             Dialogs.target-picked(e.id);
         }
         searched(text) => { Dialogs.target-searched(text); }
@@ -676,7 +599,6 @@ export component DialogLayer inherits Rectangle {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
-        if Dialogs.open == "rename": RenameForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
         if Dialogs.open == "merge": FocusScope {
@@ -694,16 +616,6 @@ export component DialogLayer inherits Rectangle {
             init => { self.focus(); }
             InfoForm { }
         }
-    }
-    if Dialogs.server-panel: FocusScope {
-        key-pressed(e) => {
-            if (e.text == Key.Escape) {
-                Dialogs.server-panel = false;
-                return accept;
-            }
-            reject
-        }
-        ServerPanel { }
     }
     if Dialogs.picker: FocusScope {
         key-pressed(e) => {
