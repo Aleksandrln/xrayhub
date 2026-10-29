@@ -6,12 +6,12 @@ from typing import Callable
 
 
 class ThreadPool:
-    """Исключение задачи — emit("error", "Тип: сообщение"), а не молча оставшийся Future.
+    """Исключение задачи — post_event("error", "Тип: сообщение"), а не молча оставшийся Future.
     Однопоточный пул выполняет задачи строго по очереди."""
 
-    def __init__(self, name: str, workers: int, emit: Callable[..., None]) -> None:
+    def __init__(self, name: str, workers: int, post_event: Callable[..., None]) -> None:
         self._executor = ThreadPoolExecutor(workers, thread_name_prefix=name)
-        self._emit = emit
+        self._post_event = post_event
 
     def submit(self, fn: Callable, *args) -> None:
         self._executor.submit(self._run, fn, args)
@@ -20,7 +20,7 @@ class ThreadPool:
         try:
             fn(*args)
         except Exception as e:  # noqa: BLE001 — ошибка показывается пользователю
-            self._emit("error", f"{type(e).__name__}: {e}")
+            self._post_event("error", f"{type(e).__name__}: {e}")
 
     def close(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

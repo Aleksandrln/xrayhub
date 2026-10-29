@@ -14,7 +14,7 @@ from app.state.models import Subscription
 from app.state.store import Store
 
 if TYPE_CHECKING:
-    from app.controller import Emit
+    from app.controller import PostEvent
 
 
 @dataclass
@@ -45,42 +45,42 @@ def _refusal_text(refusal: str, sub: Subscription) -> str:
 class Loader:
     """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded."""
 
-    def __init__(self, store: Store, emit: Emit, on_loaded: Callable[[], None]) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None]) -> None:
         self._store = store
-        self._emit = emit
+        self._post_event = post_event
         self._on_loaded = on_loaded
-        self._pool = ThreadPool("net", 4, emit)
+        self._pool = ThreadPool("net", 4, post_event)
 
     def refresh(self, sub: Subscription) -> None:
-        self._emit("busy", sub.id, True)
+        self._post_event("busy", sub.id, True)
         self._pool.submit(self._download, sub)
 
     def _download(self, sub: Subscription) -> None:
         try:
             answer = fetch(sub.url, _parse_answer, sub.headers)
         except OSError as e:
-            self._emit("busy", sub.id, False)
-            self._emit("error", f"{sub.name}: не удалось загрузить подписку: {e}")
+            self._post_event("busy", sub.id, False)
+            self._post_event("error", f"{sub.name}: не удалось загрузить подписку: {e}")
             return
-        self._emit("busy", sub.id, False)
+        self._post_event("busy", sub.id, False)
         if answer.refusal:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
-            self._emit("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
+            self._post_event("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
             return
         if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
         current.updated = time.time()
         self._store.catalog.set_servers(sub.id, answer.servers)
         self._store.save()
-        self._emit("sub", sub.id)
-        self._emit("groups")
+        self._post_event("sub", sub.id)
+        self._post_event("groups")
         if answer.errors:
-            self._emit("log", f"[{sub.name}] пропущено: " + "; ".join(answer.errors[:5]))
+            self._post_event("log", f"[{sub.name}] пропущено: " + "; ".join(answer.errors[:5]))
         if answer.servers:
             names = ", ".join(s.name for s in answer.servers[:3]) + (" …" if len(answer.servers) > 3 else "")
-            self._emit("info", f"{sub.name}: серверов {len(answer.servers)} — {names}")
+            self._post_event("info", f"{sub.name}: серверов {len(answer.servers)} — {names}")
         else:
-            self._emit("error", f"{sub.name}: в подписке не найдено серверов")
+            self._post_event("error", f"{sub.name}: в подписке не найдено серверов")
         self._on_loaded()
 
     def close(self) -> None:

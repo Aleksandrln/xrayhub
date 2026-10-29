@@ -658,3 +658,9 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     s2 = Store(tmp_path)
     s2.load()
     assert (s2.view.grouping, s2.view.sort, s2.view.alive) == ("country", "ping", True)
+
+
+def test_store_creates_state_dir(tmp_path):
+    """Каталог состояния есть сразу: applog открывает в нём лог до первого сохранения."""
+    s = Store(tmp_path / "a" / "b")
+    assert s.log.parent.is_dir() and s.log.parent == s.path.parent

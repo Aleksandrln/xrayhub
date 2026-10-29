@@ -29,9 +29,9 @@ from .state.models import CORE_SETTINGS, GROUP, Rule, Settings, View
 from .state.store import Store
 
 
-class Emit(Protocol):
+class PostEvent(Protocol):
     """Событие для GUI: kind — ключ MainWindow._events, args — его аргументы. Службы и команды получают
-    Controller.emit и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует их."""
+    Controller.post_event и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует их."""
 
     def __call__(self, kind: str, /, *args: object) -> None: ...
 
@@ -45,20 +45,20 @@ class Controller:
             s.xray_path = exes.find_exe("xray")
         if not s.singbox_path:
             s.singbox_path = exes.find_exe("sing-box", s.xray_path)
-        self.ports = Ports(s, self.emit)
-        self.tun = Tun(s, store.singbox_config, self.emit)
-        self.pings = Pings(self.emit)
-        self.conns = Connections(self.emit)
-        self._loader = Loader(store, self.emit, self.sync)
-        self._ops = ThreadPool("ops", 1, self.emit)   # порты, затем маршрутизация — строго по очереди
-        changes = Changes(store, self.emit, self.sync)
+        self.ports = Ports(s, self.post_event)
+        self.tun = Tun(s, store.singbox_config, self.post_event)
+        self.pings = Pings(self.post_event)
+        self.conns = Connections(self.post_event)
+        self._loader = Loader(store, self.post_event, self.sync)
+        self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
+        changes = Changes(store, self.post_event, self.sync)
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
         self.autos = Autos(store, changes, self.ports)
         self.rules = Rules(store, changes)
         self.probe = Probe(store, changes, self.pings, self.ports)
 
-    def emit(self, kind: str, *args: object) -> None:
+    def post_event(self, kind: str, *args: object) -> None:
         self.events.put((kind, *args))
 
     def xray_ok(self) -> tuple[bool, str]:
@@ -70,7 +70,7 @@ class Controller:
         """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self.store.save()
-        self.emit("groups")  # адрес прослушивания в карточках групп
+        self.post_event("groups")  # адрес прослушивания в карточках групп
         if old.singbox_path != new.singbox_path:
             self.tun.replace(new.singbox_path)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
@@ -136,7 +136,7 @@ class Controller:
             self.tun.allow_uac()
         self.store.settings.routing_enabled = on
         self.store.save()
-        self.emit("tun")
+        self.post_event("tun")
         self._resync_routing()
 
     # --- соединения (Clash API) ---

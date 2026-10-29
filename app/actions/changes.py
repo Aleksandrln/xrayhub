@@ -6,19 +6,19 @@ from typing import TYPE_CHECKING, Callable
 from app.state.store import Store
 
 if TYPE_CHECKING:
-    from app.controller import Emit
+    from app.controller import PostEvent
 
 
 class Changes:
-    def __init__(self, store: Store, emit: Emit, sync: Callable[[], None]) -> None:
-        self.emit = emit
+    def __init__(self, store: Store, post_event: PostEvent, sync: Callable[[], None]) -> None:
+        self.post_event = post_event
         self._store = store
         self._sync = sync
 
     def groups(self) -> None:
         """Группы или порты изменились: сохранить, событие groups, синхронизация ядра."""
         self._store.save()
-        self.emit("groups")
+        self.post_event("groups")
         self._sync()
 
     def rules(self) -> None:
@@ -26,5 +26,5 @@ class Changes:
         как groups."""
         self._store.remember_apps()
         self._store.drop_empty_autos()
-        self.emit("rules")
+        self.post_event("rules")
         self.groups()

@@ -21,7 +21,7 @@ class Probe:
         """Без xray пинговать нечем: событие error."""
         ok, msg = exes.check_xray(self._store.settings.xray_path)
         if not ok:
-            self._changes.emit("error", msg)
+            self._changes.post_event("error", msg)
         return ok
 
     def ping(self, servers: list[Server]) -> None:
@@ -45,7 +45,7 @@ class Probe:
         if (g := self._store.groups.get(group_id)) and self._xray_ok():
             s = self._store.settings
             self._pings.check(self._store.catalog.servers_of(g), s.xray_path, s.probe_url,
-                              lambda: self._changes.emit("fastest", group_id))
+                              lambda: self._changes.post_event("fastest", group_id))
 
     def choose_fastest(self, group_id: str) -> None:
         """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний."""
@@ -55,9 +55,9 @@ class Probe:
         alive = [(delay, s) for s in self._store.catalog.servers_of(g)
                  if isinstance(delay := ms.get(s.id), int) and delay >= 0]
         if not alive:
-            self._changes.emit("error", "Нет доступных серверов")
+            self._changes.post_event("error", "Нет доступных серверов")
             return
         delay, best = min(alive, key=lambda x: x[0])
         g.working = best.id
         self._changes.groups()
-        self._changes.emit("info", f"Рабочий: {best.name} · {delay} мс")
+        self._changes.post_event("info", f"Рабочий: {best.name} · {delay} мс")

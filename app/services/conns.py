@@ -11,7 +11,7 @@ from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
 
 if TYPE_CHECKING:
-    from app.controller import Emit
+    from app.controller import PostEvent
 
 
 @dataclass(frozen=True)
@@ -44,20 +44,20 @@ class Connections:
     """Один поток: опросы идут по очереди, скорость считается по приросту между соседними.
     /traffic — поток, одним запросом его не прочитать. Каждый опрос — событие "conns"."""
 
-    def __init__(self, emit: Emit) -> None:
+    def __init__(self, post_event: PostEvent) -> None:
         self.items: list[dict] = []    # GET /connections → connections
         self.traffic = _Traffic()
         self.speeds: dict[str, _Traffic] = {}  # id соединения → скорость с прошлого опроса
         self.procs: dict[str, Proc] = {}  # id соединения → процесс (poll с procs); ищется один раз на соединение
         self._prev: _Totals | None = None
-        self._emit = emit
-        self._pool = ThreadPool("conns", 1, emit)
+        self._post_event = post_event
+        self._pool = ThreadPool("conns", 1, post_event)
 
     def poll(self, api: ClashApi | None, procs: bool = False) -> None:
         """procs — искать процессы новых соединений: нужно только странице «Соединения»."""
         if not api:
             self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
-            self._emit("conns")
+            self._post_event("conns")
             return
         self._pool.submit(self._poll, api, procs)
 
@@ -66,7 +66,7 @@ class Connections:
             data = api.connections()
         except ClashError as e:
             self.items, self.speeds, self._prev = [], {}, None
-            self._emit("log", f"[xrayhub] Clash API: {e}")
+            self._post_event("log", f"[xrayhub] Clash API: {e}")
         else:
             now = _Totals(time.monotonic(), data.get("uploadTotal", 0), data.get("downloadTotal", 0))
             items = data.get("connections") or []
@@ -79,7 +79,7 @@ class Connections:
             self._prev = now
             self.procs = self._find_procs(items, procs)
             self.items = items
-        self._emit("conns")
+        self._post_event("conns")
 
     def _find_procs(self, items: list[dict], find: bool) -> dict[str, Proc]:
         """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
@@ -115,7 +115,7 @@ class Connections:
             for cid in ids if ids is not None else [""]:
                 api.disconnect(cid)
         except ClashError as e:
-            self._emit("error", f"Не удалось разорвать соединение: {e}")
+            self._post_event("error", f"Не удалось разорвать соединение: {e}")
         self._poll(api, True)
 
     def close(self) -> None:

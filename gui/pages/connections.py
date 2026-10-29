@@ -64,6 +64,13 @@ def _speed(up: float, down: float) -> str:
     return fmt_traffic(up, down) if up or down else ""
 
 
+def _conn_row(**fields: object) -> dict:
+    """Строка модели ConnRow: все поля структуры, заданы — fields."""
+    return {"kind": "conn", "key": "", "letter": "", "hue": 0, "title": "", "count": "", "collapsed": False,
+            "host": "", "detail": "", "out": "", "rule": "", "routable": False, "up": "", "down": "", "speed": "",
+            "time": "", **fields}
+
+
 def _distinct(values: list[str]) -> str:
     """Разные значения через запятую, в порядке появления."""
     return ", ".join(dict.fromkeys(values))
@@ -120,12 +127,10 @@ class _Conn:
 
     def row(self) -> dict:
         pid = T.conns.pid.format(pid=self.proc.pid) if self.proc.pid else ""
-        return {"kind": "conn", "key": self.id, "host": self.host,
-                "detail": " · ".join(x for x in (pid, self.proc.cmdline) if x), "out": self.out, "rule": self.rule,
-                "routable": self.app != CORES,
-                "up": T.conns.up.format(size=fmt_bytes(self.up)),
-                "down": T.conns.down.format(size=fmt_bytes(self.down)), "speed": _speed(self.up_speed, self.down_speed),
-                "time": fmt_uptime(int(self.age)) if self.age else ""}
+        return _conn_row(key=self.id, host=self.host, detail=" · ".join(x for x in (pid, self.proc.cmdline) if x),
+                    out=self.out, rule=self.rule, routable=self.app != CORES,
+                    up=T.conns.up.format(size=fmt_bytes(self.up)), down=T.conns.down.format(size=fmt_bytes(self.down)),
+                    speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)) if self.age else "")
 
 
 class ConnectionsPage:
@@ -203,13 +208,12 @@ class ConnectionsPage:
         title = T.conns.cores if app == CORES else exe_name(first.path) or T.conns.no_process
         paths = sorted({c.path for c in part if c.path})
         up, down = sum(c.up for c in part), sum(c.down for c in part)
-        return {"kind": "head", "key": app, "letter": title[:1].upper(), "hue": app_hue(title), "title": title,
-                "count": _conns_text(len(part)), "collapsed": app in self._collapsed,
-                "host": ", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
-                "detail": "", "out": _distinct([c.out for c in part]), "rule": _distinct([c.rule for c in part]),
-                "routable": app != CORES,
-                "up": T.conns.up.format(size=fmt_bytes(up)), "down": T.conns.down.format(size=fmt_bytes(down)),
-                "speed": _speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)), "time": ""}
+        return _conn_row(kind="head", key=app, letter=title[:1].upper(), hue=app_hue(title), title=title,
+                    count=_conns_text(len(part)), collapsed=app in self._collapsed,
+                    host=", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
+                    out=_distinct([c.out for c in part]), rule=_distinct([c.rule for c in part]), routable=app != CORES,
+                    up=T.conns.up.format(size=fmt_bytes(up)), down=T.conns.down.format(size=fmt_bytes(down)),
+                    speed=_speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)))
 
     # --- обработчики ---
 

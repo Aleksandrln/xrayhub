@@ -10,6 +10,7 @@ copied = "Скопировано"
 crash = "Внутренняя ошибка: {error} — подробности в логе"
 log_crash = "[сбой] "
 log_error = "[ошибка] "
+log_file = "[xrayhub] файл лога: {path}"
 
 [tray]
 title = "XrayHub · работает групп: {n}"

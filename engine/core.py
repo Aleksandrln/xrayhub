@@ -1,6 +1,7 @@
 """Ядро: один процесс xray на все порты — наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+_STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
 class State(str, Enum):
@@ -35,7 +37,7 @@ class Status:
 
 # on_event(kind, data):
 #   "state"  {"state": State, "detail": str}
-#   "log"    {"line": str}
+#   "log"    {"line": str}   — вывод xray с префиксом [xray], без его времени
 #   "stats"  {"ports": {port: {"up": B/s, "down": B/s, "up_total": B, "down_total": B}}, "sys": dict}
 #   "port"   {"port": int, "ok": bool, "error": str}   — результат применения фрагмента
 _EventCb = Callable[[str, dict], None]
@@ -48,7 +50,7 @@ class XrayCore:
     def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
                  probe_url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
         self._on_event = on_event
-        self._xray = Xray(xray, on_line=self._log)
+        self._xray = Xray(xray, on_line=self._on_output)
         self._loglevel, self._probe_url = loglevel, probe_url
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
         self._live: dict[int, Fragment] = {}      # что реально в нём поднято; от этого считается дифф
@@ -108,18 +110,21 @@ class XrayCore:
 
     # --- внутреннее ---
 
-    def _emit(self, kind: str, data: dict) -> None:
+    def _notify(self, kind: str, data: dict) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять ядро
             pass
 
     def _log(self, line: str) -> None:
-        self._emit("log", {"line": line})
+        self._notify("log", {"line": line})
+
+    def _on_output(self, line: str) -> None:
+        self._log("[xray] " + _STAMP.sub("", line, count=1))
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
-        self._emit("state", {"state": state, "detail": detail})
+        self._notify("state", {"state": state, "detail": detail})
 
     def _launch(self) -> None:
         self._set_state(State.STARTING)
@@ -148,7 +153,7 @@ class XrayCore:
         self._live = frags
         self._set_state(State.RUNNING)
         for p in frags:
-            self._emit("port", {"port": p, "ok": True, "error": ""})
+            self._notify("port", {"port": p, "ok": True, "error": ""})
 
     def _free_ports(self, frags: dict[int, Fragment]) -> dict[int, Fragment]:
         """frags без портов, занятых другой программой (о них — событие с ошибкой)."""
@@ -157,7 +162,7 @@ class XrayCore:
             if loopback.port_free(p):
                 out[p] = f
             else:
-                self._emit("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
+                self._notify("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
         return out
 
     def _fail(self, detail: str) -> None:
@@ -194,7 +199,7 @@ class XrayCore:
         self._live = live
         for p, f in live.items():
             if old.get(p) != f:
-                self._emit("port", {"port": p, "ok": True, "error": ""})
+                self._notify("port", {"port": p, "ok": True, "error": ""})
 
     def _watchdog(self) -> None:
         while self._want_running:
@@ -225,7 +230,7 @@ class XrayCore:
                     self._log(f"[xrayhub] API не отвечает ({e}), перезапуск")
                     self._restart("API не отвечает")
                 continue
-            self._emit("stats", {"ports": self._rates(stats), "sys": sysinfo})
+            self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
         now = time.monotonic()

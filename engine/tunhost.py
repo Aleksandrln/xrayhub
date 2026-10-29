@@ -102,7 +102,7 @@ class RemoteRouter:
 
     # --- внутреннее ---
 
-    def _emit(self, kind: str, data: dict) -> None:
+    def _notify(self, kind: str, data: dict) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять связь с посредником
@@ -110,7 +110,7 @@ class RemoteRouter:
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
-        self._emit("state", {"state": state, "detail": detail})
+        self._notify("state", {"state": state, "detail": detail})
 
     def _connect(self) -> bool:
         if self.declined:
@@ -170,7 +170,7 @@ class RemoteRouter:
                 data = msg["data"]
                 if msg["kind"] == "state":
                     self._state = data["state"] = State(data["state"])
-                self._emit(msg["kind"], data)
+                self._notify(msg["kind"], data)
         except (OSError, ValueError, KeyError):
             pass
         with self._lock:

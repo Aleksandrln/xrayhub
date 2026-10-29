@@ -177,3 +177,10 @@ def test_remote_declined(router, monkeypatch):
     r.declined = False
     r.apply(_config())
     assert len(calls) == 2
+
+
+def test_output_without_uptime(router):
+    r, events, _ = router
+    r._on_output("INFO[0005] [1672 0ms] inbound/tun[tun-in]: inbound connection to 198.18.0.13:443")
+    assert ("log", {"line": "[sing-box] INFO [1672 0ms] inbound/tun[tun-in]: inbound connection to 198.18.0.13:443"}) \
+        in events

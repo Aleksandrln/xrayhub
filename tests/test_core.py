@@ -103,3 +103,12 @@ def test_not_running_only_stores(running):
     c._state = State.STOPPED
     c.apply({5: _frag(5, 1)})
     assert api.calls == [] and list(c.fragments) == [5]
+
+
+def test_output_without_own_time(running):
+    """Время строки — в файле лога; у xray оно второе."""
+    c, _, events = running
+    c._on_output("2026/10/30 00:43:15.571800 [Info] [301] app/dispatcher: sniffed domain: a.com")
+    c._on_output("Xray 26.1.1 started")
+    assert [d["line"] for k, d in events if k == "log"] == [
+        "[xray] [Info] [301] app/dispatcher: sniffed domain: a.com", "[xray] Xray 26.1.1 started"]
