@@ -414,7 +414,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.search ? [] : Menu.items;
     }
-    // шапка: имя, плашка, корзина (26px) — как в MenuPane ниже
+    // шапка: имя, карандаш и корзина (по 26px), плашка — как в MenuPane ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -429,6 +429,7 @@ export component MainWindow inherits Window {
             font-size: 14px;
             font-weight: 600;
         }
+        if Menu.head-rename != "": Rectangle { width: 26px; }
         if Menu.head-status != "": Pill { text: Menu.head-status; }
         if Menu.head-delete != "": Rectangle { width: 26px; }
     }
@@ -492,8 +493,18 @@ export component MainWindow inherits Window {
                         color: Theme.text;
                         vertical-alignment: center;
                         overflow: elide;
-                        horizontal-stretch: 1;
+                        horizontal-stretch: Menu.head-rename != "" ? 0 : 1;
                     }
+                    if Menu.head-rename != "": IconButton {
+                        icon: @image-url("icons/pencil.svg");
+                        size: 14px;
+                        hint: Menu.head-rename;
+                        clicked => {
+                            root.close-menu();
+                            Menu.head-renamed();
+                        }
+                    }
+                    if Menu.head-rename != "": Rectangle { horizontal-stretch: 1; }
                     if Menu.head-status != "": Pill {
                         text: Menu.head-status;
                         tone: Menu.head-tone;

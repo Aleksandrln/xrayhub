@@ -14,8 +14,9 @@ from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
+from gui.kit.menu import Item
 from gui.kit.texts import T
-from gui.kit.theme import MUTED, YELLOW, ping_text, plain, split_flag
+from gui.kit.theme import GREEN, GREY, MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title
 from .groups.shared import undo_free
@@ -264,7 +265,8 @@ class ServersPage:
         pin_to = [g for g in store.groups.manual() if all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
-            target and (T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id)),
+            target and Item(T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id),
+                            dot=GREEN if ctrl.ports.group_up(target) else GREY),
             (T.section.pin_to, [*((group_title(g), lambda g=g: self._on_pin_to(g, server)) for g in pin_to), "-",
                                 (T.section.new_group, lambda: self._on_new_group(server))]),
             ref and (T.section.remove_from.format(group=group_title(target)),

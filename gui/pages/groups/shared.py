@@ -58,11 +58,14 @@ def _chip(r: Rule, checked: bool) -> dict:
             "checked": checked}
 
 
-def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
-    """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина."""
+def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None,
+              on_rename: Callable[[], None] | None = None) -> MenuHead:
+    """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина, on_rename — карандаш
+    (у автогруппы в подсказке — что она станет обычной)."""
     status, tone = row_status(ctrl, g)
+    rename = f"{T.groups.rename} · {T.groups.make_hint}" if g.auto else T.groups.rename
     return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete,
-                    T.groups.menu_delete)
+                    T.groups.menu_delete, on_rename, rename)
 
 
 def copy_item(win: MainWindow, g: Group) -> Item | None:

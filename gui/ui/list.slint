@@ -38,8 +38,8 @@ export struct ListRow {
     undo: string,
 }
 
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-delete — подсказка корзины,
-// "" — без корзины), поле поиска (search, query, placeholder). height — высота содержимого, её считает Python
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-rename — подсказка карандаша
+// у имени, head-delete — корзины, "" — без них), поле поиска (search, query, placeholder). height — высота содержимого, её считает Python
 // по пунктам; limit — предел высоты, дальше прокрутка. shown — меню открыто: по нему подсвечивается то, что его
 // открыло.
 // sub-* — вложенный список рядом с пунктом active (sub-y — верх строки пункта в окне), sub-title — заголовок.
@@ -49,6 +49,7 @@ export global Menu {
     in-out property <string> head-status;
     in-out property <string> head-tone;
     in-out property <string> head-detail;
+    in-out property <string> head-rename;
     in-out property <string> head-delete;
     in-out property <[ListRow]> items;
     in-out property <bool> search;
@@ -68,6 +69,7 @@ export global Menu {
     in-out property <string> sub-placeholder;
     callback picked(string);
     callback searched(string);
+    callback head-renamed();
     callback head-deleted();
     callback sub-picked(string);
     callback sub-searched(string);

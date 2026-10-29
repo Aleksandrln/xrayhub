@@ -25,8 +25,9 @@ class MenuLayer:
         self._sub = ItemList(m, "sub_")
         self._open = ""  # id пункта, чей вложенный список открыт
         self._on_delete: Callable[[], None] | None = None
+        self._on_rename: Callable[[], None] | None = None
         win.bind(m, picked=self._on_picked, searched=self._on_searched, sub_picked=self._on_sub_picked,
-                 sub_searched=self._sub.on_search, head_deleted=self._on_head_deleted)
+                 sub_searched=self._sub.on_search, head_deleted=self._on_head_deleted, head_renamed=self._on_head_renamed)
 
     def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]], title: str, head: MenuHead | None,
              search: str) -> None:
@@ -40,6 +41,8 @@ class MenuLayer:
             (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
         self._on_delete = head.on_delete if head else None
         m.head_delete = head.delete_hint if self._on_delete else ""
+        self._on_rename = head.on_rename if head else None
+        m.head_rename = head.rename_hint if self._on_rename else ""
         m.search, m.placeholder = bool(search), search
         m.limit = _SEARCH_LIMIT if search else _LIMIT
         m.height = height + _PAD_H + (_HEAD_H if head else _TITLE_H if title else 0)
@@ -100,3 +103,7 @@ class MenuLayer:
     def _on_head_deleted(self) -> None:
         if self._on_delete:
             self._on_delete()
+
+    def _on_head_renamed(self) -> None:
+        if self._on_rename:
+            self._on_rename()

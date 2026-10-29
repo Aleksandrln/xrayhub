@@ -25,8 +25,8 @@ class GroupMenu:
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
-        и самый быстрый. Затем адрес, порт, имя («Переименовать» и «Оставить группу» делают автогруппу обычной),
-        приложения."""
+        и самый быстрый. Затем адрес, порт, «Оставить группу», приложения. Имя — карандаш в шапке; новое имя, как
+        и «Оставить группу», делает автогруппу обычной."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, auto = len(store.rules.of(g)), g.auto
@@ -45,12 +45,12 @@ class GroupMenu:
             copy_item(self._win, g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._port.on_edit(g.id),
                  "pencil", str(g.port or "")),
-            Item(T.groups.menu_rename, lambda: self._on_rename(g), "rename", T.groups.make_hint if auto else ""),
             auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin", T.groups.make_hint),
             "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
                  T.groups.apps_hint.format(n=n) if n else "", page=True),
-        ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
+        ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g),
+                          on_rename=lambda: self._on_rename(g)))
 
     # --- обработчики ---
 
