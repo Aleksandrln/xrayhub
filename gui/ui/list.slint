@@ -1,14 +1,15 @@
-// Список пунктов: общий у меню, вложенного списка, панели серверов, «Через» и выбора приложения. Строки строит
-// ItemList (gui/kit/menu.py), высоты строк — там же (_*_H).
+// Список пунктов: общий у меню, бокового списка, «Через» и выбора приложения. Строки строит ItemList
+// (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
+import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, Dot, TextLine } from "theme.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
 // Пункт: значок, флаг или точка состояния (тон dot) слева, вторая строка (detail), справа hint и right тоном
-// right_tone; submenu — стрелка: рядом откроется вложенный список, panel — панель серверов; keep — щелчок не
-// закрывает меню; dim — приглушённый текст. Процесс: значок exe (icon) или буква letter на квадрате Theme.app(hue),
-// running — зелёная точка на значке, undo — подсказка кнопки «Вернуть» перед галочкой ("" — кнопки нет).
+// right_tone; submenu — стрелка: рядом откроется боковой список; keep — щелчок не закрывает меню и список; dim —
+// приглушённый текст. Процесс: значок exe (icon) или буква letter на квадрате Theme.app(hue), running — зелёная
+// точка на значке, undo — подсказка кнопки «Вернуть» перед галочкой ("" — кнопки нет).
 export struct ListRow {
     kind: string,
     id: string,
@@ -24,7 +25,6 @@ export struct ListRow {
     right_tone: string,
     checked: bool,
     submenu: bool,
-    panel: bool,
     danger: bool,
     mono: bool,
     disabled: bool,
@@ -40,9 +40,7 @@ export struct ListRow {
 
 // Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-rename — подсказка карандаша
 // у имени, head-delete — корзины, "" — без них). height — высота содержимого, её считает Python по пунктам.
-// shown — меню открыто: по нему подсвечивается то, что его открыло.
-// sub-* — вложенный список рядом с пунктом active (sub-y — верх строки пункта в окне), sub-title — заголовок,
-// sub-search — поле поиска (sub-query, sub-placeholder).
+// shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
 export global Menu {
     in-out property <string> title;
     in-out property <string> head-name;
@@ -55,19 +53,42 @@ export global Menu {
     in-out property <length> height;
     in-out property <bool> shown;
     in-out property <string> active;
-    in-out property <bool> sub-shown;
-    in-out property <string> sub-title;
-    in-out property <[ListRow]> sub-items;
-    in-out property <length> sub-height;
-    in-out property <length> sub-y;
-    in-out property <bool> sub-search;
-    in-out property <string> sub-query;
-    in-out property <string> sub-placeholder;
     callback picked(string);
     callback head-renamed();
     callback head-deleted();
-    callback sub-picked(string);
-    callback sub-searched(string);
+}
+
+// Боковой список (SidePanel, gui/side.py) у пункта меню, строки диалога или кнопки: справа от x, без места справа —
+// слева от left; верх — y, ставится при открытии (serial) и дальше не двигается: сворачивание раздела меняет только
+// низ. height — высота содержимого (заголовок heading, поле поиска search, строки), её считает Python.
+export global Side {
+    in-out property <bool> shown;
+    in-out property <length> x;
+    in-out property <length> left;
+    in-out property <length> y;
+    in-out property <int> serial;
+    in-out property <string> heading;
+    in-out property <[ListRow]> items;
+    in-out property <length> height;
+    in-out property <bool> search;
+    in-out property <string> query;
+    in-out property <string> placeholder;
+    callback picked(string);
+    callback searched(string);
+}
+
+// Заголовок меню и бокового списка (высота — _TITLE_H в gui/kit/menu.py).
+export component MenuTitle inherits HorizontalLayout {
+    in property <string> text;
+    height: 26px;
+    padding-left: 8px;
+    Text {
+        text: root.text;
+        font-size: Theme.small;
+        color: Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
+    }
 }
 
 // Строка списка. hover — фон под курсором (зависит от фона списка), active — рядом открыт её список или панель.
@@ -390,6 +411,58 @@ export component ItemList inherits VerticalLayout {
             color: Theme.muted;
             wrap: word-wrap;
             vertical-alignment: center;
+        }
+    }
+}
+
+// Боковой список (глобал Side) в окне area-width × area-height. Esc и пункт без keep закрывают список; щелчок мимо —
+// слой под ним (app.slint).
+export component SidePanel inherits FocusScope {
+    in property <length> area-width;
+    in property <length> area-height;
+    property <length> top;
+    property <int> serial: Side.serial;
+    changed serial => { root.place(); }
+    init => { root.place(); }
+    // верх — при открытии: сворачивание раздела меняет только низ
+    function place() {
+        root.top = max(8px, min(Side.y, root.area-height - Side.height - 20px));
+    }
+    x: Side.x + self.width <= root.area-width - 8px ? Side.x : max(8px, Side.left - self.width);
+    y: root.top;
+    width: 360px;
+    height: min(Side.height + 12px, root.area-height - root.top - 8px);
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            Side.shown = false;
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        background: Theme.badge;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        // щелчок мимо пунктов не закрывает список, прокрутка не уходит к окну под ним
+        TouchArea {
+            scroll-event(e) => { accept }
+        }
+        VerticalLayout {
+            padding: 6px;
+            if Side.heading != "": MenuTitle { text: Side.heading; }
+            ItemList {
+                items: Side.items;
+                search: Side.search;
+                placeholder: Side.placeholder;
+                query <=> Side.query;
+                empty: T.target.not_found;
+                hover: Theme.border;
+                picked(e) => { Side.picked(e.id); }
+                searched(text) => { Side.searched(text); }
+            }
         }
     }
 }

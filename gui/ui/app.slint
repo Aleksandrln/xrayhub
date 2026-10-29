@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint } from "theme.slint";
-import { Menu, ListRow, ItemList, ItemsWidth } from "list.slint";
+import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuTitle, SidePanel } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -9,7 +9,7 @@ import { Conns, ConnectionsPage } from "conns.slint";
 import { Log, LogPage, Prefs, SettingsPage } from "pages.slint";
 import { Dialogs, DialogLayer } from "dialogs.slint";
 
-export { Servers, Groups, Rules, Conns, Log, Prefs, Dialogs, Menu }
+export { Servers, Groups, Rules, Conns, Log, Prefs, Dialogs, Menu, Side }
 
 export global Status {
     in property <string> core;
@@ -151,20 +151,6 @@ component MenuPane inherits FocusScope {
     }
 }
 
-// Заголовок меню и вложенного списка (высота — _TITLE_H в menu_layer.py).
-component MenuTitle inherits HorizontalLayout {
-    in property <string> text;
-    height: 26px;
-    padding-left: 8px;
-    Text {
-        text: root.text;
-        font-size: Theme.small;
-        color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 export component MainWindow inherits Window {
     title: T.app.name;
     icon: @image-url("../../assets/xrayhub.png");
@@ -186,47 +172,45 @@ export component MainWindow inherits Window {
     property <length> menu-y: Anchor.y + root.menu-height <= root.height ? Anchor.y
         : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
         : max(0px, root.height - root.menu-height - 4px);
-    property <length> sub-width: 320px;
-    property <length> sub-height: min(Menu.sub-height, Menu.sub-search ? 640px : 520px, root.height - 8px);
-    // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
-    // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
-    // закрывает и меню, кроме перехода к вложенному списку другого пункта. Открыто — Menu.shown.
-    property <string> panel-of;  // id пункта, открывшего панель серверов
-    property <bool> server-panel: Dialogs.server-panel;
-    changed server-panel => {
-        if !self.server-panel && Menu.active == root.panel-of {
+    // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а боковой
+    // список рядом с меню должен их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие бокового списка
+    // пункта закрывает и меню, кроме повторного щелчка по пункту и перехода к списку другого пункта. Открыто —
+    // Menu.shown.
+    property <string> panel-of;  // id пункта, открывшего боковой список
+    property <bool> side: Side.shown;
+    changed side => {
+        if !self.side && root.panel-of != "" && Menu.active == root.panel-of {
             root.close-menu();
         }
     }
 
     public function open-menu() {
         Menu.active = "";
-        Menu.sub-shown = false;
         root.panel-of = "";
+        Side.shown = false;
         Menu.shown = true;
     }
 
     function close-menu() {
         Menu.shown = false;
-        Menu.sub-shown = false;
-        Dialogs.server-panel = false;
+        Side.shown = false;
     }
 
-    // Пункт основного меню: вложенный список или панель серверов открываются рядом с ним (справа от меню, без
-    // места — слева), меню остаётся; пункт keep меню не закрывает.
+    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся; повторный
+    // щелчок закрывает список. Пункт keep меню не закрывает.
     function pick(e: ListRow, top: length) {
         if e.submenu {
-            Menu.active = e.id;
-            Menu.sub-y = top;
-            Menu.sub-shown = false;
-            Dialogs.server-x = root.menu-x + root.menu-width + 4px;
-            Dialogs.server-left = root.menu-x - 4px;
-            Dialogs.server-y = top;
-            if e.panel {
-                root.panel-of = e.id;
-            } else {
-                Dialogs.server-panel = false;
+            root.panel-of = "";
+            if Side.shown && Menu.active == e.id {
+                Menu.active = "";
+                Side.shown = false;
+                return;
             }
+            Menu.active = e.id;
+            Side.x = root.menu-x + root.menu-width + 4px;
+            Side.left = root.menu-x - 4px;
+            Side.y = top - 6px;
+            root.panel-of = e.id;
         } else if !e.keep {
             root.close-menu();
         }
@@ -414,7 +398,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.items;
     }
-    // шапка: имя, карандаш и корзина (по 26px), плашка — как в MenuPane ниже
+    // шапка: имя и карандаш вплотную, плашка, корзина (26px) — как в MenuPane ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -424,12 +408,14 @@ export component MainWindow inherits Window {
         padding-left: 10px;
         padding-right: 4px;
         spacing: 8px;
-        Text {
-            text: Menu.head-name;
-            font-size: 14px;
-            font-weight: 600;
+        HorizontalLayout {
+            Text {
+                text: Menu.head-name;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            if Menu.head-rename != "": Rectangle { width: 26px; }
         }
-        if Menu.head-rename != "": Rectangle { width: 26px; }
         if Menu.head-status != "": Pill { text: Menu.head-status; }
         if Menu.head-delete != "": Rectangle { width: 26px; }
     }
@@ -453,8 +439,8 @@ export component MainWindow inherits Window {
         font-size: Theme.small;
     }
 
-    // щелчок мимо меню; при открытой панели серверов его ловит её слой
-    if Menu.shown && !Dialogs.server-panel: TouchArea {
+    // щелчок мимо меню и его бокового списка
+    if Menu.shown: TouchArea {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.close-menu();
@@ -471,7 +457,7 @@ export component MainWindow inherits Window {
         y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
-        covered: Menu.sub-shown || Dialogs.server-panel;
+        covered: Side.shown;
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
@@ -485,25 +471,28 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     height: 26px;
                     spacing: 8px;
-                    Text {
-                        text: Menu.head-name;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: Menu.head-rename != "" ? 0 : 1;
-                    }
-                    if Menu.head-rename != "": IconButton {
-                        icon: @image-url("icons/pencil.svg");
-                        size: 14px;
-                        hint: Menu.head-rename;
-                        clicked => {
-                            root.close-menu();
-                            Menu.head-renamed();
+                    // карандаш вплотную к имени, свободное место — после него
+                    HorizontalLayout {
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: Menu.head-name;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if Menu.head-rename != "": IconButton {
+                            icon: @image-url("icons/pencil.svg");
+                            size: 14px;
+                            hint: Menu.head-rename;
+                            clicked => {
+                                root.close-menu();
+                                Menu.head-renamed();
+                            }
                         }
                     }
-                    if Menu.head-rename != "": Rectangle { horizontal-stretch: 1; }
                     if Menu.head-status != "": Pill {
                         text: Menu.head-status;
                         tone: Menu.head-tone;
@@ -540,37 +529,19 @@ export component MainWindow inherits Window {
         ItemList {
             items: Menu.items;
             hover: Theme.border;
-            beside: Menu.sub-shown || Dialogs.server-panel;
+            beside: Side.shown;
             picked(e, top) => { root.pick(e, top); }
         }
     }
 
-    // вложенный список — у пункта, справа от меню, без места — слева; его первая строка — напротив пункта
-    if Menu.shown && Menu.sub-shown: MenuPane {
-        x: root.menu-x + root.menu-width + 4px + root.sub-width <= root.width - 4px
-            ? root.menu-x + root.menu-width + 4px : max(0px, root.menu-x - 4px - root.sub-width);
-        y: max(4px, min(Menu.sub-y - 5px - (Menu.sub-title != "" ? 26px : 0px) - (Menu.sub-search ? 38px : 0px),
-            root.height - root.sub-height - 4px));
-        width: root.sub-width;
-        height: root.sub-height;
-        search: Menu.sub-search;
-        escape => { root.close-menu(); }
-        if Menu.sub-title != "": MenuTitle { text: Menu.sub-title; }
-        ItemList {
-            items: Menu.sub-items;
-            search: Menu.sub-search;
-            placeholder: Menu.sub-placeholder;
-            query <=> Menu.sub-query;
-            empty: T.groups.apps_none;
-            hover: Theme.border;
-            picked(e, top) => {
-                if !e.keep {
-                    root.close-menu();
-                }
-                Menu.sub-picked(e.id);
-            }
-            searched(text) => { Menu.sub-searched(text); }
-        }
+    // боковой список не из меню: щелчок мимо закрывает только его; у меню — слой меню выше
+    if Side.shown && !Menu.shown: TouchArea {
+        clicked => { Side.shown = false; }
+        scroll-event(e) => { accept }
+    }
+    if Side.shown: SidePanel {
+        area-width: root.width;
+        area-height: root.height;
     }
 
     // подсказка кнопки — поверх меню и диалогов

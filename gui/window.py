@@ -19,6 +19,7 @@ from .kit.menu import MenuHead, MenuItem
 from .kit.texts import T
 from .kit.theme import GREEN, RED, plain
 from .menu_layer import MenuLayer
+from .side import SideList
 from .pages.connections import ConnectionsPage
 from .pages.groups.panel import GroupsPanel
 from .pages.log import LogPage
@@ -53,6 +54,7 @@ class MainWindow:
             "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
             "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns, "fastest": self._on_fastest,
         }
+        self.side = SideList(self)
         self._menu = MenuLayer(self)
         self.dialogs = Dialogs(self)
         self.servers = ServersPage(self)

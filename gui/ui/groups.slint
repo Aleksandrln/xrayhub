@@ -4,7 +4,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine } from "theme.slint";
-import { Menu } from "list.slint";
+import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
 
 // Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).
@@ -135,8 +135,8 @@ export global Groups {
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
-    callback change-free(string);  // выбор свободного сервера (место — Dialogs.server-*)
-    // выбор сервера автогруппы (место — Dialogs.server-*), раскрытие (автогруппа — с выбором), меню приложения,
+    callback change-free(string);  // выбор свободного сервера (место — Side.*)
+    // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
     // «+ Приложение», «все N — в «Правилах»»
     callback change-server(string);
     callback toggle(string);
@@ -382,7 +382,7 @@ component ListHead inherits Rectangle {
     }
 }
 
-// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Dialogs.server-*),
+// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Side.*),
 // его открывает clicked. empty — сервер не выбран: name — приглашение.
 component ServerSelect inherits Rectangle {
     in property <image> flag;
@@ -457,9 +457,9 @@ component ServerSelect inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             Hint.text = "";
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
             root.clicked();
         }
         changed has-hover => {
@@ -850,9 +850,9 @@ component ChangeButton inherits Rectangle {
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
             Groups.change-server(root.group);
         }
     }
@@ -1035,20 +1035,23 @@ component Card inherits Rectangle {
                     HorizontalLayout {
                         height: 28px;
                         spacing: 8px;
-                        Text {
-                            text: root.card.name;
-                            font-size: Theme.title;
-                            font-weight: 700;
-                            color: root.card.dim ? Theme.muted : Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
+                        // карандаш вплотную к имени
+                        HorizontalLayout {
                             horizontal-stretch: 0;
-                        }
-                        IconButton {
-                            icon: @image-url("icons/pencil.svg");
-                            size: 14px;
-                            hint: T.groups.rename;
-                            clicked => { Groups.rename(root.card.id); }
+                            Text {
+                                text: root.card.name;
+                                font-size: Theme.title;
+                                font-weight: 700;
+                                color: root.card.dim ? Theme.muted : Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            IconButton {
+                                icon: @image-url("icons/pencil.svg");
+                                size: 14px;
+                                hint: T.groups.rename;
+                                clicked => { Groups.rename(root.card.id); }
+                            }
                         }
                         Pill {
                             text: root.card.status;
@@ -1226,9 +1229,9 @@ component NewAuto inherits Rectangle {
     changed hit => {
         Groups.drag-new = self.hit;
         if self.hit {
-            Dialogs.server-x = root.absolute-position.x;
-            Dialogs.server-left = root.absolute-position.x + root.width;
-            Dialogs.server-y = root.absolute-position.y + root.height + 4px;
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
         }
     }
     border-radius: 12px;
@@ -1724,7 +1727,7 @@ export component GroupsPanel inherits Rectangle {
 
     // Esc отменяет перетаскивание, затем режим выбора: фокус ставится при их начале и возвращается, когда
     // закрываются меню и диалоги (у них свой фокус).
-    property <bool> keys-wanted: (Groups.drag-app != "" || Groups.selecting) && !Menu.shown && !Dialogs.server-panel
+    property <bool> keys-wanted: (Groups.drag-app != "" || Groups.selecting) && !Menu.shown && !Side.shown
         && Dialogs.open == "";
     changed keys-wanted => {
         if self.keys-wanted {

@@ -1,5 +1,5 @@
-"""Панель серверов поверх меню или диалога: «Все серверы…», «Закрепить сервер», выбор сервера автогруппы и
-свободного сервера группы."""
+"""Панель серверов — боковой список (gui/side.py) у меню, диалога или кнопки: «Все серверы…», «Закрепить сервер»,
+выбор сервера автогруппы и свободного сервера группы."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.state.models import Group
 from common.parser.models import Server
-from gui.kit.menu import Fold, Item, ItemList, MenuItem
+from gui.kit.menu import Fold, Item, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import split_flag
 from gui.present import rule_title, source_title
@@ -22,32 +22,27 @@ class ServerPanel:
 
     def __init__(self, win: MainWindow) -> None:
         self._win = win
-        self._g = win.ui.Dialogs
-        self._list = ItemList(self._g, "server_")
         self._pick: Callable[[Server], None] | None = None
         self._folded: set[str] = set()                # свёрнутые подписки (до выхода из приложения)
         self._shut: set[str] = self._folded           # свёрнутые сейчас; в выборе сервера группы — своё
         self._marks: dict[tuple[str, str], dict] = {}  # (подписка, id сервера) → поля его пункта
         self._group: Group | None = None              # выбор сервера этой группы: автогруппы или свободного
         self._merge = False                           # плашка о слиянии с автогруппой сервера
-        win.bind(self._g, server_picked=self._list.on_pick, server_searched=self._list.on_search)
 
     def open(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None],
              group: Group | None = None, merge: bool = False) -> None:
         """marks — поля пунктов отдельных серверов (Item); group — выбор сервера этой группы: текущий отмечен и
-        первый в своей подписке, остальные подписки свёрнуты. Высота панели — по списку без поиска."""
+        первый в своей подписке, остальные подписки свёрнуты."""
         self._marks, self._pick = marks, on_pick
         self._group, self._merge = group, merge
         self._shut = self._folded
         if group:
             cur = self._current()
             self._shut = set(self._win.ctrl.store.catalog.sources()) - {cur.source} if cur else set(self._folded)
-        if height := self._list.show(self._items):
-            self._g.server_height = height
-            self._g.server_panel = True
+        self._win.side.open(self._items, placeholder=T.target.server_search)
 
     def close(self) -> None:
-        self._g.server_panel = False
+        self._win.side.close()
 
     def _items(self, query: str) -> list[MenuItem]:
         """Пункты по поиску (имя, код страны, подписка). При поиске подписки развёрнуты: свёрнутая спрятала бы
@@ -104,12 +99,9 @@ class ServerPanel:
     # --- обработчики ---
 
     def _on_pick(self, server: Server) -> None:
-        self.close()
         if self._pick:
             self._pick(server)
 
     def _on_fold(self, sub_id: str) -> None:
-        """Свернуть или развернуть подписку (вне выбора сервера группы — запоминается): высота панели — по новому
-        списку."""
+        """Свернуть или развернуть подписку (вне выбора сервера группы — запоминается)."""
         self._shut ^= {sub_id}
-        self._g.server_height = self._list.refresh()
