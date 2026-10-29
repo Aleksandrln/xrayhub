@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -13,11 +14,12 @@ from .core import State
 _POLL_INTERVAL = 2.0
 _RETRY_DELAYS = (1, 2, 4, 8, 16, 30)
 _STABLE_SEC = 60
+_UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
 # on_event(kind, data):
 #   "state"  {"state": State, "detail": str}
-#   "log"    {"line": str}   — вывод sing-box с префиксом [sing-box]
+#   "log"    {"line": str}   — вывод sing-box с префиксом [sing-box], без секунд от запуска
 _Callback = Callable[[str, dict], None]
 
 
@@ -81,7 +83,7 @@ class Router:
             pass
 
     def _on_output(self, line: str) -> None:
-        self._notify("log", {"line": f"[sing-box] {line}"})
+        self._notify("log", {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state

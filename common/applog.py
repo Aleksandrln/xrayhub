@@ -46,15 +46,17 @@ def start(path: Path) -> None:
 
 
 def write(text: str) -> None:
-    """Запись со временем; многострочный текст — одной записью."""
+    """Запись со временем до миллисекунд; многострочный текст — одной записью."""
     if not _logfile:
         return
+    now = time.time()
+    stamp = f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}.{int(now * 1000) % 1000:03}"
     with _writing:
         try:
             if _logfile.tell() > _MAX:
                 _logfile.seek(0)
                 _logfile.truncate()
-            _logfile.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text.rstrip()}\n")
+            _logfile.write(f"{stamp} {text.rstrip()}\n")
         except (OSError, ValueError):
             pass  # диск переполнен или файл закрыт при выходе: лог не должен ронять программу
 
