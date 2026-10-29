@@ -1,10 +1,11 @@
-"""gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки (дисплей не нужен)."""
+"""gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки, полнота строк моделей (дисплей не нужен)."""
 import re
 from pathlib import Path
 
 import slint
 
-from gui.kit import ui
+from gui.kit import menu, ui
+from gui.pages import connections, servers
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 
@@ -75,6 +76,21 @@ def test_markup_compiles_once():
     module = ui.load(_APP)
     assert ui.load(_APP) is module
     assert hasattr(module, "MainWindow")
+
+
+def _fields(struct: str) -> set[str]:
+    """Поля структуры разметки; Python видит «-» в именах как «_»."""
+    return {k.replace("-", "_") for k, _ in getattr(ui.load(_APP), struct)()}
+
+
+def test_rows_have_all_struct_fields():
+    """Строки разных видов (kind) в одной модели: ListView переиспользует строку, и привязка ветки прежнего вида
+    по отсутствующему полю — паника Slint «binding was of the wrong type»."""
+    assert set(connections._conn_row()) == _fields("ConnRow")
+    assert set(servers._row()) == _fields("ServerRow")
+    rows, _ = menu._build_rows([menu.Item("a", lambda: None), "-", menu.Label("b"), ("c",),
+                                menu.Fold("e", lambda: None, "1", False)])
+    assert all(set(r) == _fields("ListRow") for r in rows)
 
 
 def test_inputs_only_through_wrappers():

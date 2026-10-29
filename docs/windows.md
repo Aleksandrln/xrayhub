@@ -14,8 +14,14 @@
 - «Показать» из трея — `MainWindow.show` и `winapi.style_windows(front=True)`. Окно, скрытое чужой программой (Tray It! и т. п.: `ShowWindow(SW_HIDE)` мимо Slint), Slint считает видимым, `show` его не показывает — показывает `style_windows` по дескриптору, запомненному при последнем показе.
 - Меню трея: число работающих групп, подменю «Приложения» (приложения с правилами, у каждого — куда перевести), «Открыть XrayHub», «Выход». Собирается при каждом открытии в потоке трея (`gui/tray.py` → `wintray.Tray`): только чтение состояния, без объектов Slint; пункт возвращается событием `tray` (`MainWindow._on_tray`).
 
+## Лог
+
+- `common/applog.py`, файл `Store.log` (`xrayhub.log` в каталоге состояния, каталог создаёт `Store`); `applog.start` — в `run.pyw` до запуска потоков. Туда идут строки страницы «Лог» (`LogPage.append`), исключения `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` и стеки потоков Python при аварийном завершении (`faulthandler`).
+- Без консоли (pythonw, exe) stdout/stderr — в тот же файл: дескрипторы CRT (`os.dup2`) и стандартные дескрипторы Win32 (`winapi.redirect_std`). Нативный код (паника Rust в Slint) пишет в дескриптор Win32, а не CRT; аварийное завершение после паники faulthandler не ловит — в логе остаётся её текст.
+
 ## Сборка exe
 
 - Из корня: `pyinstaller --noconfirm deploy/xrayhub.spec` (файлы сборки — в `deploy/`, версия — `requirements-build.txt`; `build/`, `dist/` — в корне).
+- `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
 - Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `gui/kit/texts.toml` — добавить туда.
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).

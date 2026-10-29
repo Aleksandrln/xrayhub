@@ -64,10 +64,15 @@ class Store:
     те, что затрагивают несколько."""
 
     def __init__(self, root: Path | None = None) -> None:
-        """root — каталог состояния."""
+        """root — каталог состояния; создаётся здесь. Не создать (нет прав) — сообщит save."""
         root = root or _app_dir()
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         self.path = root / "state.json"
         self.singbox_config = root / "sing-box.json"  # пишет Tun
+        self.log = root / "xrayhub.log"  # пишет applog
         self.settings = Settings()
         self.catalog = Catalog()
         self.groups = GroupList()
@@ -102,7 +107,6 @@ class Store:
                 "view": asdict(self.view),
                 "apps": dict(self.apps),
             }
-            self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
             tmp.replace(self.path)

@@ -87,10 +87,10 @@ class MainWindow:
         return call
 
     def _report(self, e: BaseException) -> None:
-        """Исключение в обработчике → лог и тост (под pythonw stderr нет)."""
+        """Исключение в обработчике → лог (и файл лога) и тост; с консолью — ещё в неё."""
         text = "".join(traceback.format_exception(e))
-        if sys.stderr:
-            sys.stderr.write(text)
+        if sys.__stderr__:
+            sys.__stderr__.write(text)
         try:
             self._log.append(T.app.log_crash + text.rstrip())
             self.toast(T.app.crash.format(error=f"{type(e).__name__}: {e}"))

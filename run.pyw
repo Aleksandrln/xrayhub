@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from common import winapi
+from common import applog, winapi
 from common.runtime import helper
 from engine import tunhost
 from gui.kit.texts import T
@@ -35,11 +35,13 @@ def _main() -> None:
         winapi.set_app_id("XrayHub")
 
     store = Store()
+    applog.start(store.log)
     try:
         store.load()
     except (OSError, ValueError, TypeError) as e:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
     ctrl = Controller(store)
+    ctrl.emit("log", T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:
         win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.emit("tray", a),
@@ -52,6 +54,7 @@ def _main() -> None:
         win.run()
     finally:
         ctrl.close()
+        applog.write("выход")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,10 @@ IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 if IS_WINDOWS:
+    import msvcrt
+
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32.SetStdHandle.argtypes = (w.DWORD, w.HANDLE)
     _k32.CreateJobObjectW.restype = w.HANDLE
     _k32.CreateJobObjectW.argtypes = (w.LPVOID, w.LPCWSTR)
     _k32.SetInformationJobObject.argtypes = (w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD)
@@ -110,6 +113,15 @@ def acquire_single_instance(name: str) -> bool:
         return True
     _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def redirect_std(fd: int) -> None:
+    """Стандартные вывод и ошибки Win32 → файл дескриптора fd. Нативный код (паника Rust в Slint) пишет в них,
+    а не в дескрипторы CRT; у pythonw их нет."""
+    if IS_WINDOWS:
+        handle = msvcrt.get_osfhandle(fd)
+        for std in (0xFFFFFFF5, 0xFFFFFFF4):  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            _k32.SetStdHandle(std, handle)
 
 
 def set_app_id(app_id: str) -> None:

@@ -1,8 +1,9 @@
-"""Страница «Лог»: вывод ядра и сообщения приложения."""
+"""Страница «Лог»: вывод ядра и сообщения приложения; они же — в файле лога."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from common import applog
 from gui.kit.ui import Rows
 
 if TYPE_CHECKING:
@@ -19,6 +20,8 @@ class LogPage:
         win.bind(win.ui.Log, clear=self._on_clear, copy=self._on_copy)
 
     def append(self, text: str) -> None:
+        """И в файл лога (common.applog)."""
+        applog.write(text)
         for line in text.splitlines() or [""]:
             self._lines.append(line)
         self._lines.drop_first(self._lines.row_count() - _LOG_LIMIT)
