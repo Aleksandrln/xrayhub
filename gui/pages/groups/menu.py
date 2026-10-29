@@ -25,7 +25,7 @@ class GroupMenu:
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
-        и самый быстрый. Затем адрес, порт, «Оставить группу», приложения."""
+        и самый быстрый. Затем адрес, порт, «Сделать постоянной», приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, auto = len(store.rules.of(g)), g.auto
@@ -44,7 +44,7 @@ class GroupMenu:
             copy_item(self._win, g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._edit.on_edit(g.id, "port"),
                  "pencil", str(g.port or "")),
-            auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin", T.groups.make_hint),
+            auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin"),
             "-",
             self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
         ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
