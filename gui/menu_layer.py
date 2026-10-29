@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from .kit.menu import App, Item, ItemList, MenuHead, MenuItem
+from .kit.menu import App, Fold, Item, ItemList, MenuHead, MenuItem
 from .kit.texts import T
 
 if TYPE_CHECKING:
@@ -13,8 +13,6 @@ if TYPE_CHECKING:
 
 # Высоты в app.slint: заголовок, шапка с разделителем, отступы рамки.
 _TITLE_H, _HEAD_H, _PAD_H = 26, 61, 10
-# Предел высоты меню и вложенного списка, дальше — прокрутка; у меню с поиском — длинные списки.
-_LIMIT, _SEARCH_LIMIT = 520, 640
 
 
 class MenuLayer:
@@ -26,13 +24,10 @@ class MenuLayer:
         self._open = ""  # id пункта, чей вложенный список открыт
         self._on_delete: Callable[[], None] | None = None
         self._on_rename: Callable[[], None] | None = None
-        win.bind(m, picked=self._on_picked, searched=self._on_searched, sub_picked=self._on_sub_picked,
-                 sub_searched=self._sub.on_search, head_deleted=self._on_head_deleted, head_renamed=self._on_head_renamed)
+        win.bind(m, picked=self._on_picked, sub_picked=self._on_sub_picked, sub_searched=self._sub.on_search,
+                 head_deleted=self._on_head_deleted, head_renamed=self._on_head_renamed)
 
-    def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]], title: str, head: MenuHead | None,
-             search: str) -> None:
-        """search — подсказка поля поиска над пунктами, тогда items — функция «текст → пункты». Высота — по
-        пунктам без поиска и при поиске не меняется."""
+    def show(self, items: list[MenuItem], title: str, head: MenuHead | None) -> None:
         if not (height := self._list.show(items)):
             return
         m = self._win.ui.Menu
@@ -43,8 +38,6 @@ class MenuLayer:
         m.head_delete = head.delete_hint if self._on_delete else ""
         self._on_rename = head.on_rename if head else None
         m.head_rename = head.rename_hint if self._on_rename else ""
-        m.search, m.placeholder = bool(search), search
-        m.limit = _SEARCH_LIMIT if search else _LIMIT
         m.height = height + _PAD_H + (_HEAD_H if head else _TITLE_H if title else 0)
         self._open = ""
         self._win.ui.open_menu()
@@ -68,7 +61,7 @@ class MenuLayer:
         if not (item := self._list.item(key)):
             return
         if not isinstance(item.action, list):
-            keep = isinstance(item, App) or isinstance(item, Item) and item.keep
+            keep = isinstance(item, App | Fold) or isinstance(item, Item) and item.keep
             if not keep:
                 self._open = ""
             item.action()
@@ -87,18 +80,15 @@ class MenuLayer:
         m.sub_shown = True
 
     def _on_sub_picked(self, key: str) -> None:
+        """Раздел (Fold) свернули или развернули — высота списка по новым строкам."""
         if not (item := self._sub.item(key)) or not callable(item.action):
             return
         item.action()
-        if isinstance(item, App) or isinstance(item, Item) and item.keep:
+        if isinstance(item, Fold):
+            m = self._win.ui.Menu
+            m.sub_height = self._sub.refresh() + _PAD_H + (_TITLE_H if m.sub_title else 0)
+        elif isinstance(item, App) or isinstance(item, Item) and item.keep:
             self._refresh()
-
-    def _on_searched(self, _text: str) -> None:
-        """Поиск меню закрывает вложенный список: его пункты могли уйти из меню."""
-        m = self._win.ui.Menu
-        m.sub_shown = False
-        self._open = m.active = ""
-        self._list.refresh()
 
     def _on_head_deleted(self) -> None:
         if self._on_delete:

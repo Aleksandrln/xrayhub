@@ -34,14 +34,14 @@ def _icon(name: str) -> slint.Image:
 @dataclass(frozen=True)
 class Item:
     """Пункт. action — функция или список пунктов (в меню — вложенный список рядом с пунктом, одного уровня);
-    search — поле поиска во вложенном списке: по введённому тексту даёт его пункты; panel — функция открывает
+    search — поле поиска во вложенном списке: по введённому тексту даёт его пункты (action тогда — пустой
+    список); panel — функция открывает
     следующий список (панель серверов рядом с меню или диалогом), у пункта стрелка, как у вложенного. icon —
     значок из ui/icons, hint — серый текст справа, checked — галочка и подсветка, danger — красный пункт, mono —
     моноширинный текст, disabled — серый, не нажимается, dim — приглушённый текст, warn — плашка под списком, пока
-    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются), page — action открывает другое
-    меню на месте этого (стрелка, как у вложенного). Вложенный список: heading — заголовок над ним, placeholder —
-    подсказка поля поиска. Строка группы или сервера: flag — код страны (флаг вместо значка), dot — тон точки
-    состояния, detail — вторая строка, right — текст справа тоном right_tone (пинг)."""
+    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются). Вложенный список: heading —
+    заголовок над ним, placeholder — подсказка поля поиска. Строка группы или сервера: flag — код страны (флаг вместо
+    значка), dot — тон точки состояния, detail — вторая строка, right — текст справа тоном right_tone (пинг)."""
     text: str
     action: Callable[[], None] | list
     icon: str = ""
@@ -60,7 +60,6 @@ class Item:
     warn: str = ""
     dim: bool = False
     keep: bool = False
-    page: bool = False
     heading: str = ""
     placeholder: str = ""
 
@@ -182,19 +181,19 @@ def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App
         elif isinstance(item, Fold):
             actions[key := str(len(actions))] = item
             rows.append(blank | {"kind": "fold", "id": key, "text": item.text, "right": item.count,
-                                 "folded": item.folded, "disabled": item.disabled})
+                                 "folded": item.folded, "disabled": item.disabled, "keep": True})
         elif item:
             if isinstance(item, tuple):
                 text, action, *mark = item
                 item = Item(text, action, checked=bool(mark and mark[0]))
-            if isinstance(item.action, list) and not item.action:
+            if isinstance(item.action, list) and not item.action and item.search is None:
                 continue
             actions[key := str(len(actions))] = item
             rows.append(blank | {"id": key, "text": item.text, "detail": item.detail, "icon": _icon(item.icon),
                                  "has_icon": bool(item.icon), "flag": flag(item.flag), "has_flag": bool(item.flag),
                                  "dot": item.dot, "hint": item.hint, "right": item.right,
                                  "right_tone": item.right_tone, "checked": item.checked,
-                                 "submenu": item.panel or item.page or isinstance(item.action, list),
+                                 "submenu": item.panel or isinstance(item.action, list),
                                  "panel": item.panel, "danger": item.danger, "mono": item.mono,
                                  "disabled": item.disabled, "warn": item.warn, "keep": item.keep, "dim": item.dim})
     while rows and rows[-1]["kind"] == "sep":

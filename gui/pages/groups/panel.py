@@ -35,8 +35,8 @@ class GroupsPanel:
         self._apps = Apps(win)
         g = win.ui.Groups
         g.autos_shown = True
-        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
-                 toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos)
+        win.bind(g, power=self._on_power, menu=self._on_menu, rename=self._on_rename, switch=self._on_switch,
+                 copy=self._on_copy, toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos)
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
@@ -134,6 +134,10 @@ class GroupsPanel:
     def _on_menu(self, group_id: str) -> None:
         if g := self._win.ctrl.store.groups.get(group_id):
             self._menu.open(g)
+
+    def _on_rename(self, group_id: str) -> None:
+        if g := self._win.ctrl.store.groups.get(group_id):
+            self._menu.rename(g)
 
     def _on_switch(self, group_id: str, on: bool) -> None:
         self._win.ctrl.groups.set_enabled(group_id, on)

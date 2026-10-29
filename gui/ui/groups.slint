@@ -124,6 +124,7 @@ export global Groups {
     callback add();
     callback select(string);
     callback menu(string);
+    callback rename(string);
     callback switch(string, bool);
     callback copy(string);
     callback edit-port(string);
@@ -1042,6 +1043,12 @@ component Card inherits Rectangle {
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 0;
+                        }
+                        IconButton {
+                            icon: @image-url("icons/pencil.svg");
+                            size: 14px;
+                            hint: T.groups.rename;
+                            clicked => { Groups.rename(root.card.id); }
                         }
                         Pill {
                             text: root.card.status;

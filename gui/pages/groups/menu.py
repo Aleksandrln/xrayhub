@@ -47,10 +47,9 @@ class GroupMenu:
                  "pencil", str(g.port or "")),
             auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin", T.groups.make_hint),
             "-",
-            Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps",
-                 T.groups.apps_hint.format(n=n) if n else "", page=True),
+            self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
         ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g),
-                          on_rename=lambda: self._on_rename(g)))
+                          on_rename=lambda: self.rename(g)))
 
     # --- обработчики ---
 
@@ -82,7 +81,8 @@ class GroupMenu:
         if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
 
-    def _on_rename(self, g: Group) -> None:
+    def rename(self, g: Group) -> None:
+        """Диалог имени: карандаш в шапке меню и на карточке."""
         self._win.dialogs.rename(g, self._on_save_name)
 
     def _on_save_name(self, group_id: str, name: str) -> str:
@@ -98,9 +98,6 @@ class GroupMenu:
         self._win.groups.autos.deselect()
         self._win.ctrl.autos.make_group(g.id)
         promoted(self._win, g, old)
-
-    def _on_apps(self, g: Group) -> None:
-        self._apps.open(g)
 
     def _on_delete(self, g: Group) -> None:
         port = T.groups.delete_port.format(port=g.port) if g.port else ""

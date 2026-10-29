@@ -175,19 +175,19 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с поиском — наибольшая: пункты меняются
-    property <length> menu-width: Menu.search ? 320px : clamp(12px + max(menu-items.preferred-width,
+    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px)
+    property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
         menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
         200px, 320px);
-    // выше Menu.limit — прокрутка
-    property <length> menu-height: min(Menu.height, Menu.limit, root.height - 8px);
+    // выше — прокрутка; вложенный список с поиском — длинные списки
+    property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
     // под точкой Anchor, не помещается — над кнопкой, нигде не помещается — у нижнего края окна
     property <length> menu-y: Anchor.y + root.menu-height <= root.height ? Anchor.y
         : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
         : max(0px, root.height - root.menu-height - 4px);
     property <length> sub-width: 320px;
-    property <length> sub-height: min(Menu.sub-height, Menu.limit, root.height - 8px);
+    property <length> sub-height: min(Menu.sub-height, Menu.sub-search ? 640px : 520px, root.height - 8px);
     // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а панель
     // серверов рядом с меню должна их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие панели
     // закрывает и меню, кроме перехода к вложенному списку другого пункта. Открыто — Menu.shown.
@@ -412,7 +412,7 @@ export component MainWindow inherits Window {
         y: 0;
         width: 0;
         height: 0;
-        items: Menu.search ? [] : Menu.items;
+        items: Menu.items;
     }
     // шапка: имя, карандаш и корзина (по 26px), плашка — как в MenuPane ниже
     menu-head := HorizontalLayout {
@@ -472,7 +472,6 @@ export component MainWindow inherits Window {
         width: root.menu-width;
         height: root.menu-height;
         covered: Menu.sub-shown || Dialogs.server-panel;
-        search: Menu.search;
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
@@ -540,13 +539,9 @@ export component MainWindow inherits Window {
         if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
         ItemList {
             items: Menu.items;
-            search: Menu.search;
-            placeholder: Menu.placeholder;
-            query <=> Menu.query;
             hover: Theme.border;
             beside: Menu.sub-shown || Dialogs.server-panel;
             picked(e, top) => { root.pick(e, top); }
-            searched(text) => { Menu.searched(text); }
         }
     }
 

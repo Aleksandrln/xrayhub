@@ -1,5 +1,5 @@
-"""Подменю группы и автогруппы «Добавить приложения»: процессы по разделам — в этой группе, в других группах,
-запущены без группы. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
+"""Вложенный список меню группы и автогруппы «Добавить приложения»: процессы по разделам — в этой группе, в других
+группах, запущены без группы. Щелчок привязывает процесс к группе или отвязывает (правило), меню остаётся открытым."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -8,7 +8,7 @@ from app.actions.autos import AutoChange
 from app.state.models import Group
 from app.state.rules import app_name
 from common import winapi
-from gui.kit.menu import App, Item, Label, MenuItem
+from gui.kit.menu import App, Fold, Item, Label, MenuItem
 from gui.kit.texts import T
 from gui.present import group_title
 from gui.procs import Proc, snapshot
@@ -24,7 +24,9 @@ class AppMenu:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._group_id = ""
+        self._stale = True  # снимок процессов — при первом показе списка после open
         self._procs: list[Proc] = []
+        self._unfolded: set[str] = set()  # разделы, развёрнутые из «Ещё N»
         # На момент открытия: exe → id группы, к которой он привязан (по ним разделы, строки не перескакивают),
         # id группы → имя (группа могла удалиться: автогруппа без приложений).
         self._was: dict[str, str] = {}
@@ -33,18 +35,24 @@ class AppMenu:
         # ему добавлено своё, отмена — убрать его.
         self._undo: dict[str, AutoChange | None] = {}
 
-    def open(self, g: Group) -> None:
-        """Меню на месте меню группы: запущенные процессы и привязанные к группам. Снимок на момент открытия."""
+    def item(self, g: Group, hint: str) -> Item:
+        """Пункт меню группы: список рядом с меню — запущенные процессы и привязанные к группам. Снимок процессов —
+        при первом показе списка, до следующего открытия меню группы."""
+        self._group_id, self._stale = g.id, True
+        return Item(T.groups.menu_apps, [], "apps", hint, search=self._items,
+                    heading=T.groups.apps_title.format(name=group_title(g)), placeholder=T.groups.apps_search)
+
+    def _take_snapshot(self) -> None:
         store = self._win.ctrl.store
         self._procs = snapshot(store)
-        self._group_id = g.id
         self._was = {p.exe: r.group_id for p in self._procs if (r := store.rules.bound(p.exe))}
         self._names = {x.id: group_title(x) for x in store.groups}
-        self._undo = {}
-        self._win.menu(self._items, T.groups.apps_title.format(name=group_title(g)), search=T.groups.apps_search)
+        self._undo, self._unfolded, self._stale = {}, set(), False
 
     def _items(self, query: str) -> list[MenuItem]:
-        """Разделы; длинный — первые строки и «Ещё N» (остальные — во вложенном списке). При поиске всё видно."""
+        """Разделы; длинный — первые строки и «Ещё N» (разворачивает остальные). При поиске всё видно."""
+        if self._stale:
+            self._take_snapshot()
         q = query.strip()
         procs = [p for p in self._procs if p.fits(q)]
         out: list[MenuItem] = []
@@ -57,12 +65,12 @@ class AppMenu:
                 continue
             rest = part[_SHOWN:]
             marked = sum(self._bound(p.exe) == self._group_id for p in rest)
+            folded = key not in self._unfolded
             out += [self._app_row(p) for p in part[:_SHOWN]]
-            out.append(Item(T.groups.apps_more.format(n=len(rest)), [self._app_row(p) for p in rest], "more",
-                            T.groups.apps_marked.format(n=marked) if marked else "", dim=True,
-                            search=lambda text, key=key: self._on_side_search(key, text),
-                            heading=T.groups.apps_side.format(title=title, n=len(rest)),
-                            placeholder=T.groups.apps_side_search))
+            out.append(Fold(T.groups.apps_more.format(n=len(rest)), lambda key=key: self._on_fold(key),
+                            T.groups.apps_marked.format(n=marked) if marked else "", folded))
+            if not folded:
+                out += [self._app_row(p) for p in rest]
         if not procs:
             out.append(Label(T.groups.apps_none))
         gid = self._group_id
@@ -102,10 +110,8 @@ class AppMenu:
 
     # --- обработчики ---
 
-    def _on_side_search(self, key: str, query: str) -> list[MenuItem]:
-        """Скрытые за «Ещё N» процессы раздела key, подходящие под query."""
-        part = next(part for k, _, part in self._sections(self._procs) if k == key)
-        return [self._app_row(p) for p in part[_SHOWN:] if p.fits(query)]
+    def _on_fold(self, key: str) -> None:
+        self._unfolded ^= {key}
 
     def _on_toggle(self, p: Proc) -> None:
         """Процесс из другой группы переносится сюда без подтверждения, перенос можно вернуть (_on_undo).
