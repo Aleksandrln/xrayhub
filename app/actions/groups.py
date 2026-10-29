@@ -188,7 +188,7 @@ class Groups:
             s.remove_group(group_id)
             if s.selected == group_id:
                 s.selected = next((x.id for x in s.groups.manual()), "")
-            self._changes.emit("rules")
+            self._changes.post_event("rules")
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:

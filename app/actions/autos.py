@@ -45,7 +45,7 @@ class Autos:
         g.kind, g.name = AUTO_GROUP, srv.name if srv else g.pinned[0].name
         g.port = port
         self._absorb_twins(g)
-        self._changes.emit("rules")
+        self._changes.post_event("rules")
         self._changes.groups()
 
     def _absorb_twins(self, g: Group) -> None:

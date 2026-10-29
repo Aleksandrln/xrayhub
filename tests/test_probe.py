@@ -122,9 +122,9 @@ def test_check_error_is_event(fake_xray, monkeypatch):
     monkeypatch.setattr(probe.Pings, "_delay_ms", staticmethod(fail))
     done, events = threading.Event(), []
 
-    def emit(*e):
+    def post_event(*e):
         events.append(e)
         if e[0] == "error":
             done.set()
-    probe.Pings(emit).check([_server("a")], "xray")
+    probe.Pings(post_event).check([_server("a")], "xray")
     assert done.wait(5) and events[-1] == ("error", "RuntimeError: bug")

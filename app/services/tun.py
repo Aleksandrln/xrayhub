@@ -16,7 +16,7 @@ from engine.tunhost import RemoteRouter
 from app.state.models import Settings
 
 if TYPE_CHECKING:
-    from app.controller import Emit
+    from app.controller import PostEvent
 
 PROXIFIER = "Proxifier"
 # Программы, которые тоже перехватывают трафик: Proxifier (раньше TUN, по приложениям) и программы со своим TUN.
@@ -42,14 +42,14 @@ class Tun:
     """Конфиг считается в update — в пуле Controller._ops (цели правил зависят от поднятых портов),
     router трогает только свой однопоточный пул tun: запуск sing-box и UAC долгие."""
 
-    def __init__(self, settings: Settings, config_path: Path, emit: Emit) -> None:
-        self._emit = emit
+    def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent) -> None:
+        self._post_event = post_event
         self._config_path = config_path
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self.targets: dict[str, int | str] = {}  # id правила → цель в текущем конфиге sing-box (порт, DIRECT, BLOCK)
         self._ipv6: singconf.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
-        self._pool = ThreadPool("tun", 1, emit)
+        self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
     def _new_router(self, exe: str) -> Router | RemoteRouter:
@@ -68,7 +68,7 @@ class Tun:
         config, problem = None, ""
         if not s.routing_enabled and self.conflicts:
             self.conflicts = []
-            self._emit("tun")
+            self._post_event("tun")
         if s.routing_enabled:
             ok, msg = exes.check_singbox(s.singbox_path)
             problem = "" if ok else msg
@@ -89,7 +89,7 @@ class Tun:
         self._router.apply(config)
         if problem:
             self.status = Status(State.FAILED, problem)
-            self._emit("tun")
+            self._post_event("tun")
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""
@@ -112,9 +112,9 @@ class Tun:
     def _on_router(self, kind: str, data: dict) -> None:
         if kind == "state":
             self.status = Status(data["state"], data["detail"])
-            self._emit("tun")
+            self._post_event("tun")
         elif kind == "log":
-            self._emit("log", data["line"])
+            self._post_event("log", data["line"])
 
     def _warn_conflicts(self, singbox_path: str) -> None:
         """Перехватчики трафика → conflicts; найдены — короткое предупреждение, как настроить — рамка на странице
@@ -128,6 +128,6 @@ class Tun:
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         self.conflicts = sorted(found)
         if found:
-            self._emit("error", "Запущены программы, которые тоже перехватывают трафик: " + ", ".join(self.conflicts)
-                       + ". Правила XrayHub действуют не для всех приложений — как настроить, на странице «Правила».")
-        self._emit("tun")
+            self._post_event("error", "Запущены программы, которые тоже перехватывают трафик: "
+                             + ", ".join(self.conflicts) + ". Правила XrayHub действуют не для всех приложений — как настроить, на странице «Правила».")
+        self._post_event("tun")

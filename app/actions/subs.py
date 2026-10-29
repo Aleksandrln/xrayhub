@@ -31,7 +31,7 @@ class Subscriptions:
         cat.subscriptions.append(sub)
         cat.servers[sub.id] = []
         self._store.save()
-        self._changes.emit("subs")
+        self._changes.post_event("subs")
         self.refresh(sub.id)
 
     def update(self, sub: Subscription) -> None:
@@ -42,13 +42,13 @@ class Subscriptions:
             sub.updated = old.updated
         cat.subscriptions = [sub if s.id == sub.id else s for s in cat.subscriptions]
         self._store.save()
-        self._changes.emit("subs")
-        self._changes.emit("groups")
+        self._changes.post_event("subs")
+        self._changes.post_event("groups")
         self.refresh(sub.id)
 
     def remove(self, sub_id: str) -> None:
         self._store.remove_subscription(sub_id)
-        self._changes.emit("subs")
+        self._changes.post_event("subs")
         self._changes.groups()
 
     def refresh(self, sub_id: str) -> None:
@@ -62,5 +62,5 @@ class Subscriptions:
     def remove_manual_server(self, server_id: str) -> None:
         servers = self._store.catalog.servers
         servers[MANUAL] = [s for s in servers[MANUAL] if s.id != server_id]
-        self._changes.emit("sub", MANUAL)
+        self._changes.post_event("sub", MANUAL)
         self._changes.groups()

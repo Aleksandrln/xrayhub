@@ -12,7 +12,7 @@ from engine.core import State, Status, XrayCore
 from app.state.models import Group, Settings
 
 if TYPE_CHECKING:
-    from app.controller import Emit
+    from app.controller import PostEvent
 
 
 @dataclass(frozen=True)
@@ -42,8 +42,8 @@ class Ports:
     """Один процесс xray на все порты. Методы блокирующие, как у XrayCore: вызываются только
     в однопоточном пуле Controller._ops, изменения ядра строго по очереди."""
 
-    def __init__(self, settings: Settings, emit: Emit) -> None:
-        self._emit = emit
+    def __init__(self, settings: Settings, post_event: PostEvent) -> None:
+        self._post_event = post_event
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему не поднят
         self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
@@ -72,12 +72,12 @@ class Ports:
             self._ports.clear()
             self.core.apply({})
             self.errors.clear()
-            self._emit("groups")
+            self._post_event("groups")
             return
 
         ok, msg = exes.check_xray(self._xray)
         if not ok:
-            self._emit("error", msg)
+            self._post_event("error", msg)
             return
 
         for port in [p for p in self.errors if p not in want]:
@@ -87,7 +87,7 @@ class Ports:
         self.core.apply({port: p.fragment for port, p in self._ports.items()})
         if self.status.state == State.STOPPED:
             self.core.start()
-        self._emit("groups")
+        self._post_event("groups")
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты передаются заново следующим apply."""
@@ -101,15 +101,15 @@ class Ports:
     def _on_core(self, kind: str, data: dict) -> None:
         if kind == "state":
             self.status = Status(data["state"], data["detail"])
-            self._emit("core")
+            self._post_event("core")
         elif kind == "log":
-            self._emit("log", data["line"])
+            self._post_event("log", data["line"])
         elif kind == "stats":
             self.stats = data["ports"]
-            self._emit("stats", data.get("sys", {}))
+            self._post_event("stats", data.get("sys", {}))
         elif kind == "port":
             if data["ok"]:
                 self.errors.pop(data["port"], None)
             else:
                 self.errors[data["port"]] = data["error"]
-            self._emit("groups")
+            self._post_event("groups")

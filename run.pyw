@@ -41,10 +41,10 @@ def _main() -> None:
     except (OSError, ValueError, TypeError) as e:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
     ctrl = Controller(store)
-    ctrl.emit("log", T.app.log_file.format(path=store.log))
+    ctrl.post_event("log", T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:
-        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.emit("tray", a),
+        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event("tray", a),
                                      str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение

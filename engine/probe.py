@@ -30,10 +30,10 @@ def _status(sock: socket.socket) -> int:
 
 class Pings(ThreadPool):
     """Задержка серверов в пуле потоков «ping». ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
-    Каждое изменение ms — emit("ping", server_id)."""
+    Каждое изменение ms — post_event("ping", server_id)."""
 
-    def __init__(self, emit: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
-        super().__init__("ping", workers, emit)
+    def __init__(self, post_event: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
+        super().__init__("ping", workers, post_event)
         self.ms: dict[str, int | None] = {}
         self._parallel = parallel   # проверок одновременно во временном xray
 
@@ -115,4 +115,4 @@ class Pings(ThreadPool):
 
     def _set(self, server_id: str, ms: int | None) -> None:
         self.ms[server_id] = ms
-        self._emit("ping", server_id)
+        self._post_event("ping", server_id)
