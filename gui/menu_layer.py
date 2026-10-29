@@ -20,8 +20,7 @@ class MenuLayer:
         m = win.ui.Menu
         self._list = ItemList(m, "")
         self._on_delete: Callable[[], None] | None = None
-        self._on_rename: Callable[[], None] | None = None
-        win.bind(m, picked=self._on_picked, head_deleted=self._on_head_deleted, head_renamed=self._on_head_renamed)
+        win.bind(m, picked=self._on_picked, head_deleted=self._on_head_deleted)
 
     def show(self, items: list[MenuItem], title: str, head: MenuHead | None) -> None:
         if not (height := self._list.show(items)):
@@ -32,8 +31,6 @@ class MenuLayer:
             (head.name, head.status, head.tone, head.detail) if head else ("", "", "", "")
         self._on_delete = head.on_delete if head else None
         m.head_delete = head.delete_hint if self._on_delete else ""
-        self._on_rename = head.on_rename if head else None
-        m.head_rename = head.rename_hint if self._on_rename else ""
         m.height = height + _PAD_H + (_HEAD_H if head else TITLE_H if title else 0)
         self._win.ui.open_menu()
 
@@ -60,7 +57,3 @@ class MenuLayer:
     def _on_head_deleted(self) -> None:
         if self._on_delete:
             self._on_delete()
-
-    def _on_head_renamed(self) -> None:
-        if self._on_rename:
-            self._on_rename()

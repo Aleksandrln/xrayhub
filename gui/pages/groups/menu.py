@@ -10,7 +10,7 @@ from gui.kit.texts import T
 from gui.kit.theme import plural
 from gui.present import apps_text, group_title
 from .app_menu import AppMenu
-from .port import PortEdit
+from .edit import FieldEdit
 from .shared import copy_item, group_items, menu_head, promoted, undo_auto
 
 if TYPE_CHECKING:
@@ -18,15 +18,14 @@ if TYPE_CHECKING:
 
 
 class GroupMenu:
-    def __init__(self, win: MainWindow, port: PortEdit) -> None:
+    def __init__(self, win: MainWindow, edit: FieldEdit) -> None:
         self._win = win
-        self._port = port
+        self._edit = edit
         self._apps = AppMenu(win)
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
-        и самый быстрый. Затем адрес, порт, «Оставить группу», приложения. Имя — карандаш в шапке; новое имя, как
-        и «Оставить группу», делает автогруппу обычной."""
+        и самый быстрый. Затем адрес, порт, «Оставить группу», приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, auto = len(store.rules.of(g)), g.auto
@@ -43,13 +42,12 @@ class GroupMenu:
             bool(merge) and Item(T.groups.menu_merge, merge, "merge"),
             "-",
             copy_item(self._win, g),
-            Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._port.on_edit(g.id),
+            Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._edit.on_edit(g.id, "port"),
                  "pencil", str(g.port or "")),
             auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin", T.groups.make_hint),
             "-",
             self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
-        ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g),
-                          on_rename=lambda: self.rename(g)))
+        ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
 
     # --- обработчики ---
 
@@ -80,18 +78,6 @@ class GroupMenu:
         ctrl = self._win.ctrl
         if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
-
-    def rename(self, g: Group) -> None:
-        """Диалог имени: карандаш в шапке меню и на карточке."""
-        self._win.dialogs.rename(g, self._on_save_name)
-
-    def _on_save_name(self, group_id: str, name: str) -> str:
-        """Новое имя автогруппы делает её обычной: тост с отменой."""
-        g = self._win.ctrl.store.groups.get(group_id)
-        was_auto, old = bool(g and g.auto), g.port if g else 0
-        if not (err := self._win.ctrl.groups.rename(group_id, name)) and was_auto:
-            promoted(self._win, g, old)
-        return err
 
     def _on_make_group(self, g: Group) -> None:
         old = g.port

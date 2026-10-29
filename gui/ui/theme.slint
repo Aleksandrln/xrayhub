@@ -450,11 +450,14 @@ export component TextLine inherits LineEdit {
     }
 }
 
-// Поле в строке карточки (порт группы): голый TextInput — у LineEdit своя рамка, ширина от 160px и «×»,
+// Поле в строке карточки (порт, имя группы): голый TextInput — у LineEdit своя рамка, ширина от 160px и «×»,
 // которую не отключить. Подчёркнуто акцентом, сочетания — из EditKeys.
 export component InlineLine inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <InputType> input-type <=> input.input-type;
+    in property <bool> mono: true;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 600;
     callback accepted(string);
     callback edited(string);
     public function select-all() {
@@ -478,9 +481,9 @@ export component InlineLine inherits Rectangle {
             height: 100%;
             single-line: true;
             vertical-alignment: center;
-            font-size: 14px;
-            font-weight: 600;
-            font-family: Theme.mono;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            font-family: root.mono ? Theme.mono : "";
             color: Theme.text;
             selection-background-color: Theme.accent.transparentize(0.6);
             selection-foreground-color: Theme.text;

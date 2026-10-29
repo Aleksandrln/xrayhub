@@ -1,5 +1,5 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (переименование, объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
+// Короткие диалоги (объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
 // 380px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора приложения (списки),
 // у форм — нет.
 import { Button, ComboBox } from "std-widgets.slint";
@@ -22,7 +22,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rename, rule, target, merge, info; "" — закрыт
+    in-out property <string> open;  // sub, rule, target, merge, info; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -32,8 +32,6 @@ export global Dialogs {
     in-out property <string> sub-name;
     in-out property <string> ua;
     in-out property <string> hwid;
-    // переименование группы
-    in-out property <string> group-name;
     // правило
     in-out property <string> rule-name;
     in-out property <string> procs;
@@ -298,29 +296,6 @@ component SubscriptionForm inherits Card {
         }
     }
     Buttons { }
-}
-
-component RenameForm inherits Modal {
-    title: Dialogs.title;
-    ok-text: Dialogs.ok-text;
-    ok-kind: "primary";
-    ok => { Dialogs.ok(); }
-    cancel => { Dialogs.cancel(); }
-    init => {
-        name.focus();
-        name.select-all();
-    }
-    name := TextLine {
-        text <=> Dialogs.group-name;
-        accepted => { Dialogs.ok(); }
-        edited => { Dialogs.error = ""; }
-    }
-    if Dialogs.error != "": Text {
-        text: Dialogs.error;
-        font-size: Theme.small;
-        color: Theme.red;
-        wrap: word-wrap;
-    }
 }
 
 component RuleForm inherits Card {
@@ -624,7 +599,6 @@ export component DialogLayer inherits Rectangle {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
-        if Dialogs.open == "rename": RenameForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
         if Dialogs.open == "merge": FocusScope {

@@ -300,31 +300,31 @@ export component MainWindow inherits Window {
         StatusBar { }
     }
 
-    // Правка порта группы: щелчок мимо адресной строки отменяет её и дальше не проходит.
-    if Groups.port_editing: Rectangle {
+    // Правка порта или имени группы: щелчок мимо строки правки отменяет её и дальше не проходит.
+    if Groups.editing: Rectangle {
         TouchArea {
             height: Groups.hole-y;
             y: 0;
-            clicked => { Groups.cancel-port(); }
+            clicked => { Groups.cancel-edit(); }
         }
         TouchArea {
             y: Groups.hole-y + Groups.hole-height;
             height: root.height - self.y;
-            clicked => { Groups.cancel-port(); }
+            clicked => { Groups.cancel-edit(); }
         }
         TouchArea {
             x: 0;
             y: Groups.hole-y;
             width: Groups.hole-x;
             height: Groups.hole-height;
-            clicked => { Groups.cancel-port(); }
+            clicked => { Groups.cancel-edit(); }
         }
         TouchArea {
             x: Groups.hole-x + Groups.hole-width;
             y: Groups.hole-y;
             width: root.width - self.x;
             height: Groups.hole-height;
-            clicked => { Groups.cancel-port(); }
+            clicked => { Groups.cancel-edit(); }
         }
     }
 
@@ -398,7 +398,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.items;
     }
-    // шапка: имя и карандаш вплотную, плашка, корзина (26px) — как в MenuPane ниже
+    // шапка: имя, плашка, корзина (26px) — как в MenuPane ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -408,13 +408,10 @@ export component MainWindow inherits Window {
         padding-left: 10px;
         padding-right: 4px;
         spacing: 8px;
-        HorizontalLayout {
-            Text {
-                text: Menu.head-name;
-                font-size: 14px;
-                font-weight: 600;
-            }
-            if Menu.head-rename != "": Rectangle { width: 26px; }
+        Text {
+            text: Menu.head-name;
+            font-size: 14px;
+            font-weight: 600;
         }
         if Menu.head-status != "": Pill { text: Menu.head-status; }
         if Menu.head-delete != "": Rectangle { width: 26px; }
@@ -471,27 +468,14 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     height: 26px;
                     spacing: 8px;
-                    // карандаш вплотную к имени, свободное место — после него
-                    HorizontalLayout {
-                        alignment: start;
+                    Text {
+                        text: Menu.head-name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
                         horizontal-stretch: 1;
-                        Text {
-                            text: Menu.head-name;
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        if Menu.head-rename != "": IconButton {
-                            icon: @image-url("icons/pencil.svg");
-                            size: 14px;
-                            hint: Menu.head-rename;
-                            clicked => {
-                                root.close-menu();
-                                Menu.head-renamed();
-                            }
-                        }
                     }
                     if Menu.head-status != "": Pill {
                         text: Menu.head-status;

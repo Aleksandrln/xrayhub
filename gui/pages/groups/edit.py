@@ -1,4 +1,5 @@
-"""Правка порта на карточке группы и в строке автогруппы: открыта одна, ошибка — под полем."""
+"""Правка в строке группы: порт (карточка и строка автогруппы) или имя (карточка). Открыта одна, ошибка — под
+строкой."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,16 +17,17 @@ if TYPE_CHECKING:
 @dataclass
 class _Draft:
     group_id: str
+    field: str  # port, name
     text: str
     error: str = ""
 
 
-class PortEdit:
+class FieldEdit:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._draft: _Draft | None = None
-        win.bind(win.ui.Groups, edit_port=self.on_edit, save_port=self._on_save, cancel_port=self._on_cancel,
-                 port_typed=self._on_typed)
+        win.bind(win.ui.Groups, edit=self.on_edit, save_edit=self._on_save, cancel_edit=self._on_cancel,
+                 edit_typed=self._on_typed)
 
     def check(self) -> bool:
         """Открыта ли правка; группу удалили — закрывается."""
@@ -36,31 +38,34 @@ class PortEdit:
     def fields(self, g: Group) -> dict:
         """Поля правки в строке группы g."""
         d = self._draft if self._draft and self._draft.group_id == g.id else None
-        return {"editing": bool(d), "draft": d.text if d else "", "port_error": d.error if d else ""}
+        return {"editing": d.field if d else "", "draft": d.text if d else "", "error": d.error if d else ""}
 
     # --- обработчики ---
 
-    def on_edit(self, group_id: str) -> None:
-        """У группы без порта черновик — свободный порт."""
+    def on_edit(self, group_id: str, field: str) -> None:
+        """Черновик — текущее значение; у группы без порта — свободный порт."""
         if g := self._win.ctrl.store.groups.get(group_id):
-            self._draft = _Draft(g.id, str(g.port or self._win.ctrl.groups.free_port()))
+            text = g.name if field == "name" else str(g.port or self._win.ctrl.groups.free_port())
+            self._draft = _Draft(g.id, field, text)
             self._win.groups.refresh()
 
-    def _on_save(self, group_id: str, text: str) -> None:
-        """Новый порт автогруппы делает её обычной группой: тост с отменой."""
+    def _on_save(self, group_id: str, field: str, text: str) -> None:
         text = text.strip()
+        err = self._win.ctrl.groups.rename(group_id, text) if field == "name" else self._save_port(group_id, text)
+        self._draft = _Draft(group_id, field, text, err) if err else None
+        self._win.groups.refresh()
+
+    def _save_port(self, group_id: str, text: str) -> str:
+        """Новый порт автогруппы делает её обычной группой: тост с отменой."""
         g = self._win.ctrl.store.groups.get(group_id)
         was_auto, old = bool(g and g.auto), g.port if g else 0
-        err = self._win.ctrl.groups.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits
-        if err:
-            self._draft = _Draft(group_id, text, err)
+        if err := self._win.ctrl.groups.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits:
+            return err
+        if was_auto:
+            promoted(self._win, g, old)
         else:
-            self._draft = None
-            if was_auto:
-                promoted(self._win, g, old)
-            else:
-                self._win.toast(T.groups.port_saved, GREEN)
-        self._win.groups.refresh()
+            self._win.toast(T.groups.port_saved, GREEN)
+        return ""
 
     def _on_cancel(self) -> None:
         self._draft = None
