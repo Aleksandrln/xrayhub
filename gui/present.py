@@ -118,16 +118,16 @@ def exe_name(path: str) -> str:
 
 
 def conn_rule(ctrl: Controller, c: dict) -> str:
-    """id правила XrayHub соединения (Clash API) — по selector слота правила в chains (Tun.rule_of);
+    """id правила XrayHub соединения (Clash API) — по selector слота правила в chains (Routing.rule_of);
     CORES — ядра XrayHub (их правило — общий direct без selector)."""
     chains = c.get("chains") or []
-    return CORES if chains == [DIRECT] else ctrl.tun.rule_of(chains)
+    return CORES if chains == [DIRECT] else ctrl.routing.rule_of(chains)
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:
     """Выход соединения правила rule_id — текущая цель правила: группа порта, «Напрямую» или порт, если группы
     с ним нет. Соединение, открытое до смены цели, остаётся на прежней."""
-    target = DIRECT if rule_id == CORES else ctrl.tun.targets.get(rule_id)
+    target = DIRECT if rule_id == CORES else ctrl.routing.targets.get(rule_id)
     if target == DIRECT:
         return T.rules.direct
     if isinstance(target, int):

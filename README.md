@@ -149,7 +149,8 @@ xray, sing-box ─────────────────────�
 | `app/state/groups.py`, `app/state/rules.py` | `GroupList`, `RuleList`: списки групп и правил — поиск, обычные и автогруппы, правила группы, правило и привязка приложения, порядок правил |
 | `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; автогруппа сервера, удаление подписки и группы |
 | `app/services/ports.py` | `Ports`: порты групп и хаб маршрутизации → фрагменты для `XrayCore`, состояние ядра и портов |
-| `app/services/tun.py` | `Tun`: правила → план (`Planner`, `LiveRules`) и конфиг sing-box, `Router` или `RemoteRouter`, конфликтующие программы |
+| `app/services/routing.py` | `Routing`: правила и группы → план (`Planner`) → хаб в xray (`Ports`) и sing-box (`Tun`); правило соединения и цели правил для GUI |
+| `app/services/tun.py` | `Tun`: процесс sing-box (`Router` или `RemoteRouter`), его конфиг и план в нём (`LiveRules`), конфликтующие программы |
 | `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID |
 | `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска) |
 | `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |

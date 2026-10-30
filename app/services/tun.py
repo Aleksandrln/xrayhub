@@ -1,4 +1,4 @@
-"""Маршрутизация по приложениям: sing-box (напрямую или через посредника с UAC) и его конфиг."""
+"""sing-box маршрутизации по приложениям (напрямую или через посредника с UAC): конфиг и план правил в процессе."""
 from __future__ import annotations
 
 import socket
@@ -8,16 +8,14 @@ from typing import TYPE_CHECKING
 from common import processes, winapi
 from common.threads import ThreadPool
 from engine import exes
-from engine.routing import plan as routing
 from engine.routing.live import LiveRules
-from engine.routing.plan import Plan, Planner, Route
+from engine.routing.plan import Plan
 from engine.singbox import config as singbox_config
 from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
 from engine.singbox.router import Router
 from engine.status import State, Status
-from engine.xray.config import Fragment
 from app.state.models import Settings
 
 if TYPE_CHECKING:
@@ -45,21 +43,19 @@ def _ipv6_mode() -> singbox_config.IPv6:
 
 
 class Tun:
-    """План правил считается в пуле Controller._ops (цели правил зависят от поднятых портов, хаб xray — от плана),
-    router и файлы правил трогает только свой однопоточный пул tun: запуск sing-box и UAC долгие."""
+    """ready, pop_stopped, update — из пула Controller._ops (Routing.sync); router и файлы правил трогает только
+    свой однопоточный пул tun: запуск sing-box и UAC долгие."""
 
     def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent) -> None:
         self._post_event = post_event
         self._config_path = config_path
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
-        self.targets: dict[str, int | str] = {}  # id правила → цель в применённом плане (порт, DIRECT, BLOCK)
-        self._planner = Planner()  # пул ops
         self._live = LiveRules(config_path.parent / RULES_DIR)
         self._ipv6: singbox_config.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
-        self._stopped = False  # sing-box остановился или упал: следующий plan — новая раскладка
+        self._stopped = False  # sing-box остановился или упал после прошлого pop_stopped
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
@@ -73,27 +69,18 @@ class Tun:
     def api(self) -> ClashApi | None:
         return self._router.api
 
-    def plan(self, s: Settings, routes: list[Route], default: Route) -> Plan | None:
-        """Раскладка и слоты правил; default — «Все остальные». None — sing-box не нужен или не запустится.
-        После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска не подхватится."""
+    def ready(self, s: Settings) -> bool:
+        """sing-box нужен и запустится; иначе причина — в status после update."""
         self._problem = ""
         if s.routing_enabled:
             ok, msg = exes.check_singbox(s.singbox_path)
             self._problem = "" if ok else msg
-        if not s.routing_enabled or self._problem or self._stopped:
-            self._stopped = False
-            self._planner.new_layout()
-        if not s.routing_enabled or self._problem:
-            return None
-        return self._planner.plan(routes, default)
+        return s.routing_enabled and not self._problem
 
-    @staticmethod
-    def hub(plan: Plan | None) -> Fragment | None:
-        return routing.hub(plan) if plan else None
-
-    def move_hub(self) -> None:
-        """Порт хаба занят другой программой: следующий plan — с другим."""
-        self._planner.new_layout(hub_port=True)
+    def pop_stopped(self) -> bool:
+        """sing-box останавливался или падал после прошлого вызова: следующему плану нужна новая раскладка."""
+        stopped, self._stopped = self._stopped, False
+        return stopped
 
     def update(self, s: Settings, plan: Plan | None) -> None:
         """План → sing-box; None — sing-box останавливается."""
@@ -107,8 +94,7 @@ class Tun:
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
             config = singbox_config.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,
-                                     self._ipv6)
-            self.targets = {e.rule_id: e.target for e in plan.entries.values()}
+                                           self._ipv6)
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
         self._pool.submit(self._apply, config, plan, self._problem, s.reconnect)
@@ -136,11 +122,6 @@ class Tun:
                 self._live.select(api)
             except ClashError as e:
                 self._post_event("error", f"Правила sing-box не применены: {e}")
-
-    def rule_of(self, chains: list[str]) -> str:
-        """id правила соединения по chains Clash API; '' — не правило."""
-        e = plan.entry_of(chains) if (plan := self._planner.current) else None
-        return e.rule_id if e else ""
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""

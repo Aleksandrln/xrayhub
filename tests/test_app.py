@@ -102,7 +102,7 @@ def _routing_ctrl(tmp_path, monkeypatch):
 
 def _verdicts(c: Controller) -> list[int | str]:
     """Цели правил пользователя в плане по порядку слотов: порт, DIRECT или BLOCK."""
-    entries = c.tun._planner.current.entries
+    entries = c.routing._planner.current.entries
     return [entries[s].target for s in sorted(s for s in entries if s != layout.OTHERS)]
 
 
@@ -117,18 +117,19 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
 
     c.ports._ports[10808] = ports._Port(("", "", ""), None)                            # порт передан ядру
-    c._sync_routing()
+    c.routing.sync()
     assert _verdicts(c) == [10808, BLOCK]
-    assert c.tun.targets[c.store.rules[0].id] == 10808 and list(c.tun._planner.current.users.values()) == [10808]
+    assert c.routing.targets[c.store.rules[0].id] == 10808
+    assert list(c.routing._planner.current.users.values()) == [10808]
     c.ports.errors[10808] = "порт занят другой программой"
-    c._sync_routing()
+    c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
 
     del c.ports.errors[10808]
     c.groups.set_enabled(g.id, False)                                                    # порт выключен
     assert _verdicts(c)[0] == DIRECT
     c.store.rules[0].group_id = "nope"                                                  # группы нет
-    c._sync_routing()
+    c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
     c.store.rules[0].group_id = g.id
     c.groups.remove(g.id)                                       # приложения группы — в «Все остальные»
@@ -140,12 +141,12 @@ def test_others_through_group(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     others = c.store.rules.others
     c.rules.route_to_group(OTHERS, g.id)
-    assert c.tun.targets[OTHERS] == BLOCK
+    assert c.routing.targets[OTHERS] == BLOCK
     c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
-    assert c.tun.targets[OTHERS] == DIRECT
+    assert c.routing.targets[OTHERS] == DIRECT
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
-    c._sync_routing()
-    assert c.tun.targets[OTHERS] == 10808 and c.tun._planner.current.users == {"slot-others": 10808}
+    c.routing.sync()
+    assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.users == {"slot-others": 10808}
     s = Store(tmp_path)
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
@@ -163,11 +164,23 @@ def test_hub_port_busy(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    hub_port = c.tun._planner.current.layout.upstream_port
+    hub_port = c.routing._planner.current.layout.upstream_port
     monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: True))
-    c._sync_routing()
-    assert c.tun._planner.current.layout.upstream_port != hub_port
-    assert _verdicts(c) == [BLOCK] and not c.tun._planner.current.users
+    c.routing.sync()
+    assert c.routing._planner.current.layout.upstream_port != hub_port
+    assert _verdicts(c) == [BLOCK] and not c.routing._planner.current.users
+
+
+def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
+    """Выбор selector sing-box хранит в cache.db: после его остановки или сбоя план — с новой раскладкой (gen)."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.rules.save(Rule("claude", ["claude.exe"], action=DIRECT))
+    gen = c.routing._planner.current.layout.gen
+    c.routing.sync()
+    assert c.routing._planner.current.layout.gen == gen
+    c.tun._on_router("state", {"state": State.FAILED, "detail": "x"})
+    c.routing.sync()
+    assert c.routing._planner.current.layout.gen != gen
 
 
 def test_hub_busy_error_kept(tmp_path, monkeypatch):
@@ -176,7 +189,8 @@ def test_hub_busy_error_kept(tmp_path, monkeypatch):
     p = c.ports
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
     pushed = []
-    p.core, p.status = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None), Status(State.RUNNING)
+    p.core = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None)
+    p.status = Status(State.RUNNING)
     p.set_hub(xray_config.hub_fragment(20001, "pw", ["slot-0"], {}))
     p.errors[20001] = "порт занят другой программой"
     p.apply({}, "127.0.0.1")
@@ -200,7 +214,7 @@ def test_conflicts(tmp_path, monkeypatch):
     """Другие перехватчики — при запуске sing-box: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
     monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
-    c._sync_routing()
+    c.routing.sync()
     assert c.tun.conflicts == ["Happ", "Proxifier"]
     events = []
     while not c.events.empty():

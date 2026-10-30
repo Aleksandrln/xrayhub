@@ -16,8 +16,8 @@ def test_rule_speeds_by_selector():
              {"id": "4", "chains": ["direct"]},             # ядра XrayHub
              {"id": "5", "chains": ["xr-g-3", "sel-g-3"]}]  # скорости нет
     speeds = {str(i): SimpleNamespace(down=float(i)) for i in range(1, 5)}
-    tun = SimpleNamespace(rule_of=lambda chains: {"sel-g-1": "a", "sel-g-3": "b"}.get(chains[-1], ""))
-    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds), tun=tun)
+    routing = SimpleNamespace(rule_of=lambda chains: {"sel-g-1": "a", "sel-g-3": "b"}.get(chains[-1], ""))
+    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds), routing=routing)
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 
