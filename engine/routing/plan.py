@@ -47,8 +47,8 @@ class Plan:
     entries: dict[Slot, Entry]  # OTHERS — всегда
 
     @property
-    def users(self) -> dict[str, int]:
-        """Пользователь хаба → порт xray: слоты, которые идут через прокси."""
+    def app_rules(self) -> dict[str, int]:
+        """Правила приложений через прокси: логин слота в хабе → порт группы."""
         return {slot_user(s): e.target for s, e in self.entries.items() if isinstance(e.target, int)}
 
     def entry_of(self, chains: list[str]) -> Entry | None:
@@ -132,4 +132,4 @@ def hub(plan: Plan) -> xray_config.Fragment:
     """Хаб xray для plan: пользователи всех слотов раскладки, через прокси — в порт своей группы."""
     lay = plan.layout
     return xray_config.hub_fragment(lay.upstream_port, lay.upstream_secret, [slot_user(s) for s in lay.keys],
-                                    plan.users)
+                                    plan.app_rules)

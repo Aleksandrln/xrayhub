@@ -78,9 +78,9 @@ class Fragment:
     port: int
     inbound: dict
     outbounds: list[dict] = field(default_factory=list)
-    rules: list[dict] = field(default_factory=list)
+    routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
-    users: dict[str, int] = field(default_factory=dict)  # пользователь хаба → порт: его правила и статистика
+    app_rules: dict[str, int] = field(default_factory=dict)  # хаб: правило приложений (логин его слота) → порт
 
     @property
     def outbound_tags(self) -> list[str]:
@@ -101,24 +101,25 @@ def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST) -
     return Fragment(port, _inbound(port, listen), [ob], [rule])
 
 
-def hub_fragment(port: int, secret: str, users: list[str], routes: dict[str, int]) -> Fragment:
-    """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила с пользователем socks его слота, routes —
-    пользователь → порт группы. Правила хаба — копии правил порта (routing), трафик идёт в outbounds
-    и балансировщики порта: действуют правила порта (JSON-конфиги). Пользователь без порта уходит в block
-    (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
+def hub_fragment(port: int, secret: str, logins: list[str], app_rules: dict[str, int]) -> Fragment:
+    """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила приложений с логином socks его слота
+    (logins — все слоты раскладки), app_rules — логин → порт группы. Правила хаба — копии правил порта (routing),
+    трафик идёт в outbounds и балансировщики порта: действуют правила порта (JSON-конфиги). Логин без порта уходит
+    в block (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
     ib = _inbound(port, loopback.HOST, tag=_HUB_TAG)
-    ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in users])
-    return Fragment(port, ib, users=dict(routes))
+    ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in logins])
+    return Fragment(port, ib, app_rules=dict(app_rules))
 
 
 def _hub_rules(hub: Fragment, ports: dict[int, Fragment]) -> list[dict]:
-    """Правила поднятых портов для их пользователей хаба: зависят от фрагментов портов, поэтому собираются вместе
-    со всеми правилами процесса. Условия правил порта сохраняются, вход — hub с пользователями этого порта."""
+    """Правила поднятых портов для логинов хаба, которые ведут в эти порты: зависят от фрагментов портов, поэтому
+    собираются вместе со всеми правилами процесса. Условия правил порта сохраняются, вход — hub, условие user —
+    эти логины."""
     users: dict[int, list[str]] = {}
-    for u, p in hub.users.items():
+    for u, p in hub.app_rules.items():
         users.setdefault(p, []).append(u)
     return [r | {"ruleTag": f"hub-{r['ruleTag']}", "inboundTag": [_HUB_TAG], "user": us}
-            for p, us in sorted(users.items()) if p in ports for r in ports[p].rules]
+            for p, us in sorted(users.items()) if p in ports for r in ports[p].routing_rules]
 
 
 def _json_fragment(cfg: dict, port: int, gen: int, listen: str) -> Fragment:
@@ -201,7 +202,7 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
 def routing(fragments: list[Fragment]) -> dict:
     """Все правила и балансировщики портов и хаба: горячая перенастройка заменяет ими routing процесса целиком."""
     ports = {f.port: f for f in fragments if not f.hub}
-    return {"rules": [r for f in fragments for r in (f.rules if f.port in ports else _hub_rules(f, ports))],
+    return {"rules": [r for f in fragments for r in (f.routing_rules if f.port in ports else _hub_rules(f, ports))],
             "balancers": [b for f in fragments for b in f.balancers]}
 
 

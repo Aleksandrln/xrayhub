@@ -268,15 +268,15 @@ class XrayCore:
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
         """Скорость и объём портов. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
-        ведёт (Fragment.users): он входит в xray через хаб, счётчики inbound порта его не видят."""
+        ведёт (Fragment.app_rules): он входит в xray через хаб, счётчики inbound порта его не видят."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
         live = dict(self._live)
-        names = {p: [f"inbound>>>{xray_config.inbound_tag(p)}"] for p, f in live.items() if not f.users}
+        names = {p: [f"inbound>>>{xray_config.inbound_tag(p)}"] for p, f in live.items() if not f.app_rules}
         for f in live.values():
-            for user, p in f.users.items():
+            for user, p in f.app_rules.items():
                 if p in names:
                     names[p].append(f"user>>>{user}")
 

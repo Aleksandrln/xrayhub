@@ -52,9 +52,9 @@ def test_json_config_fragment_remaps_tags():
     assert f.outbound_tags == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
     assert f.balancers[0]["selector"] == ["obs-10809-7-proxy-"]
     assert f.balancers[0]["fallbackTag"] == "obs-10809-7-proxy-a"
-    assert [r.get("outboundTag") or r.get("balancerTag") for r in f.rules] == [
+    assert [r.get("outboundTag") or r.get("balancerTag") for r in f.routing_rules] == [
         "obs-10809-7-direct", "bl-10809-7-auto", "obs-10809-7-proxy-a"]  # правило для api отброшено
-    assert all(r["inboundTag"] == ["in-10809"] for r in f.rules)
+    assert all(r["inboundTag"] == ["in-10809"] for r in f.routing_rules)
 
 
 def test_full_config_default_is_block():

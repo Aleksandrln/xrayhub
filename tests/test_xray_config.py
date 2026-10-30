@@ -59,13 +59,13 @@ def test_hub_fragment():
                                    {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900})
     assert hub.inbound["tag"] == "hub" and hub.inbound["listen"] == "127.0.0.1" and hub.inbound["port"] == 20001
     assert hub.inbound["settings"]["accounts"][0] == {"user": "slot-0", "pass": "pw"}
-    assert hub.outbounds == [] and hub.users == {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900}
+    assert hub.outbounds == [] and hub.app_rules == {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900}
     cfg = {"outbounds": [{"tag": "a", "protocol": "vless"}, {"tag": "b", "protocol": "freedom"}],
            "routing": {"rules": [{"domain": ["x.com"], "outboundTag": "b"}]}}
     port = xray_config.fragment(Server("j", "vless", "h", 1, raw="j", config=cfg), 10808, 3)
     rules = xray_config.routing([port, hub])["rules"]
-    assert rules[:2] == port.rules
+    assert rules[:2] == port.routing_rules
     hub_users = {"inboundTag": ["hub"], "user": ["slot-1", "slot-others"]}
-    assert rules[2:] == [r | hub_users | {"ruleTag": "hub-" + r["ruleTag"]} for r in port.rules]
+    assert rules[2:] == [r | hub_users | {"ruleTag": "hub-" + r["ruleTag"]} for r in port.routing_rules]
     assert rules[2]["domain"] == ["x.com"]
     assert xray_config.base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}

@@ -161,9 +161,9 @@ def _rule_of(plan, chains):
 def test_hub_and_rule_of(rules):
     r, *_ = rules
     plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b")], _others(10900))
-    assert plan.users == {"slot-1": 10808, "slot-others": 10900}
+    assert plan.app_rules == {"slot-1": 10808, "slot-others": 10900}
     hub = routing.hub(plan)
-    assert hub.port == plan.layout.upstream_port and hub.users == plan.users
+    assert hub.port == plan.layout.upstream_port and hub.app_rules == plan.app_rules
     assert len(hub.inbound["settings"]["accounts"]) == 17 and hub.inbound["listen"] == "127.0.0.1"
     gen = plan.layout.gen
     assert _rule_of(plan, [f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"

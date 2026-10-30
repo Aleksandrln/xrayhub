@@ -121,7 +121,7 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.routing.sync()
     assert _verdicts(c) == [10808, BLOCK]
     assert c.routing.targets[c.store.rules[0].id] == 10808
-    assert list(c.routing._planner.current.users.values()) == [10808]
+    assert list(c.routing._planner.current.app_rules.values()) == [10808]
     c.ports.errors[10808] = "порт занят другой программой"
     c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
@@ -147,7 +147,7 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert c.routing.targets[OTHERS] == DIRECT
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c.routing.sync()
-    assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.users == {"slot-others": 10808}
+    assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.app_rules == {"slot-others": 10808}
     s = Store(tmp_path)
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
@@ -169,7 +169,7 @@ def test_hub_port_busy(tmp_path, monkeypatch):
     monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: True))
     c.routing.sync()
     assert c.routing._planner.current.layout.upstream_port != hub_port
-    assert _verdicts(c) == [BLOCK] and not c.routing._planner.current.users
+    assert _verdicts(c) == [BLOCK] and not c.routing._planner.current.app_rules
 
 
 def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
@@ -728,7 +728,7 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     new_core()
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     frags = pushed[-1]
-    assert len(pushed) == 1 and set(next(f for f in frags.values() if f.hub).users.values()) == {10808}
+    assert len(pushed) == 1 and set(next(f for f in frags.values() if f.hub).app_rules.values()) == {10808}
     assert 10808 in frags and _verdicts(c) == [10808]
 
     c.ports.restart(c.store.settings)
@@ -736,5 +736,5 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     pushed.clear()
     busy.add(10808)
     c.sync()
-    assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).users
+    assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).app_rules
     assert _verdicts(c) == [BLOCK]

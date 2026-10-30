@@ -135,7 +135,7 @@ def test_rejected_change_keeps_old_server(running):
     api.reject = _bad
     old = c._live[1]
     bad = _frag(1, 3)
-    bad.rules[0]["ruleTag"] = "r-3-x"
+    bad.routing_rules[0]["ruleTag"] = "r-3-x"
     c.apply({1: bad, 2: c._live[2]})
     assert c._live[1] is old and "прежний сервер" in events[-1][1]["error"]
     api.reject = lambda name, arg: False
