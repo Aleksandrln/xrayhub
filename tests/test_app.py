@@ -343,6 +343,7 @@ def test_connect_free_slot(tmp_path, monkeypatch):
     c.groups.pin(g.id)                                                # булавка: в закреплённые, слот пуст, рабочий тот же
     assert ([r.server_id for r in g.pinned], g.free, g.working) == ([y.id], None, y.id)
     assert c.groups.connect(z) is None                                # слот был пуст — заменять нечего
+    assert (g.free.server_id, g.working) == (z.id, y.id)              # рабочий закреплённый — не переключается
     c.groups.connect(y)                                               # закреплённый: только рабочий, свободный не меняется
     assert (g.free.server_id, g.working) == (z.id, y.id)
     c.groups.connect(z)
