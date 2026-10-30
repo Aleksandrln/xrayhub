@@ -324,7 +324,7 @@ groups[]:  name, kind ("manual" | "auto"), port (0 — нет порта), enabl
            working   — server_id рабочей ссылки из pinned или free, "" — нет,
            id
 Ref:       sub_id, server_id, key ("протокол|адрес|порт|пользователь"), name
-settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, reconnect ("keep" | "target") — какие открытые соединения закрывать при смене правил («all» прежних версий читается как «target»), routing_enabled …
+settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, reconnect ("keep" | "target") — какие открытые соединения закрывать при смене правил, routing_enabled …
 view:      вид окна; rules — группировка правил ("none" | "group" | "kind" | "state")
 rules[]:   name, processes[], domains[], ip_cidr[], ports[], enabled, id,
            action ("group" | "direct" | "block"), group_id

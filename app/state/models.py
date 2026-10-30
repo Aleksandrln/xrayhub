@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, fields
 from typing import Self
 
 from common import loopback
-from engine.routing.live import KEEP, TARGET
+from engine.routing.live import KEEP
 from engine.routing.plan import BLOCK, DIRECT
 from engine.xray.config import DEFAULT_PROBE_URL
 
@@ -54,10 +54,6 @@ class Settings(_Record):
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
     reconnect: str = KEEP  # какие открытые соединения закрывать при смене правил (routing.live.KEEP, TARGET)
-
-    def __post_init__(self) -> None:
-        if self.reconnect not in (KEEP, TARGET):  # «all» прежних версий
-            self.reconnect = TARGET
 
     @property
     def listen(self) -> str:

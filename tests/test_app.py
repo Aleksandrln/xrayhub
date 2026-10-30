@@ -10,7 +10,7 @@ from app.services import ports, tun
 from app.services import conns
 from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
-from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Settings, Subscription
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
@@ -738,9 +738,3 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     c.sync()
     assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).users
     assert _verdicts(c) == [BLOCK]
-
-
-def test_reconnect_all_read_as_target():
-    """Режима «all» больше нет: прежнее значение — ближайший, «target»."""
-    assert Settings.from_dict({"reconnect": "all"}).reconnect == "target"
-    assert Settings.from_dict({"reconnect": "keep"}).reconnect == "keep"
