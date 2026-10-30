@@ -65,11 +65,8 @@ def inbound_tag(port: int) -> str:
     return f"in-{port}"
 
 
-def _inbound(port: int, listen: str, tag: str | None = None, auth: tuple[str, str] | None = None,
-             sniffing: dict | None = None) -> dict:
+def _inbound(port: int, listen: str, tag: str | None = None, sniffing: dict | None = None) -> dict:
     ib = _render(_TEMPLATES["inbound"], tag=tag or inbound_tag(port), listen=listen, port=port)
-    if auth:
-        ib["settings"].update(auth="password", accounts=[{"user": auth[0], "pass": auth[1]}])
     if sniffing:
         ib["sniffing"] = sniffing
     return ib
@@ -95,14 +92,13 @@ class Fragment:
         return self.inbound["tag"] == _HUB_TAG
 
 
-def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
-             auth: tuple[str, str] | None = None) -> Fragment:
+def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST) -> Fragment:
     if server.is_json:
-        return _json_fragment(server.config, port, gen, listen, auth)
+        return _json_fragment(server.config, port, gen, listen)
     ob = copy.deepcopy(server.outbound)
     ob["tag"] = f"px-{port}-{gen}"
     rule = {"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [inbound_tag(port)], "outboundTag": ob["tag"]}
-    return Fragment(port, _inbound(port, listen, auth=auth), [ob], [rule])
+    return Fragment(port, _inbound(port, listen), [ob], [rule])
 
 
 def hub_fragment(port: int, secret: str, users: list[str], routes: dict[str, int]) -> Fragment:
@@ -125,7 +121,7 @@ def _hub_rules(hub: Fragment, ports: dict[int, Fragment]) -> list[dict]:
             for p, us in sorted(users.items()) if p in ports for r in ports[p].rules]
 
 
-def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragment:
+def _json_fragment(cfg: dict, port: int, gen: int, listen: str) -> Fragment:
     """Полный xray-JSON из подписки → фрагмент. Сохраняются outbounds, правила и балансировщики;
     правила привязываются к нашему inbound. dns/observatory конфига не переносятся (они глобальные)."""
     c = copy.deepcopy(cfg)
@@ -194,7 +190,7 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragmen
     # Остальной трафик порта — в первый outbound конфига (в xray он маршрут по умолчанию).
     rules.append({"ruleTag": f"r-{port}-{gen}-{len(rules)}", "inboundTag": [in_tag],
                   "outboundTag": outbounds[0]["tag"]})
-    return Fragment(port, _inbound(port, listen, auth=auth, sniffing=sniff), outbounds, rules, balancers)
+    return Fragment(port, _inbound(port, listen, sniffing=sniff), outbounds, rules, balancers)
 
 
 def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:

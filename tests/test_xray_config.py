@@ -30,10 +30,9 @@ def test_base_config_substitution():
     assert c["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 
-def test_inbound_auth_and_sniffing():
-    ib = xray_config._inbound(10808, "0.0.0.0", auth=("u", "p"), sniffing={"enabled": False})
+def test_inbound_sniffing():
+    ib = xray_config._inbound(10808, "0.0.0.0", sniffing={"enabled": False})
     assert ib["port"] == 10808 and ib["tag"] == "in-10808"
-    assert ib["settings"] == {"auth": "password", "udp": True, "accounts": [{"user": "u", "pass": "p"}]}
     assert ib["sniffing"] == {"enabled": False}
     assert xray_config._inbound(10808, "127.0.0.1")["settings"] == {"auth": "noauth", "udp": True}
 
