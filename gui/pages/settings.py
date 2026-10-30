@@ -25,7 +25,7 @@ class SettingsPage:
         p.can_browse = winapi.IS_WINDOWS
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
-        p.loglevel, p.tray = s.loglevel, s.close_to_tray
+        p.loglevel, p.tray, p.reconnect = s.loglevel, s.close_to_tray, s.reconnect
         win.bind(p, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox, save=self._on_save)
 
     # --- обработчики ---
@@ -57,6 +57,6 @@ class SettingsPage:
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port))
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
         ok, msg = win.check_xray()
         win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)

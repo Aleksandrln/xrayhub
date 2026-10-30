@@ -8,7 +8,8 @@ xr-<gen>-i — socks в хаб xray (xrayconf.hub_fragment) с пользова�
 «Все остальные» — slot-others-block и final sel-<gen>-others.
 
 Правка условий — запись файла (sing-box перечитывает сам), смена цели — Clash API (selector) и правила хаба xray
-(adrules): открытые соединения остаются на прежней цели. Новая раскладка (не хватило места, другой порт хаба,
+(adrules). Открытые соединения остаются на прежней цели, кроме тех, что закрывает reconnect (Settings.reconnect):
+приложение откроет их заново по новому плану. Новая раскладка (не хватило места, другой порт хаба,
 запуск sing-box после остановки) — новый конфиг, sing-box перезапускается.
 
 Правила занимают слоты с промежутками: вставка, удаление и перенос правила затрагивают только его слоты.
@@ -20,6 +21,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -34,6 +36,11 @@ RULES_DIR = "rules"  # каталог файлов rule-set рядом с кон
 _MATCH_ALL = {"network": ["tcp", "udp", "icmp"]}  # условие правила без условий
 _MIN_SLOTS = 16
 _STEP = 2  # промежуток между правилами новой раскладки: место для вставки
+# Settings.reconnect — какие открытые соединения закрываются при смене плана: соединения правила, ставшего BLOCK, —
+# всегда; TARGET — правила, у которого сменилась цель; ALL — все, у кого по новым условиям другая цель
+KEEP, TARGET, ALL = "keep", "target", "all"
+_RELOAD_WAIT = 1.0  # секунд: sing-box перечитывает изменённый rule-set за ~0.5 с, об этом не сообщает
+_OWNER = re.compile(r" \([^()]*\)$")  # « (user)» в processPath Clash API (Linux)
 
 type Slot = int | str  # номер слота или OTHERS
 
@@ -106,8 +113,12 @@ class Plan:
         return {hub_user(s): e.target for s, e in self.entries.items() if isinstance(e.target, int)}
 
 
-class _SelectorApi(Protocol):
+class _Api(Protocol):
     def select(self, selector: str, outbound: str) -> None: ...
+
+    def connections(self) -> dict: ...
+
+    def disconnect(self, conn_id: str = "") -> None: ...
 
 
 def _process_regex(proc: str) -> str:
@@ -172,6 +183,42 @@ def _conditions(r: Route) -> list[dict]:
     if extra:
         main = {"type": "logical", "mode": "and", "rules": [main, *extra]}
     return [main or _MATCH_ALL]
+
+
+def _suffix(host: str, d: str) -> bool:
+    """domain_suffix sing-box: «a.com» — сам домен и поддомены, «.a.com» — только поддомены."""
+    d = d.lower()
+    return host.endswith(d) if d.startswith(".") else host == d or host.endswith("." + d)
+
+
+def _in_cidr(ip: str, nets: list[str]) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr in ipaddress.ip_network(n, strict=False) for n in nets)
+
+
+def _in_range(port: int, ranges: list[str]) -> bool:
+    bounds = [r.split(":") for r in ranges]
+    return any(int(lo or 1) <= port <= int(hi or 65535) for lo, hi in bounds)
+
+
+_ITEMS = {  # поле условия (_conditions) → проверка по metadata соединения Clash API
+    "process_path_regex": lambda v, m: any(re.search(p, _OWNER.sub("", m.get("processPath", ""))) for p in v),
+    "domain_suffix": lambda v, m: bool(host := (m.get("host") or "").lower()) and any(_suffix(host, d) for d in v),
+    "ip_cidr": lambda v, m: _in_cidr(m.get("destinationIP", ""), v),
+    "port": lambda v, m: int(m.get("destinationPort") or 0) in v,
+    "port_range": lambda v, m: _in_range(int(m.get("destinationPort") or 0), v),
+    "network": lambda v, m: m.get("network") in v,
+}
+
+
+def _matches(rule: dict, meta: dict) -> bool:
+    """Условие из _conditions для соединения: поля — AND, значения поля — OR."""
+    if rule.get("type") == "logical":
+        return all(_matches(r, meta) for r in rule["rules"])
+    return all(_ITEMS[k](v, meta) for k, v in rule.items())
 
 
 def _capacity(n: int) -> int:
@@ -263,10 +310,12 @@ class TunRules:
             self._write(s, plan.entries.get(s))
         self._live, self._selected = plan, {}
 
-    def apply(self, plan: Plan, api: _SelectorApi | None) -> None:
+    def apply(self, plan: Plan, api: _Api | None, reconnect: str = KEEP) -> None:
         """От применённого плана к plan той же раскладки. api None — sing-box не работает: только файлы, selector
-        выставит select при запуске. В конце — всё, что не записалось и не выбралось прежде (OSError, ClashError)."""
-        old = self._live.entries if self._live else {}
+        выставит select при запуске. В конце — всё, что не записалось и не выбралось прежде (OSError, ClashError),
+        затем закрываются соединения по reconnect."""
+        prev = self._live
+        old = prev.entries if prev else {}
         self._live = plan
         for s in plan.layout.keys:
             if (e := plan.entries.get(s)) and e != old.get(s):
@@ -278,17 +327,54 @@ class TunRules:
             self._write(s, e := plan.entries.get(s))
             if e:
                 self._select(api, s, e)
+        if api and prev:
+            self._reconnect(prev, plan, api, reconnect)
 
-    def select(self, api: _SelectorApi) -> None:
+    def _reconnect(self, old: Plan, new: Plan, api: _Api, mode: str) -> None:
+        """Закрыть открытые соединения, которым по new положена другая цель, чем та, по которой они идут.
+        Цель соединения — по chains: direct или порт его правила в old. ALL сверяет с условиями new — после того,
+        как sing-box перечитает файлы; BLOCK и смена цели действуют сразу: selector и хаб xray меняются без задержки."""
+        before = {e.rule_id: e.target for e in old.entries.values()}
+        after = {e.rule_id: e.target for e in new.entries.values()}
+        if mode == ALL:
+            if old.entries == new.entries:
+                return
+            if any(_files(old.entries.get(s)) != _files(new.entries.get(s)) for s in new.layout.keys):
+                time.sleep(_RELOAD_WAIT)
+        elif not any(r in after and after[r] != t and (mode == TARGET or after[r] == BLOCK)
+                     for r, t in before.items()):
+            return
+        for c in api.connections().get("connections") or []:
+            chains = c.get("chains") or []
+            if (e := old.entries.get(_slot_of(old, chains))) is None:
+                continue
+            actual = DIRECT if chains[0] == DIRECT else e.target if isinstance(e.target, int) else None
+            if mode == ALL:
+                want = self._route(new, c.get("metadata") or {}).target
+            elif (want := after.get(e.rule_id, actual)) != BLOCK and mode == KEEP:
+                continue
+            if want != actual:
+                api.disconnect(c["id"])
+
+    @staticmethod
+    def _route(plan: Plan, meta: dict) -> _Entry:
+        """Правило plan, под условия которого подходит соединение: первое по порядку слотов."""
+        for s in plan.layout.keys:
+            if (e := plan.entries.get(s)) and any(_matches(r, meta) for r in e.rules):
+                return e
+        return plan.entries[OTHERS]
+
+    def select(self, api: _Api) -> None:
         """sing-box запущен: selector всех слотов — по применённому плану."""
         self._selected = {}
         for s, e in (self._live.entries.items() if self._live else ()):
             self._select(api, s, e)
 
-    def _fill(self, s: Slot, old: _Entry | None, new: _Entry, api: _SelectorApi | None) -> None:
+    def _fill(self, s: Slot, old: _Entry | None, new: _Entry, api: _Api | None) -> None:
         """Промежуточный шаг — прежние условия с новым выходом или новые с прежним — мимо прокси не ведёт:
         на direct сначала условия, через прокси — сначала выход; блокировка ставится до снятия условий."""
         if new.target == BLOCK:
+            self._select(api, s, new)
             self._files.write(block_tag(s), new.rules)
             self._write_allow(s, [])
             return
@@ -308,9 +394,10 @@ class TunRules:
         if s != OTHERS:  # у «Все остальные» вместо rule-set — final
             self._files.write(allow_tag(s), rules)
 
-    def _select(self, api: _SelectorApi | None, s: Slot, e: _Entry) -> None:
-        """У блокирующего правила selector не трогается: условий в slot-i нет."""
-        if api is None or e.target == BLOCK:
+    def _select(self, api: _Api | None, s: Slot, e: _Entry) -> None:
+        """У блокирующего правила — xr: у его пользователя в хабе нет порта, и соединение по прежним условиям,
+        пока sing-box не перечитал файлы, тоже блокируется."""
+        if api is None:
             return
         lay = self._live.layout
         out = DIRECT if e.target == DIRECT else lay.xr(s)
@@ -324,12 +411,21 @@ class TunRules:
 
     def rule_of(self, chains: list[str]) -> str:
         """id правила соединения по тегам chains Clash API (selector слота); '' — соединение не правила."""
-        if not (plan := self.current):
-            return ""
-        prefix = plan.layout.sel("")
-        for tag in chains:
-            if tag.startswith(prefix):
-                key = tag.removeprefix(prefix)
-                e = plan.entries.get(int(key) if key.isdigit() else key)
-                return e.rule_id if e else ""
-        return ""
+        plan = self.current
+        e = plan.entries.get(_slot_of(plan, chains)) if plan else None
+        return e.rule_id if e else ""
+
+
+def _slot_of(plan: Plan, chains: list[str]) -> Slot | None:
+    """Слот соединения по тегам chains Clash API (selector слота раскладки plan); None — не правило."""
+    prefix = plan.layout.sel("")
+    for tag in chains:
+        if tag.startswith(prefix):
+            key = tag.removeprefix(prefix)
+            return int(key) if key.isdigit() else key
+    return None
+
+
+def _files(e: _Entry | None) -> tuple[list[dict], bool] | None:
+    """Что слот e пишет в файлы rule-set: условия и блокирует ли."""
+    return (e.rules, e.target == BLOCK) if e else None

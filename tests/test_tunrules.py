@@ -6,17 +6,23 @@ import pytest
 
 from common.runtime.singbox import ClashError
 from engine import tunrules
-from engine.tunrules import BLOCK, DIRECT, OTHERS, Route, TunRules
+from engine.tunrules import ALL, BLOCK, DIRECT, KEEP, OTHERS, TARGET, Route, TunRules
 
 _MATCH_ALL, assign, conditions = tunrules._MATCH_ALL, tunrules._assign, tunrules._conditions
 
 
 class _Api:
     def __init__(self, log: list):
-        self.log = log
+        self.log, self.conns = log, []
 
     def select(self, selector: str, outbound: str) -> None:
         self.log.append(("select", selector.rsplit("-", 1)[1], outbound.split("-")[0]))
+
+    def connections(self) -> dict:
+        return {"connections": self.conns}
+
+    def disconnect(self, conn_id: str = "") -> None:
+        self.log.append(("close", conn_id))
 
 
 @pytest.fixture
@@ -116,7 +122,7 @@ def test_restart_writes_all_files(rules):
     assert files["slot-1"] and not files["slot-1-block"] and files["slot-3-block"] and not files["slot-3"]
     assert files["slot-others-block"] == [_MATCH_ALL]
     r.select(api)
-    assert [x for x in log if x[0] == "select"] == [("select", "1", "xr")]  # блокирующим selector не нужен
+    assert [x for x in log if x[0] == "select"] == [("select", s, "xr") for s in ("1", "3", "others")]
 
 
 def test_transitions_never_bypass(rules):
@@ -134,15 +140,16 @@ def test_transitions_never_bypass(rules):
     assert step(a(DIRECT)) == [("select", "1", "direct")]                     # условия те же — только выбор
     assert step(a(10808)) == [("select", "1", "xr")]
     assert step(a(DIRECT, "a.exe", "b.exe")) == [("write", "slot-1", 1), ("select", "1", "direct")]
-    assert step(a(BLOCK)) == [("write", "slot-1-block", 1), ("write", "slot-1", 0)]
-    assert step(a(10808)) == [("select", "1", "xr"), ("write", "slot-1", 1), ("write", "slot-1-block", 0)]
+    assert step(a(BLOCK)) == [("select", "1", "xr"),                                  # хаб без порта: блок
+                              ("write", "slot-1-block", 1), ("write", "slot-1", 0)]
+    assert step(a(10808)) == [("write", "slot-1", 1), ("write", "slot-1-block", 0)]
     b = Route(DIRECT, ["b.exe"], id="b")
     assert step(b, a(10808)) == [("select", "0", "direct"), ("write", "slot-0", 1)]  # вставка перед
     assert step(a(10808)) == [("write", "slot-0", 0)]                                 # удаление
     assert step(a(10808), b) == [("select", "3", "direct"), ("write", "slot-3", 1)]
     assert step(b, a(10808)) == [("select", "5", "xr"), ("write", "slot-5", 1),      # перенос: сначала новое
                                  ("write", "slot-1", 0)]                              # место, потом старое
-    assert step(b, a(10808), others=BLOCK) == [("write", "slot-others-block", 1)]
+    assert step(b, a(10808), others=BLOCK) == [("select", "others", "xr"), ("write", "slot-others-block", 1)]
 
 
 def test_apply_without_api_selects_on_start(rules):
@@ -183,3 +190,54 @@ def test_hub_and_rule_of(rules):
     assert r.rule_of([f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"
     assert r.rule_of([DIRECT, f"sel-{gen}-others"]) == "others"
     assert r.rule_of([DIRECT, "sel-old-1"]) == "" and r.rule_of([DIRECT]) == ""
+
+
+@pytest.mark.parametrize("rule, meta, match", [
+    ({"process_path_regex": [tunrules._process_regex("a.exe")]}, {"processPath": "/opt/a.exe (root)"}, True),
+    ({"process_path_regex": [tunrules._process_regex("a.exe")]}, {"processPath": r"C:\\x\\ba.exe"}, False),
+    ({"domain_suffix": ["a.com"]}, {"host": "WWW.A.com"}, True),
+    ({"domain_suffix": ["a.com"]}, {"host": "a.com"}, True),
+    ({"domain_suffix": ["a.com"]}, {"host": "ba.com"}, False),
+    ({"domain_suffix": [".a.com"]}, {"host": "a.com"}, False),
+    ({"domain_suffix": ["a.com"]}, {"host": "", "destinationIP": "1.2.3.4"}, False),
+    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "10.1.2.3"}, True),
+    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "::1"}, False),
+    ({"port": [443], "port_range": [":80"]}, {"destinationPort": "443"}, False),  # поля — AND
+    ({"port_range": ["8000:9000", "60000:"]}, {"destinationPort": "60001"}, True),
+    (_MATCH_ALL, {"network": "udp"}, True),
+    ({"type": "logical", "mode": "and", "rules": [{"domain_suffix": ["a.com"]}, {"ip_cidr": ["1.2.3.0/24"]}]},
+     {"host": "a.com", "destinationIP": "1.2.3.4"}, True),
+])
+def test_matches(rule, meta, match):
+    assert tunrules._matches(rule, meta) == match
+
+
+def _conn(cid, chain, gen, slot, **meta):
+    return {"id": cid, "chains": [chain, f"sel-{gen}-{slot}"] if slot is not None else [chain], "metadata": meta}
+
+
+@pytest.mark.parametrize("mode, change, closed", [
+    (KEEP, {"a": DIRECT}, []),                              # смена цели — соединения остаются
+    (KEEP, {"a": BLOCK}, ["c1"]),                           # блокировка закрывает всегда
+    (TARGET, {"a": DIRECT}, ["c1"]),
+    (TARGET, {"a": 10808, "procs": ["a.exe", "c.exe"]}, []),  # условия — не цель
+    (ALL, {"a": 10808, "procs": ["a.exe", "c.exe"]}, ["c3"]),  # c.exe теперь в правиле a: через прокси
+    (ALL, {"a": 10808, "procs": ["c.exe"]}, ["c1", "c3"]),     # a.exe ушёл в «Все остальные»: напрямую
+    (ALL, {"a": 10808, "others": BLOCK}, ["c3"]),
+])
+def test_reconnect(rules, monkeypatch, mode, change, closed):
+    """Закрываются открытые соединения, которым по новому плану положена другая цель; соединения ядер — никогда."""
+    monkeypatch.setattr(tunrules, "_RELOAD_WAIT", 0)
+    r, log, api, _ = rules
+    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
+    r.restart(plan)
+    r.select(api)
+    g = plan.layout.gen
+    api.conns = [_conn("c1", f"xr-{g}-1", g, 1, processPath="/x/a.exe", host="a.com", network="tcp"),
+                 _conn("c2", DIRECT, g, 3, processPath="/x/b.exe", host="b.com", network="tcp"),
+                 _conn("c3", DIRECT, g, OTHERS, processPath="/x/c.exe", host="c.com", network="tcp"),
+                 _conn("c4", DIRECT, g, None, processPath="/x/xray", network="tcp")]
+    log.clear()
+    routes = [Route(change["a"], change.get("procs", ["a.exe"]), id="a"), Route(DIRECT, domains=["b.com"], id="b")]
+    r.apply(r.plan(routes, _others(change.get("others", DIRECT))), api, mode)
+    assert [x[1] for x in log if x[0] == "close"] == closed

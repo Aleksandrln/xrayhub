@@ -104,9 +104,9 @@ class Tun:
             self.targets = {e.rule_id: e.target for e in plan.entries.values()}
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
-        self._pool.submit(self._apply, config, plan, self._problem)
+        self._pool.submit(self._apply, config, plan, self._problem, s.reconnect)
 
-    def _apply(self, config: dict | None, plan: Plan | None, problem: str) -> None:
+    def _apply(self, config: dict | None, plan: Plan | None, problem: str, reconnect: str) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         try:
             if plan and plan.layout != self._layout:
@@ -114,7 +114,7 @@ class Tun:
                 self._layout = plan.layout
             self._router.apply(config)
             if plan:
-                self.rules.apply(plan, self.api)
+                self.rules.apply(plan, self.api, reconnect)
             else:
                 self._layout = None
         except (OSError, ClashError) as e:

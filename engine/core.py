@@ -17,6 +17,8 @@ _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+# loopback передаёт соединение в диспетчер повторно с тем же пользователем: счётчик пользователя хаба — дважды
+_HUB_USER_COUNTS = 2
 _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
@@ -234,22 +236,22 @@ class XrayCore:
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
         """Скорость и объём портов. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
-        ведёт (Fragment.users): в loopback порт счётчики inbound порта его не видят."""
+        ведёт (Fragment.users): через loopback счётчики inbound порта его не видят."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
         live = dict(self._live)
-        names = {p: [f"inbound>>>{xrayconf.inbound_tag(p)}"] for p, f in live.items() if not f.users}
+        names = {p: [(f"inbound>>>{xrayconf.inbound_tag(p)}", 1)] for p, f in live.items() if not f.users}
         for f in live.values():
             for user, p in f.users.items():
                 if p in names:
-                    names[p].append(f"user>>>{user}")
+                    names[p].append((f"user>>>{user}", _HUB_USER_COUNTS))
 
-        def total(keys: list[str], direction: str) -> tuple[int, float]:
-            keys = [f"{k}>>>traffic>>>{direction}" for k in keys]
-            return (sum(stats.get(k, 0) for k in keys),
-                    sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) for k in keys) / dt)
+        def total(keys: list[tuple[str, int]], direction: str) -> tuple[int, float]:
+            keys = [(f"{k}>>>traffic>>>{direction}", n) for k, n in keys]
+            return (sum(stats.get(k, 0) // n for k, n in keys),
+                    sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) / n for k, n in keys) / dt)
 
         out = {}
         for port, keys in names.items():
