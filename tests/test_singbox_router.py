@@ -11,11 +11,11 @@ from common.runtime import helper
 from common.runtime.models import Executable
 from common.runtime.process import Process
 from common.loopback import free_port
-from engine import singconf
-from engine.tunrules import DIRECT, Layout
-from engine.core import State
-from engine.router import Router
-from engine.tunhost import RemoteRouter
+from engine.singbox import config as singbox_config
+from engine.singbox.host import RemoteRouter
+from engine.singbox.layout import DIRECT, Layout
+from engine.singbox.router import Router
+from engine.status import State
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="имитация — скрипт с shebang")
 
@@ -65,7 +65,7 @@ def router(tmp_path):
 
 
 def _config(final=DIRECT):
-    c = singconf.config(Layout(1, "g", free_port(), "pw"), ["xray"], free_port(), "secret")
+    c = singbox_config.config(Layout(1, "g", free_port(), "pw"), ["xray"], free_port(), "secret")
     c["route"]["final"] = final
     return c
 
@@ -122,8 +122,8 @@ def remote(router, monkeypatch):
 
     def spawn(args):
         p = Process(Executable(sys.executable, str(Path(__file__).resolve().parents[1])))
-        code = ("import sys; from common.runtime import helper; from engine import tunhost; "
-                "tunhost.main(helper.parse(sys.argv))")
+        code = ("import sys; from common.runtime import helper; from engine.singbox import host; "
+                "host.main(helper.parse(sys.argv))")
         p.start(["-c", code, *args.argv()])
         helpers.append(p)
         return True

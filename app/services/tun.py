@@ -6,14 +6,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from common import processes, winapi
-from common.runtime import exes
-from common.runtime.singbox import ClashApi, ClashError
 from common.threads import ThreadPool
-from engine import singconf, tunrules, xrayconf
-from engine.core import State, Status
-from engine.router import Router
-from engine.tunhost import RemoteRouter
-from engine.tunrules import Plan, Route, TunRules
+from engine import exes
+from engine.routing import plan as routing
+from engine.routing.live import LiveRules
+from engine.routing.plan import Plan, Planner, Route
+from engine.singbox import config as singbox_config
+from engine.singbox.host import RemoteRouter
+from engine.singbox.layout import RULES_DIR, Layout
+from engine.singbox.program import ClashApi, ClashError
+from engine.singbox.router import Router
+from engine.status import State, Status
+from engine.xray.config import Fragment
 from app.state.models import Settings
 
 if TYPE_CHECKING:
@@ -25,10 +29,11 @@ _CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hi
 _IPV6_PROBE = "2001:4860:4860::8888"  # любой глобальный адрес IPv6: к нему только выбирается маршрут
 
 
-def _ipv6_mode() -> singconf.IPv6:
+def _ipv6_mode() -> singbox_config.IPv6:
     """IPv6 для TUN: маршрут в интернет — UDP connect к глобальному адресу (connect у UDP пакетов
     не шлёт); стек — bind на ::1."""
-    probes = ((singconf.IPv6.ROUTE, "connect", (_IPV6_PROBE, 53)), (singconf.IPv6.LOCAL, "bind", ("::1", 0)))
+    v6 = singbox_config.IPv6
+    probes = ((v6.ROUTE, "connect", (_IPV6_PROBE, 53)), (v6.LOCAL, "bind", ("::1", 0)))
     for mode, op, addr in probes:
         try:
             with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
@@ -36,7 +41,7 @@ def _ipv6_mode() -> singconf.IPv6:
             return mode
         except OSError:
             pass
-    return singconf.IPv6.OFF
+    return singbox_config.IPv6.OFF
 
 
 class Tun:
@@ -49,10 +54,11 @@ class Tun:
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self.targets: dict[str, int | str] = {}  # id правила → цель в применённом плане (порт, DIRECT, BLOCK)
-        self.rules = TunRules(config_path.parent / tunrules.RULES_DIR)
-        self._ipv6: singconf.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
+        self._planner = Planner()  # пул ops
+        self._live = LiveRules(config_path.parent / RULES_DIR)
+        self._ipv6: singbox_config.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
-        self._layout: tunrules.Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
+        self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
         self._stopped = False  # sing-box остановился или упал: следующий plan — новая раскладка
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
@@ -76,17 +82,18 @@ class Tun:
             self._problem = "" if ok else msg
         if not s.routing_enabled or self._problem or self._stopped:
             self._stopped = False
-            self.rules.new_layout()
+            self._planner.new_layout()
         if not s.routing_enabled or self._problem:
             return None
-        return self.rules.plan(routes, default)
+        return self._planner.plan(routes, default)
 
-    def hub(self, plan: Plan | None) -> xrayconf.Fragment | None:
-        return self.rules.hub(plan) if plan else None
+    @staticmethod
+    def hub(plan: Plan | None) -> Fragment | None:
+        return routing.hub(plan) if plan else None
 
     def move_hub(self) -> None:
         """Порт хаба занят другой программой: следующий plan — с другим."""
-        self.rules.new_layout(hub_port=True)
+        self._planner.new_layout(hub_port=True)
 
     def update(self, s: Settings, plan: Plan | None) -> None:
         """План → sing-box; None — sing-box останавливается."""
@@ -99,7 +106,7 @@ class Tun:
                                                       exes.exe_name("sing-box")) if p})
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
-            config = singconf.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,
+            config = singbox_config.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,
                                      self._ipv6)
             self.targets = {e.rule_id: e.target for e in plan.entries.values()}
             if self.status.state == State.STOPPED:
@@ -110,11 +117,11 @@ class Tun:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         try:
             if plan and plan.layout != self._layout:
-                self.rules.restart(plan)
+                self._live.restart(plan)
                 self._layout = plan.layout
             self._router.apply(config)
             if plan:
-                self.rules.apply(plan, self.api, reconnect)
+                self._live.apply(plan, self.api, reconnect)
             else:
                 self._layout = None
         except (OSError, ClashError) as e:
@@ -126,13 +133,14 @@ class Tun:
     def _select(self) -> None:
         if api := self.api:
             try:
-                self.rules.select(api)
+                self._live.select(api)
             except ClashError as e:
                 self._post_event("error", f"Правила sing-box не применены: {e}")
 
     def rule_of(self, chains: list[str]) -> str:
         """id правила соединения по chains Clash API; '' — не правило."""
-        return self.rules.rule_of(chains)
+        e = plan.entry_of(chains) if (plan := self._planner.current) else None
+        return e.rule_id if e else ""
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""

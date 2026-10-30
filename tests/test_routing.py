@@ -1,14 +1,17 @@
-"""Правила в работающем sing-box: условия, слоты с промежутками, порядок шагов перехода, хаб xray."""
+"""План маршрутизации и его применение в работающем sing-box: слоты с промежутками, порядок шагов перехода,
+хаб xray, закрытие открытых соединений."""
 import json
-import re
 
 import pytest
 
-from common.runtime.singbox import ClashError
-from engine import tunrules
-from engine.tunrules import ALL, BLOCK, DIRECT, KEEP, OTHERS, TARGET, Route, TunRules
+from engine.routing import live, plan as routing
+from engine.routing.live import ALL, KEEP, TARGET, LiveRules
+from engine.routing.plan import BLOCK, DIRECT, Planner, Route
+from engine.singbox.layout import OTHERS
+from engine.singbox.program import ClashError
+from engine.singbox.rules import MATCH_ALL
 
-_MATCH_ALL, assign, conditions = tunrules._MATCH_ALL, tunrules._assign, tunrules._conditions
+assign = routing._assign
 
 
 class _Api:
@@ -25,61 +28,33 @@ class _Api:
         self.log.append(("close", conn_id))
 
 
+class _Rules:
+    """Planner и LiveRules вместе, как в Tun."""
+
+    def __init__(self, folder):
+        self.planner, self.live = Planner(), LiveRules(folder)
+        self.plan, self.new_layout = self.planner.plan, self.planner.new_layout
+        self.restart, self.apply, self.select = self.live.restart, self.live.apply, self.live.select
+
+
 @pytest.fixture
 def rules(tmp_path):
-    """TunRules и журнал шагов: запись файла (тег, условия) и выбор selector (слот, xr/direct)."""
-    r, log = TunRules(tmp_path / "rules"), []
-    write = r._files.write
+    """Planner, LiveRules и журнал шагов: запись файла (тег, условия) и выбор selector (слот, xr/direct)."""
+    r, log = _Rules(tmp_path / "rules"), []
+    files = r.live._files
+    write = files.write
 
     def logged(tag, rs):
-        if r._files._written.get(tag) != rs:
+        if files._written.get(tag) != rs:
             log.append(("write", tag, len(rs)))
         write(tag, rs)
 
-    r._files.write = logged
+    files.write = logged
     return r, log, _Api(log), tmp_path / "rules"
 
 
 def _others(target=DIRECT):
     return Route(target, id="others")
-
-
-def test_conditions_and_or():
-    """В одном правиле sing-box domain_suffix и ip_cidr — OR; правило пользователя требует AND."""
-    (r,) = conditions(Route(DIRECT, ["a.exe"], ["example.com"], ["1.2.3.0/24"], [443]))
-    assert r["type"] == "logical" and r["mode"] == "and"
-    main, extra = r["rules"]
-    assert main["domain_suffix"] == ["example.com"] and main["port"] == [443] and "ip_cidr" not in main
-    assert extra == {"ip_cidr": ["1.2.3.0/24"]}
-    assert "type" not in conditions(Route(DIRECT, ip_cidr=["1.2.3.4"]))[0]
-    assert conditions(Route(BLOCK)) == [_MATCH_ALL]
-
-
-@pytest.mark.parametrize("proc, path, match", [
-    ("claude.exe", r"C:\Users\u\AppData\Local\AnthropicClaude\app-1.2\claude.exe", True),
-    ("claude.exe", r"C:\Apps\Claude.EXE", True),
-    ("claude.exe", r"C:\Apps\myclaude.exe", False),
-    ("xray", "/usr/local/bin/xray", True),
-    (r"C:\Program Files\App (x86)\a+b.exe", r"c:\program files\app (x86)\a+b.exe", True),
-    (r"C:\Program Files\App (x86)\a+b.exe", r"D:\Program Files\App (x86)\a+b.exe", False),
-])
-def test_process_regex(proc, path, match):
-    # синтаксис Python re здесь совпадает с RE2 (Go): экранирование пунктуации, (?i), классы
-    assert bool(re.search(tunrules._process_regex(proc), path)) == match
-
-
-def test_port_items():
-    assert tunrules.port_items([443, "80", "8000-9000", "1000:2000", ":1024", "60000:"]) == (
-        [443, 80], ["8000:9000", "1000:2000", ":1024", "60000:"])
-    for bad in ("0", "70000", "9000-8000", "x", "-", "1-2-3"):
-        with pytest.raises(ValueError):
-            tunrules.port_items([bad])
-
-
-def test_check_cidr():
-    tunrules.check_cidr(["1.2.3.4", "10.0.0.0/8", "fd00::/8", "10.0.0.1/8"])
-    with pytest.raises(ValueError):
-        tunrules.check_cidr(["example.com"])
 
 
 def test_assign_keeps_slots():
@@ -100,10 +75,10 @@ def test_plan_layout(rules):
     p1 = r.plan([Route(DIRECT, ["a.exe"], id="a")], _others())
     p2 = r.plan([Route(DIRECT, ["a.exe"], id="a"), Route(BLOCK, ["b.exe"], id="b")], _others())
     assert p2.layout == p1.layout and set(p2.entries) == {1, 3, OTHERS}
-    assert p1.layout.slots == 16 and p1.layout.hub_port
+    assert p1.layout.slots == 16 and p1.layout.upstream_port
     r.new_layout()
     p3 = r.plan([Route(DIRECT, ["a.exe"], id="a")], _others())
-    assert p3.layout.gen != p1.layout.gen and p3.layout.hub_port == p1.layout.hub_port
+    assert p3.layout.gen != p1.layout.gen and p3.layout.upstream_port == p1.layout.upstream_port
     r.new_layout(hub_port=True)
     assert r.plan([], _others()).layout.gen != p3.layout.gen
     many = [Route(DIRECT, [f"{i}.exe"], id=str(i)) for i in range(20)]
@@ -120,7 +95,7 @@ def test_restart_writes_all_files(rules):
     files = {f.stem: json.loads(f.read_text())["rules"] for f in (folder / plan.layout.gen).iterdir()}
     assert len(files) == 2 * 16 + 1
     assert files["slot-1"] and not files["slot-1-block"] and files["slot-3-block"] and not files["slot-3"]
-    assert files["slot-others-block"] == [_MATCH_ALL]
+    assert files["slot-others-block"] == [MATCH_ALL]
     r.select(api)
     assert [x for x in log if x[0] == "select"] == [("select", s, "xr") for s in ("1", "3", "others")]
 
@@ -179,37 +154,21 @@ def test_failed_select_retried(rules):
     assert log == [("select", "1", "xr")]
 
 
+def _rule_of(plan, chains):
+    return e.rule_id if (e := plan.entry_of(chains)) else ""
+
+
 def test_hub_and_rule_of(rules):
     r, *_ = rules
     plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b")], _others(10900))
     assert plan.users == {"slot-1": 10808, "slot-others": 10900}
-    hub = r.hub(plan)
-    assert hub.port == plan.layout.hub_port and hub.users == plan.users
+    hub = routing.hub(plan)
+    assert hub.port == plan.layout.upstream_port and hub.users == plan.users
     assert len(hub.inbound["settings"]["accounts"]) == 17 and hub.inbound["listen"] == "127.0.0.1"
     gen = plan.layout.gen
-    assert r.rule_of([f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"
-    assert r.rule_of([DIRECT, f"sel-{gen}-others"]) == "others"
-    assert r.rule_of([DIRECT, "sel-old-1"]) == "" and r.rule_of([DIRECT]) == ""
-
-
-@pytest.mark.parametrize("rule, meta, match", [
-    ({"process_path_regex": [tunrules._process_regex("a.exe")]}, {"processPath": "/opt/a.exe (root)"}, True),
-    ({"process_path_regex": [tunrules._process_regex("a.exe")]}, {"processPath": r"C:\\x\\ba.exe"}, False),
-    ({"domain_suffix": ["a.com"]}, {"host": "WWW.A.com"}, True),
-    ({"domain_suffix": ["a.com"]}, {"host": "a.com"}, True),
-    ({"domain_suffix": ["a.com"]}, {"host": "ba.com"}, False),
-    ({"domain_suffix": [".a.com"]}, {"host": "a.com"}, False),
-    ({"domain_suffix": ["a.com"]}, {"host": "", "destinationIP": "1.2.3.4"}, False),
-    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "10.1.2.3"}, True),
-    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "::1"}, False),
-    ({"port": [443], "port_range": [":80"]}, {"destinationPort": "443"}, False),  # поля — AND
-    ({"port_range": ["8000:9000", "60000:"]}, {"destinationPort": "60001"}, True),
-    (_MATCH_ALL, {"network": "udp"}, True),
-    ({"type": "logical", "mode": "and", "rules": [{"domain_suffix": ["a.com"]}, {"ip_cidr": ["1.2.3.0/24"]}]},
-     {"host": "a.com", "destinationIP": "1.2.3.4"}, True),
-])
-def test_matches(rule, meta, match):
-    assert tunrules._matches(rule, meta) == match
+    assert _rule_of(plan, [f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"
+    assert _rule_of(plan, [DIRECT, f"sel-{gen}-others"]) == "others"
+    assert _rule_of(plan, [DIRECT, "sel-old-1"]) == "" and _rule_of(plan, [DIRECT]) == ""
 
 
 def _conn(cid, chain, gen, slot, **meta):
@@ -227,7 +186,7 @@ def _conn(cid, chain, gen, slot, **meta):
 ])
 def test_reconnect(rules, monkeypatch, mode, change, closed):
     """Закрываются открытые соединения, которым по новому плану положена другая цель; соединения ядер — никогда."""
-    monkeypatch.setattr(tunrules, "_RELOAD_WAIT", 0)
+    monkeypatch.setattr(live, "_RELOAD_WAIT", 0)
     r, log, api, _ = rules
     plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
     r.restart(plan)
@@ -241,3 +200,4 @@ def test_reconnect(rules, monkeypatch, mode, change, closed):
     routes = [Route(change["a"], change.get("procs", ["a.exe"]), id="a"), Route(DIRECT, domains=["b.com"], id="b")]
     r.apply(r.plan(routes, _others(change.get("others", DIRECT))), api, mode)
     assert [x[1] for x in log if x[0] == "close"] == closed
+

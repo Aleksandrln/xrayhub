@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Callable
 
 from common import loopback
-from .models import Executable
-from .program import Program
+from common.runtime.models import Executable
+from common.runtime.program import Program
 
 
 class ClashError(RuntimeError):

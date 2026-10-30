@@ -112,16 +112,13 @@ xray, sing-box ─────────────────────�
 
 Правила для разработки, которые не видны из кода, — `CLAUDE.md` и `docs/`.
 
-В корне — точка входа `run.pyw` и пакеты. Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common`, `app` — от `common` и `engine`, `gui` — от всего.
+В корне — точка входа `run.pyw` и пакеты. Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common` (внутри: `xray` и `singbox` — друг от друга нет, `routing` — от обоих), `app` — от `common` и `engine`, `gui` — от всего.
 
 | Модуль | Назначение |
 |---|---|
 | `common/runtime/models.py` | `Executable` (путь, cwd, env), `Result` (код, stdout, stderr разовой команды) |
 | `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
 | `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
-| `common/runtime/xray.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
-| `common/runtime/singbox.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
-| `common/runtime/exes.py` | поиск и проверка версии exe ядер |
 | `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
@@ -132,20 +129,27 @@ xray, sing-box ─────────────────────�
 | `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, перенаправление стандартного вывода Win32 |
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, владельцы сокетов, строка запуска |
-| `engine/xrayconf.py` | базовый конфиг ядра, фрагменты «порт → сервер» и хаб маршрутизации по приложениям; шаблоны — `assets/xray.toml` |
-| `engine/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
-| `engine/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `engine/singconf.py` | конфиг sing-box: TUN, DNS, слоты правил раскладки (rule-set, selector, socks в хаб xray) |
-| `engine/tunrules.py` | `TunRules`: правила по приложениям (`Route`) в работающем sing-box — слоты, условия, переходы без перезапуска, хаб xray; правило соединения по `chains` |
-| `engine/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
-| `engine/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
-| `engine/tunhost.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
+| `engine/status.py` | `State`, `Status`: состояние процесса ядра |
+| `engine/exes.py` | поиск и проверка версии exe ядер |
+| `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
+| `engine/xray/config.py` | базовый конфиг ядра, фрагменты «порт → сервер» и хаб маршрутизации по приложениям; шаблоны — `assets/xray.toml` |
+| `engine/xray/core.py` | `XrayCore`: порты → один процесс `Xray`, watchdog, перезапуск, горячая перенастройка через API |
+| `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
+| `engine/singbox/program.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
+| `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, слоты правил раскладки (rule-set, selector, socks в хаб xray) |
+| `engine/singbox/layout.py` | `Layout`: слоты правил в конфиге, теги rule-set и selector, слот соединения по `chains` |
+| `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети, проверка условий по соединению Clash API |
+| `engine/singbox/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
+| `engine/singbox/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
+| `engine/singbox/host.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
+| `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; хаб xray плана |
+| `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода, закрытие открытых соединений |
 | `app/state/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`), `Group` (обычная или автогруппа: порт, закреплённые серверы, свободный, рабочий) и ссылка на сервер `Ref`, `Rule` (действие — группа), `View` — вид окна (dataclass, в JSON через `asdict`, из JSON — `from_dict`) |
 | `app/state/catalog.py` | `Catalog`: подписки (со временем последней загрузки) и их серверы; сервер по ссылке группы (id, ключ, имя), рабочий сервер группы |
 | `app/state/groups.py`, `app/state/rules.py` | `GroupList`, `RuleList`: списки групп и правил — поиск, обычные и автогруппы, правила группы, правило и привязка приложения, порядок правил |
 | `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; автогруппа сервера, удаление подписки и группы |
 | `app/services/ports.py` | `Ports`: порты групп и хаб маршрутизации → фрагменты для `XrayCore`, состояние ядра и портов |
-| `app/services/tun.py` | `Tun`: правила → план (`TunRules`) и конфиг sing-box, `Router` или `RemoteRouter`, конфликтующие программы |
+| `app/services/tun.py` | `Tun`: правила → план (`Planner`, `LiveRules`) и конфиг sing-box, `Router` или `RemoteRouter`, конфликтующие программы |
 | `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID |
 | `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска) |
 | `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |
@@ -204,7 +208,7 @@ xray, sing-box ─────────────────────�
 - Контроллер передаёт ядру полный набор портов (`XrayCore.apply`), ядро применяет дифф с процессом: `rmi` пропавших и изменённых inbound → `adi` новых → `ado` новых outbounds → `adrules` без `-append` (все правила и балансировщики одной заменой) → `rmo` старых outbounds. Каждая команда — одна на весь дифф. Неизменённые порты и их соединения не затрагиваются. Правила меняются внутри xray, окна между вызовами API, когда трафик порта уходит в `block`, нет. Запрос, который маршрутизируется в момент замены, изредка получает 503 (при непрерывных заменах ~0,3 % запросов, на любом порту), поэтому замена делается только при изменении правил. Если горячее изменение не прошло, ядро перезапускается с полным конфигом.
 - Маршрут по умолчанию — `block`: трафик порта без правил отбрасывается, а не уходит напрямую.
 - Watchdog раз в 2 с опрашивает `statsquery` и `statssys` (трафик по портам, память, uptime). Если процесс упал или API трижды подряд не ответил, ядро перезапускается с паузой 1, 2, 4 … 30 с. После 60 с стабильной работы пауза снова начинается с 1 с.
-- URL пробы (настройки, по умолчанию `http://www.gstatic.com/generate_204`, константа `xrayconf.DEFAULT_PROBE_URL`) используется и для пинга в интерфейсе (`probe.Pings`), и в `burstObservatory` для выбора сервера балансировщиками — в основном процессе и во временном для ⚡.
+- URL пробы (настройки, по умолчанию `http://www.gstatic.com/generate_204`, константа `xray/config.DEFAULT_PROBE_URL`) используется и для пинга в интерфейсе (`probe.Pings`), и в `burstObservatory` для выбора сервера балансировщиками — в основном процессе и во временном для ⚡.
 - `xray.exe` помещается в Job Object с `KILL_ON_JOB_CLOSE`: Windows завершит его при любом завершении приложения, включая аварийное.
 
 ### Теги в конфиге ядра
@@ -225,7 +229,7 @@ r-{port}-{gen}-{i}         правило (ruleTag)
 - `[base]` — базовый конфиг процесса: log, api, stats, policy, burstObservatory, outbounds `block` и `direct`;
 - `[inbound]` — локальный inbound порта.
 
-`${имя}` подставляет `xrayconf._render` после разбора TOML. Если значение целиком состоит из одной переменной, оно получает её тип (`port = "${port}"` → число). Неизвестная переменная — ошибка.
+`${имя}` подставляет `xray/config._render` после разбора TOML. Если значение целиком состоит из одной переменной, оно получает её тип (`port = "${port}"` → число). Неизвестная переменная — ошибка.
 
 | Шаблон | Переменные |
 |---|---|

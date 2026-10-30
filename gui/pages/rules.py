@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from app.services.tun import PROXIFIER
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
-from engine.tunrules import BLOCK, DIRECT
+from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead, MenuItem
 from gui.kit.texts import T

@@ -15,11 +15,12 @@ from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
 from common.parser.parse import parse_text
-from common.runtime import exes
 from common.threads import ThreadPool
-from engine.core import State, Status
-from engine import tunrules, xrayconf
-from engine.tunrules import BLOCK, DIRECT
+from engine import exes
+from engine.routing.plan import BLOCK, DIRECT
+from engine.singbox import layout
+from engine.status import State, Status
+from engine.xray import config as xray_config
 
 
 def _ctrl(tmp_path, monkeypatch) -> Controller:
@@ -101,8 +102,8 @@ def _routing_ctrl(tmp_path, monkeypatch):
 
 def _verdicts(c: Controller) -> list[int | str]:
     """Цели правил пользователя в плане по порядку слотов: порт, DIRECT или BLOCK."""
-    entries = c.tun.rules.current.entries
-    return [entries[s].target for s in sorted(s for s in entries if s != tunrules.OTHERS)]
+    entries = c.tun._planner.current.entries
+    return [entries[s].target for s in sorted(s for s in entries if s != layout.OTHERS)]
 
 
 def test_rule_target_follows_port_state(tmp_path, monkeypatch):
@@ -118,7 +119,7 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.ports._ports[10808] = ports._Port(("", "", ""), None)                            # порт передан ядру
     c._sync_routing()
     assert _verdicts(c) == [10808, BLOCK]
-    assert c.tun.targets[c.store.rules[0].id] == 10808 and list(c.tun.rules.current.users.values()) == [10808]
+    assert c.tun.targets[c.store.rules[0].id] == 10808 and list(c.tun._planner.current.users.values()) == [10808]
     c.ports.errors[10808] = "порт занят другой программой"
     c._sync_routing()
     assert _verdicts(c)[0] == DIRECT
@@ -144,7 +145,7 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert c.tun.targets[OTHERS] == DIRECT
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c._sync_routing()
-    assert c.tun.targets[OTHERS] == 10808 and c.tun.rules.current.users == {"slot-others": 10808}
+    assert c.tun.targets[OTHERS] == 10808 and c.tun._planner.current.users == {"slot-others": 10808}
     s = Store(tmp_path)
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
@@ -162,11 +163,11 @@ def test_hub_port_busy(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.ports._ports[10808] = ports._Port(("", "", ""), None)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    hub_port = c.tun.rules.current.layout.hub_port
+    hub_port = c.tun._planner.current.layout.upstream_port
     monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: True))
     c._sync_routing()
-    assert c.tun.rules.current.layout.hub_port != hub_port
-    assert _verdicts(c) == [BLOCK] and not c.tun.rules.current.users
+    assert c.tun._planner.current.layout.upstream_port != hub_port
+    assert _verdicts(c) == [BLOCK] and not c.tun._planner.current.users
 
 
 def test_hub_busy_error_kept(tmp_path, monkeypatch):
@@ -176,11 +177,11 @@ def test_hub_busy_error_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
     pushed = []
     p.core, p.status = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None), Status(State.RUNNING)
-    p.set_hub(xrayconf.hub_fragment(20001, "pw", ["slot-0"], {}))
+    p.set_hub(xray_config.hub_fragment(20001, "pw", ["slot-0"], {}))
     p.errors[20001] = "порт занят другой программой"
     p.apply({}, "127.0.0.1")
     assert p.hub_busy and list(pushed[-1]) == [20001]
-    p.set_hub(xrayconf.hub_fragment(20002, "pw", ["slot-0"], {}))
+    p.set_hub(xray_config.hub_fragment(20002, "pw", ["slot-0"], {}))
     assert not p.hub_busy and 20001 not in p.errors
     p.set_hub(None)
     assert pushed[-1] == {}

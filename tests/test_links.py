@@ -2,7 +2,7 @@
 import base64
 import json
 
-from engine import xrayconf
+from engine.xray import config as xray_config
 from common.parser.parse import _parse_link, parse_text, subscription_url
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
@@ -48,7 +48,7 @@ def test_json_config_fragment_remaps_tags():
                                  {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
                                  {"type": "field", "inboundTag": ["socks"], "balancerTag": "auto"}]}}
     s = parse_text(json.dumps([cfg]))[0][0]
-    f = xrayconf.fragment(s, 10809, 7)
+    f = xray_config.fragment(s, 10809, 7)
     assert f.outbound_tags == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
     assert f.balancers[0]["selector"] == ["obs-10809-7-proxy-"]
     assert f.balancers[0]["fallbackTag"] == "obs-10809-7-proxy-a"
@@ -58,7 +58,8 @@ def test_json_config_fragment_remaps_tags():
 
 
 def test_full_config_default_is_block():
-    c = xrayconf.full_config(xrayconf.base_config(1234), [xrayconf.fragment(_parse_link(VLESS_REALITY), 10808, 1)])
+    frag = xray_config.fragment(_parse_link(VLESS_REALITY), 10808, 1)
+    c = xray_config.full_config(xray_config.base_config(1234), [frag])
     assert c["outbounds"][0]["protocol"] == "blackhole"
     assert c["inbounds"][0]["protocol"] == "mixed"
 

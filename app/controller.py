@@ -11,10 +11,10 @@ import queue
 from dataclasses import replace
 from typing import Protocol
 
-from common.runtime import exes
 from common.threads import ThreadPool
-from engine.tunrules import Plan, Route
-from engine.probe import Pings
+from engine import exes
+from engine.routing.plan import Plan, Route
+from engine.xray.probe import Pings
 from .actions.autos import Autos
 from .actions.changes import Changes
 from .actions.groups import Groups

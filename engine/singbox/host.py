@@ -18,8 +18,8 @@ from typing import Callable
 from common import loopback
 from common.loopback import JsonLines
 from common.runtime import helper
-from common.runtime.singbox import ClashApi
-from .core import State
+from engine.status import State
+from .program import ClashApi
 from .router import Router
 
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время

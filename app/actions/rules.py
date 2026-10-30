@@ -1,7 +1,7 @@
 """Правила маршрутизации по приложениям."""
 from __future__ import annotations
 
-from engine import tunrules
+from engine.singbox import rules as sb_rules
 from app.state.models import GROUP, Rule
 from app.state.rules import app_name
 from app.state.store import Store
@@ -16,8 +16,8 @@ class Rules:
     def check(self, rule: Rule) -> str:
         """'' или текст ошибки."""
         try:
-            tunrules.port_items(rule.ports)
-            tunrules.check_cidr(rule.ip_cidr)
+            sb_rules.port_items(rule.ports)
+            sb_rules.check_cidr(rule.ip_cidr)
         except ValueError as e:
             return str(e)
         if rule.action == GROUP and not self._store.groups.get(rule.group_id):

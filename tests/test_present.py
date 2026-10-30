@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from app.controller import Controller
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
-from engine.tunrules import BLOCK
+from engine.routing.plan import BLOCK
 from gui.pages.rules import _rule_sections
 from gui.present import rule_speeds
 

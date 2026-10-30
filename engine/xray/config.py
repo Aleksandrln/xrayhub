@@ -29,7 +29,7 @@ _OBS_PREFIX = "obs-"
 _HUB_TAG = "hub"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
-_TEMPLATE_PATH = Path(__file__).parents[1] / "assets" / "xray.toml"
+_TEMPLATE_PATH = Path(__file__).parents[2] / "assets" / "xray.toml"
 
 _VAR = re.compile(r"\$\{(\w+)\}")
 

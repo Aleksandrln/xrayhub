@@ -1,13 +1,13 @@
 """Конфиг sing-box: порядок правил, слоты (rule-set и selector), DNS, IPv6."""
-from engine import singconf
-from engine.singconf import IPv6
-from engine.tunrules import DIRECT, Layout
+from engine.singbox import config as singbox_config
+from engine.singbox.config import IPv6
+from engine.singbox.layout import DIRECT, Layout
 
 _LAY = Layout(2, "g1", 20001, "hubpw")
 
 
 def _cfg(**kw):
-    return singconf.config(_LAY, ["xray.exe", "sing-box.exe"], 9090, "s3cr3t", **kw)
+    return singbox_config.config(_LAY, ["xray.exe", "sing-box.exe"], 9090, "s3cr3t", **kw)
 
 
 def test_fixed_rule_order_and_slots():

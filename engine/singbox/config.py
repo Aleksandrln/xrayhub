@@ -1,6 +1,6 @@
 """Конфиг sing-box (1.14): TUN перехватывает трафик, правила по приложениям раскладывают его по портам xray,
-direct или reject. Конфиг — раскладка tunrules.Layout: слоты правил, их условия и выходы меняются без
-перезапуска (tunrules). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
+direct или reject. Конфиг — раскладка layout.Layout: слоты правил, их условия и выходы меняются без
+перезапуска (engine.routing.live). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
 
 DNS — FakeIP (_Dns): домен резолвится по маршруту приложения, а не там, куда шлёт запросы служба DNS Windows.
 
@@ -13,7 +13,8 @@ from __future__ import annotations
 from enum import Enum
 
 from common import loopback
-from .tunrules import DIRECT, OTHERS, Layout, Slot, allow_tag, block_tag, hub_user, process_rule
+from .layout import DIRECT, OTHERS, Layout, Slot, allow_tag, block_tag, slot_user
+from .rules import process_rule
 
 _CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
 # Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).
@@ -42,8 +43,8 @@ class _FakeIP(str, Enum):
 def _slot_outbounds(lay: Layout, slot: Slot) -> list[dict]:
     """socks в хаб xray с пользователем слота и selector: xr или direct. default — xr: до выбора через Clash API
     трафик слота уходит в хаб, а там у пользователя без порта block."""
-    xr = {"type": "socks", "tag": lay.xr(slot), "server": loopback.HOST, "server_port": lay.hub_port,
-          "version": "5", "username": hub_user(slot), "password": lay.hub_secret}
+    xr = {"type": "socks", "tag": lay.xr(slot), "server": loopback.HOST, "server_port": lay.upstream_port,
+          "version": "5", "username": slot_user(slot), "password": lay.upstream_secret}
     sel = {"type": "selector", "tag": lay.sel(slot), "outbounds": [lay.xr(slot), DIRECT], "default": lay.xr(slot),
            "interrupt_exist_connections": False}
     return [xr, sel]

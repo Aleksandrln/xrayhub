@@ -99,7 +99,7 @@ def test_private_names_stay_in_module():
 
 
 def test_constants_on_top():
-    """Ниже определений — только константа, которую вычисляет функция модуля (xrayconf._TEMPLATES)."""
+    """Ниже определений — только константа, которую вычисляет функция модуля (xray.config._TEMPLATES)."""
     bad = []
     for path, tree in _TREES.items():
         defs: set[str] = set()
