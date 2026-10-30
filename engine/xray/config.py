@@ -6,8 +6,8 @@
   obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
   bl-{port}-{gen}-{orig}           — балансировщик
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
-  hub, lo-{port}, hub-{user}        — хаб маршрутизации по приложениям (hub_fragment): inbound, loopback в порт,
-                                     правило пользователя
+  hub, hub-r-{port}-{gen}-{i}      — хаб маршрутизации по приложениям (hub_fragment): inbound и копии правил порта
+                                     для его пользователей хаба
 gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
 в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
@@ -83,7 +83,7 @@ class Fragment:
     outbounds: list[dict] = field(default_factory=list)
     rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
-    users: dict[str, int] = field(default_factory=dict)  # пользователь inbound → порт, в статистику которого идёт
+    users: dict[str, int] = field(default_factory=dict)  # пользователь хаба → порт: его правила и статистика
 
     @property
     def outbound_tags(self) -> list[str]:
@@ -103,15 +103,22 @@ def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
 
 def hub_fragment(port: int, secret: str, users: list[str], routes: dict[str, int]) -> Fragment:
     """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила с пользователем socks его слота, routes —
-    пользователь → порт группы. В порт — loopback: действуют правила порта (балансировщики, JSON-конфиги).
-    Пользователь без порта уходит в block (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
+    пользователь → порт группы. Правила хаба — копии правил порта (routing), трафик идёт в outbounds
+    и балансировщики порта: действуют правила порта (JSON-конфиги). Пользователь без порта уходит в block
+    (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
     ib = _inbound(port, loopback.HOST, tag=_HUB_TAG)
     ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in users])
-    outbounds = [{"tag": f"lo-{p}", "protocol": "loopback", "settings": {"inboundTag": inbound_tag(p)}}
-                 for p in sorted(set(routes.values()))]
-    rules = [{"ruleTag": f"hub-{u}", "inboundTag": [_HUB_TAG], "user": [u], "outboundTag": f"lo-{p}"}
-             for u, p in routes.items()]
-    return Fragment(port, ib, outbounds, rules, users=dict(routes))
+    return Fragment(port, ib, users=dict(routes))
+
+
+def _hub_rules(hub: Fragment, ports: dict[int, Fragment]) -> list[dict]:
+    """Правила поднятых портов для их пользователей хаба: зависят от фрагментов портов, поэтому собираются вместе
+    со всеми правилами процесса. Условия правил порта сохраняются, вход — hub с пользователями этого порта."""
+    users: dict[int, list[str]] = {}
+    for u, p in hub.users.items():
+        users.setdefault(p, []).append(u)
+    return [r | {"ruleTag": f"hub-{r['ruleTag']}", "inboundTag": [_HUB_TAG], "user": us}
+            for p, us in sorted(users.items()) if p in ports for r in ports[p].rules]
 
 
 def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragment:
@@ -192,8 +199,9 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
 
 
 def routing(fragments: list[Fragment]) -> dict:
-    """Все правила и балансировщики портов: горячая перенастройка заменяет ими routing процесса целиком."""
-    return {"rules": [r for f in fragments for r in f.rules],
+    """Все правила и балансировщики портов и хаба: горячая перенастройка заменяет ими routing процесса целиком."""
+    ports = {f.port: f for f in fragments if f.inbound["tag"] != _HUB_TAG}
+    return {"rules": [r for f in fragments for r in (f.rules if f.port in ports else _hub_rules(f, ports))],
             "balancers": [b for f in fragments for b in f.balancers]}
 
 

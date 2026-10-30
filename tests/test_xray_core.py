@@ -116,11 +116,10 @@ def test_output_without_own_time(running):
 
 
 def test_rates_include_hub_users(running):
-    """Трафик хаба идёт в порт через loopback: в статистику порта — счётчики его пользователей; диспетчер xray
-    считает их дважды (вход хаба и loopback)."""
+    """Трафик хаба счётчики входа порта не видят: в статистику порта — счётчики его пользователей хаба."""
     c, _, _ = running
     c._live[5] = xray_config.hub_fragment(5, "pw", ["slot-0", "slot-1"], {"slot-0": 1, "slot-1": 1})
     c._rates({"inbound>>>in-1>>>traffic>>>uplink": 10, "user>>>slot-0>>>traffic>>>uplink": 10})
     rates = c._rates({"inbound>>>in-1>>>traffic>>>uplink": 20, "user>>>slot-0>>>traffic>>>uplink": 14,
                       "user>>>slot-1>>>traffic>>>uplink": 6, "inbound>>>hub>>>traffic>>>uplink": 100})
-    assert set(rates) == {1, 2} and rates[1]["up_total"] == 30 and rates[1]["up"] > 0
+    assert set(rates) == {1, 2} and rates[1]["up_total"] == 40 and rates[1]["up"] > 0

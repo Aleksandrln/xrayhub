@@ -1,6 +1,7 @@
 """Шаблоны assets/xray.toml и подстановка ${имя}."""
 import pytest
 
+from common.parser.models import Server
 from engine.xray import config as xray_config
 
 
@@ -53,12 +54,19 @@ def test_template_requires_empty_routing(tmp_path):
 
 
 def test_hub_fragment():
-    """Пользователь хаба — в порт группы через loopback; без порта — правила нет (маршрут по умолчанию block)."""
-    f = xray_config.hub_fragment(20001, "pw", ["slot-0", "slot-1", "slot-others"],
-                                 {"slot-1": 10808, "slot-others": 10808})
-    assert f.inbound["tag"] == "hub" and f.inbound["listen"] == "127.0.0.1" and f.inbound["port"] == 20001
-    assert f.inbound["settings"]["accounts"][0] == {"user": "slot-0", "pass": "pw"}
-    assert f.outbounds == [{"tag": "lo-10808", "protocol": "loopback", "settings": {"inboundTag": "in-10808"}}]
-    assert [(r["user"], r["outboundTag"]) for r in f.rules] == [(["slot-1"], "lo-10808"), (["slot-others"], "lo-10808")]
-    assert f.users == {"slot-1": 10808, "slot-others": 10808}
+    """Пользователь хаба — по правилам порта группы (копии для входа hub); без порта или порт не поднят — правил нет
+    (маршрут по умолчанию block)."""
+    hub = xray_config.hub_fragment(20001, "pw", ["slot-0", "slot-1", "slot-2", "slot-others"],
+                                   {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900})
+    assert hub.inbound["tag"] == "hub" and hub.inbound["listen"] == "127.0.0.1" and hub.inbound["port"] == 20001
+    assert hub.inbound["settings"]["accounts"][0] == {"user": "slot-0", "pass": "pw"}
+    assert hub.outbounds == [] and hub.users == {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900}
+    cfg = {"outbounds": [{"tag": "a", "protocol": "vless"}, {"tag": "b", "protocol": "freedom"}],
+           "routing": {"rules": [{"domain": ["x.com"], "outboundTag": "b"}]}}
+    port = xray_config.fragment(Server("j", "vless", "h", 1, raw="j", config=cfg), 10808, 3)
+    rules = xray_config.routing([port, hub])["rules"]
+    assert rules[:2] == port.rules
+    hub_users = {"inboundTag": ["hub"], "user": ["slot-1", "slot-others"]}
+    assert rules[2:] == [r | hub_users | {"ruleTag": "hub-" + r["ruleTag"]} for r in port.rules]
+    assert rules[2]["domain"] == ["x.com"]
     assert xray_config.base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}
