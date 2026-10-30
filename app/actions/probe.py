@@ -29,11 +29,11 @@ class Probe:
             s = self._store.settings
             self._pings.check(servers, s.xray_path, s.probe_url)
 
-    def ping_group(self, g: Group) -> None:
-        """Все серверы группы: рабочий — через её поднятый порт, остальные — временным xray."""
+    def ping_group(self, g: Group, servers: list[Server] | None = None) -> None:
+        """Серверы группы (по умолчанию все): рабочий — через её поднятый порт, остальные — временным xray."""
         srv = self._store.catalog.resolve(g)
-        rest = self._store.catalog.servers_of(g)
-        if srv and self._ports.group_up(g):
+        rest = self._store.catalog.servers_of(g) if servers is None else servers
+        if srv and self._ports.group_up(g) and any(s.id == srv.id for s in rest):
             self._pings.check_port(srv.id, g.port, self._store.settings.probe_url)
             rest = [s for s in rest if s.id != srv.id]
         if rest:

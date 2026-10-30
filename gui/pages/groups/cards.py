@@ -27,7 +27,8 @@ class Cards:
         g = win.ui.Groups
         g.cards = self._rows
         win.bind(g, add=self._on_add, select=self._on_select, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
-                 slot_menu=self._on_slot_menu, change_free=self._on_change_free)
+                 slot_menu=self._on_slot_menu, slot_ping=self._on_slot_ping, ping=self._on_group_ping,
+                 change_free=self._on_change_free)
 
     def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
         """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
@@ -102,7 +103,7 @@ class Cards:
         self._win.menu([
             g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
             (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
-            srv and (T.section.check_ping, lambda: self._on_ping(srv)),
+            srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
             "-",
             (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
         ], plain(split_flag(ref.name)[1] or ref.name))
@@ -116,8 +117,13 @@ class Cards:
         if change := self._win.ctrl.groups.set_free(group_id, server):
             undo_free(self._win, change)
 
-    def _on_ping(self, server: Server) -> None:
-        self._win.ctrl.probe.ping([server])
+    def _on_slot_ping(self, group_id: str, server_id: str) -> None:
+        if (found := self._ref(group_id, server_id)) and (srv := self._win.ctrl.store.catalog.find(found[1])):
+            self._win.ctrl.probe.ping_group(found[0], [srv])
+
+    def _on_group_ping(self, group_id: str) -> None:
+        if g := self._win.ctrl.store.groups.get(group_id):
+            self._win.ctrl.probe.ping_group(g)
 
     def _on_remove(self, group_id: str, server_id: str) -> None:
         self._win.ctrl.groups.remove_server(group_id, server_id)
