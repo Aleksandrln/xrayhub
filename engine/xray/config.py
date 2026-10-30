@@ -6,8 +6,8 @@
   obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
   bl-{port}-{gen}-{orig}           — балансировщик
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
-  hub, lo-{port}, hub-{user}        — хаб маршрутизации по приложениям (hub_fragment): inbound, loopback в порт,
-                                     правило пользователя
+  hub, hub-r-{port}-{gen}-{i}      — хаб маршрутизации по приложениям (hub_fragment): inbound и копии правил порта
+                                     для его пользователей хаба
 gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
 в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
@@ -65,11 +65,8 @@ def inbound_tag(port: int) -> str:
     return f"in-{port}"
 
 
-def _inbound(port: int, listen: str, tag: str | None = None, auth: tuple[str, str] | None = None,
-             sniffing: dict | None = None) -> dict:
+def _inbound(port: int, listen: str, tag: str | None = None, sniffing: dict | None = None) -> dict:
     ib = _render(_TEMPLATES["inbound"], tag=tag or inbound_tag(port), listen=listen, port=port)
-    if auth:
-        ib["settings"].update(auth="password", accounts=[{"user": auth[0], "pass": auth[1]}])
     if sniffing:
         ib["sniffing"] = sniffing
     return ib
@@ -81,40 +78,51 @@ class Fragment:
     port: int
     inbound: dict
     outbounds: list[dict] = field(default_factory=list)
-    rules: list[dict] = field(default_factory=list)
+    routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
-    users: dict[str, int] = field(default_factory=dict)  # пользователь inbound → порт, в статистику которого идёт
+    app_rules: dict[str, int] = field(default_factory=dict)  # хаб: правило приложений (логин его слота) → порт
 
     @property
     def outbound_tags(self) -> list[str]:
         return [o["tag"] for o in self.outbounds]
 
+    @property
+    def hub(self) -> bool:
+        """Хаб маршрутизации по приложениям (hub_fragment)."""
+        return self.inbound["tag"] == _HUB_TAG
 
 
-def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
-             auth: tuple[str, str] | None = None) -> Fragment:
+def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST) -> Fragment:
     if server.is_json:
-        return _json_fragment(server.config, port, gen, listen, auth)
+        return _json_fragment(server.config, port, gen, listen)
     ob = copy.deepcopy(server.outbound)
     ob["tag"] = f"px-{port}-{gen}"
     rule = {"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [inbound_tag(port)], "outboundTag": ob["tag"]}
-    return Fragment(port, _inbound(port, listen, auth=auth), [ob], [rule])
+    return Fragment(port, _inbound(port, listen), [ob], [rule])
 
 
-def hub_fragment(port: int, secret: str, users: list[str], routes: dict[str, int]) -> Fragment:
-    """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила с пользователем socks его слота, routes —
-    пользователь → порт группы. В порт — loopback: действуют правила порта (балансировщики, JSON-конфиги).
-    Пользователь без порта уходит в block (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
+def hub_fragment(port: int, secret: str, logins: list[str], app_rules: dict[str, int]) -> Fragment:
+    """Хаб маршрутизации по приложениям: sing-box шлёт трафик правила приложений с логином socks его слота
+    (logins — все слоты раскладки), app_rules — логин → порт группы. Правила хаба — копии правил порта (routing),
+    трафик идёт в outbounds и балансировщики порта: действуют правила порта (JSON-конфиги). Логин без порта уходит
+    в block (первый outbound — маршрут по умолчанию). Слушает только 127.0.0.1."""
     ib = _inbound(port, loopback.HOST, tag=_HUB_TAG)
-    ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in users])
-    outbounds = [{"tag": f"lo-{p}", "protocol": "loopback", "settings": {"inboundTag": inbound_tag(p)}}
-                 for p in sorted(set(routes.values()))]
-    rules = [{"ruleTag": f"hub-{u}", "inboundTag": [_HUB_TAG], "user": [u], "outboundTag": f"lo-{p}"}
-             for u, p in routes.items()]
-    return Fragment(port, ib, outbounds, rules, users=dict(routes))
+    ib["settings"].update(auth="password", accounts=[{"user": u, "pass": secret} for u in logins])
+    return Fragment(port, ib, app_rules=dict(app_rules))
 
 
-def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragment:
+def _hub_rules(hub: Fragment, ports: dict[int, Fragment]) -> list[dict]:
+    """Правила поднятых портов для логинов хаба, которые ведут в эти порты: зависят от фрагментов портов, поэтому
+    собираются вместе со всеми правилами процесса. Условия правил порта сохраняются, вход — hub, условие user —
+    эти логины."""
+    users: dict[int, list[str]] = {}
+    for u, p in hub.app_rules.items():
+        users.setdefault(p, []).append(u)
+    return [r | {"ruleTag": f"hub-{r['ruleTag']}", "inboundTag": [_HUB_TAG], "user": us}
+            for p, us in sorted(users.items()) if p in ports for r in ports[p].routing_rules]
+
+
+def _json_fragment(cfg: dict, port: int, gen: int, listen: str) -> Fragment:
     """Полный xray-JSON из подписки → фрагмент. Сохраняются outbounds, правила и балансировщики;
     правила привязываются к нашему inbound. dns/observatory конфига не переносятся (они глобальные)."""
     c = copy.deepcopy(cfg)
@@ -183,7 +191,7 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str, auth) -> Fragmen
     # Остальной трафик порта — в первый outbound конфига (в xray он маршрут по умолчанию).
     rules.append({"ruleTag": f"r-{port}-{gen}-{len(rules)}", "inboundTag": [in_tag],
                   "outboundTag": outbounds[0]["tag"]})
-    return Fragment(port, _inbound(port, listen, auth=auth, sniffing=sniff), outbounds, rules, balancers)
+    return Fragment(port, _inbound(port, listen, sniffing=sniff), outbounds, rules, balancers)
 
 
 def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:
@@ -192,12 +200,13 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
 
 
 def routing(fragments: list[Fragment]) -> dict:
-    """Все правила и балансировщики портов: горячая перенастройка заменяет ими routing процесса целиком."""
-    return {"rules": [r for f in fragments for r in f.rules],
+    """Все правила и балансировщики портов и хаба: горячая перенастройка заменяет ими routing процесса целиком."""
+    ports = {f.port: f for f in fragments if not f.hub}
+    return {"rules": [r for f in fragments for r in (f.routing_rules if f.port in ports else _hub_rules(f, ports))],
             "balancers": [b for f in fragments for b in f.balancers]}
 
 
-def full_config(base: dict, fragments: list[Fragment]) -> dict:
+def _full_config(base: dict, fragments: list[Fragment]) -> dict:
     c = copy.deepcopy(base)
     for f in fragments:
         c["inbounds"].append(f.inbound)
@@ -213,4 +222,4 @@ def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) 
     c.pop("stats")
     c.pop("policy")
     c["log"] = {"loglevel": "error", "access": "none"}
-    return full_config(c, fragments)
+    return _full_config(c, fragments)

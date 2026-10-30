@@ -46,11 +46,12 @@ class Ports:
     def __init__(self, settings: Settings, post_event: PostEvent) -> None:
         self._post_event = post_event
         self.status = Status()
-        self.errors: dict[int, str] = {}     # порт → почему не поднят
+        self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
         self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None
+        self._dirty = False                  # apply или set_hub не переданы ядру
         self._xray = ""
         self.core = self._new_core(settings)
 
@@ -59,8 +60,8 @@ class Ports:
         return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
 
     def up(self, port: int) -> bool:
-        """Порт передан ядру и не занят другой программой: на него можно слать трафик."""
-        return port in self._ports and port not in self.errors
+        """Порт передан ядру и работает: не занят другой программой, xray принял его сервер или держит прежний."""
+        return port in self._ports and (port not in self.errors or port in self.core.active)
 
     def group_up(self, g: Group) -> bool:
         """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""
@@ -72,7 +73,7 @@ class Ports:
         return bool(self._hub and self._hub.port in self.errors)
 
     def apply(self, want: dict[int, Server], listen: str) -> None:
-        """Привести ядро к набору «порт → сервер». Без xray порты ядру не передаются."""
+        """Набор «порт → сервер»; ядру — вместе с хабом (set_hub) или push. Без xray порты ядру не передаются."""
         if want and not self._xray_ok():
             return
         keep = set(want) | ({self._hub.port} if self._hub else set())
@@ -80,18 +81,22 @@ class Ports:
             del self.errors[port]
         self._ports, errors = _plan(want, self._ports, self._gen, listen)
         self.errors.update(errors)
-        self._push()
+        self._dirty = True
 
     def set_hub(self, hub: xray_config.Fragment | None) -> None:
-        """Хаб маршрутизации по приложениям (xray_config.hub_fragment); None — маршрутизации нет."""
+        """Хаб маршрутизации по приложениям (xray_config.hub_fragment); None — маршрутизации нет. Ядру — вместе
+        с портами из apply."""
         if hub != self._hub:
             if self._hub and (not hub or hub.port != self._hub.port):
                 self.errors.pop(self._hub.port, None)
-            self._hub = hub
-            self._push()
+            self._hub, self._dirty = hub, True
+        self.push()
 
-    def _push(self) -> None:
-        """Порты и хаб → ядро; ни того, ни другого — ядро останавливается."""
+    def push(self) -> None:
+        """Порты и хаб → ядро, если менялись; ни того, ни другого — ядро останавливается."""
+        if not self._dirty:
+            return
+        self._dirty = False
         frags = {port: p.fragment for port, p in self._ports.items()}
         if self._hub:
             frags[self._hub.port] = self._hub
@@ -119,7 +124,7 @@ class Ports:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""
         self.core.stop()
         self._ports.clear()
-        self._hub = None
+        self._hub, self._dirty = None, False
         self.core = self._new_core(settings)
 
     def close(self) -> None:

@@ -9,7 +9,6 @@ reconnect (Settings.reconnect): приложение откроет их зан�
 """
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Protocol
 
@@ -19,9 +18,8 @@ from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
 
 # Settings.reconnect — какие открытые соединения закрываются при смене плана: соединения правила, ставшего BLOCK, —
-# всегда; TARGET — правила, у которого сменилась цель; ALL — все, у кого по новым условиям другая цель
-KEEP, TARGET, ALL = "keep", "target", "all"
-_RELOAD_WAIT = 1.0  # секунд: sing-box перечитывает изменённый rule-set за ~0.5 с, об этом не сообщает
+# всегда; TARGET — правила, у которого сменилась цель (порт, DIRECT)
+KEEP, TARGET = "keep", "target"
 
 
 class _Api(Protocol):
@@ -74,27 +72,20 @@ class LiveRules:
             self._select(api, s, e)
 
     def _reconnect(self, old: Plan, new: Plan, api: _Api, mode: str) -> None:
-        """Закрыть открытые соединения, которым по new положена другая цель, чем та, по которой они идут.
-        Цель соединения — по chains: direct или порт его правила в old. ALL сверяет с условиями new — после того,
-        как sing-box перечитает файлы; BLOCK и смена цели действуют сразу: selector и хаб xray меняются без задержки."""
+        """Закрыть открытые соединения правил, чья цель в new другая, чем та, по которой они идут. Цель соединения —
+        по chains: direct или порт его правила в old. Смена цели действует сразу: selector и хаб xray меняются
+        без задержки."""
         before = {e.rule_id: e.target for e in old.entries.values()}
         after = {e.rule_id: e.target for e in new.entries.values()}
-        if mode == ALL:
-            if old.entries == new.entries:
-                return
-            if any(_files(old.entries.get(s)) != _files(new.entries.get(s)) for s in new.layout.keys):
-                time.sleep(_RELOAD_WAIT)
-        elif not any(r in after and after[r] != t and (mode == TARGET or after[r] == BLOCK)
-                     for r, t in before.items()):
+        if not any(r in after and after[r] != t and (mode == TARGET or after[r] == BLOCK)
+                   for r, t in before.items()):
             return
         for c in api.connections().get("connections") or []:
             chains = c.get("chains") or []
             if (e := old.entry_of(chains)) is None:
                 continue
             actual = DIRECT if chains[0] == layout.DIRECT else e.target if isinstance(e.target, int) else None
-            if mode == ALL:
-                want = new.route_of(c.get("metadata") or {}).target
-            elif (want := after.get(e.rule_id, actual)) != BLOCK and mode == KEEP:
+            if (want := after.get(e.rule_id, actual)) != BLOCK and mode == KEEP:
                 continue
             if want != actual:
                 api.disconnect(c["id"])
@@ -135,8 +126,3 @@ class LiveRules:
         self._selected.pop(s, None)
         api.select(lay.sel(s), out)
         self._selected[s] = out
-
-
-def _files(e: Entry | None) -> tuple[list[dict], bool] | None:
-    """Что слот e пишет в файлы rule-set: условия и блокирует ли."""
-    return (e.rules, e.target == BLOCK) if e else None

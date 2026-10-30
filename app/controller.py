@@ -93,16 +93,18 @@ class Controller:
     # --- ядро ---
 
     def sync(self) -> None:
-        """Привести ядро к желаемому состоянию: включённые группы → порты в xray, затем правила → sing-box."""
+        """Привести ядро к желаемому состоянию: включённые группы → порты в xray, правила → хаб xray и sing-box."""
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
+        """Порты и хаб маршрутизации уходят в xray одним применением (Routing.sync → Ports.set_hub)."""
         want = {g.port: srv for g in self.store.groups
                 if g.enabled and g.port and (srv := self.store.catalog.resolve(g))}
+        self.ports.apply(want, self.store.settings.listen)
         try:
-            self.ports.apply(want, self.store.settings.listen)
-        finally:
             self.routing.sync()
+        finally:
+            self.ports.push()  # маршрутизация не дошла до хаба — порты всё равно в ядро
 
     def restart_core(self) -> None:
         """Пересоздать ядро (после смены пути к xray, loglevel, адреса прослушивания)."""
