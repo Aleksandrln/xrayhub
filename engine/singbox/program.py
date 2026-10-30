@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Callable
 
 from common import loopback
-from .models import Executable
-from .program import Program
+from common.runtime.models import Executable
+from common.runtime.program import Program
 
 
 class ClashError(RuntimeError):
@@ -20,9 +20,10 @@ class ClashApi:
     def __init__(self, port: int, secret: str) -> None:
         self._port, self._headers = port, {"Authorization": f"Bearer {secret}"}
 
-    def _request(self, method: str, path: str) -> dict:
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        data = json.dumps(payload).encode() if payload is not None else None
         try:
-            status, body = loopback.http_request(self._port, method, path, self._headers)
+            status, body = loopback.http_request(self._port, method, path, self._headers, body=data)
         except OSError as e:
             raise ClashError(f"{method} {path}: {e}") from e
         if status >= 300:
@@ -40,6 +41,10 @@ class ClashApi:
         """Разорвать соединение; без id — все."""
         self._request("DELETE", f"/connections/{conn_id}" if conn_id else "/connections")
 
+    def select(self, selector: str, outbound: str) -> None:
+        """Выбор outbound selector (открытые соединения остаются на прежнем: interrupt_exist_connections false)."""
+        self._request("PUT", f"/proxies/{selector}", {"name": outbound})
+
     def ready(self) -> bool:
         try:
             self._request("GET", "/version")
@@ -56,12 +61,14 @@ class SingBox(Program):
         self.api: ClashApi | None = None
 
     def check(self, config: Path) -> str:
-        """'' — конфиг валиден, иначе текст ошибки. OSError — sing-box не запускается."""
-        r = self.call(["check", "--disable-color", "-c", str(config)], timeout=20)
+        """'' — конфиг валиден, иначе текст ошибки. Каталог — как у start: относительные пути (rule-set) от него.
+        OSError — sing-box не запускается."""
+        config = config.resolve()
+        r = self.call(["check", "--disable-color", "-c", str(config), "-D", str(config.parent)], timeout=20)
         return "" if r.code == 0 else (r.out + r.err).strip() or f"код {r.code}"
 
     def start(self, config: Path, api_port: int, secret: str) -> None:
-        """Рабочий каталог — каталог конфига: относительные пути конфига (cache_file) — от него.
+        """Рабочий каталог — каталог конфига: относительные пути конфига (cache_file, rule-set) — от него.
         OSError — не удалось запустить."""
         self.api = ClashApi(api_port, secret)
         config = config.resolve()

@@ -5,8 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from .singbox import SingBox
-from .xray import Xray
+from .singbox.program import SingBox
+from .xray.program import Xray
 
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 

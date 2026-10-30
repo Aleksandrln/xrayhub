@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from common.runtime.singbox import ClashApi, SingBox
-from .core import State
+from engine.status import State
+from .program import ClashApi, SingBox
 
 _POLL_INTERVAL = 2.0
 _RETRY_DELAYS = (1, 2, 4, 8, 16, 30)
@@ -71,7 +71,7 @@ class Router:
                 self._set_state(State.STOPPED)
 
     def close(self) -> None:
-        """Выход из приложения (общий интерфейс с tunhost.RemoteRouter)."""
+        """Выход из приложения (общий интерфейс с host.RemoteRouter)."""
         self.stop()
 
     # --- внутреннее ---

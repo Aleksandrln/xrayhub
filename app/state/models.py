@@ -8,8 +8,9 @@ from dataclasses import dataclass, field, fields
 from typing import Self
 
 from common import loopback
-from engine.singconf import BLOCK, DIRECT
-from engine.xrayconf import DEFAULT_PROBE_URL
+from engine.routing.live import KEEP
+from engine.routing.plan import BLOCK, DIRECT
+from engine.xray.config import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"
 
@@ -52,6 +53,7 @@ class Settings(_Record):
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
+    reconnect: str = KEEP  # какие открытые соединения закрывать при смене правил (routing.live.KEEP, TARGET, ALL)
 
     @property
     def listen(self) -> str:

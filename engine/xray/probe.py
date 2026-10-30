@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 
 from common import loopback
 from common.parser.models import Server
-from common.runtime.xray import Xray
 from common.threads import ThreadPool
-from . import xrayconf
+from . import config as xray_config
+from .program import Xray
 
 _CHECKING = -1   # theme.ping_text показывает «…»
 
@@ -37,7 +37,7 @@ class Pings(ThreadPool):
         self.ms: dict[str, int | None] = {}
         self._parallel = parallel   # проверок одновременно во временном xray
 
-    def check(self, servers: list[Server], xray: str, url: str = xrayconf.DEFAULT_PROBE_URL,
+    def check(self, servers: list[Server], xray: str, url: str = xray_config.DEFAULT_PROBE_URL,
               done: Callable[[], None] | None = None) -> None:
         """Любые серверы, без привязки к портам: временный процесс xray, у каждого сервера свой порт.
         done — в потоке пула после проверки всех серверов (и при сбое)."""
@@ -45,13 +45,13 @@ class Pings(ThreadPool):
             self._set(s.id, _CHECKING)
         self.submit(self._check_servers, list(servers), xray, url, done)
 
-    def check_port(self, server_id: str, port: int, url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
+    def check_port(self, server_id: str, port: int, url: str = xray_config.DEFAULT_PROBE_URL) -> None:
         """Сервер, поднятый на порту основного ядра."""
         self._set(server_id, _CHECKING)
         self.submit(self._check_port, server_id, port, url)
 
     @staticmethod
-    def _delay_ms(port: int, url: str = xrayconf.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
+    def _delay_ms(port: int, url: str = xray_config.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
         """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
         Свой клиент на сокетах (см. common.loopback).
         None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
@@ -96,13 +96,13 @@ class Pings(ThreadPool):
         pairs = []
         for s in servers:
             try:
-                pairs.append((s, xrayconf.fragment(s, loopback.free_port(), 0)))
+                pairs.append((s, xray_config.fragment(s, loopback.free_port(), 0)))
             except (ValueError, KeyError, TypeError):
                 self._set(s.id, None)
         if not pairs:
             return
         with Xray(xray) as x:
-            x.start(xrayconf.batch_config([f for _, f in pairs], url))
+            x.start(xray_config.batch_config([f for _, f in pairs], url))
             # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
             if not x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
                 for s, _ in pairs:

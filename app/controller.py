@@ -1,6 +1,6 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
-Controller — оркестр: создаёт службы (ports, tun, pings, conns, загрузка подписок) и команды GUI по областям
+Controller — оркестр: создаёт службы (ports, tun, routing, pings, conns, загрузка подписок) и команды GUI по областям
 (subs, groups, autos, rules, probe), приводит ядро и маршрутизацию к состоянию store. У каждой службы свой пул
 потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние служб из
 своего потока.
@@ -11,10 +11,9 @@ import queue
 from dataclasses import replace
 from typing import Protocol
 
-from common.runtime import exes
 from common.threads import ThreadPool
-from engine import singconf
-from engine.probe import Pings
+from engine import exes
+from engine.xray.probe import Pings
 from .actions.autos import Autos
 from .actions.changes import Changes
 from .actions.groups import Groups
@@ -24,8 +23,9 @@ from .actions.subs import Subscriptions
 from .services.conns import Connections
 from .services.loader import Loader
 from .services.ports import Ports
+from .services.routing import Routing
 from .services.tun import Tun
-from .state.models import CORE_SETTINGS, GROUP, Rule, Settings, View
+from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
 
 
@@ -47,6 +47,7 @@ class Controller:
             s.singbox_path = exes.find_exe("sing-box", s.xray_path)
         self.ports = Ports(s, self.post_event)
         self.tun = Tun(s, store.singbox_config, self.post_event)
+        self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
@@ -101,7 +102,7 @@ class Controller:
         try:
             self.ports.apply(want, self.store.settings.listen)
         finally:
-            self._sync_routing()
+            self.routing.sync()
 
     def restart_core(self) -> None:
         """Пересоздать ядро (после смены пути к xray, loglevel, адреса прослушивания)."""
@@ -113,22 +114,8 @@ class Controller:
 
     # --- маршрутизация по приложениям ---
 
-    def _rule_target(self, rule: Rule) -> int | str:
-        """Куда правило отправляет трафик сейчас: локальный порт, DIRECT или BLOCK."""
-        if rule.action != GROUP:
-            return rule.action
-        g = self.store.groups.get(rule.group_id)
-        return g.port if g and self.ports.group_up(g) else self.store.settings.on_port_down
-
     def _resync_routing(self) -> None:
-        self._ops.submit(self._sync_routing)
-
-    def _sync_routing(self) -> None:
-        """В пуле _ops: цели правил зависят от набора поднятых портов."""
-        routes = [singconf.Route(self._rule_target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
-                  for r in self.store.rules if r.enabled]
-        others = self.store.rules.others
-        self.tun.update(self.store.settings, routes, singconf.Route(self._rule_target(others), id=others.id))
+        self._ops.submit(self.routing.sync)
 
     def set_routing(self, on: bool) -> None:
         """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""

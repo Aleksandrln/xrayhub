@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки».
 import { Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, PageTitle, TextLine } from "theme.slint";
+import { Theme, PageTitle, Segmented, TextLine } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -61,6 +61,7 @@ export global Prefs {
     in-out property <string> probe-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
+    in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET, ALL
     callback browse-xray();
     callback browse-singbox();
     callback save();
@@ -181,6 +182,22 @@ export component SettingsPage inherits Rectangle {
                             width: 160px;
                             model: ["debug", "info", "warning", "error", "none"];
                             current-value <=> Prefs.loglevel;
+                        }
+                    }
+                }
+                Field {
+                    label: T.settings.reconnect;
+                    hint: T.settings.reconnect_hint;
+                    HorizontalLayout {
+                        alignment: start;
+                        Segmented {
+                            value: Prefs.reconnect;
+                            items: [
+                                { key: "keep", text: T.settings.reconnect_keep },
+                                { key: "target", text: T.settings.reconnect_target },
+                                { key: "all", text: T.settings.reconnect_all },
+                            ];
+                            picked(key) => { Prefs.reconnect = key; }
                         }
                     }
                 }

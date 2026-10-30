@@ -13,6 +13,9 @@ _OWN = {p.parent.name for p in _ROOT.glob("*/__init__.py")}
 _ALLOWED = {
     "common": {"common"},
     "engine": {"engine", "common"},
+    "engine.xray": {"engine.xray", "engine.status", "common"},
+    "engine.singbox": {"engine.singbox", "engine.status", "common"},
+    "engine.routing": {"engine.routing", "engine.xray", "engine.singbox", "common"},
     "app": {"app", "engine", "common"},
     "app.state": {"app.state", "engine", "common"},
     "app.services": {"app.services", "app.state", "app.controller", "engine", "common"},
@@ -60,7 +63,7 @@ def test_no_parent_relative_imports():
 
 def test_helper_without_gui():
     """Посредник sing-box (run.pyw --tun-helper) стартует до импорта GUI: без slint, psutil, app и gui."""
-    code = ("import sys, common.winapi, common.runtime.helper, engine.tunhost, gui.kit.texts; "
+    code = ("import sys, common.winapi, common.runtime.helper, engine.singbox.host, gui.kit.texts; "
             "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
     loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
     assert set(loaded.stdout.split()) <= {"gui", "gui.kit", "gui.kit.texts"}

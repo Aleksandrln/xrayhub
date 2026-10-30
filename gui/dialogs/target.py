@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from app.state.models import AUTO_GROUP, GROUP, OTHERS, Rule
 from common.parser.models import Server
-from engine.singconf import BLOCK, DIRECT
+from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import GREEN, GREY, RED, split_flag

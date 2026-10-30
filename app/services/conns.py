@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from common import processes
-from common.runtime.singbox import ClashApi, ClashError
+from engine.singbox.program import ClashApi, ClashError
 from common.threads import ThreadPool
 
 if TYPE_CHECKING:

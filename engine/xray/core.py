@@ -4,35 +4,21 @@ from __future__ import annotations
 import re
 import threading
 import time
-from dataclasses import dataclass
-from enum import Enum
 from typing import Callable
 
 from common import loopback
-from common.runtime.xray import ApiError, Xray
-from . import xrayconf
-from .xrayconf import Fragment
+from engine.status import State
+from . import config as xray_config
+from .config import Fragment
+from .program import ApiError, Xray
 
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+# loopback передаёт соединение в диспетчер повторно с тем же пользователем: счётчик пользователя хаба — дважды
+_HUB_USER_COUNTS = 2
 _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
-
-
-class State(str, Enum):
-    STOPPED = "stopped"
-    STARTING = "starting"
-    RUNNING = "running"
-    RESTARTING = "restarting"
-    FAILED = "failed"
-
-
-@dataclass(frozen=True)
-class Status:
-    """Состояние процесса (xray или sing-box) и причина сбоя — событие "state"."""
-    state: State = State.STOPPED
-    detail: str = ""
 
 
 # on_event(kind, data):
@@ -48,7 +34,7 @@ class XrayCore:
     из фоновых потоков — GUI должен перекладывать их в свой поток."""
 
     def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
-                 probe_url: str = xrayconf.DEFAULT_PROBE_URL) -> None:
+                 probe_url: str = xray_config.DEFAULT_PROBE_URL) -> None:
         self._on_event = on_event
         self._xray = Xray(xray, on_line=self._on_output)
         self._loglevel, self._probe_url = loglevel, probe_url
@@ -131,7 +117,7 @@ class XrayCore:
         frags = self._free_ports(self.fragments)
 
         api_port = loopback.free_port()
-        config = xrayconf.full_config(xrayconf.base_config(api_port, self._loglevel, self._probe_url),
+        config = xray_config.full_config(xray_config.base_config(api_port, self._loglevel, self._probe_url),
                                       list(frags.values()))
         self._live = {}
         self._prev = None
@@ -191,8 +177,8 @@ class XrayCore:
         old_obs = {t for f in old.values() for t in f.outbound_tags}
         new_obs = {t for f in live.values() for t in f.outbound_tags}
         api.add_outbounds([o for f in live.values() for o in f.outbounds if o["tag"] not in old_obs])
-        routing = xrayconf.routing(list(live.values()))
-        if routing != xrayconf.routing(list(old.values())):
+        routing = xray_config.routing(list(live.values()))
+        if routing != xray_config.routing(list(old.values())):
             api.set_routing({"routing": routing})
         api.remove_outbounds(sorted(old_obs - new_obs))
 
@@ -233,18 +219,26 @@ class XrayCore:
             self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
+        """Скорость и объём портов. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
+        ведёт (Fragment.users): через loopback счётчики inbound порта его не видят."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
+        live = dict(self._live)
+        names = {p: [(f"inbound>>>{xray_config.inbound_tag(p)}", 1)] for p, f in live.items() if not f.users}
+        for f in live.values():
+            for user, p in f.users.items():
+                if p in names:
+                    names[p].append((f"user>>>{user}", _HUB_USER_COUNTS))
+
+        def total(keys: list[tuple[str, int]], direction: str) -> tuple[int, float]:
+            keys = [(f"{k}>>>traffic>>>{direction}", n) for k, n in keys]
+            return (sum(stats.get(k, 0) // n for k, n in keys),
+                    sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) / n for k, n in keys) / dt)
+
         out = {}
-        for port in list(self.active):
-            tag = xrayconf.inbound_tag(port)
-            up_k, down_k = f"inbound>>>{tag}>>>traffic>>>uplink", f"inbound>>>{tag}>>>traffic>>>downlink"
-            up, down = stats.get(up_k, 0), stats.get(down_k, 0)
-            out[port] = {
-                "up": max(up - prev.get(up_k, up), 0) / dt,
-                "down": max(down - prev.get(down_k, down), 0) / dt,
-                "up_total": up, "down_total": down,
-            }
+        for port, keys in names.items():
+            (up_total, up), (down_total, down) = total(keys, "uplink"), total(keys, "downlink")
+            out[port] = {"up": up, "down": down, "up_total": up_total, "down_total": down_total}
         return out

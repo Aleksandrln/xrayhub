@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from common.parser.models import Server
-from engine import probe
+from engine.xray import probe
 
 
 class _FakeProxy:

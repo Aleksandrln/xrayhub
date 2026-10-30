@@ -1,8 +1,9 @@
 """XrayCore.apply: дифф портов → вызовы API (xray не нужен)."""
 import pytest
 
-from engine import core, xrayconf
-from engine.core import State, XrayCore
+from engine.status import State
+from engine.xray import config as xray_config, core
+from engine.xray.core import XrayCore
 
 
 class _Api:
@@ -15,7 +16,7 @@ class _Api:
 
 def _frag(port, gen, balancer=False):
     ob = f"px-{port}-{gen}"
-    return xrayconf.Fragment(port, xrayconf._inbound(port, "127.0.0.1"), [{"tag": ob, "protocol": "freedom"}],
+    return xray_config.Fragment(port, xray_config._inbound(port, "127.0.0.1"), [{"tag": ob, "protocol": "freedom"}],
                              [{"ruleTag": f"r-{port}-{gen}-0", "inboundTag": [f"in-{port}"], "outboundTag": ob}],
                              [{"tag": f"bl-{port}-{gen}", "selector": [ob]}] if balancer else [])
 
@@ -112,3 +113,14 @@ def test_output_without_own_time(running):
     c._on_output("Xray 26.1.1 started")
     assert [d["line"] for k, d in events if k == "log"] == [
         "[xray] [Info] [301] app/dispatcher: sniffed domain: a.com", "[xray] Xray 26.1.1 started"]
+
+
+def test_rates_include_hub_users(running):
+    """Трафик хаба идёт в порт через loopback: в статистику порта — счётчики его пользователей; диспетчер xray
+    считает их дважды (вход хаба и loopback)."""
+    c, _, _ = running
+    c._live[5] = xray_config.hub_fragment(5, "pw", ["slot-0", "slot-1"], {"slot-0": 1, "slot-1": 1})
+    c._rates({"inbound>>>in-1>>>traffic>>>uplink": 10, "user>>>slot-0>>>traffic>>>uplink": 10})
+    rates = c._rates({"inbound>>>in-1>>>traffic>>>uplink": 20, "user>>>slot-0>>>traffic>>>uplink": 14,
+                      "user>>>slot-1>>>traffic>>>uplink": 6, "inbound>>>hub>>>traffic>>>uplink": 100})
+    assert set(rates) == {1, 2} and rates[1]["up_total"] == 30 and rates[1]["up"] > 0

@@ -59,11 +59,11 @@ def port_free(port: int) -> bool:
 
 
 def http_request(port: int, method: str, path: str, headers: dict[str, str],
-                 timeout: float = 3) -> tuple[int, bytes]:
+                 timeout: float = 3, body: bytes | None = None) -> tuple[int, bytes]:
     """(код, тело) ответа. OSError — нет связи."""
     conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
     try:
-        conn.request(method, path, headers=headers)
+        conn.request(method, path, body, headers=headers)
         r = conn.getresponse()
         return r.status, r.read()
     finally:
