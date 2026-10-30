@@ -59,7 +59,7 @@ def test_json_config_fragment_remaps_tags():
 
 def test_full_config_default_is_block():
     frag = xray_config.fragment(_parse_link(VLESS_REALITY), 10808, 1)
-    c = xray_config.full_config(xray_config.base_config(1234), [frag])
+    c = xray_config._full_config(xray_config.base_config(1234), [frag])
     assert c["outbounds"][0]["protocol"] == "blackhole"
     assert c["inbounds"][0]["protocol"] == "mixed"
 

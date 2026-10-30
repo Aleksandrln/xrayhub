@@ -1,12 +1,10 @@
-"""Условия правил в синтаксисе sing-box (headless rules: rule-set, route.rules) и их проверка для открытого
-соединения по metadata Clash API."""
+"""Условия правил в синтаксисе sing-box (headless rules: rule-set, route.rules)."""
 from __future__ import annotations
 
 import ipaddress
 import re
 
 MATCH_ALL = {"network": ["tcp", "udp", "icmp"]}  # условие правила без условий
-_OWNER = re.compile(r" \([^()]*\)$")  # « (user)» в processPath Clash API (Linux)
 
 
 def _process_regex(proc: str) -> str:
@@ -73,38 +71,3 @@ def conditions(processes: list[str], domains: list[str], ip_cidr: list[str], por
         main = {"type": "logical", "mode": "and", "rules": [main, *extra]}
     return [main or MATCH_ALL]
 
-
-def _suffix(host: str, d: str) -> bool:
-    """domain_suffix sing-box: «a.com» — сам домен и поддомены, «.a.com» — только поддомены."""
-    d = d.lower()
-    return host.endswith(d) if d.startswith(".") else host == d or host.endswith("." + d)
-
-
-def _in_cidr(ip: str, nets: list[str]) -> bool:
-    try:
-        addr = ipaddress.ip_address(ip)
-    except ValueError:
-        return False
-    return any(addr in ipaddress.ip_network(n, strict=False) for n in nets)
-
-
-def _in_range(port: int, ranges: list[str]) -> bool:
-    bounds = [r.split(":") for r in ranges]
-    return any(int(lo or 1) <= port <= int(hi or 65535) for lo, hi in bounds)
-
-
-_ITEMS = {  # поле условия (conditions) → проверка по metadata соединения Clash API
-    "process_path_regex": lambda v, m: any(re.search(p, _OWNER.sub("", m.get("processPath", ""))) for p in v),
-    "domain_suffix": lambda v, m: bool(host := (m.get("host") or "").lower()) and any(_suffix(host, d) for d in v),
-    "ip_cidr": lambda v, m: _in_cidr(m.get("destinationIP", ""), v),
-    "port": lambda v, m: int(m.get("destinationPort") or 0) in v,
-    "port_range": lambda v, m: _in_range(int(m.get("destinationPort") or 0), v),
-    "network": lambda v, m: m.get("network") in v,
-}
-
-
-def matches(rule: dict, meta: dict) -> bool:
-    """Условие из conditions для соединения: поля — AND, значения поля — OR."""
-    if rule.get("type") == "logical":
-        return all(matches(r, meta) for r in rule["rules"])
-    return all(_ITEMS[k](v, meta) for k, v in rule.items())

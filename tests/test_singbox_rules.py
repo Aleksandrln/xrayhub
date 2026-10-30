@@ -1,4 +1,4 @@
-"""Условия правил в синтаксисе sing-box и их проверка по metadata соединения Clash API."""
+"""Условия правил в синтаксисе sing-box."""
 import re
 
 import pytest
@@ -48,22 +48,3 @@ def test_check_cidr():
     with pytest.raises(ValueError):
         rules.check_cidr(["example.com"])
 
-
-@pytest.mark.parametrize("rule, meta, match", [
-    ({"process_path_regex": [rules._process_regex("a.exe")]}, {"processPath": "/opt/a.exe (root)"}, True),
-    ({"process_path_regex": [rules._process_regex("a.exe")]}, {"processPath": r"C:\\x\\ba.exe"}, False),
-    ({"domain_suffix": ["a.com"]}, {"host": "WWW.A.com"}, True),
-    ({"domain_suffix": ["a.com"]}, {"host": "a.com"}, True),
-    ({"domain_suffix": ["a.com"]}, {"host": "ba.com"}, False),
-    ({"domain_suffix": [".a.com"]}, {"host": "a.com"}, False),
-    ({"domain_suffix": ["a.com"]}, {"host": "", "destinationIP": "1.2.3.4"}, False),
-    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "10.1.2.3"}, True),
-    ({"ip_cidr": ["10.0.0.0/8"]}, {"destinationIP": "::1"}, False),
-    ({"port": [443], "port_range": [":80"]}, {"destinationPort": "443"}, False),  # поля — AND
-    ({"port_range": ["8000:9000", "60000:"]}, {"destinationPort": "60001"}, True),
-    (MATCH_ALL, {"network": "udp"}, True),
-    ({"type": "logical", "mode": "and", "rules": [{"domain_suffix": ["a.com"]}, {"ip_cidr": ["1.2.3.0/24"]}]},
-     {"host": "a.com", "destinationIP": "1.2.3.4"}, True),
-])
-def test_matches(rule, meta, match):
-    assert rules.matches(rule, meta) == match

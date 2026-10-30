@@ -89,6 +89,10 @@ class Fragment:
     def outbound_tags(self) -> list[str]:
         return [o["tag"] for o in self.outbounds]
 
+    @property
+    def hub(self) -> bool:
+        """Хаб маршрутизации по приложениям (hub_fragment)."""
+        return self.inbound["tag"] == _HUB_TAG
 
 
 def fragment(server: Server, port: int, gen: int, listen: str = loopback.HOST,
@@ -200,12 +204,12 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
 
 def routing(fragments: list[Fragment]) -> dict:
     """Все правила и балансировщики портов и хаба: горячая перенастройка заменяет ими routing процесса целиком."""
-    ports = {f.port: f for f in fragments if f.inbound["tag"] != _HUB_TAG}
+    ports = {f.port: f for f in fragments if not f.hub}
     return {"rules": [r for f in fragments for r in (f.rules if f.port in ports else _hub_rules(f, ports))],
             "balancers": [b for f in fragments for b in f.balancers]}
 
 
-def full_config(base: dict, fragments: list[Fragment]) -> dict:
+def _full_config(base: dict, fragments: list[Fragment]) -> dict:
     c = copy.deepcopy(base)
     for f in fragments:
         c["inbounds"].append(f.inbound)
@@ -221,4 +225,4 @@ def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) 
     c.pop("stats")
     c.pop("policy")
     c["log"] = {"loglevel": "error", "access": "none"}
-    return full_config(c, fragments)
+    return _full_config(c, fragments)

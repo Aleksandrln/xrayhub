@@ -55,13 +55,6 @@ class Plan:
         """Правило соединения по chains Clash API; None — не правило."""
         return self.entries.get(self.layout.slot_of(chains))
 
-    def route_of(self, meta: dict) -> Entry:
-        """Правило, под условия которого подходит соединение (metadata Clash API): первое по порядку слотов."""
-        for s in self.layout.keys:
-            if (e := self.entries.get(s)) and any(rules.matches(r, meta) for r in e.rules):
-                return e
-        return self.entries[OTHERS]
-
 
 def _capacity(n: int) -> int:
     size = _MIN_SLOTS

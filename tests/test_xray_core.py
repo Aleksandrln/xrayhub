@@ -7,11 +7,22 @@ from engine.xray.core import XrayCore
 
 
 class _Api:
+    """reject(name, arg) — xray отклоняет вызов; alive — API отвечает."""
+
     def __init__(self):
         self.calls = []
+        self.alive = True
+        self.reject = lambda name, arg: False
+
+    def ready(self):
+        return self.alive
 
     def __getattr__(self, name):
-        return lambda arg: self.calls.append((name, arg))
+        def call(arg):
+            self.calls.append((name, arg))
+            if self.reject(name, arg):
+                raise core.ApiError(f"{name}: rejected")
+        return call
 
 
 def _frag(port, gen, balancer=False):
@@ -62,7 +73,7 @@ def test_remove_port_drops_balancer(running):
     c, api, _ = running
     c.apply({1: c._live[1]})
     calls = dict(api.calls)
-    assert _names(api) == ["remove_inbounds", "set_routing", "remove_outbounds"]
+    assert _names(api) == ["set_routing", "remove_inbounds", "remove_outbounds"]
     assert calls["remove_inbounds"] == ["in-2"] and calls["remove_outbounds"] == ["px-2-2"]
     assert calls["set_routing"]["routing"]["balancers"] == []
     assert c.active == {1}
@@ -73,8 +84,8 @@ def test_changed_inbound_readded(running):
     f = _frag(1, 3)
     f.inbound["listen"] = "0.0.0.0"
     c.apply({1: f, 2: c._live[2]})
-    assert _names(api)[:2] == ["remove_inbounds", "add_inbounds"]
-    assert dict(api.calls)["remove_inbounds"] == ["in-1"]
+    assert _names(api)[:3] == ["add_outbounds", "remove_inbounds", "add_inbounds"]
+    assert ("remove_inbounds", ["in-1"]) in api.calls
 
 
 def test_busy_port_skipped_and_retried(running):
@@ -88,15 +99,48 @@ def test_busy_port_skipped_and_retried(running):
 
 
 def test_api_error_restarts(running, monkeypatch):
+    """API не отвечает — перезапуск; отказ xray при работающем API перезапуска не вызывает."""
     c, api, _ = running
     restarts = []
     monkeypatch.setattr(c, "_restart", restarts.append)
-
-    def fail(arg):
-        raise core.ApiError("adrules: boom")
-    api.set_routing = fail
+    api.reject = lambda name, arg: name == "set_routing"
+    api.alive = False
     c.apply({1: c._live[1]})
     assert restarts == ["перенастройка"]
+
+
+def _bad(name, arg):
+    """xray не принимает правила порта 3."""
+    return name == "set_routing" and any(r["ruleTag"].startswith("r-3-") for r in arg["routing"]["rules"])
+
+
+def test_rejected_port_rolled_back(running):
+    """Отказ xray — шаг откатывается, порты применяются по одному: отклонённый остаётся как был, прочие — новые."""
+    c, api, events = running
+    api.reject = _bad
+    new2, bad = _frag(2, 5), _frag(3, 4)
+    c.apply({1: c._live[1], 2: new2, 3: bad})
+    calls = [(n, a) for n, a in api.calls if a]
+    assert ("remove_inbounds", ["in-3"]) in calls and ("remove_outbounds", ["px-3-4"]) in calls  # откат
+    assert c._live == {1: c._live[1], 2: new2}
+    assert ("port", {"port": 2, "ok": True, "error": ""}) in events
+    assert events[-1][1]["port"] == 3 and not events[-1][1]["ok"]
+    api.calls.clear()
+    c.apply(dict(c.fragments))                                   # тот же отклонённый фрагмент не пробуется
+    assert _names(api) == []
+
+
+def test_rejected_change_keeps_old_server(running):
+    c, api, events = running
+    api.reject = _bad
+    old = c._live[1]
+    bad = _frag(1, 3)
+    bad.rules[0]["ruleTag"] = "r-3-x"
+    c.apply({1: bad, 2: c._live[2]})
+    assert c._live[1] is old and "прежний сервер" in events[-1][1]["error"]
+    api.reject = lambda name, arg: False
+    c.apply({1: _frag(1, 4), 2: c._live[2]})                     # новый фрагмент порта — снова пробуется
+    assert c._live[1].outbound_tags == ["px-1-4"]
 
 
 def test_not_running_only_stores(running):

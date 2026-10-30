@@ -61,7 +61,7 @@ export global Prefs {
     in-out property <string> probe-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
-    in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET, ALL
+    in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET
     callback browse-xray();
     callback browse-singbox();
     callback save();
@@ -195,7 +195,6 @@ export component SettingsPage inherits Rectangle {
                             items: [
                                 { key: "keep", text: T.settings.reconnect_keep },
                                 { key: "target", text: T.settings.reconnect_target },
-                                { key: "all", text: T.settings.reconnect_all },
                             ];
                             picked(key) => { Prefs.reconnect = key; }
                         }

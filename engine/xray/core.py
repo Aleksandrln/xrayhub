@@ -27,6 +27,19 @@ _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время x
 _EventCb = Callable[[str, dict], None]
 
 
+class _Rejected(ApiError):
+    """xray отклонил шаг перенастройки, API отвечает: добавленное шагом удалено."""
+
+
+def _rollback(call: Callable[[list], None], items: list) -> None:
+    """Откат шага по одному: часть items xray мог и не принять, их ошибки пропускаются."""
+    for i in items:
+        try:
+            call([i])
+        except ApiError:
+            pass
+
+
 class XrayCore:
     """Один процесс xray на все локальные порты. Методы потокобезопасны; события приходят
     из фоновых потоков — GUI должен перекладывать их в свой поток."""
@@ -38,6 +51,7 @@ class XrayCore:
         self._loglevel, self._probe_url = loglevel, probe_url
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
         self._live: dict[int, Fragment] = {}      # что реально в нём поднято; от этого считается дифф
+        self._rejected: dict[int, Fragment] = {}  # фрагменты, которые xray не принял: до нового или перезапуска
         self._state = State.STOPPED
         self._lock = threading.RLock()
         self._want_running = False
@@ -81,7 +95,8 @@ class XrayCore:
 
     def apply(self, frags: dict[int, Fragment]) -> None:
         """Привести порты процесса к frags (port → фрагмент). Порт с тем же фрагментом не затрагивается,
-        поэтому для неизменённых портов передаются прежние объекты (с прежним gen)."""
+        поэтому для неизменённых портов передаются прежние объекты (с прежним gen). Фрагмент, который xray
+        не принял, — событие port с ошибкой, порт остаётся как был (прежний сервер или не поднят)."""
         with self._lock:
             self.fragments = dict(frags)
             if self._state != State.RUNNING:
@@ -89,7 +104,7 @@ class XrayCore:
             try:
                 self._hot_apply()
             except ApiError as e:
-                self._log(f"[xrayhub] горячее применение не удалось, перезапуск: {e}")
+                self._log(f"[xrayhub] API xray не отвечает, перезапуск: {e}")
                 self._restart("перенастройка")
 
     # --- внутреннее ---
@@ -111,17 +126,15 @@ class XrayCore:
         self._notify("state", {"state": state, "detail": detail})
 
     def _launch(self) -> None:
+        """Процесс с базовым конфигом, порты — через API, как при перенастройке: фрагмент, который xray не принял,
+        не мешает остальным портам. Отклонённые прежде фрагменты пробуются снова."""
         self._set_state(State.STARTING)
-        frags = self._free_ports(self.fragments)
-
         api_port = loopback.free_port()
-        config = xray_config.full_config(xray_config.base_config(api_port, self._loglevel, self._probe_url),
-                                      list(frags.values()))
-        self._live = {}
+        self._live, self._rejected = {}, {}
         self._prev = None
         self._api_fails = 0
         try:
-            self._xray.start(config, api_port)
+            self._xray.start(xray_config.base_config(api_port, self._loglevel, self._probe_url), api_port)
         except OSError as e:
             self._fail(f"не удалось запустить xray: {e}")
             return
@@ -132,12 +145,14 @@ class XrayCore:
             else:
                 self._fail("xray завершился при запуске:\n" + self._xray.last_lines(8))
             return
-
+        try:
+            self._hot_apply()
+        except ApiError as e:
+            self._xray.stop()
+            self._fail(f"API xray не ответил при добавлении портов: {e}")
+            return
         self._started_at = time.monotonic()
-        self._live = frags
         self._set_state(State.RUNNING)
-        for p in frags:
-            self._notify("port", {"port": p, "ok": True, "error": ""})
 
     def _free_ports(self, frags: dict[int, Fragment]) -> dict[int, Fragment]:
         """frags без портов, занятых другой программой (о них — событие с ошибкой)."""
@@ -158,27 +173,62 @@ class XrayCore:
             self._log(f"[xrayhub] повторный запуск через {delay} с")
 
     def _hot_apply(self) -> None:
-        """Дифф _live → fragments через API. Правила и балансировщики заменяются целиком одним вызовом:
+        """_live → fragments. Сначала одним шагом; xray его не принял — изменённые порты по одному, хаб последним
+        (его правила — копии правил поднятых портов). ApiError — API не отвечает."""
+        self._rejected = {p: f for p, f in self._rejected.items() if self.fragments.get(p) == f}
+        target = {p: self._live[p] if p in self._rejected else f for p, f in self.fragments.items()
+                  if p not in self._rejected or p in self._live}
+        try:
+            self._step(target)
+            return
+        except _Rejected as e:
+            self._log(f"[xrayhub] xray не принял перенастройку, порты применяются по одному: {e}")
+        for p in sorted(target.keys() | self._live.keys(), key=lambda p: ((target.get(p) or self._live[p]).hub, p)):
+            step = {q: f for q, f in self._live.items() if q != p} | ({p: target[p]} if p in target else {})
+            if step == self._live:
+                continue
+            try:
+                self._step(step)
+            except _Rejected as e:
+                if p not in target:
+                    raise
+                self._rejected[p] = target[p]
+                self._log(f"[xrayhub] порт {p}: xray не принял конфиг сервера: {e}")
+                kept = "; работает прежний сервер" if p in self._live else ""
+                self._notify("port", {"port": p, "ok": False,
+                                      "error": f"xray не принял конфиг сервера{kept} (подробности — в логе)"})
+
+    def _step(self, target: dict[int, Fragment]) -> None:
+        """Дифф _live → target через API. Правила и балансировщики заменяются целиком одним вызовом:
         порт переключается на новые outbounds внутри xray, а не между вызовами API, старые балансировщики
         удаляются (по одному API их не удалить). Новые outbounds добавляются до замены, старые удаляются после.
-        Замена правил изредка роняет запрос, который маршрутизируется в этот момент, поэтому — только при изменении."""
+        Замена правил изредка роняет запрос, который маршрутизируется в этот момент, поэтому — только при изменении.
+        Вызов отклонён, а API отвечает — добавленное удаляется, снятые inbounds возвращаются, _Rejected:
+        отклонённый adrules правила процесса не меняет."""
         api, old = self._xray.api, self._live
-        kept = {p: f for p, f in self.fragments.items() if p in old and old[p].inbound == f.inbound}
-        changed = {p: f for p, f in self.fragments.items() if p not in kept}
+        kept = {p: f for p, f in target.items() if p in old and old[p].inbound == f.inbound}
+        replaced = [p for p in target if p in old and p not in kept]
         # Свой порт после rmi на занятость не проверяется: xray может освободить его не сразу.
-        added = ({p: f for p, f in changed.items() if p in old}
-                 | self._free_ports({p: f for p, f in changed.items() if p not in old}))
-        api.remove_inbounds([f.inbound["tag"] for p, f in old.items() if p not in kept])
-        api.add_inbounds([f.inbound for f in added.values()])
+        added = {p: target[p] for p in replaced} | self._free_ports({p: f for p, f in target.items() if p not in old})
         live = kept | added
-
         old_obs = {t for f in old.values() for t in f.outbound_tags}
-        new_obs = {t for f in live.values() for t in f.outbound_tags}
-        api.add_outbounds([o for f in live.values() for o in f.outbounds if o["tag"] not in old_obs])
+        new_obs = [o for f in live.values() for o in f.outbounds if o["tag"] not in old_obs]
         routing = xray_config.routing(list(live.values()))
-        if routing != xray_config.routing(list(old.values())):
-            api.set_routing({"routing": routing})
-        api.remove_outbounds(sorted(old_obs - new_obs))
+        try:
+            api.add_outbounds(new_obs)
+            api.remove_inbounds([old[p].inbound["tag"] for p in replaced])
+            api.add_inbounds([f.inbound for f in added.values()])
+            if routing != xray_config.routing(list(old.values())):
+                api.set_routing({"routing": routing})
+        except ApiError as e:
+            if not api.ready():
+                raise
+            _rollback(api.remove_inbounds, [f.inbound["tag"] for f in added.values()])
+            _rollback(api.add_inbounds, [old[p].inbound for p in replaced])
+            _rollback(api.remove_outbounds, [o["tag"] for o in new_obs])
+            raise _Rejected(str(e)) from e
+        api.remove_inbounds([f.inbound["tag"] for p, f in old.items() if p not in target])
+        api.remove_outbounds(sorted(old_obs - {t for f in live.values() for t in f.outbound_tags}))
 
         self._live = live
         for p, f in live.items():

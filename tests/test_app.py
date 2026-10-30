@@ -10,7 +10,7 @@ from app.services import ports, tun
 from app.services import conns
 from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
-from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscription
+from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Settings, Subscription
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
@@ -81,7 +81,8 @@ def test_parse_subscription_refusal():
     assert _parse_answer(stub, h).refusal == "x-hwid-max-devices-reached"
 
 
-def _routing_ctrl(tmp_path, monkeypatch):
+def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
+    """hub_stub — Ports.set_hub только запоминает хаб, ядру ничего не уходит."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.catalog.servers[MANUAL]
@@ -92,9 +93,9 @@ def _routing_ctrl(tmp_path, monkeypatch):
     monkeypatch.setattr(tun.processes, "running", lambda: [])
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
-    hubs = []
-    monkeypatch.setattr(ports.Ports, "set_hub", lambda self, hub: hubs.append(hub))
-    monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: False))
+    if hub_stub:
+        monkeypatch.setattr(ports.Ports, "set_hub", lambda self, hub: None)
+        monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: False))
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
     return c, g, applied
@@ -707,3 +708,39 @@ def test_store_creates_state_dir(tmp_path):
     """Каталог состояния есть сразу: applog открывает в нём лог до первого сохранения."""
     s = Store(tmp_path / "a" / "b")
     assert s.log.parent.is_dir() and s.log.parent == s.path.parent
+
+
+
+def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
+    """Порты и хаб — одним apply ядра; порт не поднялся — план пересчитывается, хаб уходит без него."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
+    pushed, busy = [], set()
+
+    def apply(frags):
+        pushed.append(dict(frags))
+        for p in busy & set(frags):
+            c.ports._on_core("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
+
+    def new_core():
+        c.ports.core = SimpleNamespace(apply=apply, start=lambda: None, stop=lambda: None, active=set())
+        c.ports.status = Status(State.RUNNING)
+    new_core()
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
+    frags = pushed[-1]
+    assert len(pushed) == 1 and set(next(f for f in frags.values() if f.hub).users.values()) == {10808}
+    assert 10808 in frags and _verdicts(c) == [10808]
+
+    c.ports.restart(c.store.settings)
+    new_core()
+    pushed.clear()
+    busy.add(10808)
+    c.sync()
+    assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).users
+    assert _verdicts(c) == [BLOCK]
+
+
+def test_reconnect_all_read_as_target():
+    """Режима «all» больше нет: прежнее значение — ближайший, «target»."""
+    assert Settings.from_dict({"reconnect": "all"}).reconnect == "target"
+    assert Settings.from_dict({"reconnect": "keep"}).reconnect == "keep"

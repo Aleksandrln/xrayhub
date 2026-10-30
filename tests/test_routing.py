@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from engine.routing import live, plan as routing
-from engine.routing.live import ALL, KEEP, TARGET, LiveRules
+from engine.routing import plan as routing
+from engine.routing.live import KEEP, TARGET, LiveRules
 from engine.routing.plan import BLOCK, DIRECT, Planner, Route
 from engine.singbox.layout import OTHERS
 from engine.singbox.program import ClashError
@@ -180,13 +180,10 @@ def _conn(cid, chain, gen, slot, **meta):
     (KEEP, {"a": BLOCK}, ["c1"]),                           # блокировка закрывает всегда
     (TARGET, {"a": DIRECT}, ["c1"]),
     (TARGET, {"a": 10808, "procs": ["a.exe", "c.exe"]}, []),  # условия — не цель
-    (ALL, {"a": 10808, "procs": ["a.exe", "c.exe"]}, ["c3"]),  # c.exe теперь в правиле a: через прокси
-    (ALL, {"a": 10808, "procs": ["c.exe"]}, ["c1", "c3"]),     # a.exe ушёл в «Все остальные»: напрямую
-    (ALL, {"a": 10808, "others": BLOCK}, ["c3"]),
+    (TARGET, {"a": 10900}, ["c1"]),                          # сменился порт группы
 ])
-def test_reconnect(rules, monkeypatch, mode, change, closed):
+def test_reconnect(rules, mode, change, closed):
     """Закрываются открытые соединения, которым по новому плану положена другая цель; соединения ядер — никогда."""
-    monkeypatch.setattr(live, "_RELOAD_WAIT", 0)
     r, log, api, _ = rules
     plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
     r.restart(plan)
