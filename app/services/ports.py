@@ -67,6 +67,11 @@ class Ports:
         """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""
         return bool(g.port and g.enabled and self.up(g.port))
 
+    def serving(self) -> dict[str, int]:
+        """id сервера → порт, на котором ядро держит именно его (не прежний сервер порта, не принятый xray)."""
+        live = self.core.live
+        return {p.key[0]: port for port, p in self._ports.items() if live.get(port) is p.fragment}
+
     @property
     def hub_busy(self) -> bool:
         """Порт хаба маршрутизации по приложениям занят другой программой."""

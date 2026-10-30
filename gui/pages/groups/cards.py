@@ -119,7 +119,7 @@ class Cards:
 
     def _on_slot_ping(self, group_id: str, server_id: str) -> None:
         if (found := self._ref(group_id, server_id)) and (srv := self._win.ctrl.store.catalog.find(found[1])):
-            self._win.ctrl.probe.ping_group(found[0], [srv])
+            self._win.ctrl.probe.ping([srv])
 
     def _on_group_ping(self, group_id: str) -> None:
         if g := self._win.ctrl.store.groups.get(group_id):

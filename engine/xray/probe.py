@@ -38,17 +38,13 @@ class Pings(ThreadPool):
         self._parallel = parallel   # проверок одновременно во временном xray
 
     def check(self, servers: list[Server], xray: str, url: str = xray_config.DEFAULT_PROBE_URL,
-              done: Callable[[], None] | None = None) -> None:
-        """Любые серверы, без привязки к портам: временный процесс xray, у каждого сервера свой порт.
+              done: Callable[[], None] | None = None, ports: dict[str, int] | None = None) -> None:
+        """Запрос к url через каждый сервер. ports — server_id → порт основного ядра, где сервер уже работает:
+        через этот порт; остальные — временный процесс xray, у каждого сервера свой порт.
         done — в потоке пула после проверки всех серверов (и при сбое)."""
         for s in servers:
             self._set(s.id, _CHECKING)
-        self.submit(self._check_servers, list(servers), xray, url, done)
-
-    def check_port(self, server_id: str, port: int, url: str = xray_config.DEFAULT_PROBE_URL) -> None:
-        """Сервер, поднятый на порту основного ядра."""
-        self._set(server_id, _CHECKING)
-        self.submit(self._check_port, server_id, port, url)
+        self.submit(self._check_servers, list(servers), dict(ports or {}), xray, url, done)
 
     @staticmethod
     def _delay_ms(port: int, url: str = xray_config.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
@@ -85,31 +81,41 @@ class Pings(ThreadPool):
     def _check_port(self, server_id: str, port: int, url: str) -> None:
         self._set(server_id, self._delay_ms(port, url))
 
-    def _check_servers(self, servers: list[Server], xray: str, url: str, done: Callable[[], None] | None) -> None:
+    def _check_servers(self, servers: list[Server], ports: dict[str, int], xray: str, url: str,
+                       done: Callable[[], None] | None) -> None:
         try:
-            self._check_all(servers, xray, url)
+            self._check_all(servers, ports, xray, url)
         finally:
             if done:
                 done()
 
-    def _check_all(self, servers: list[Server], xray: str, url: str) -> None:
+    def _check_all(self, servers: list[Server], ports: dict[str, int], xray: str, url: str) -> None:
+        targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
         pairs = []
         for s in servers:
+            if s.id in ports:
+                continue
             try:
                 pairs.append((s, xray_config.fragment(s, loopback.free_port(), 0)))
             except (ValueError, KeyError, TypeError):
                 self._set(s.id, None)
         if not pairs:
+            self._probe(targets, url)
             return
         with Xray(xray) as x:
             x.start(xray_config.batch_config([f for _, f in pairs], url))
             # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-            if not x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
-                for s, _ in pairs:
-                    self._set(s.id, None)
+            if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
+                self._probe(targets + [(s.id, f.port) for s, f in pairs], url)
                 return
-            with ThreadPoolExecutor(self._parallel) as pool:
-                futures = [pool.submit(self._check_port, s.id, f.port, url) for s, f in pairs]
+        for s, _ in pairs:
+            self._set(s.id, None)
+        self._probe(targets, url)
+
+    def _probe(self, targets: list[tuple[str, int]], url: str) -> None:
+        """Пары (server_id, порт) — параллельно, не больше _parallel одновременно."""
+        with ThreadPoolExecutor(self._parallel) as pool:
+            futures = [pool.submit(self._check_port, sid, port, url) for sid, port in targets]
         for fut in futures:
             fut.result()  # исключение — в ThreadPool (событие error), а не в непрочитанный Future
 
