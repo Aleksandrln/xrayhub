@@ -157,6 +157,7 @@ def test_output_without_own_time(running):
     c._on_output("Xray 26.1.1 started")
     assert [d["line"] for k, d in events if k == "log"] == [
         "[xray] [Info] [301] app/dispatcher: sniffed domain: a.com", "[xray] Xray 26.1.1 started"]
+    assert c.version == "Xray 26.1.1"   # для строки состояния, без `xray version`
 
 
 def test_rates_include_hub_users(running):

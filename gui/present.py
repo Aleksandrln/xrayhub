@@ -68,8 +68,8 @@ def source_title(ctrl: Controller, sub_id: str) -> str:
     return sub.name if sub else ""
 
 
-def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, str]:
-    """Первая строка — состояние; ниже — версия или причина сбоя."""
+def core_status(ctrl: Controller, sys_stats: dict) -> tuple[str, str]:
+    """Первая строка — состояние; ниже — версия (из вывода работающего xray) или причина сбоя."""
     st, detail = ctrl.ports.status.state, ctrl.ports.status.detail
     color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.core.running, State.STARTING: T.core.starting, State.RESTARTING: T.core.restarting,
@@ -77,8 +77,8 @@ def core_status(ctrl: Controller, sys_stats: dict, version: str) -> tuple[str, s
     if st == State.RUNNING and sys_stats:
         mem = sys_stats.get("Sys") or sys_stats.get("Alloc") or 0
         text += f" · {fmt_bytes(mem)} · {fmt_uptime(int(sys_stats.get('Uptime', 0)))}"
-    if version and st == State.RUNNING:
-        text += "\n" + " ".join(version.split()[:2])  # «Xray 26.3.27»
+    if (version := ctrl.ports.core.version) and st == State.RUNNING:
+        text += "\n" + version
     if st == State.FAILED and detail:
         text += "\n" + detail.splitlines()[0][:120]
     return text, color

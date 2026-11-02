@@ -34,9 +34,14 @@ def check_singbox(path: str) -> tuple[bool, str]:
     return _check(path, "sing-box", SingBox)
 
 
+def missing(path: str, name: str = "xray") -> str:
+    """Что не так с путём к name.exe, без запуска; пусто — файл есть."""
+    return "" if path and Path(path).is_file() else f"Не найден {name}.exe — укажите путь в настройках"
+
+
 def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[bool, str]:
-    if not path or not Path(path).is_file():
-        return False, f"Не найден {name}.exe — укажите путь в настройках"
+    if msg := missing(path, name):
+        return False, msg
     try:
         return True, runtime(path).version()
     except RuntimeError as e:

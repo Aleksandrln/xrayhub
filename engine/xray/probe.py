@@ -30,12 +30,10 @@ def _status(sock: socket.socket) -> int:
 
 class Pings(ThreadPool):
     """Задержка серверов в пуле потоков «ping». ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
-    Каждое изменение ms — post_event("ping", server_id). check_xray(path) → (годен, что не так) — engine.exes."""
+    Каждое изменение ms — post_event("ping", server_id)."""
 
-    def __init__(self, post_event: Callable[..., None], check_xray: Callable[[str], tuple[bool, str]],
-                 workers: int = 4, parallel: int = 16) -> None:
+    def __init__(self, post_event: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
         super().__init__("ping", workers, post_event)
-        self._check_xray = check_xray
         self.ms: dict[str, int | None] = {}
         self._parallel = parallel   # проверок одновременно во временном xray
 
@@ -43,9 +41,9 @@ class Pings(ThreadPool):
               done: Callable[[bool], None] | None = None, ports: dict[str, int] | None = None) -> None:
         """Запрос к url через каждый сервер. ports — server_id → порт основного ядра, где сервер уже работает:
         через этот порт; остальные — временный процесс xray, у каждого сервера свой порт.
-        Не блокирует: xray проверяется в пуле, нет его — событие error, прежние значения возвращаются.
+        xray не запустился (OSError) — событие error, у серверов вне портов прежние значения.
         done(checked) — в потоке пула после проверки всех серверов; checked False — проверены не все
-        (нет xray, сбой)."""
+        (xray не запустился, сбой)."""
         prev = {s.id: self.ms[s.id] for s in servers if s.id in self.ms}
         for s in servers:
             self._set(s.id, _CHECKING)
@@ -90,22 +88,14 @@ class Pings(ThreadPool):
                        url: str, done: Callable[[bool], None] | None) -> None:
         checked = False
         try:
-            ok = True
-            if any(s.id not in ports for s in servers):
-                ok, msg = self._check_xray(xray)
-                if not ok:
-                    self._post_event("error", msg)
-                    for s in servers:
-                        if s.id not in ports:
-                            self._restore(s.id, prev)
-                    servers = [s for s in servers if s.id in ports]
-            self._check_all(servers, ports, xray, url)
-            checked = ok
+            checked = self._check_all(servers, ports, prev, xray, url)
         finally:
             if done:
                 done(checked)
 
-    def _check_all(self, servers: list[Server], ports: dict[str, int], xray: str, url: str) -> None:
+    def _check_all(self, servers: list[Server], ports: dict[str, int], prev: dict[str, int | None], xray: str,
+                   url: str) -> bool:
+        """False — временный xray не запустился."""
         targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
         pairs = []
         for s in servers:
@@ -117,16 +107,24 @@ class Pings(ThreadPool):
                 self._set(s.id, None)
         if not pairs:
             self._probe(targets, url)
-            return
+            return True
         with Xray(xray) as x:
-            x.start(xray_config.batch_config([f for _, f in pairs], url))
+            try:
+                x.start(xray_config.batch_config([f for _, f in pairs], url))
+            except OSError as e:
+                self._post_event("error", f"не удалось запустить xray: {e}")
+                for s, _ in pairs:
+                    self._restore(s.id, prev)
+                self._probe(targets, url)
+                return False
             # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
             if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
                 self._probe(targets + [(s.id, f.port) for s, f in pairs], url)
-                return
+                return True
         for s, _ in pairs:
             self._set(s.id, None)
         self._probe(targets, url)
+        return True
 
     def _probe(self, targets: list[tuple[str, int]], url: str) -> None:
         """Пары (server_id, порт) — параллельно, не больше _parallel одновременно."""

@@ -75,10 +75,6 @@ def _server(name: str, ok: bool = True) -> Server:
     return Server(name, "vless", "h", 1, raw=name, outbound=ob)
 
 
-def _xray_ok(path: str) -> tuple[bool, str]:
-    return True, ""
-
-
 class _FakeXray:
     configs: list[dict] = []
 
@@ -109,7 +105,7 @@ def fake_xray(monkeypatch):
 def test_check(fake_xray, monkeypatch):
     monkeypatch.setattr(probe.ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     events = []
-    pings = probe.Pings(lambda *e: events.append(e), _xray_ok)
+    pings = probe.Pings(lambda *e: events.append(e))
     good, bad = _server("a"), _server("b", ok=False)
     pings.check([good, bad], "xray", url="http://probe/204", done=lambda checked: events.append(("done", checked)))
     (config,) = fake_xray.configs
@@ -123,7 +119,7 @@ def test_check(fake_xray, monkeypatch):
 def test_check_through_ports(fake_xray, monkeypatch):
     """Сервер на порту ядра — через этот порт, без временного xray; остальные — во временном."""
     monkeypatch.setattr(probe.ThreadPool, "submit", lambda self, fn, *args: fn(*args))
-    pings = probe.Pings(lambda *e: None, _xray_ok)
+    pings = probe.Pings(lambda *e: None)
     a, b = _server("a"), _server("b")
     pings.check([a], "xray", ports={a.id: 12334})
     assert fake_xray.configs == [] and pings.ms == {a.id: 12334}
@@ -143,17 +139,21 @@ def test_check_error_is_event(fake_xray, monkeypatch):
         events.append(e)
         if e[0] == "error":
             done.set()
-    probe.Pings(post_event, _xray_ok).check([_server("a")], "xray")
+    probe.Pings(post_event).check([_server("a")], "xray")
     assert done.wait(5) and events[-1] == ("error", "RuntimeError: bug")
 
 
-def test_check_without_xray(fake_xray, monkeypatch):
-    """Нет xray: ошибка, у серверов вне портов — прежние значения, сервер на порту проверяется."""
+def test_check_xray_not_started(fake_xray, monkeypatch):
+    """xray не запустился: ошибка, у серверов вне портов — прежние значения, сервер на порту проверяется."""
     monkeypatch.setattr(probe.ThreadPool, "submit", lambda self, fn, *args: fn(*args))
+
+    def fail(self, config):
+        raise OSError("нет xray")
+    monkeypatch.setattr(fake_xray, "start", fail)
     events = []
-    pings = probe.Pings(lambda *e: events.append(e), lambda path: (False, "нет xray"))
+    pings = probe.Pings(lambda *e: events.append(e))
     a, b, c = _server("a"), _server("b"), _server("c")
     pings.ms[b.id] = 90
     pings.check([a, b, c], "xray", done=lambda checked: events.append(("done", checked)), ports={a.id: 12334})
-    assert fake_xray.configs == [] and pings.ms == {a.id: 12334, b.id: 90}
-    assert ("error", "нет xray") in events and events[-1] == ("done", False)
+    assert pings.ms == {a.id: 12334, b.id: 90}
+    assert ("error", "не удалось запустить xray: нет xray") in events and events[-1] == ("done", False)

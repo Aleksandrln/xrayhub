@@ -48,7 +48,7 @@ class Controller:
         self.ports = Ports(s, self.post_event)
         self.tun = Tun(s, store.singbox_config, self.post_event)
         self.routing = Routing(store, self.ports, self.tun)
-        self.pings = Pings(self.post_event, exes.check_xray)
+        self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
@@ -63,7 +63,12 @@ class Controller:
         self.events.put((kind, *args))
 
     def xray_ok(self) -> tuple[bool, str]:
+        """(True, версия) или (False, что не так): запуск `xray version`."""
         return exes.check_xray(self.store.settings.xray_path)
+
+    def xray_missing(self) -> str:
+        """Что не так с путём к xray, без запуска; пусто — файл есть."""
+        return exes.missing(self.store.settings.xray_path)
 
     # --- настройки и вид окна ---
 

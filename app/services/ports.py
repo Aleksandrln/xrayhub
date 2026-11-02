@@ -120,10 +120,10 @@ class Ports:
         self._post_event("groups")
 
     def _xray_ok(self) -> bool:
-        ok, msg = exes.check_xray(self._xray)
-        if not ok:
+        """Файл xray есть; запустится ли он — покажет запуск ядра (State.FAILED)."""
+        if msg := exes.missing(self._xray):
             self._post_event("error", msg)
-        return ok
+        return not msg
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""

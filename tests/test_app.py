@@ -47,7 +47,7 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
     a, b = c.store.catalog.servers[MANUAL]
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
+    monkeypatch.setattr(exes, "missing", lambda path, name="xray": "")
     applied = []
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
     ga = Group("a", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1080, enabled=True)
@@ -188,7 +188,7 @@ def test_hub_busy_error_kept(tmp_path, monkeypatch):
     """Ошибка «порт занят» у хаба держится, пока хаб тот же: по ней контроллер берёт другой порт."""
     c = _ctrl(tmp_path, monkeypatch)
     p = c.ports
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
+    monkeypatch.setattr(exes, "missing", lambda path, name="xray": "")
     pushed = []
     p.core = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None)
     p.status = Status(State.RUNNING)
@@ -715,7 +715,7 @@ def test_store_creates_state_dir(tmp_path):
 def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     """Порты и хаб — одним apply ядра; порт не поднялся — план пересчитывается, хаб уходит без него."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
+    monkeypatch.setattr(exes, "missing", lambda path, name="xray": "")
     pushed, busy = [], set()
 
     def apply(frags):
@@ -743,6 +743,7 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
 
 def test_ping_all_once(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
+    monkeypatch.setattr(exes, "missing", lambda path, name="xray": "")
     calls = []
     monkeypatch.setattr(c.pings, "check", lambda servers, *args: calls.append(args[2]))
     assert c.probe.ping_all([]) and not c.probe.ping_all([])   # прежний ещё идёт

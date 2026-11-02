@@ -16,6 +16,7 @@ _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+_BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xray run`: «Xray 26.3.27 (Xray, …) …»
 _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
@@ -47,6 +48,7 @@ class XrayCore:
     def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
                  probe_url: str = xray_config.DEFAULT_PROBE_URL) -> None:
         self._on_event = on_event
+        self.version = ""   # «Xray 26.3.27» из вывода запущенного процесса
         self._xray = Xray(xray, on_line=self._on_output)
         self._loglevel, self._probe_url = loglevel, probe_url
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
@@ -124,6 +126,8 @@ class XrayCore:
         self._notify("log", {"line": line})
 
     def _on_output(self, line: str) -> None:
+        if not self.version and (m := _BANNER.match(line)):
+            self.version = m.group()
         self._log("[xray] " + _STAMP.sub("", line, count=1))
 
     def _set_state(self, state: State, detail: str = "") -> None:
