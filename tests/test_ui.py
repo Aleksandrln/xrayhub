@@ -1,11 +1,15 @@
 """gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки, полнота строк моделей (дисплей не нужен)."""
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import slint
 
+from app.state.models import GROUP, Rule, Settings
+from app.state.store import Store
+from gui import procs
 from gui.kit import menu, ui
-from gui.pages import connections, servers
+from gui.pages import connections, servers, settings
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 
@@ -99,3 +103,46 @@ def test_inputs_only_through_wrappers():
     used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
             for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}
     assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}
+
+
+def test_procs_snapshot_in_background(tmp_path, monkeypatch):
+    """Процессы и сведения exe — в work (фон), список — в then; сведения exe читаются один раз на путь."""
+    read = []
+    monkeypatch.setattr(procs.processes, "running", lambda: [("App.exe", "/apps/app.exe")])
+    monkeypatch.setattr(procs.winapi, "exe_info", lambda path: read.append(path) or ("App", None))
+    monkeypatch.setattr(procs, "_info", {})
+    store = Store(tmp_path)
+    store.rules.append(Rule("r", ["/opt/zoom.exe"], action=GROUP, group_id="g"))
+    store.remember_apps()
+    jobs = []
+    win = SimpleNamespace(ctrl=SimpleNamespace(store=store), background=lambda work, then: jobs.append((work, then)))
+    got = []
+    procs.snapshot(win, got.append)
+    assert not read and not got
+    work, then = jobs.pop()
+    then(work())
+    (shown,) = got
+    assert [(p.exe, p.path, p.title, p.running) for p in shown] == [
+        ("app.exe", "/apps/app.exe", "App", True), ("zoom.exe", "/opt/zoom.exe", "App", False)]
+    procs.snapshot(win, got.append)
+    work, then = jobs.pop()
+    then(work())
+    assert sorted(read) == ["/apps/app.exe", "/opt/zoom.exe"]
+
+
+def test_settings_check_in_background():
+    """Сохранение: настройки применяются сразу, `xray version` — в work (фон), тост — в then."""
+    calls, jobs, toasts = [], [], []
+    store = SimpleNamespace(settings=Settings())
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
+                           xray_ok=lambda: calls.append(store.settings.xray_path) or (True, "1.0"))
+    win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
+                          background=lambda work, then: jobs.append((work, then)),
+                          toast=lambda *a: toasts.append(a))
+    page = settings.SettingsPage(win)
+    win.ui.Prefs.xray = " /x/xray.exe "
+    page._on_save()
+    assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
+    work, then = jobs.pop()
+    then(work())
+    assert calls == ["/x/xray.exe"] and len(toasts) == 1

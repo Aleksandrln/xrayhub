@@ -10,14 +10,17 @@ if TYPE_CHECKING:
 
 
 class Changes:
-    def __init__(self, store: Store, post_event: PostEvent, sync: Callable[[], None]) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, sync: Callable[[], None],
+                 save: Callable[[], None]) -> None:
+        """save — отложенная запись state.json (Controller._save_soon)."""
         self.post_event = post_event
+        self.save = save
         self._store = store
         self._sync = sync
 
     def groups(self) -> None:
         """Группы или порты изменились: сохранить, событие groups, синхронизация ядра."""
-        self._store.save()
+        self.save()
         self.post_event("groups")
         self._sync()
 

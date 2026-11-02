@@ -30,7 +30,7 @@ class Subscriptions:
             sub.name = _unique_name(sub.url, {s.name for s in cat.subscriptions})
         cat.subscriptions.append(sub)
         cat.servers[sub.id] = []
-        self._store.save()
+        self._changes.save()
         self._changes.post_event("subs")
         self.refresh(sub.id)
 
@@ -41,7 +41,7 @@ class Subscriptions:
         if old := cat.subscription(sub.id):
             sub.updated = old.updated
         cat.subscriptions = [sub if s.id == sub.id else s for s in cat.subscriptions]
-        self._store.save()
+        self._changes.save()
         self._changes.post_event("subs")
         self._changes.post_event("groups")
         self.refresh(sub.id)

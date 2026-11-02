@@ -1,7 +1,7 @@
 """Именованный пул потоков для фоновых задач."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Callable
 
 
@@ -13,8 +13,9 @@ class ThreadPool:
         self._executor = ThreadPoolExecutor(workers, thread_name_prefix=name)
         self._post_event = post_event
 
-    def submit(self, fn: Callable, *args) -> None:
-        self._executor.submit(self._run, fn, args)
+    def submit(self, fn: Callable, *args) -> Future[None]:
+        """Future — чтобы дождаться задачи; исключение в него не попадает."""
+        return self._executor.submit(self._run, fn, args)
 
     def _run(self, fn: Callable, args: tuple) -> None:
         try:

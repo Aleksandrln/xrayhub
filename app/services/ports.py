@@ -61,7 +61,8 @@ class Ports:
     def up(self, port: int) -> bool:
         """Порт передан ядру и работает: ядро не в сбое, порт не занят другой программой, xray принял его сервер
         или держит прежний."""
-        return self.status.state != State.FAILED and port in self._ports and (port not in self.errors or port in self.core.active)
+        return (self.status.state != State.FAILED and port in self._ports
+                and (port not in self.errors or port in self.core.active))
 
     def group_up(self, g: Group) -> bool:
         """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""

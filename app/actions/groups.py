@@ -180,7 +180,7 @@ class Groups:
         g = self._store.groups.get(group_id)
         if not group_id or g and not g.auto:
             self._store.selected = group_id
-            self._store.save()
+            self._changes.save()
 
     def remove(self, group_id: str) -> None:
         """Приложения группы переходят в «Все остальные»: их правила удаляются; «Все остальные» через группу

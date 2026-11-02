@@ -39,6 +39,11 @@ class SideList:
     def close(self) -> None:
         self._g.shown = False
 
+    def refresh(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> None:
+        """Открыт список items — пункты и высота заново: данные пришли из фона."""
+        if self._g.shown and self._list.shows(items):
+            self._g.height = self._list.refresh() + (TITLE_H if self._heading else 0)
+
     def _on_picked(self, key: str) -> None:
         if not (item := self._list.item(key)) or not callable(item.action):
             return
