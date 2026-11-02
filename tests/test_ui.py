@@ -1,9 +1,13 @@
 """gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки, полнота строк моделей (дисплей не нужен)."""
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import slint
 
+from app.state.models import GROUP, Rule
+from app.state.store import Store
+from gui import procs
 from gui.kit import menu, ui
 from gui.pages import connections, servers
 
@@ -99,3 +103,28 @@ def test_inputs_only_through_wrappers():
     used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
             for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}
     assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}
+
+
+def test_procs_snapshot_in_background(tmp_path, monkeypatch):
+    """Процессы и сведения exe — в work (фон), список — в then; сведения exe читаются один раз на путь."""
+    read = []
+    monkeypatch.setattr(procs.processes, "running", lambda: [("App.exe", "/apps/app.exe")])
+    monkeypatch.setattr(procs.winapi, "exe_info", lambda path: read.append(path) or ("App", None))
+    monkeypatch.setattr(procs, "_info", {})
+    store = Store(tmp_path)
+    store.rules.append(Rule("r", ["/opt/zoom.exe"], action=GROUP, group_id="g"))
+    store.remember_apps()
+    jobs = []
+    win = SimpleNamespace(ctrl=SimpleNamespace(store=store), background=lambda work, then: jobs.append((work, then)))
+    got = []
+    procs.snapshot(win, got.append)
+    assert not read and not got
+    work, then = jobs.pop()
+    then(work())
+    (shown,) = got
+    assert [(p.exe, p.path, p.title, p.running) for p in shown] == [
+        ("app.exe", "/apps/app.exe", "App", True), ("zoom.exe", "/opt/zoom.exe", "App", False)]
+    procs.snapshot(win, got.append)
+    work, then = jobs.pop()
+    then(work())
+    assert sorted(read) == ["/apps/app.exe", "/opt/zoom.exe"]

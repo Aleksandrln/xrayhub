@@ -1,10 +1,13 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
 import json
 import threading
+
+import pytest
 from email.message import Message
 from types import SimpleNamespace
 
 from app.actions.subs import Subscriptions
+from app import controller
 from app.controller import Controller
 from app.services import ports, tun
 from app.services import conns
@@ -23,6 +26,16 @@ from engine.status import State, Status
 from engine.xray import config as xray_config
 
 
+@pytest.fixture(autouse=True)
+def _no_save_delay(monkeypatch):
+    monkeypatch.setattr(controller, "_SAVE_DELAY", 0)
+
+
+def _saved(c: Controller) -> None:
+    """Отложенная запись state.json — сейчас: ThreadPool.submit в тестах бывает подменён."""
+    c._save_later()
+
+
 def _ctrl(tmp_path, monkeypatch) -> Controller:
     monkeypatch.setattr(Subscriptions, "refresh", lambda self, sub_id: None)
     return Controller(Store(tmp_path))
@@ -36,6 +49,7 @@ def test_collapsed_persists(tmp_path, monkeypatch):
     c.set_collapsed(a, True)
     c.set_collapsed(b, True)
     c.set_collapsed(b, False)
+    _saved(c)
     s = Store(tmp_path)
     s.load()
     assert s.collapsed == {a}
@@ -303,6 +317,21 @@ def test_conn_procs(monkeypatch):
     assert c.procs == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8"), "c": Proc()}
     assert c._find_procs(items[:2], True) == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8")} and len(calls) == 1
     c.close()
+
+
+def test_conn_poll_not_queued_twice(monkeypatch):
+    """Пока опрос в очереди или идёт, новый не ставится; после него — снова."""
+    queued = []
+    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: queued.append((fn, args)))
+    c = Connections(lambda *a: None)
+    api = SimpleNamespace(connections=lambda: {"connections": []})
+    c.poll(api)
+    c.poll(api)
+    assert len(queued) == 1
+    fn, args = queued.pop()
+    fn(*args)
+    c.poll(api)
+    assert len(queued) == 1
 
 
 def test_store_save_concurrent(tmp_path):
@@ -655,6 +684,7 @@ def test_rules_from_connections(tmp_path, monkeypatch):
     other = Rule("", [], ip_cidr=["1.2.3.4/32"], action=BLOCK)
     c.rules.add_before(other, OTHERS)
     assert c.store.rules == [host, ff, web, tg, other]
+    _saved(c)
     s = Store(tmp_path)
     s.load()
     assert [r.id for r in s.rules] == [host.id, ff.id, web.id, tg.id, other.id]
@@ -684,6 +714,7 @@ def test_bind_apps(tmp_path, monkeypatch):
     assert c.store.rules == [off, chat, web, direct] and chat.processes == ["slack.exe"]
     assert not web.enabled and bound("firefox.exe") is None and direct.action == DIRECT
     assert "telegram.exe" in c.store.apps                       # отвязанное остаётся известным
+    _saved(c)
     s = Store(tmp_path)
     s.load()
     assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
@@ -714,9 +745,28 @@ def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
     c = Controller(s)
     c.set_view(grouping="country", sort="ping", alive=True)
     c.set_collapsed("country:DE", True)
+    _saved(c)
     s2 = Store(tmp_path)
     s2.load()
     assert (s2.view.grouping, s2.view.sort, s2.view.alive) == ("country", "ping", True)
+
+
+def test_saves_batched(tmp_path, monkeypatch):
+    """Изменения из интерфейса подряд — одна запись state.json, в фоне; закрытие пишет сразу."""
+    c = Controller(Store(tmp_path))
+    gate, writes = threading.Event(), []
+    monkeypatch.setattr(controller.time, "sleep", lambda _s: gate.wait(5))
+    monkeypatch.setattr(Store, "save", lambda self: writes.append(self.view.sort))
+    c.set_view(sort="ping")
+    c.set_collapsed("country:DE", True)
+    c.set_view(sort="name")
+    assert writes == []
+    gate.set()
+    c._saves.submit(lambda: None).result()   # пул save однопоточный: запись уже прошла
+    assert writes == ["name"]
+    c.set_view(sort="ping")
+    c.close()
+    assert writes == ["name", "ping"]
 
 
 def test_store_creates_state_dir(tmp_path):

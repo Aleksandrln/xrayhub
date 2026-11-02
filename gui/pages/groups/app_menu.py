@@ -25,6 +25,8 @@ class AppMenu:
         self._win = win
         self._group_id = ""
         self._stale = True  # снимок процессов — при первом показе списка после open
+        self._loading = 0   # номер снимка, который строится в фоне; 0 — снимок готов
+        self._serial = 0
         self._procs: list[Proc] = []
         self._unfolded: set[str] = set()  # разделы, развёрнутые из «Ещё N»
         # На момент открытия: exe → id группы, к которой он привязан (по ним разделы, строки не перескакивают),
@@ -43,16 +45,34 @@ class AppMenu:
                     heading=T.groups.apps_title.format(name=group_title(g)), placeholder=T.groups.apps_search)
 
     def _take_snapshot(self) -> None:
+        """Пока снимок строится в фоне, в списке «загрузка»; готов — список перестраивается, если ещё открыт."""
+        self._serial += 1
+        self._loading, self._stale = self._serial, False
+        snapshot(self._win, lambda procs, n=self._serial: self._on_snapshot(n, procs))
+
+    def _on_snapshot(self, serial: int, procs: list[Proc]) -> None:
+        if serial != self._loading:
+            return
         store = self._win.ctrl.store
-        self._procs = snapshot(store)
-        self._was = {p.exe: r.group_id for p in self._procs if (r := store.rules.bound(p.exe))}
+        self._procs, self._loading = procs, 0
+        self._was = {p.exe: r.group_id for p in procs if (r := store.rules.bound(p.exe))}
         self._names = {x.id: group_title(x) for x in store.groups}
-        self._undo, self._unfolded, self._stale = {}, set(), False
+        self._undo, self._unfolded = {}, set()
+        self._win.side.refresh(self._items)
 
     def _items(self, query: str) -> list[MenuItem]:
         """Разделы; длинный — первые строки и «Ещё N» (разворачивает остальные). При поиске всё видно."""
         if self._stale:
             self._take_snapshot()
+        out: list[MenuItem] = [Label(T.groups.apps_loading)] if self._loading else self._sections_items(query)
+        gid = self._group_id
+        return out + [
+            "-",
+            winapi.IS_WINDOWS and Item(T.groups.apps_browse, lambda: self._on_browse(gid), "plus"),
+            Item(T.groups.apps_rules, lambda: self._on_rules(gid), "rules"),
+        ]
+
+    def _sections_items(self, query: str) -> list[MenuItem]:
         q = query.strip()
         procs = [p for p in self._procs if p.fits(q)]
         out: list[MenuItem] = []
@@ -73,12 +93,7 @@ class AppMenu:
                 out += [self._app_row(p) for p in rest]
         if not procs:
             out.append(Label(T.groups.apps_none))
-        gid = self._group_id
-        return out + [
-            "-",
-            winapi.IS_WINDOWS and Item(T.groups.apps_browse, lambda: self._on_browse(gid), "plus"),
-            Item(T.groups.apps_rules, lambda: self._on_rules(gid), "rules"),
-        ]
+        return out
 
     def _sections(self, procs: list[Proc]) -> list[tuple[str, str, list[Proc]]]:
         """(ключ, заголовок, процессы) по привязкам на момент открытия."""

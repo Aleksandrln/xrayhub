@@ -146,6 +146,9 @@ class ItemList:
     def item(self, key: str) -> Item | App | Fold | None:
         return self._actions.get(key)
 
+    def shows(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> bool:
+        return self._items == items
+
     def on_pick(self, key: str) -> None:
         """Пункт с действием-функцией; список пунктов открывает владелец (MenuLayer)."""
         if (item := self._actions.get(key)) and callable(item.action):

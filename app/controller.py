@@ -8,6 +8,7 @@ Controller — оркестр: создаёт службы (ports, tun, routing,
 from __future__ import annotations
 
 import queue
+import time
 from dataclasses import replace
 from typing import Protocol
 
@@ -27,6 +28,8 @@ from .services.routing import Routing
 from .services.tun import Tun
 from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
+
+_SAVE_DELAY = 0.5   # с: изменения из интерфейса за это время — одной записью state.json
 
 
 class PostEvent(Protocol):
@@ -52,7 +55,9 @@ class Controller:
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
-        changes = Changes(store, self.post_event, self.sync)
+        self._saves = ThreadPool("save", 1, self.post_event)
+        self._save_queued = False
+        changes = Changes(store, self.post_event, self.sync, self._save_soon)
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
         self.autos = Autos(store, changes, self.ports)
@@ -61,6 +66,17 @@ class Controller:
 
     def post_event(self, kind: str, *args: object) -> None:
         self.events.put((kind, *args))
+
+    def _save_soon(self) -> None:
+        """state.json — через _SAVE_DELAY в пуле save: щелчки подряд — одна запись, интерфейс её не ждёт."""
+        if not self._save_queued:
+            self._save_queued = True
+            self._saves.submit(self._save_later)
+
+    def _save_later(self) -> None:
+        time.sleep(_SAVE_DELAY)
+        self._save_queued = False
+        self.store.save()
 
     def xray_ok(self) -> tuple[bool, str]:
         """(True, версия) или (False, что не так): запуск `xray version`."""
@@ -75,7 +91,7 @@ class Controller:
     def update_settings(self, new: Settings) -> None:
         """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
-        self.store.save()
+        self._save_soon()
         self.post_event("groups")  # адрес прослушивания в карточках групп
         if old.singbox_path != new.singbox_path:
             self.tun.replace(new.singbox_path)
@@ -87,12 +103,12 @@ class Controller:
     def set_collapsed(self, section_id: str, on: bool) -> None:
         """section_id — id подписки или «группировка:ключ» раздела списка серверов."""
         (self.store.collapsed.add if on else self.store.collapsed.discard)(section_id)
-        self.store.save()
+        self._save_soon()
 
     def set_view(self, **changes: object) -> View:
         """Поля вида окна (models.View) → state.json."""
         self.store.view = replace(self.store.view, **changes)
-        self.store.save()
+        self._save_soon()
         return self.store.view
 
     # --- ядро ---
@@ -129,7 +145,7 @@ class Controller:
         if on:
             self.tun.allow_uac()
         self.store.settings.routing_enabled = on
-        self.store.save()
+        self._save_soon()
         self.post_event("tun")
         self._resync_routing()
 
@@ -144,7 +160,9 @@ class Controller:
         self.conns.disconnect(self.tun.api, ids)
 
     def close(self) -> None:
-        """Задачи пулов отменяются до остановки процессов, чтобы ожидающая задача не запустила их снова."""
+        """Задачи пулов отменяются до остановки процессов, чтобы ожидающая задача не запустила их снова.
+        Отложенная запись state.json отменяется: состояние записывается сразу."""
+        self._saves.close()
         self.store.save()
         for part in (self._ops, self._loader, self.pings, self.conns):
             part.close()

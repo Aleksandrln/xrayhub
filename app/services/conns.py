@@ -41,8 +41,9 @@ class _Totals:
 
 
 class Connections:
-    """Один поток: опросы идут по очереди, скорость считается по приросту между соседними.
-    /traffic — поток, одним запросом его не прочитать. Каждый опрос — событие "conns"."""
+    """Один поток: опросы идут по очереди, скорость считается по приросту между соседними. Пока опрос в очереди
+    или идёт, новый не ставится: медленный ответ не копит очередь. /traffic — поток, одним запросом его не прочитать.
+    Каждый опрос — событие "conns"."""
 
     def __init__(self, post_event: PostEvent) -> None:
         self.items: list[dict] = []    # GET /connections → connections
@@ -51,6 +52,7 @@ class Connections:
         self.procs: dict[str, Proc] = {}  # id соединения → процесс (poll с procs); ищется один раз на соединение
         self._prev: _Totals | None = None
         self._post_event = post_event
+        self._polling = False
         self._pool = ThreadPool("conns", 1, post_event)
 
     def poll(self, api: ClashApi | None, procs: bool = False) -> None:
@@ -59,9 +61,18 @@ class Connections:
             self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
             self._post_event("conns")
             return
-        self._pool.submit(self._poll, api, procs)
+        if not self._polling:
+            self._polling = True
+            self._pool.submit(self._poll, api, procs)
 
     def _poll(self, api: ClashApi, procs: bool) -> None:
+        try:
+            self._fetch(api, procs)
+        finally:
+            self._polling = False
+        self._post_event("conns")
+
+    def _fetch(self, api: ClashApi, procs: bool) -> None:
         try:
             data = api.connections()
         except ClashError as e:
@@ -79,7 +90,6 @@ class Connections:
             self._prev = now
             self.procs = self._find_procs(items, procs)
             self.items = items
-        self._post_event("conns")
 
     def _find_procs(self, items: list[dict], find: bool) -> dict[str, Proc]:
         """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
@@ -116,7 +126,8 @@ class Connections:
                 api.disconnect(cid)
         except ClashError as e:
             self._post_event("error", f"Не удалось разорвать соединение: {e}")
-        self._poll(api, True)
+        self._fetch(api, True)
+        self._post_event("conns")
 
     def close(self) -> None:
         self._pool.close()

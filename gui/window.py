@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import queue
 import sys
-import threading
 import traceback
 from collections.abc import Callable
 from datetime import timedelta
@@ -13,6 +12,7 @@ import slint
 
 from app.controller import Controller
 from common import winapi
+from common.threads import ThreadPool
 from .dialogs.layer import Dialogs
 from .kit import ui
 from .kit.menu import MenuHead, MenuItem
@@ -43,6 +43,8 @@ class MainWindow:
         self._sys_stats: dict = {}
         self._tray_tip = ""
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
+        self._pool = ThreadPool("gui", 1, ctrl.post_event)    # фоновые действия окна: снимок процессов
+        self._dialogs = ThreadPool("pick", 1, ctrl.post_event)  # диалоги выбора файла — по одному
         self._toast_timer = slint.Timer()
         self._toast_action: Callable[[], None] | None = None
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
@@ -120,14 +122,17 @@ class MainWindow:
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         self.dialogs.confirm(title, text, on_yes)
 
-    def pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
-        """Системный диалог выбора файла в отдельном потоке: окно Slint продолжает отрисовку.
-        on_pick получает путь в потоке интерфейса; отмена — не вызывается."""
-        threading.Thread(target=self._pick_file, args=(title, filters, on_pick), name="pick", daemon=True).start()
+    def background[R](self, work: Callable[[], R], then: Callable[[R], None]) -> None:
+        """work — в пуле окна, then(результат) — в потоке интерфейса на такте опроса."""
+        self._pool.submit(lambda: self._calls.put((then, work())))
 
-    def _pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
-        if path := winapi.pick_file(title, filters):
-            self._calls.put((on_pick, path))
+    def pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
+        """Системный диалог выбора файла в пуле pick: окно Slint продолжает отрисовку, второй диалог ждёт закрытия
+        первого. on_pick получает путь в потоке интерфейса; отмена — не вызывается."""
+        def picked(path: str) -> None:
+            if path:
+                on_pick(path)
+        self._dialogs.submit(lambda: self._calls.put((picked, winapi.pick_file(title, filters))))
 
     def _update_core(self) -> None:
         text, tone = core_status(self.ctrl, self._sys_stats)
@@ -176,6 +181,7 @@ class MainWindow:
     def show(self) -> None:
         self.ui.show()
         self.visible = True
+        self.later(self.groups.refresh)  # скрытым окном таймер панели групп её не обновлял
         slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
 
     def run(self) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import socket
 import ssl
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -29,13 +29,14 @@ def _status(sock: socket.socket) -> int:
 
 
 class Pings(ThreadPool):
-    """Задержка серверов в пуле потоков «ping». ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
+    """Задержка серверов: проверки списков — в пуле «ping», запросы через порты — в общем пуле «ping-port» (не больше
+    parallel одновременно на все проверки). ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
     Каждое изменение ms — post_event("ping", server_id)."""
 
     def __init__(self, post_event: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
         super().__init__("ping", workers, post_event)
         self.ms: dict[str, int | None] = {}
-        self._parallel = parallel   # проверок одновременно во временном xray
+        self._requests = ThreadPool("ping-port", parallel, post_event)
 
     def check(self, servers: list[Server], xray: str, url: str = xray_config.DEFAULT_PROBE_URL,
               done: Callable[[bool], None] | None = None, ports: dict[str, int] | None = None) -> None:
@@ -127,11 +128,8 @@ class Pings(ThreadPool):
         return True
 
     def _probe(self, targets: list[tuple[str, int]], url: str) -> None:
-        """Пары (server_id, порт) — параллельно, не больше _parallel одновременно."""
-        with ThreadPoolExecutor(self._parallel) as pool:
-            futures = [pool.submit(self._check_port, sid, port, url) for sid, port in targets]
-        for fut in futures:
-            fut.result()  # исключение — в ThreadPool (событие error), а не в непрочитанный Future
+        """Пары (server_id, порт) — в пуле ping-port; возврат — когда проверены все."""
+        wait([self._requests.submit(self._check_port, sid, port, url) for sid, port in targets])
 
     def _restore(self, server_id: str, prev: dict[str, int | None]) -> None:
         """Значение до проверки; другая проверка в это время не закончена (_CHECKING) — недоступен."""
@@ -140,6 +138,10 @@ class Pings(ThreadPool):
             self._post_event("ping", server_id)
         else:
             self._set(server_id, None if prev[server_id] == _CHECKING else prev[server_id])
+
+    def close(self) -> None:
+        super().close()
+        self._requests.close()
 
     def _set(self, server_id: str, ms: int | None) -> None:
         self.ms[server_id] = ms

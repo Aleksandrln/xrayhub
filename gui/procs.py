@@ -7,13 +7,18 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
+from typing import TYPE_CHECKING
 
 import slint
 
-from app.state.store import Store
 from common import processes, winapi
 from gui.kit.menu import App
 from gui.kit.theme import app_hue
+
+if TYPE_CHECKING:
+    from gui.window import MainWindow
+
+type _ExeInfo = tuple[str, tuple[int, int, bytes] | None]  # winapi.exe_info: название и значок
 
 _OWN = ("xray", "sing-box")  # свои ядра: в списке не показываются
 _info: dict[str, tuple[str, slint.Image | None]] = {}  # путь exe → (название, значок): одна картинка на путь
@@ -37,14 +42,30 @@ class Proc:
                    self.running, checked, hint, undo, undo_hint)
 
 
-def snapshot(store: Store) -> list[Proc]:
+def snapshot(win: MainWindow, done: Callable[[list[Proc]], None]) -> None:
     """Запущенные и привязанные к группам (не запущенные — с путём из Store.apps): сначала запущенные, затем
-    по имени."""
+    по имени. Процессы и сведения о новых exe читаются в пуле окна, done(список) — в потоке интерфейса."""
+    store = win.ctrl.store
+    bound = {exe: path for exe, path in list(store.apps.items()) if store.rules.bound(exe)}
+    known = set(_info)
+    win.background(lambda: _collect(bound, known), lambda found: done(_with_info(*found)))
+
+
+def _collect(bound: dict[str, str], known: set[str]) -> tuple[dict[str, str], dict[str, str], dict[str, _ExeInfo]]:
+    """В фоне: (запущенные, привязанные, сведения exe, которых нет в known)."""
     running = _running()
+    paths = {running.get(exe) or bound.get(exe, "") for exe in running.keys() | bound.keys()}
+    return running, bound, {path: winapi.exe_info(path) for path in paths - known}
+
+
+def _with_info(running: dict[str, str], bound: dict[str, str], found: dict[str, _ExeInfo]) -> list[Proc]:
+    """В потоке интерфейса: картинки Slint создаются здесь."""
+    for path, (title, icon) in found.items():
+        _info.setdefault(path, (title, _image(icon)))
     procs = []
-    for exe in running.keys() | {exe for exe in store.apps if store.rules.bound(exe)}:
-        path = running.get(exe) or store.apps.get(exe, "")
-        procs.append(Proc(exe, path, *_exe_info(path), exe in running))
+    for exe in running.keys() | bound.keys():
+        path = running.get(exe) or bound.get(exe, "")
+        procs.append(Proc(exe, path, *_info[path], exe in running))
     return sorted(procs, key=lambda p: (not p.running, p.exe))
 
 
@@ -62,13 +83,9 @@ def _running() -> dict[str, str]:
     return out
 
 
-def _exe_info(path: str) -> tuple[str, slint.Image | None]:
-    """Название и значок из ресурсов exe; не прочитались — "" и None (буква на квадрате)."""
-    if path not in _info:
-        title, icon = winapi.exe_info(path)
-        image = None
-        if icon:
-            w, h, px = icon
-            image = slint.Image.load_from_array(memoryview(px).cast("B", (h, w, 4)))
-        _info[path] = title, image
-    return _info[path]
+def _image(icon: tuple[int, int, bytes] | None) -> slint.Image | None:
+    """Значок exe; None — не прочитался, вместо него буква на квадрате."""
+    if not icon:
+        return None
+    w, h, px = icon
+    return slint.Image.load_from_array(memoryview(px).cast("B", (h, w, 4)))
