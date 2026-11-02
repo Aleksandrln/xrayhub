@@ -50,12 +50,27 @@ class Loader:
         self._post_event = post_event
         self._on_loaded = on_loaded
         self._pool = ThreadPool("net", 4, post_event)
+        self._loading: set[str] = set()   # id подписок в загрузке
+
+    @property
+    def loading(self) -> bool:
+        return bool(self._loading)
 
     def refresh(self, sub: Subscription) -> None:
+        """Подписка, которая уже загружается, второй раз не ставится."""
+        if sub.id in self._loading:
+            return
+        self._loading.add(sub.id)
         self._post_event("busy", sub.id, True)
         self._pool.submit(self._download, sub)
 
     def _download(self, sub: Subscription) -> None:
+        try:
+            self._load_servers(sub)
+        finally:
+            self._loading.discard(sub.id)
+
+    def _load_servers(self, sub: Subscription) -> None:
         try:
             answer = fetch(sub.url, _parse_answer, sub.headers)
         except OSError as e:

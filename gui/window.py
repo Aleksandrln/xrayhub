@@ -41,7 +41,6 @@ class MainWindow:
         self.visible = False
         self._quitting = False
         self._sys_stats: dict = {}
-        self._version = ""
         self._tray_tip = ""
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
         self._toast_timer = slint.Timer()
@@ -130,15 +129,8 @@ class MainWindow:
         if path := winapi.pick_file(title, filters):
             self._calls.put((on_pick, path))
 
-    def check_xray(self) -> tuple[bool, str]:
-        """Проверка xray; версия идёт в строку состояния ядра."""
-        ok, msg = self.ctrl.xray_ok()
-        self._version = msg if ok else ""
-        self._update_core()
-        return ok, msg
-
     def _update_core(self) -> None:
-        text, tone = core_status(self.ctrl, self._sys_stats, self._version)
+        text, tone = core_status(self.ctrl, self._sys_stats)
         self.ui.Status.core_tone = tone
         self.ui.Status.core = " · ".join(text.splitlines())
         tip = T.app.tooltip.format(status=text.splitlines()[0])
@@ -233,8 +225,7 @@ class MainWindow:
         self.ctrl.set_routing(on)
 
     def _on_startup(self) -> None:
-        ok, msg = self.check_xray()
-        if not ok:
+        if msg := self.ctrl.xray_missing():
             self.toast(msg)
             self._nav("settings")
         self.ctrl.sync()

@@ -45,7 +45,7 @@ class Controller:
             s.xray_path = exes.find_exe("xray")
         if not s.singbox_path:
             s.singbox_path = exes.find_exe("sing-box", s.xray_path)
-        self.ports = Ports(s, self.post_event)
+        self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down
         self.tun = Tun(s, store.singbox_config, self.post_event)
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
@@ -63,7 +63,12 @@ class Controller:
         self.events.put((kind, *args))
 
     def xray_ok(self) -> tuple[bool, str]:
+        """(True, версия) или (False, что не так): запуск `xray version`."""
         return exes.check_xray(self.store.settings.xray_path)
+
+    def xray_missing(self) -> str:
+        """Что не так с путём к xray, без запуска; пусто — файл есть."""
+        return exes.missing(self.store.settings.xray_path)
 
     # --- настройки и вид окна ---
 

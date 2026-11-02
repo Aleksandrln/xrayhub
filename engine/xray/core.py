@@ -1,6 +1,7 @@
 """Ядро: один процесс xray на все порты — наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -10,12 +11,13 @@ from common import loopback
 from engine.status import State
 from . import config as xray_config
 from .config import Fragment
-from .program import ApiError, Xray
+from .program import ApiError, Xray, start_error
 
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BACKOFF = (1, 2, 4, 8, 16, 30)
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
+_BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xray run`: «Xray 26.3.27 (Xray, …) …»
 _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
@@ -47,6 +49,7 @@ class XrayCore:
     def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
                  probe_url: str = xray_config.DEFAULT_PROBE_URL) -> None:
         self._on_event = on_event
+        self.version = ""   # «Xray 26.3.27» из вывода запущенного процесса
         self._xray = Xray(xray, on_line=self._on_output)
         self._loglevel, self._probe_url = loglevel, probe_url
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
@@ -124,6 +127,8 @@ class XrayCore:
         self._notify("log", {"line": line})
 
     def _on_output(self, line: str) -> None:
+        if not self.version and (m := _BANNER.match(line)):
+            self.version = m.group()
         self._log("[xray] " + _STAMP.sub("", line, count=1))
 
     def _set_state(self, state: State, detail: str = "") -> None:
@@ -141,7 +146,7 @@ class XrayCore:
         try:
             self._xray.start(xray_config.base_config(api_port, self._loglevel, self._probe_url), api_port)
         except OSError as e:
-            self._fail(f"не удалось запустить xray: {e}")
+            self._fail(start_error(e), retry=False)
             return
         if not self._xray.wait_api(10):
             if self._xray.alive:
@@ -169,9 +174,11 @@ class XrayCore:
                 self._notify("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
         return out
 
-    def _fail(self, detail: str) -> None:
+    def _fail(self, detail: str, retry: bool = True) -> None:
+        """retry False — процесс не запускается (нет файла, нет прав): повтора нет, FAILED до stop/start."""
         self._set_state(State.FAILED, detail)
-        if self._want_running:
+        self._restart_at = math.inf
+        if self._want_running and retry:
             delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
             self._attempt += 1
             self._restart_at = time.monotonic() + delay

@@ -47,7 +47,6 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
     a, b = c.store.catalog.servers[MANUAL]
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, ""))
     applied = []
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
     ga = Group("a", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1080, enabled=True)
@@ -82,7 +81,8 @@ def test_parse_subscription_refusal():
 
 
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
-    """hub_stub — Ports.set_hub только запоминает хаб, ядру ничего не уходит."""
+    """hub_stub — ядру ничего не уходит: Ports.apply пропускается (порт «передан ядру» — тест кладёт его в
+    Ports._ports), Ports.set_hub только запоминает хаб."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.catalog.servers[MANUAL]
@@ -94,6 +94,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
+        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
         monkeypatch.setattr(ports.Ports, "set_hub", lambda self, hub: None)
         monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: False))
     applied = []
@@ -160,6 +161,20 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert (others.action, others.group_id) == (DIRECT, "")
 
 
+def test_core_failed_port_down(tmp_path, monkeypatch):
+    """Ядро в сбое — порты не работают: правила по on_port_down, пока ядро снова не запустится."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.rules.set_on_port_down(DIRECT)
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
+    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c.routing.sync()
+    assert _verdicts(c) == [10808]
+    c.ports._on_core("state", {"state": State.FAILED, "detail": "не найден xray.exe"})
+    assert _verdicts(c) == [DIRECT]
+    c.ports._on_core("state", {"state": State.RUNNING, "detail": ""})
+    assert _verdicts(c) == [10808]
+
+
 def test_hub_port_busy(tmp_path, monkeypatch):
     """Порт хаба занят другой программой — другой порт; не поднялся и он — через прокси идёт on_port_down."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
@@ -188,7 +203,6 @@ def test_hub_busy_error_kept(tmp_path, monkeypatch):
     """Ошибка «порт занят» у хаба держится, пока хаб тот же: по ней контроллер берёт другой порт."""
     c = _ctrl(tmp_path, monkeypatch)
     p = c.ports
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
     pushed = []
     p.core = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None)
     p.status = Status(State.RUNNING)
@@ -715,7 +729,6 @@ def test_store_creates_state_dir(tmp_path):
 def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     """Порты и хаб — одним apply ядра; порт не поднялся — план пересчитывается, хаб уходит без него."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 26"))
     pushed, busy = [], set()
 
     def apply(frags):
@@ -739,3 +752,26 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     c.sync()
     assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).app_rules
     assert _verdicts(c) == [BLOCK]
+
+
+def test_ping_all_once(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(c.pings, "check", lambda servers, *args: calls.append(args[2]))
+    assert c.probe.ping_all([]) and not c.probe.ping_all([])   # прежний ещё идёт
+    calls[0](True)
+    assert c.probe.ping_all([]) and len(calls) == 2
+
+
+def test_refresh_all_once(tmp_path, monkeypatch):
+    c = Controller(Store(tmp_path))
+    started = []
+    monkeypatch.setattr(c._loader._pool, "submit", lambda fn, sub: started.append((fn, sub)))
+    c.store.catalog.subscriptions[:] = [Subscription("a", "https://a.example.ru/1")]
+    assert c.subs.refresh_all() and not c.subs.refresh_all()   # подписка ещё загружается
+    c.subs.refresh(c.store.catalog.subscriptions[0].id)
+    assert len(started) == 1
+    monkeypatch.setattr(c._loader, "_load_servers", lambda sub: None)
+    fn, sub = started[0]
+    fn(sub)
+    assert c.subs.refresh_all() and len(started) == 2

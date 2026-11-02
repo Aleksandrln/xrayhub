@@ -74,6 +74,13 @@ class _XrayApi:
             return False
 
 
+def start_error(e: OSError) -> str:
+    """Почему Xray.start не запустил процесс."""
+    if isinstance(e, FileNotFoundError):
+        return "не найден xray.exe — укажите путь в настройках"
+    return f"не удалось запустить xray: {e}"
+
+
 class Xray(Program):
     """Исполняемый файл xray. Конфиг передаётся через stdin и на диск не пишется."""
 

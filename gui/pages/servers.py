@@ -393,8 +393,10 @@ class ServersPage:
         self._win.ctrl.subs.remove(sub.id)
 
     def _on_refresh_all(self) -> None:
-        self._win.ctrl.subs.refresh_all()
+        if not self._win.ctrl.subs.refresh_all():
+            self._win.toast(T.subs.refresh_busy, YELLOW)
 
     def _on_ping_all(self) -> None:
         servers = {s.id: s for _, shown in self._sections for s in shown}  # по группам — с повторами
-        self._win.ctrl.probe.ping(list(servers.values()))
+        if not self._win.ctrl.probe.ping_all(list(servers.values())):
+            self._win.toast(T.subs.ping_busy, YELLOW)

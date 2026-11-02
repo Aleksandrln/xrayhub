@@ -12,7 +12,7 @@ from common import loopback
 from common.parser.models import Server
 from common.threads import ThreadPool
 from . import config as xray_config
-from .program import Xray
+from .program import Xray, start_error
 
 _CHECKING = -1   # theme.ping_text показывает «…»
 
@@ -38,13 +38,16 @@ class Pings(ThreadPool):
         self._parallel = parallel   # проверок одновременно во временном xray
 
     def check(self, servers: list[Server], xray: str, url: str = xray_config.DEFAULT_PROBE_URL,
-              done: Callable[[], None] | None = None, ports: dict[str, int] | None = None) -> None:
+              done: Callable[[bool], None] | None = None, ports: dict[str, int] | None = None) -> None:
         """Запрос к url через каждый сервер. ports — server_id → порт основного ядра, где сервер уже работает:
         через этот порт; остальные — временный процесс xray, у каждого сервера свой порт.
-        done — в потоке пула после проверки всех серверов (и при сбое)."""
+        xray не запустился (OSError) — событие error, у серверов вне портов прежние значения.
+        done(checked) — в потоке пула после проверки всех серверов; checked False — проверены не все
+        (xray не запустился, сбой)."""
+        prev = {s.id: self.ms[s.id] for s in servers if s.id in self.ms}
         for s in servers:
             self._set(s.id, _CHECKING)
-        self.submit(self._check_servers, list(servers), dict(ports or {}), xray, url, done)
+        self.submit(self._check_servers, list(servers), dict(ports or {}), prev, xray, url, done)
 
     @staticmethod
     def _delay_ms(port: int, url: str = xray_config.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
@@ -81,15 +84,18 @@ class Pings(ThreadPool):
     def _check_port(self, server_id: str, port: int, url: str) -> None:
         self._set(server_id, self._delay_ms(port, url))
 
-    def _check_servers(self, servers: list[Server], ports: dict[str, int], xray: str, url: str,
-                       done: Callable[[], None] | None) -> None:
+    def _check_servers(self, servers: list[Server], ports: dict[str, int], prev: dict[str, int | None], xray: str,
+                       url: str, done: Callable[[bool], None] | None) -> None:
+        checked = False
         try:
-            self._check_all(servers, ports, xray, url)
+            checked = self._check_all(servers, ports, prev, xray, url)
         finally:
             if done:
-                done()
+                done(checked)
 
-    def _check_all(self, servers: list[Server], ports: dict[str, int], xray: str, url: str) -> None:
+    def _check_all(self, servers: list[Server], ports: dict[str, int], prev: dict[str, int | None], xray: str,
+                   url: str) -> bool:
+        """False — временный xray не запустился."""
         targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
         pairs = []
         for s in servers:
@@ -101,16 +107,24 @@ class Pings(ThreadPool):
                 self._set(s.id, None)
         if not pairs:
             self._probe(targets, url)
-            return
+            return True
         with Xray(xray) as x:
-            x.start(xray_config.batch_config([f for _, f in pairs], url))
+            try:
+                x.start(xray_config.batch_config([f for _, f in pairs], url))
+            except OSError as e:
+                self._post_event("error", start_error(e))
+                for s, _ in pairs:
+                    self._restore(s.id, prev)
+                self._probe(targets, url)
+                return False
             # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
             if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
                 self._probe(targets + [(s.id, f.port) for s, f in pairs], url)
-                return
+                return True
         for s, _ in pairs:
             self._set(s.id, None)
         self._probe(targets, url)
+        return True
 
     def _probe(self, targets: list[tuple[str, int]], url: str) -> None:
         """Пары (server_id, порт) — параллельно, не больше _parallel одновременно."""
@@ -118,6 +132,14 @@ class Pings(ThreadPool):
             futures = [pool.submit(self._check_port, sid, port, url) for sid, port in targets]
         for fut in futures:
             fut.result()  # исключение — в ThreadPool (событие error), а не в непрочитанный Future
+
+    def _restore(self, server_id: str, prev: dict[str, int | None]) -> None:
+        """Значение до проверки; другая проверка в это время не закончена (_CHECKING) — недоступен."""
+        if server_id not in prev:
+            self.ms.pop(server_id, None)
+            self._post_event("ping", server_id)
+        else:
+            self._set(server_id, None if prev[server_id] == _CHECKING else prev[server_id])
 
     def _set(self, server_id: str, ms: int | None) -> None:
         self.ms[server_id] = ms
