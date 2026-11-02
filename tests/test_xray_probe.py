@@ -116,6 +116,19 @@ def test_check(fake_xray, monkeypatch):
     assert config["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 
+def test_check_through_ports(fake_xray, monkeypatch):
+    """Сервер на порту ядра — через этот порт, без временного xray; остальные — во временном."""
+    monkeypatch.setattr(probe.ThreadPool, "submit", lambda self, fn, *args: fn(*args))
+    pings = probe.Pings(lambda *e: None)
+    a, b = _server("a"), _server("b")
+    pings.check([a], "xray", ports={a.id: 12334})
+    assert fake_xray.configs == [] and pings.ms == {a.id: 12334}
+    pings.check([a, b], "xray", ports={a.id: 12334})
+    (config,) = fake_xray.configs
+    (ib,) = config["inbounds"]
+    assert pings.ms == {a.id: 12334, b.id: ib["port"]}
+
+
 def test_check_error_is_event(fake_xray, monkeypatch):
     def fail(port, url):
         raise RuntimeError("bug")

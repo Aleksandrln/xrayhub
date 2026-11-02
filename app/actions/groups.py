@@ -81,20 +81,25 @@ class Groups:
         return self.set_free(g.id, server)
 
     def set_free(self, group_id: str, server: Server) -> FreeChange | None:
-        """Сервер — рабочий группы: закреплённый остаётся на месте, остальные встают в свободный слот вместо
-        прежнего; группа становится выбранной, порт включается."""
+        """Сервер группы становится рабочим. Остальные встают в свободный слот вместо прежнего и становятся рабочим,
+        если рабочий — не закреплённый: закреплённый рабочий не переключается и включение порта не меняется. Группа
+        становится выбранной, в остальных случаях порт включается."""
         g = self._store.groups.get(group_id)
         if not g or g.auto:
             return None
-        change = None
+        change, keep = None, False
         if ref := self._store.catalog.ref_of(g, server):
             g.working = ref.server_id
         else:
             if g.free:
                 change = FreeChange(g.id, g.free, g.working, g.enabled, g.free.name, server.name)
-            g.free, g.working = self._store.catalog.ref(server), server.id
+            g.free = self._store.catalog.ref(server)
+            keep = any(r.server_id == g.working for r in g.pinned)
+            if not keep:
+                g.working = server.id
         self._store.selected = g.id
-        g.enabled = bool(g.port)
+        if not keep:
+            g.enabled = bool(g.port)
         self._changes.groups()
         return change
 

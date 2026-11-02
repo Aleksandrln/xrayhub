@@ -1,6 +1,8 @@
 """Пинг серверов и выбор самого быстрого сервера группы."""
 from __future__ import annotations
 
+from typing import Callable
+
 from common.parser.models import Server
 from engine import exes
 from engine.xray.probe import Pings
@@ -24,28 +26,21 @@ class Probe:
             self._changes.post_event("error", msg)
         return ok
 
-    def ping(self, servers: list[Server]) -> None:
+    def ping(self, servers: list[Server], done: Callable[[], None] | None = None) -> None:
+        """Запрос через каждый сервер: работающий на порту ядра — через этот порт, остальные — временным xray.
+        done — в потоке пула после всех."""
         if self._xray_ok():
             s = self._store.settings
-            self._pings.check(servers, s.xray_path, s.probe_url)
+            self._pings.check(servers, s.xray_path, s.probe_url, done, self._ports.serving())
 
     def ping_group(self, g: Group) -> None:
-        """Все серверы группы: рабочий — через её поднятый порт, остальные — временным xray."""
-        srv = self._store.catalog.resolve(g)
-        rest = self._store.catalog.servers_of(g)
-        if srv and self._ports.group_up(g):
-            self._pings.check_port(srv.id, g.port, self._store.settings.probe_url)
-            rest = [s for s in rest if s.id != srv.id]
-        if rest:
-            self.ping(rest)
+        self.ping(self._store.catalog.servers_of(g))
 
     def fastest(self, group_id: str) -> None:
         """«Выбрать самый быстрый»: пинг всех серверов группы, по его окончании — событие fastest
         (GUI вызывает choose_fastest в своём потоке)."""
-        if (g := self._store.groups.get(group_id)) and self._xray_ok():
-            s = self._store.settings
-            self._pings.check(self._store.catalog.servers_of(g), s.xray_path, s.probe_url,
-                              lambda: self._changes.post_event("fastest", group_id))
+        if g := self._store.groups.get(group_id):
+            self.ping(self._store.catalog.servers_of(g), lambda: self._changes.post_event("fastest", group_id))
 
     def choose_fastest(self, group_id: str) -> None:
         """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний."""

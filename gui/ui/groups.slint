@@ -134,6 +134,8 @@ export global Groups {
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
+    callback slot-ping(string, string);
+    callback ping(string);  // пинг серверов группы
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
     // «+ Приложение», «все N — в «Правилах»»
@@ -343,10 +345,11 @@ component DashStripe inherits Rectangle {
     }
 }
 
+// Заголовок раздела слотов; group — колонка пинга с кнопкой пинга серверов группы.
 component ListHead inherits Rectangle {
     in property <image> icon;
     in property <string> text;
-    in property <bool> ping;
+    in property <string> group;
     in property <bool> top-line;
     height: 28px;
     HorizontalLayout {
@@ -366,11 +369,22 @@ component ListHead inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        if root.ping: Text {
+        if root.group != "": Text {
             text: T.groups.ping;
             font-size: Theme.small;
             color: Theme.grey;
             vertical-alignment: center;
+        }
+        // кнопка — над кнопками пинга строк (SlotLine: spacing 10px)
+        if root.group != "": Rectangle {
+            width: 30px;
+            IconButton {
+                x: 4px;
+                icon: @image-url("icons/ping.svg");
+                size: 14px;
+                hint: T.hint.group_ping;
+                clicked => { Groups.ping(root.group); }
+            }
         }
     }
     if root.top-line: Rectangle {
@@ -573,6 +587,16 @@ component SlotLine inherits Rectangle {
             color: Theme.tone(root.s.ping_tone);
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+        // у пустого слота и сервера, которого нет в подписке, пинговать нечего: на месте кнопки пусто
+        Rectangle {
+            width: 26px;
+            if !root.empty && !root.s.missing: IconButton {
+                icon: @image-url("icons/ping.svg");
+                size: 14px;
+                hint: T.section.check_ping;
+                clicked => { Groups.slot-ping(root.group, root.s.key); }
+            }
         }
     }
     if !root.last: Rectangle {
@@ -1163,7 +1187,7 @@ component Card inherits Rectangle {
                 ListHead {
                     icon: @image-url("icons/slot.svg");
                     text: T.groups.free;
-                    ping: true;
+                    group: root.card.id;
                 }
                 SlotLine {
                     group: root.card.id;

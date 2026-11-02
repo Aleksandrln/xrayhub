@@ -70,6 +70,11 @@ class XrayCore:
         """Порты, реально поднятые в текущем процессе."""
         return set(self._live)
 
+    @property
+    def live(self) -> dict[int, Fragment]:
+        """Фрагменты, реально поднятые в текущем процессе: порт → фрагмент."""
+        return dict(self._live)
+
     def start(self) -> None:
         with self._lock:
             self._want_running = True
