@@ -161,6 +161,20 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert (others.action, others.group_id) == (DIRECT, "")
 
 
+def test_core_failed_port_down(tmp_path, monkeypatch):
+    """Ядро в сбое — порты не работают: правила по on_port_down, пока ядро снова не запустится."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.rules.set_on_port_down(DIRECT)
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
+    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c.routing.sync()
+    assert _verdicts(c) == [10808]
+    c.ports._on_core("state", {"state": State.FAILED, "detail": "не найден xray.exe"})
+    assert _verdicts(c) == [DIRECT]
+    c.ports._on_core("state", {"state": State.RUNNING, "detail": ""})
+    assert _verdicts(c) == [10808]
+
+
 def test_hub_port_busy(tmp_path, monkeypatch):
     """Порт хаба занят другой программой — другой порт; не поднялся и он — через прокси идёт on_port_down."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)

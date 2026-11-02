@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING, Callable, Iterator
 
 from common.parser.models import Server
 from engine.status import State, Status
@@ -42,8 +42,10 @@ class Ports:
     """Один процесс xray на все порты. Методы блокирующие, как у XrayCore: вызываются только
     в однопоточном пуле Controller._ops, изменения ядра строго по очереди."""
 
-    def __init__(self, settings: Settings, post_event: PostEvent) -> None:
+    def __init__(self, settings: Settings, post_event: PostEvent, on_failed: Callable[[], None]) -> None:
+        """on_failed — ядро вошло в State.FAILED или вышло из него (меняется up), из потока ядра."""
         self._post_event = post_event
+        self._on_failed = on_failed
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
         self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
@@ -57,8 +59,9 @@ class Ports:
         return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
 
     def up(self, port: int) -> bool:
-        """Порт передан ядру и работает: не занят другой программой, xray принял его сервер или держит прежний."""
-        return port in self._ports and (port not in self.errors or port in self.core.active)
+        """Порт передан ядру и работает: ядро не в сбое, порт не занят другой программой, xray принял его сервер
+        или держит прежний."""
+        return self.status.state != State.FAILED and port in self._ports and (port not in self.errors or port in self.core.active)
 
     def group_up(self, g: Group) -> bool:
         """Порт группы передан ядру и не занят другой программой: на него можно слать трафик."""
@@ -124,8 +127,11 @@ class Ports:
 
     def _on_core(self, kind: str, data: dict) -> None:
         if kind == "state":
+            was_failed = self.status.state == State.FAILED
             self.status = Status(data["state"], data["detail"])
             self._post_event("core")
+            if was_failed != (self.status.state == State.FAILED):
+                self._on_failed()
         elif kind == "log":
             self._post_event("log", data["line"])
         elif kind == "stats":
