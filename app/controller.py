@@ -48,7 +48,7 @@ class Controller:
         self.ports = Ports(s, self.post_event)
         self.tun = Tun(s, store.singbox_config, self.post_event)
         self.routing = Routing(store, self.ports, self.tun)
-        self.pings = Pings(self.post_event)
+        self.pings = Pings(self.post_event, exes.check_xray)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди

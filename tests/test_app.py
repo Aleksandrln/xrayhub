@@ -739,3 +739,26 @@ def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
     c.sync()
     assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).app_rules
     assert _verdicts(c) == [BLOCK]
+
+
+def test_ping_all_once(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(c.pings, "check", lambda servers, *args: calls.append(args[2]))
+    assert c.probe.ping_all([]) and not c.probe.ping_all([])   # прежний ещё идёт
+    calls[0](True)
+    assert c.probe.ping_all([]) and len(calls) == 2
+
+
+def test_refresh_all_once(tmp_path, monkeypatch):
+    c = Controller(Store(tmp_path))
+    started = []
+    monkeypatch.setattr(c._loader._pool, "submit", lambda fn, sub: started.append((fn, sub)))
+    c.store.catalog.subscriptions[:] = [Subscription("a", "https://a.example.ru/1")]
+    assert c.subs.refresh_all() and not c.subs.refresh_all()   # подписка ещё загружается
+    c.subs.refresh(c.store.catalog.subscriptions[0].id)
+    assert len(started) == 1
+    monkeypatch.setattr(c._loader, "_load_servers", lambda sub: None)
+    fn, sub = started[0]
+    fn(sub)
+    assert c.subs.refresh_all() and len(started) == 2

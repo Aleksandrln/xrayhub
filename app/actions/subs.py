@@ -55,9 +55,13 @@ class Subscriptions:
         if sub := self._store.catalog.subscription(sub_id):
             self._loader.refresh(sub)
 
-    def refresh_all(self) -> None:
+    def refresh_all(self) -> bool:
+        """False — какая-то подписка ещё загружается, новое обновление не запущено."""
+        if self._loader.loading:
+            return False
         for s in self._store.catalog.subscriptions:
             self.refresh(s.id)
+        return True
 
     def remove_manual_server(self, server_id: str) -> None:
         servers = self._store.catalog.servers

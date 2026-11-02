@@ -30,21 +30,26 @@ def _status(sock: socket.socket) -> int:
 
 class Pings(ThreadPool):
     """Задержка серверов в пуле потоков «ping». ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
-    Каждое изменение ms — post_event("ping", server_id)."""
+    Каждое изменение ms — post_event("ping", server_id). check_xray(path) → (годен, что не так) — engine.exes."""
 
-    def __init__(self, post_event: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
+    def __init__(self, post_event: Callable[..., None], check_xray: Callable[[str], tuple[bool, str]],
+                 workers: int = 4, parallel: int = 16) -> None:
         super().__init__("ping", workers, post_event)
+        self._check_xray = check_xray
         self.ms: dict[str, int | None] = {}
         self._parallel = parallel   # проверок одновременно во временном xray
 
     def check(self, servers: list[Server], xray: str, url: str = xray_config.DEFAULT_PROBE_URL,
-              done: Callable[[], None] | None = None, ports: dict[str, int] | None = None) -> None:
+              done: Callable[[bool], None] | None = None, ports: dict[str, int] | None = None) -> None:
         """Запрос к url через каждый сервер. ports — server_id → порт основного ядра, где сервер уже работает:
         через этот порт; остальные — временный процесс xray, у каждого сервера свой порт.
-        done — в потоке пула после проверки всех серверов (и при сбое)."""
+        Не блокирует: xray проверяется в пуле, нет его — событие error, прежние значения возвращаются.
+        done(checked) — в потоке пула после проверки всех серверов; checked False — проверены не все
+        (нет xray, сбой)."""
+        prev = {s.id: self.ms[s.id] for s in servers if s.id in self.ms}
         for s in servers:
             self._set(s.id, _CHECKING)
-        self.submit(self._check_servers, list(servers), dict(ports or {}), xray, url, done)
+        self.submit(self._check_servers, list(servers), dict(ports or {}), prev, xray, url, done)
 
     @staticmethod
     def _delay_ms(port: int, url: str = xray_config.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
@@ -81,13 +86,24 @@ class Pings(ThreadPool):
     def _check_port(self, server_id: str, port: int, url: str) -> None:
         self._set(server_id, self._delay_ms(port, url))
 
-    def _check_servers(self, servers: list[Server], ports: dict[str, int], xray: str, url: str,
-                       done: Callable[[], None] | None) -> None:
+    def _check_servers(self, servers: list[Server], ports: dict[str, int], prev: dict[str, int | None], xray: str,
+                       url: str, done: Callable[[bool], None] | None) -> None:
+        checked = False
         try:
+            ok = True
+            if any(s.id not in ports for s in servers):
+                ok, msg = self._check_xray(xray)
+                if not ok:
+                    self._post_event("error", msg)
+                    for s in servers:
+                        if s.id not in ports:
+                            self._restore(s.id, prev)
+                    servers = [s for s in servers if s.id in ports]
             self._check_all(servers, ports, xray, url)
+            checked = ok
         finally:
             if done:
-                done()
+                done(checked)
 
     def _check_all(self, servers: list[Server], ports: dict[str, int], xray: str, url: str) -> None:
         targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
@@ -118,6 +134,14 @@ class Pings(ThreadPool):
             futures = [pool.submit(self._check_port, sid, port, url) for sid, port in targets]
         for fut in futures:
             fut.result()  # исключение — в ThreadPool (событие error), а не в непрочитанный Future
+
+    def _restore(self, server_id: str, prev: dict[str, int | None]) -> None:
+        """Значение до проверки; другая проверка в это время не закончена (_CHECKING) — недоступен."""
+        if server_id not in prev:
+            self.ms.pop(server_id, None)
+            self._post_event("ping", server_id)
+        else:
+            self._set(server_id, None if prev[server_id] == _CHECKING else prev[server_id])
 
     def _set(self, server_id: str, ms: int | None) -> None:
         self.ms[server_id] = ms
