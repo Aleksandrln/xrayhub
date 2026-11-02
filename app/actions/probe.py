@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Callable
 
 from common.parser.models import Server
-from engine import exes
 from engine.xray.probe import Pings
 from app.services.ports import Ports
 from app.state.models import Group
@@ -20,19 +19,9 @@ class Probe:
         self._ports = ports
         self._all = False   # идёт «Пинг все»
 
-    def _xray_ok(self) -> bool:
-        """Файл xray есть (без запуска), иначе событие error."""
-        if msg := exes.missing(self._store.settings.xray_path):
-            self._changes.post_event("error", msg)
-        return not msg
-
     def ping(self, servers: list[Server], done: Callable[[bool], None] | None = None) -> None:
         """Запрос через каждый сервер: работающий на порту ядра — через этот порт, остальные — временным xray.
-        Не блокирует; done(checked) — в потоке пула после всех (Pings.check). Нет файла xray — done(False) сразу."""
-        if not self._xray_ok():
-            if done:
-                done(False)
-            return
+        Не блокирует; done(checked) — в потоке пула после всех (Pings.check)."""
         s = self._store.settings
         self._pings.check(servers, s.xray_path, s.probe_url, done, self._ports.serving())
 

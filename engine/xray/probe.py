@@ -12,7 +12,7 @@ from common import loopback
 from common.parser.models import Server
 from common.threads import ThreadPool
 from . import config as xray_config
-from .program import Xray
+from .program import Xray, start_error
 
 _CHECKING = -1   # theme.ping_text показывает «…»
 
@@ -112,7 +112,7 @@ class Pings(ThreadPool):
             try:
                 x.start(xray_config.batch_config([f for _, f in pairs], url))
             except OSError as e:
-                self._post_event("error", f"не удалось запустить xray: {e}")
+                self._post_event("error", start_error(e))
                 for s, _ in pairs:
                     self._restore(s.id, prev)
                 self._probe(targets, url)

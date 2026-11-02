@@ -109,6 +109,21 @@ def test_api_error_restarts(running, monkeypatch):
     assert restarts == ["перенастройка"]
 
 
+@pytest.mark.parametrize("error, detail", [
+    (FileNotFoundError(2, "нет файла"), "не найден xray.exe — укажите путь в настройках"),
+    (PermissionError(13, "нет прав"), "не удалось запустить xray: [Errno 13] нет прав"),
+])
+def test_not_started_no_retry(monkeypatch, error, detail):
+    """Процесс не запустился — FAILED без повторов: ждёт перезапуска ядра."""
+    events = []
+    c = XrayCore("xray", lambda kind, data: events.append((kind, data)))
+    monkeypatch.setattr(c._xray, "start", lambda *a: (_ for _ in ()).throw(error))
+    c._want_running = True
+    c._launch()
+    assert events[-1] == ("state", {"state": State.FAILED, "detail": detail})
+    assert c._restart_at == float("inf") and not any(k == "log" for k, _ in events)
+
+
 def _bad(name, arg):
     """xray не принимает правила порта 3."""
     return name == "set_routing" and any(r["ruleTag"].startswith("r-3-") for r in arg["routing"]["rules"])

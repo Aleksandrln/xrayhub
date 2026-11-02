@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterator
 
 from common.parser.models import Server
-from engine import exes
 from engine.status import State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
@@ -52,11 +51,9 @@ class Ports:
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None
         self._dirty = False                  # apply или set_hub не переданы ядру
-        self._xray = ""
         self.core = self._new_core(settings)
 
     def _new_core(self, s: Settings) -> XrayCore:
-        self._xray = s.xray_path
         return XrayCore(s.xray_path, self._on_core, s.loglevel, s.probe_url)
 
     def up(self, port: int) -> bool:
@@ -78,9 +75,7 @@ class Ports:
         return bool(self._hub and self._hub.port in self.errors)
 
     def apply(self, want: dict[int, Server], listen: str) -> None:
-        """Набор «порт → сервер»; ядру — вместе с хабом (set_hub) или push. Без xray порты ядру не передаются."""
-        if want and not self._xray_ok():
-            return
+        """Набор «порт → сервер»; ядру — вместе с хабом (set_hub) или push."""
         keep = set(want) | ({self._hub.port} if self._hub else set())
         for port in [p for p in self.errors if p not in keep]:
             del self.errors[port]
@@ -112,18 +107,10 @@ class Ports:
             self.errors.clear()
             self._post_event("groups")
             return
-        if not self._xray_ok():
-            return
         self.core.apply(frags)
         if self.status.state == State.STOPPED:
             self.core.start()
         self._post_event("groups")
-
-    def _xray_ok(self) -> bool:
-        """Файл xray есть; запустится ли он — покажет запуск ядра (State.FAILED)."""
-        if msg := exes.missing(self._xray):
-            self._post_event("error", msg)
-        return not msg
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""

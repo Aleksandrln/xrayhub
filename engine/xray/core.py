@@ -1,6 +1,7 @@
 """Ядро: один процесс xray на все порты — наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -10,7 +11,7 @@ from common import loopback
 from engine.status import State
 from . import config as xray_config
 from .config import Fragment
-from .program import ApiError, Xray
+from .program import ApiError, Xray, start_error
 
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
@@ -145,7 +146,7 @@ class XrayCore:
         try:
             self._xray.start(xray_config.base_config(api_port, self._loglevel, self._probe_url), api_port)
         except OSError as e:
-            self._fail(f"не удалось запустить xray: {e}")
+            self._fail(start_error(e), retry=False)
             return
         if not self._xray.wait_api(10):
             if self._xray.alive:
@@ -173,9 +174,11 @@ class XrayCore:
                 self._notify("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
         return out
 
-    def _fail(self, detail: str) -> None:
+    def _fail(self, detail: str, retry: bool = True) -> None:
+        """retry False — процесс не запускается (нет файла, нет прав): повтора нет, FAILED до stop/start."""
         self._set_state(State.FAILED, detail)
-        if self._want_running:
+        self._restart_at = math.inf
+        if self._want_running and retry:
             delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
             self._attempt += 1
             self._restart_at = time.monotonic() + delay
