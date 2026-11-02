@@ -58,5 +58,9 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
-        ok, msg = ctrl.xray_ok()
-        win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)
+        win.background(ctrl.xray_ok, self._on_checked)
+
+    def _on_checked(self, result: tuple[bool, str]) -> None:
+        """Итог `xray version` (пул окна): настройки уже применены, тост — версия или что не так."""
+        ok, msg = result
+        self._win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)

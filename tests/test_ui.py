@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import slint
 
-from app.state.models import GROUP, Rule
+from app.state.models import GROUP, Rule, Settings
 from app.state.store import Store
 from gui import procs
 from gui.kit import menu, ui
-from gui.pages import connections, servers
+from gui.pages import connections, servers, settings
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 
@@ -128,3 +128,21 @@ def test_procs_snapshot_in_background(tmp_path, monkeypatch):
     work, then = jobs.pop()
     then(work())
     assert sorted(read) == ["/apps/app.exe", "/opt/zoom.exe"]
+
+
+def test_settings_check_in_background():
+    """Сохранение: настройки применяются сразу, `xray version` — в work (фон), тост — в then."""
+    calls, jobs, toasts = [], [], []
+    store = SimpleNamespace(settings=Settings())
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
+                           xray_ok=lambda: calls.append(store.settings.xray_path) or (True, "1.0"))
+    win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
+                          background=lambda work, then: jobs.append((work, then)),
+                          toast=lambda *a: toasts.append(a))
+    page = settings.SettingsPage(win)
+    win.ui.Prefs.xray = " /x/xray.exe "
+    page._on_save()
+    assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
+    work, then = jobs.pop()
+    then(work())
+    assert calls == ["/x/xray.exe"] and len(toasts) == 1
