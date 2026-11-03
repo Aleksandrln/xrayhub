@@ -76,6 +76,7 @@ col_server = "Сервер"
 col_sub = "Подписка"
 col_ping = "Пинг"
 sort_mark = " ↑"
+sort_mark_desc = " ↓"
 
 [ago]
 now = "только что"

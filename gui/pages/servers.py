@@ -51,9 +51,10 @@ def _name_key(s: Server) -> str:
     return split_flag(s.name)[1].casefold()
 
 
-def _ping_key(ms: int | None) -> tuple[int, int]:
-    """Ответившие — по возрастанию, остальные (не проверен, идёт проверка, недоступен) — в конце."""
-    return (0, ms) if isinstance(ms, int) and ms >= 0 else (1, 0)
+def _ping_key(ms: int | None, desc: bool = False) -> tuple[int, int]:
+    """Ответившие — по возрастанию (desc — по убыванию), остальные (не проверен, идёт проверка, недоступен) —
+    в конце при любом направлении."""
+    return (0, -ms if desc else ms) if isinstance(ms, int) and ms >= 0 else (1, 0)
 
 
 def _country(cc: str, servers: list[Server]) -> str:
@@ -134,13 +135,14 @@ class ServersPage:
             if q else list(servers)
         if view.alive:
             out = [s for s in out if _ping_key(pings.get(s.id))[0] == 0]
-        if view.sort == "name":
-            out.sort(key=_name_key)
-        elif view.sort == "ping":
-            out.sort(key=lambda s: _ping_key(pings.get(s.id)))
-        elif view.sort == "source":   # внутри подписки — её порядок
+        key, desc = view.sort.removeprefix("-"), view.sort.startswith("-")
+        if key == "name":
+            out.sort(key=_name_key, reverse=desc)
+        elif key == "ping":
+            out.sort(key=lambda s: _ping_key(pings.get(s.id), desc))
+        elif key == "source":   # внутри подписки — её порядок (сортировка устойчива и с reverse)
             titles = {sid: source_title(self._win.ctrl, sid).casefold() for sid in {s.source for s in out}}
-            out.sort(key=lambda s: titles[s.source])
+            out.sort(key=lambda s: titles[s.source], reverse=desc)
         return out
 
     def rebuild(self) -> None:
@@ -317,8 +319,9 @@ class ServersPage:
         self.rebuild()
 
     def _on_sort(self, key: str) -> None:
-        """Повторный клик по той же колонке — исходный порядок подписки."""
-        view = self._win.ctrl.set_view(sort="" if self._win.ctrl.store.view.sort == key else key)
+        """Клики по колонке: по возрастанию, по убыванию («-key»), исходный порядок подписки."""
+        cur = self._win.ctrl.store.view.sort
+        view = self._win.ctrl.set_view(sort=f"-{key}" if cur == key else "" if cur == f"-{key}" else key)
         self._win.ui.Servers.sort = view.sort
         self.rebuild()
 

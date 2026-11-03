@@ -247,8 +247,12 @@ component ServerLine inherits Rectangle {
     }
 }
 
+// Servers.sort: key — по возрастанию, "-" + key — по убыванию
 component SortHeader inherits Text {
     in property <string> key;
+    in property <string> label;
+    text: self.label + (Servers.sort == self.key ? T.view.sort_mark
+        : Servers.sort == "-" + self.key ? T.view.sort_mark_desc : "");
     font-size: Theme.small;
     color: Theme.grey;
     vertical-alignment: center;
@@ -338,20 +342,20 @@ export component ServersPage inherits Rectangle {
             Rectangle { width: 3px + Columns.flag; }
             SortHeader {
                 key: "name";
-                text: T.view.col_server + (Servers.sort == "name" ? T.view.sort_mark : "");
+                label: T.view.col_server;
                 horizontal-stretch: 1;
             }
             if root.show-source: SortHeader {
                 key: "source";
                 width: Columns.source;
-                text: T.view.col_sub + (Servers.sort == "source" ? T.view.sort_mark : "");
+                label: T.view.col_sub;
             }
             Rectangle { width: Columns.mark; }
             SortHeader {
                 key: "ping";
                 width: Columns.ping;
                 horizontal-alignment: right;
-                text: T.view.col_ping + (Servers.sort == "ping" ? T.view.sort_mark : "");
+                label: T.view.col_ping;
             }
             Rectangle { width: Columns.buttons + 4px; }
         }
