@@ -106,15 +106,15 @@ def group_choice(g: Group) -> str:
     return text.format(group=group_title(g), port=g.port or T.groups.no_port)
 
 
+def exe_name(path: str) -> str:
+    return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
+
+
 def rule_title(rule: Rule) -> str:
     """Имя правила или имена его exe."""
     if rule.id == OTHERS:
         return T.rules.others
     return rule.name or ", ".join(exe_name(p) for p in rule.processes) or T.rules.unnamed
-
-
-def exe_name(path: str) -> str:
-    return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
 def conn_rule(ctrl: Controller, c: dict) -> str:

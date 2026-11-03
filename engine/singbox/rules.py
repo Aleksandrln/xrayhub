@@ -18,6 +18,12 @@ def process_rule(procs: list[str]) -> dict:
     return {"process_path_regex": [_process_regex(p) for p in procs]}
 
 
+def _one_port(s: str) -> int:
+    if not s.isdigit() or not 1 <= int(s) <= 65535:
+        raise ValueError(f"неверный порт: {s}")
+    return int(s)
+
+
 def port_items(ports: list[int | str]) -> tuple[list[int], list[str]]:
     """Порты правила → (port, port_range) sing-box. Диапазон: «8000-9000», «8000:9000», «:1024», «1024:».
     ValueError — неверный порт."""
@@ -33,12 +39,6 @@ def port_items(ports: list[int | str]) -> tuple[list[int], list[str]]:
             raise ValueError(f"неверный диапазон портов: {p}")
         ranges.append(f"{'' if a is None else a}:{'' if b is None else b}")
     return single, ranges
-
-
-def _one_port(s: str) -> int:
-    if not s.isdigit() or not 1 <= int(s) <= 65535:
-        raise ValueError(f"неверный порт: {s}")
-    return int(s)
 
 
 def check_cidr(values: list[str]) -> None:
@@ -70,4 +70,3 @@ def conditions(processes: list[str], domains: list[str], ip_cidr: list[str], por
     if extra:
         main = {"type": "logical", "mode": "and", "rules": [main, *extra]}
     return [main or MATCH_ALL]
-

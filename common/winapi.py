@@ -144,14 +144,6 @@ def run_as_admin(exe: str, args: list[str]) -> bool:
     return _shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 0) > 32  # SW_HIDE
 
 
-def exe_info(path: str) -> tuple[str, tuple[int, int, bytes] | None]:
-    """Название (FileDescription из ресурсов) и значок exe: (ширина, высота, пиксели RGBA). Не прочитались или
-    не Windows — "" и None."""
-    if not IS_WINDOWS or not path:
-        return "", None
-    return _exe_description(path), _exe_icon(path)
-
-
 def _exe_description(path: str) -> str:
     size = _version.GetFileVersionInfoSizeW(path, None)
     data = ctypes.create_string_buffer(size)
@@ -168,6 +160,24 @@ def _exe_description(path: str) -> str:
             if text := ctypes.wstring_at(ptr.value).strip():
                 return text
     return ""
+
+
+def _bitmap_bgra(bitmap: int) -> tuple[int, int, bytes] | None:
+    """Пиксели картинки GDI: (ширина, высота, BGRA сверху вниз). Первый GetDIBits без буфера заполняет размер
+    в BITMAPINFOHEADER, второй — пиксели в 32 бита (biHeight < 0 — строки сверху вниз)."""
+    head = ctypes.create_string_buffer(struct.pack("<I", 40), 40 + 3 * 4)  # + маски цветов BI_BITFIELDS
+    dc = _u32.GetDC(None)
+    try:
+        if not _gdi32.GetDIBits(dc, bitmap, 0, 0, None, head, 0):  # 0 — DIB_RGB_COLORS
+            return None
+        wd, ht = struct.unpack_from("<ii", head, 4)
+        ht = abs(ht)
+        struct.pack_into("<iiHHII", head, 4, wd, -ht, 1, 32, 0, 0)  # BI_RGB, biSizeImage
+        buf = ctypes.create_string_buffer(wd * ht * 4)
+        lines = _gdi32.GetDIBits(dc, bitmap, 0, ht, buf, head, 0)
+    finally:
+        _u32.ReleaseDC(None, dc)
+    return (wd, ht, buf.raw) if wd > 0 and lines == ht else None
 
 
 def _exe_icon(path: str) -> tuple[int, int, bytes] | None:
@@ -194,22 +204,12 @@ def _exe_icon(path: str) -> tuple[int, int, bytes] | None:
     return wd, ht, bytes(px)
 
 
-def _bitmap_bgra(bitmap: int) -> tuple[int, int, bytes] | None:
-    """Пиксели картинки GDI: (ширина, высота, BGRA сверху вниз). Первый GetDIBits без буфера заполняет размер
-    в BITMAPINFOHEADER, второй — пиксели в 32 бита (biHeight < 0 — строки сверху вниз)."""
-    head = ctypes.create_string_buffer(struct.pack("<I", 40), 40 + 3 * 4)  # + маски цветов BI_BITFIELDS
-    dc = _u32.GetDC(None)
-    try:
-        if not _gdi32.GetDIBits(dc, bitmap, 0, 0, None, head, 0):  # 0 — DIB_RGB_COLORS
-            return None
-        wd, ht = struct.unpack_from("<ii", head, 4)
-        ht = abs(ht)
-        struct.pack_into("<iiHHII", head, 4, wd, -ht, 1, 32, 0, 0)  # BI_RGB, biSizeImage
-        buf = ctypes.create_string_buffer(wd * ht * 4)
-        lines = _gdi32.GetDIBits(dc, bitmap, 0, ht, buf, head, 0)
-    finally:
-        _u32.ReleaseDC(None, dc)
-    return (wd, ht, buf.raw) if wd > 0 and lines == ht else None
+def exe_info(path: str) -> tuple[str, tuple[int, int, bytes] | None]:
+    """Название (FileDescription из ресурсов) и значок exe: (ширина, высота, пиксели RGBA). Не прочитались или
+    не Windows — "" и None."""
+    if not IS_WINDOWS or not path:
+        return "", None
+    return _exe_description(path), _exe_icon(path)
 
 
 def message_box(title: str, text: str, error: bool = False) -> None:

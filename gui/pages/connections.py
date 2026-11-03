@@ -133,6 +133,19 @@ class _Conn:
                     speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)) if self.age else "")
 
 
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _host_target(c: _Conn) -> str:
+    """Хост соединения для правила: домен (sniff) или IP назначения; нет — ""."""
+    return c.domain or c.ip
+
+
 class ConnectionsPage:
     """Опрашивает Clash API, только пока на экране она или «Правила» (скорость приложений). Разделы — приложения
     (по имени exe), ядра XrayHub — отдельным разделом, свёрнутым по умолчанию."""
@@ -345,16 +358,3 @@ class ConnectionsPage:
 
     def _on_host_rule_saved(self, rule: Rule, before_id: str) -> None:
         self.ctrl.rules.add_before(rule, before_id)
-
-
-def _is_ip(text: str) -> bool:
-    try:
-        ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return True
-
-
-def _host_target(c: _Conn) -> str:
-    """Хост соединения для правила: домен (sniff) или IP назначения; нет — ""."""
-    return c.domain or c.ip

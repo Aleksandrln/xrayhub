@@ -8,6 +8,24 @@ from pathlib import PureWindowsPath
 from .models import GROUP, OTHERS, Group, Rule
 
 
+def app_name(process: str) -> str:
+    """Имя exe в нижнем регистре из имени или пути в списке приложений правила."""
+    return PureWindowsPath(process).name.lower()
+
+
+def _same_but_apps(a: Rule, b: Rule) -> bool:
+    """У обоих правил есть приложения, остальное, кроме имени, совпадает."""
+    same = (a.action, a.group_id, a.enabled) == (b.action, b.group_id, b.enabled)
+    return bool(same and a.processes and b.processes) and all(
+        {str(x).lower() for x in getattr(a, f)} == {str(x).lower() for x in getattr(b, f)}
+        for f in ("domains", "ip_cidr", "ports"))
+
+
+def _has(rule: Rule, exe: str) -> bool:
+    exe = exe.lower()
+    return any(app_name(p) == exe for p in rule.processes)
+
+
 class RuleList(list[Rule]):
     """others — «Все остальные»: трафик, не попавший под правила. В списке его нет, get и of его находят."""
 
@@ -108,21 +126,3 @@ class RuleList(list[Rule]):
 
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]
-
-
-def app_name(process: str) -> str:
-    """Имя exe в нижнем регистре из имени или пути в списке приложений правила."""
-    return PureWindowsPath(process).name.lower()
-
-
-def _same_but_apps(a: Rule, b: Rule) -> bool:
-    """У обоих правил есть приложения, остальное, кроме имени, совпадает."""
-    same = (a.action, a.group_id, a.enabled) == (b.action, b.group_id, b.enabled)
-    return bool(same and a.processes and b.processes) and all(
-        {str(x).lower() for x in getattr(a, f)} == {str(x).lower() for x in getattr(b, f)}
-        for f in ("domains", "ip_cidr", "ports"))
-
-
-def _has(rule: Rule, exe: str) -> bool:
-    exe = exe.lower()
-    return any(app_name(p) == exe for p in rule.processes)

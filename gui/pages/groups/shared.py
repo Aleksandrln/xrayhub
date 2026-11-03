@@ -39,6 +39,13 @@ def base_row(g: Group, tone: str) -> dict:
             "port": str(g.port) if g.port else ""}
 
 
+def _chip(r: Rule, checked: bool) -> dict:
+    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
+    title = rule_title(r)
+    return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
+            "checked": checked}
+
+
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, target: str) -> dict:
     """Поля приложений карточки и строки автогруппы: свёрнуто — первые два чипа и «ещё N», раскрыто — сеткой не
     больше _APPS_MAX, остальные — на странице «Правила» (rest), в режиме выбора — все. gone — имя автогруппы, которая опустеет, если унести её единственное приложение;
@@ -49,13 +56,6 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
             "rest": T.groups.apps_all.format(n=len(apps)) if cut else "", "expanded": expanded or picked is not None, "gone": group_title(g) if g.auto and len(apps) == 1 else "",
             "drop": T.groups.drop_to.format(server=target), "drop_port": f":{g.port}" if g.port else ""}
-
-
-def _chip(r: Rule, checked: bool) -> dict:
-    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
-    title = rule_title(r)
-    return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
-            "checked": checked}
 
 
 def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
@@ -116,24 +116,15 @@ def bind_app(win: MainWindow, group_id: str, exe: str, path: str = "") -> None:
         win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
 
 
+def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
+    win.ctrl.groups.revert_free(change)
+
+
 def undo_free(win: MainWindow, change: FreeChange) -> None:
     """Тост замены свободного сервера с «Вернуть»."""
     old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
     win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
               (T.section.revert, lambda: _on_undo_free(win, change)))
-
-
-def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
-    win.ctrl.groups.revert_free(change)
-
-
-def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:
-    """Тост переноса или смены сервера с «Вернуть»."""
-    win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_auto(win, change)))
-
-
-def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
-    revert_auto(win, change)
 
 
 def revert_auto(win: MainWindow, change: AutoChange) -> None:
@@ -143,11 +134,20 @@ def revert_auto(win: MainWindow, change: AutoChange) -> None:
                             for g, old in moved), YELLOW)
 
 
-def promoted(win: MainWindow, g: Group, old_port: int) -> None:
-    """Тост «автогруппа стала группой» с отменой (`demote`)."""
-    win.toast(T.groups.promoted.format(name=group_title(g), port=g.port), GREEN,
-              (T.groups.undo, lambda: _on_demote(win, g.id, old_port)))
+def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
+    revert_auto(win, change)
+
+
+def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:
+    """Тост переноса или смены сервера с «Вернуть»."""
+    win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_auto(win, change)))
 
 
 def _on_demote(win: MainWindow, group_id: str, port: int) -> None:
     win.ctrl.autos.demote(group_id, port)
+
+
+def promoted(win: MainWindow, g: Group, old_port: int) -> None:
+    """Тост «автогруппа стала группой» с отменой (`demote`)."""
+    win.toast(T.groups.promoted.format(name=group_title(g), port=g.port), GREEN,
+              (T.groups.undo, lambda: _on_demote(win, g.id, old_port)))

@@ -22,29 +22,6 @@ _console: TextIO | None = None  # stderr консоли: исключения в
 _writing = threading.Lock()
 
 
-def start(path: Path) -> None:
-    """Открыть лог и перехватить исключения и аварийное завершение. Вызывается один раз, до запуска потоков;
-    каталог path уже есть."""
-    global _logfile, _console
-    try:
-        if path.exists() and path.stat().st_size > _KEEP:
-            path.replace(path.with_suffix(".old.log"))
-        _logfile = open(path, "a", encoding="utf-8", errors="backslashreplace", buffering=1)  # открыт до выхода
-    except OSError:
-        return  # каталога нет или он недоступен для записи: программа работает без файла лога
-    _console = sys.stderr
-    if _console is None:
-        for fd in (1, 2):
-            os.dup2(_logfile.fileno(), fd)
-        winapi.redirect_std(2)
-        sys.stdout = sys.stderr = _logfile
-    faulthandler.enable(_logfile, all_threads=True)
-    sys.excepthook = _on_exception
-    threading.excepthook = _on_thread_exception
-    sys.unraisablehook = _on_unraisable
-    write(f"запуск: {' '.join(sys.argv)} · pid {os.getpid()} · Python {sys.version.split()[0]}")
-
-
 def write(text: str) -> None:
     """Запись со временем до миллисекунд; многострочный текст — одной записью."""
     if not _logfile:
@@ -81,3 +58,26 @@ def _on_unraisable(u: sys.UnraisableHookArgs) -> None:
     """Исключение в __del__ и при освобождении объекта (pyo3: объект Slint освобождается не в своём потоке)."""
     if u.exc_value is not None:
         _crash(u.err_msg or f"исключение при освобождении {type(u.object).__name__}", u.exc_value)
+
+
+def start(path: Path) -> None:
+    """Открыть лог и перехватить исключения и аварийное завершение. Вызывается один раз, до запуска потоков;
+    каталог path уже есть."""
+    global _logfile, _console
+    try:
+        if path.exists() and path.stat().st_size > _KEEP:
+            path.replace(path.with_suffix(".old.log"))
+        _logfile = open(path, "a", encoding="utf-8", errors="backslashreplace", buffering=1)  # открыт до выхода
+    except OSError:
+        return  # каталога нет или он недоступен для записи: программа работает без файла лога
+    _console = sys.stderr
+    if _console is None:
+        for fd in (1, 2):
+            os.dup2(_logfile.fileno(), fd)
+        winapi.redirect_std(2)
+        sys.stdout = sys.stderr = _logfile
+    faulthandler.enable(_logfile, all_threads=True)
+    sys.excepthook = _on_exception
+    threading.excepthook = _on_thread_exception
+    sys.unraisablehook = _on_unraisable
+    write(f"запуск: {' '.join(sys.argv)} · pid {os.getpid()} · Python {sys.version.split()[0]}")

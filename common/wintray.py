@@ -63,6 +63,24 @@ _NIM_ADD, _NIM_MODIFY, _NIM_DELETE = 0, 1, 2
 _MF_GRAYED, _MF_CHECKED, _MF_POPUP, _MF_SEPARATOR = 0x1, 0x8, 0x10, 0x800
 
 
+def _build(items: list, actions: dict[int, object]) -> int:
+    """HMENU из пунктов; действия — по номерам команд в actions. Подменю удаляются вместе с меню."""
+    menu = _u32.CreatePopupMenu()
+    for item in items:
+        if item is None:
+            _u32.AppendMenuW(menu, _MF_SEPARATOR, 0, None)
+            continue
+        text, action, *mark = item
+        if isinstance(action, list):
+            _u32.AppendMenuW(menu, _MF_POPUP, _build(action, actions), text)
+            continue
+        cid = len(actions) + 1
+        actions[cid] = action
+        flags = (_MF_CHECKED if mark and mark[0] else 0) | (_MF_GRAYED if action is None else 0)
+        _u32.AppendMenuW(menu, flags, cid, text)
+    return menu
+
+
 class Tray:
     """Значок со своим окном и циклом сообщений в отдельном потоке. menu() собирает пункты при каждом открытии,
     в потоке трея: (текст, действие), (текст, действие, отмечен), (текст, [пункты]) — подменю, (текст, None) —
@@ -149,21 +167,3 @@ class Tray:
         _u32.DestroyMenu(menu)
         if actions.get(cmd) is not None:
             self._on_action(actions[cmd])
-
-
-def _build(items: list, actions: dict[int, object]) -> int:
-    """HMENU из пунктов; действия — по номерам команд в actions. Подменю удаляются вместе с меню."""
-    menu = _u32.CreatePopupMenu()
-    for item in items:
-        if item is None:
-            _u32.AppendMenuW(menu, _MF_SEPARATOR, 0, None)
-            continue
-        text, action, *mark = item
-        if isinstance(action, list):
-            _u32.AppendMenuW(menu, _MF_POPUP, _build(action, actions), text)
-            continue
-        cid = len(actions) + 1
-        actions[cid] = action
-        flags = (_MF_CHECKED if mark and mark[0] else 0) | (_MF_GRAYED if action is None else 0)
-        _u32.AppendMenuW(menu, flags, cid, text)
-    return menu

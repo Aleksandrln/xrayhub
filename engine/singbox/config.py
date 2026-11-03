@@ -54,36 +54,6 @@ def _rule_set(lay: Layout, tag: str) -> dict:
     return {"type": "local", "tag": tag, "format": "source", "path": lay.path(tag)}
 
 
-def config(lay: Layout, protect: list[str], api_port: int, secret: str, loglevel: str = "warning",
-           ipv6: IPv6 = IPv6.ROUTE) -> dict:
-    """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля). Пути rule-set —
-    от каталога конфига: sing-box запускается с -D каталог конфига. find_process — явно: при запуске в rule-set
-    может не быть правил по процессам, а sing-box решает, искать ли процесс, по конфигу при запуске."""
-    slots = range(lay.slots)
-    rules = [
-        {"action": "sniff"},
-        {"protocol": "dns", "action": "hijack-dns"},
-        process_rule(protect) | {"action": "route", "outbound": DIRECT},
-    ]
-    for s in slots:
-        rules += [{"rule_set": block_tag(s), "action": "reject"},
-                  {"rule_set": allow_tag(s), "action": "route", "outbound": lay.sel(s)}]
-    rules.append({"rule_set": block_tag(OTHERS), "action": "reject"})
-    level = _LEVELS.get(loglevel)
-    return {
-        "log": {"level": level} if level else {"disabled": True},
-        "dns": _Dns.config(ipv6),
-        "inbounds": [_Tun.inbound(ipv6)],
-        "outbounds": [*(o for s in lay.keys for o in _slot_outbounds(lay, s)), {"type": "direct", "tag": DIRECT}],
-        "route": {"auto_detect_interface": True, "find_process": True,
-                  "rule_set": [*(_rule_set(lay, t) for s in slots for t in (block_tag(s), allow_tag(s))),
-                               _rule_set(lay, block_tag(OTHERS))],
-                  "rules": rules, "final": lay.sel(OTHERS), "default_domain_resolver": "local"},
-        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
-                         "cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},
-    }
-
-
 class _Tun:
     """Адрес IPv6 нужен и без маршрута IPv6: без него strict_route в Windows запрещает фильтром WFP весь IPv6,
     включая ::1 (localhost). Без маршрута IPv6 в TUN не идёт: direct его не дозвонится, приложение увидело бы
@@ -122,3 +92,33 @@ class _Dns:
         if ipv6 != IPv6.ROUTE:
             dns["strategy"] = "ipv4_only"  # IPv6 не маршрутизируется: direct резолвит только IPv4
         return dns
+
+
+def config(lay: Layout, protect: list[str], api_port: int, secret: str, loglevel: str = "warning",
+           ipv6: IPv6 = IPv6.ROUTE) -> dict:
+    """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля). Пути rule-set —
+    от каталога конфига: sing-box запускается с -D каталог конфига. find_process — явно: при запуске в rule-set
+    может не быть правил по процессам, а sing-box решает, искать ли процесс, по конфигу при запуске."""
+    slots = range(lay.slots)
+    rules = [
+        {"action": "sniff"},
+        {"protocol": "dns", "action": "hijack-dns"},
+        process_rule(protect) | {"action": "route", "outbound": DIRECT},
+    ]
+    for s in slots:
+        rules += [{"rule_set": block_tag(s), "action": "reject"},
+                  {"rule_set": allow_tag(s), "action": "route", "outbound": lay.sel(s)}]
+    rules.append({"rule_set": block_tag(OTHERS), "action": "reject"})
+    level = _LEVELS.get(loglevel)
+    return {
+        "log": {"level": level} if level else {"disabled": True},
+        "dns": _Dns.config(ipv6),
+        "inbounds": [_Tun.inbound(ipv6)],
+        "outbounds": [*(o for s in lay.keys for o in _slot_outbounds(lay, s)), {"type": "direct", "tag": DIRECT}],
+        "route": {"auto_detect_interface": True, "find_process": True,
+                  "rule_set": [*(_rule_set(lay, t) for s in slots for t in (block_tag(s), allow_tag(s))),
+                               _rule_set(lay, block_tag(OTHERS))],
+                  "rules": rules, "final": lay.sel(OTHERS), "default_domain_resolver": "local"},
+        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
+                         "cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},
+    }
