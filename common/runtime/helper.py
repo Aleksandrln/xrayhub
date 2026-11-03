@@ -1,4 +1,4 @@
-"""Командная строка посредника sing-box с правами администратора: `run.pyw --tun-helper <порт> <токен> <язык>`
+"""Командная строка посредника sing-box с правами администратора: `run.pyw --tun-helper <порт> <токен>`
 (в сборке — `XrayHub.exe --tun-helper …`). Связь с посредником — engine/singbox/host.py."""
 from __future__ import annotations
 
@@ -19,10 +19,9 @@ _PYTHON = str(_PYTHONW) if _PYTHONW.is_file() else sys.executable
 class Args:
     port: int   # 127.0.0.1:<порт> — приложение ждёт подключения посредника
     token: str  # первое сообщение посредника: подключение — от него, а не от чужой программы
-    lang: str   # язык сообщений посредника — как у приложения (common.texts.current)
 
     def argv(self) -> list[str]:
-        return [_HELPER_FLAG, str(self.port), self.token, self.lang]
+        return [_HELPER_FLAG, str(self.port), self.token]
 
 
 def parse(argv: list[str]) -> Args | None:
@@ -30,7 +29,7 @@ def parse(argv: list[str]) -> Args | None:
     if _HELPER_FLAG not in argv:
         return None
     i = argv.index(_HELPER_FLAG)
-    return Args(int(argv[i + 1]), argv[i + 2], argv[i + 3])
+    return Args(int(argv[i + 1]), argv[i + 2])
 
 
 def spawn(args: Args) -> bool:

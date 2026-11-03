@@ -1,6 +1,5 @@
 """Тексты интерфейса и сообщений из locales/<код>.toml: в Python — T.раздел.ключ, в разметке Slint — глобал T
-(gui/kit/ui.py). Язык задаёт use до создания окна: строки читаются из T при каждом обращении, разметка — при
-компиляции, поэтому смена языка в настройках действует после перезапуска."""
+(gui/kit/ui.py). Язык меняет use, на ходу: строки читаются из T при каждом обращении."""
 from __future__ import annotations
 
 import os
@@ -47,12 +46,12 @@ def resolve(lang: str) -> str:
 
 
 def use(lang: str) -> None:
-    """Тексты T — языка resolve(lang)."""
+    """Тексты T — языка resolve(lang). Разделы заменяются по одному, без очистки: фоновый поток, читающий T
+    в это время, получит раздел старого или нового языка (ключи у языков одни, tests/test_texts.py)."""
     global _lang
     _lang = resolve(lang)
     data = _read_locale(_lang)
     data.pop(_META)
-    vars(T).clear()
     vars(T).update(vars(_ns(data)))
 
 

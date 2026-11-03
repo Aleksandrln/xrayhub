@@ -149,6 +149,19 @@ class MainWindow:
             self._tray_tip = tip
             self.tray.set_tooltip(tip)
 
+    def retranslate(self) -> None:
+        """Язык сменился (common.texts.use): тексты разметки и всё, что собирает Python. Строки лога, тосты и
+        тексты ошибок ядер остаются на языке, на котором появились."""
+        ui.retranslate(self.ui)
+        self.close_menu()
+        self.servers.rebuild()
+        self.servers.refresh_groups()
+        self.groups.refresh()
+        self._rules.refresh()
+        self._conns.show()
+        self._show_tun()
+        self._update_core()
+
     def attach_tray(self, tray) -> None:
         self.tray = tray
 

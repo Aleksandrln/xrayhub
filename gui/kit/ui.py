@@ -24,20 +24,27 @@ def _literal(text: str) -> str:
 
 def _texts_slint() -> str:
     """Модуль Slint с глобалом T из текстов common.texts.T: раздел — структура, ключ — её поле
-    (`T.subs.add_sub` в разметке)."""
+    (`T.subs.add_sub` в разметке). Начальные значения — язык на момент компиляции, смену задаёт retranslate."""
     sections = {name: vars(keys) for name, keys in vars(T).items()}
     out = [f"struct Texts_{name} {{ {', '.join(f'{k}: string' for k in keys)} }}" for name, keys in sections.items()]
     out.append("export global T {")
     for name, keys in sections.items():
         values = ", ".join(f"{k}: {_literal(v)}" for k, v in keys.items())
-        out.append(f"    out property <Texts_{name}> {name}: {{ {values} }};")
+        out.append(f"    in-out property <Texts_{name}> {name}: {{ {values} }};")
     out.append("}")
     return "\n".join(out) + "\n"
 
 
+def retranslate(component: slint.Component) -> None:
+    """Глобал T компонента — тексты common.texts.T: Slint пересчитывает только привязки, читающие T."""
+    glob = component.T
+    for name, keys in vars(T).items():
+        setattr(glob, name, vars(keys))
+
+
 def load(path: Path) -> ModuleType:
     """Компиляция `path`. Глобал T (texts.slint) пишется во временный каталог, который подключается как путь
-    импорта: `import { T } from "texts.slint";`."""
+    импорта: `import { T } from "texts.slint";`; компонент должен экспортировать T (retranslate)."""
     if path not in _modules:
         with tempfile.TemporaryDirectory(prefix="xrayhub-ui-") as tmp:
             Path(tmp, "texts.slint").write_text(_texts_slint(), "utf-8")

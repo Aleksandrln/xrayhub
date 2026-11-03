@@ -3,8 +3,9 @@
 TUN требует прав администратора, а XrayHub работает без них. Через UAC запускается только посредник
 (командная строка — common/runtime/helper.py): он подключается к 127.0.0.1:<порт> приложения, предъявляет
 токен и держит `Router` — процесс sing-box. По сокету — строки JSON:
-  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null}
+  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "lang": код языка}
   посредник → приложение  {"token"}, затем события Router {"kind", "data"}
+Язык сообщений посредника — "lang" последнего apply (common.texts.current приложения).
 Сокет закрылся (XrayHub завершился или упал) — посредник останавливает sing-box и выходит.
 """
 from __future__ import annotations
@@ -28,7 +29,6 @@ _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занят�
 
 def main(args: helper.Args) -> None:
     """Точка входа посредника."""
-    texts.use(args.lang)
     link = JsonLines(loopback.connect(args.port, timeout=10))
     link.sock.settimeout(None)
 
@@ -44,6 +44,8 @@ def main(args: helper.Args) -> None:
             if "init" in msg:
                 router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
             elif "apply" in msg and router:
+                if msg["lang"] != texts.current():
+                    texts.use(msg["lang"])
                 try:
                     if not isinstance(msg["apply"], dict | None):
                         raise TypeError(T.singbox.not_json)
@@ -90,7 +92,7 @@ class RemoteRouter:
             if self._link is None and not self._connect():
                 return
             self._config = config
-            self._send({"apply": config})
+            self._send({"apply": config, "lang": texts.current()})
 
     def stop(self) -> None:
         self.apply(None)
@@ -99,7 +101,7 @@ class RemoteRouter:
         """Остановить sing-box и завершить посредник."""
         with self._lock:
             if self._link:
-                self._send({"apply": None})
+                self._send({"apply": None, "lang": texts.current()})
                 self._drop()
 
     # --- внутреннее ---
@@ -122,7 +124,7 @@ class RemoteRouter:
         with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
             self._set_state(State.STARTING)
-            if not helper.spawn(helper.Args(srv.getsockname()[1], token, texts.current())):
+            if not helper.spawn(helper.Args(srv.getsockname()[1], token)):
                 self.declined = True
                 self._set_state(State.FAILED, T.singbox.uac_denied)
                 return False

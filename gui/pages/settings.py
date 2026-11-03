@@ -25,12 +25,24 @@ class SettingsPage:
         self._win = win
         win.ui.Prefs.can_browse = winapi.IS_WINDOWS
         self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
-        system = texts.LANGS[texts.resolve("")]
-        win.ui.Prefs.languages = slint.ListModel([T.settings.language_system.format(name=system),
-                                                  *texts.LANGS.values()])
+        self._lang_names = slint.ListModel(["", *texts.LANGS.values()])
+        win.ui.Prefs.languages = self._lang_names
+        self._show_system_lang()
         self._show()
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox,
-                 save=self._on_save, backup_save=self._on_backup_save, backup_load=self._on_backup_load)
+                 save=self._on_save, apply_language=self._on_apply_language, backup_save=self._on_backup_save,
+                 backup_load=self._on_backup_load)
+
+    def _show_system_lang(self) -> None:
+        self._lang_names[0] = T.settings.language_system.format(name=texts.LANGS[texts.resolve("")])
+
+    def _apply_language(self) -> None:
+        """Язык из настроек, если он не тот, что у текстов: тексты и окно — на нём."""
+        lang = self._win.ctrl.store.settings.language
+        if texts.resolve(lang) != texts.current():
+            texts.use(lang)
+            self._win.retranslate()
+            self._show_system_lang()
 
     def _show(self) -> None:
         """Поля формы — из настроек."""
@@ -38,7 +50,7 @@ class SettingsPage:
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
         p.loglevel, p.tray, p.reconnect = s.loglevel, s.close_to_tray, s.reconnect
-        p.language = self._langs.index(s.language) if s.language in self._langs else 0
+        p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
     # --- обработчики ---
 
@@ -69,9 +81,15 @@ class SettingsPage:
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect,
-            language=self._langs[p.language] if 0 <= p.language < len(self._langs) else old.language))
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
         win.background(ctrl.xray_ok, self._on_checked)
+
+    def _on_apply_language(self) -> None:
+        """Галочка у списка «Язык»: язык сохраняется и применяется сразу, остальная форма — по «Сохранить»."""
+        p = self._win.ui.Prefs
+        self._win.ctrl.set_language(self._langs[p.language])
+        p.saved_language = p.language
+        self._apply_language()
 
     def _on_backup_save(self) -> None:
         self._win.dialogs.backup(False, self._on_restored)
@@ -81,6 +99,7 @@ class SettingsPage:
 
     def _on_restored(self) -> None:
         """Архив загружен: настройки могли смениться."""
+        self._apply_language()
         self._show()
 
     def _on_checked(self, result: tuple[bool, str]) -> None:
