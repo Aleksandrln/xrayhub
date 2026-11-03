@@ -9,7 +9,7 @@ from app.state.models import AUTO_GROUP, GROUP, OTHERS, Rule
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import GREEN, GREY, RED, split_flag
 from gui.present import action_name, group_title, rule_title, source_title
 from .rows import fastest, server_entry

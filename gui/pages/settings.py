@@ -4,8 +4,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from common import winapi
-from gui.kit.texts import T
+import slint
+
+from common import texts, winapi
+from common.texts import T
 from gui.kit.theme import GREEN, RED
 
 if TYPE_CHECKING:
@@ -22,6 +24,10 @@ class SettingsPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
         win.ui.Prefs.can_browse = winapi.IS_WINDOWS
+        self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
+        system = texts.LANGS[texts.resolve("")]
+        win.ui.Prefs.languages = slint.ListModel([T.settings.language_system.format(name=system),
+                                                  *texts.LANGS.values()])
         self._show()
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox,
                  save=self._on_save, backup_save=self._on_backup_save, backup_load=self._on_backup_load)
@@ -32,6 +38,7 @@ class SettingsPage:
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
         p.loglevel, p.tray, p.reconnect = s.loglevel, s.close_to_tray, s.reconnect
+        p.language = self._langs.index(s.language) if s.language in self._langs else 0
 
     # --- обработчики ---
 
@@ -62,7 +69,8 @@ class SettingsPage:
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect,
+            language=self._langs[p.language] if 0 <= p.language < len(self._langs) else old.language))
         win.background(ctrl.xray_ok, self._on_checked)
 
     def _on_backup_save(self) -> None:

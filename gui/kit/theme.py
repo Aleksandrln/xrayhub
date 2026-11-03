@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import zlib
 
-from .texts import T
+from common.texts import T
 
 # Тона: имя цвета, которое разметка переводит в цвет (Theme.tone). В строках моделей — строкой, чтобы
 # сравнение строк при обновлении (ui.Rows) не зависело от объектов цвета.
@@ -40,13 +40,6 @@ def plain(text: str) -> str:
     """Все флаги → коды стран, прочие символы вне BMP убираются (для сообщений с именами серверов)."""
     text = _FLAG.sub(lambda m: "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups()), text)
     return _ASTRAL.sub("", text)
-
-
-def plural(n: int, one: str, few: str, many: str) -> str:
-    """Форма слова при числе n: one — 1, 21; few — 2–4, 22–24; many — остальные."""
-    if n % 10 == 1 and n % 100 != 11:
-        return one
-    return few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
 
 
 def _units() -> tuple[str, ...]:

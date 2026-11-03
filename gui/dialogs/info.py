@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.ui import Rows
 
 if TYPE_CHECKING:

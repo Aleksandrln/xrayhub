@@ -62,6 +62,8 @@ export global Prefs {
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
     in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET
+    in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
+    in-out property <int> language;
     callback browse-xray();
     callback browse-singbox();
     callback save();
@@ -128,6 +130,18 @@ export component SettingsPage inherits Rectangle {
             VerticalLayout {
                 padding: 16px;
                 spacing: 14px;
+                Field {
+                    label: T.settings.language;
+                    hint: T.settings.language_hint;
+                    HorizontalLayout {
+                        alignment: start;
+                        ComboBox {
+                            width: 240px;
+                            model: Prefs.languages;
+                            current-index <=> Prefs.language;
+                        }
+                    }
+                }
                 Field {
                     label: T.settings.xray;
                     hint: T.settings.xray_hint;

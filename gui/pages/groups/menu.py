@@ -6,8 +6,7 @@ from typing import TYPE_CHECKING
 from app.state.models import Group
 from common.parser.models import Server
 from gui.kit.menu import Item
-from gui.kit.texts import T
-from gui.kit.theme import plural
+from common.texts import T, plural
 from gui.present import apps_text, group_title
 from .app_menu import AppMenu
 from .edit import FieldEdit

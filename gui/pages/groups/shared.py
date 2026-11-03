@@ -9,7 +9,7 @@ from app.actions.autos import AutoChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, ping_text, plain, split_flag
 from gui.present import apps_text, group_status, group_title, rule_target, rule_title
 

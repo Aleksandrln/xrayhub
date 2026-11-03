@@ -4,10 +4,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from common import applog, winapi
+from common import applog, texts, winapi
 from common.runtime import helper
 from engine.singbox import host
-from gui.kit.texts import T
+from common.texts import T
 
 # Посредник sing-box с правами администратора (helper.spawn) — до импорта GUI: ему не нужны slint и psutil.
 if _helper := helper.parse(sys.argv):
@@ -40,6 +40,7 @@ def _main() -> None:
         store.load()
     except (OSError, ValueError, TypeError) as e:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
+    texts.use(store.settings.language)
     ctrl = Controller(store)
     ctrl.post_event("log", T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
@@ -54,7 +55,7 @@ def _main() -> None:
         win.run()
     finally:
         ctrl.close()
-        applog.write("выход")
+        applog.write(T.app.quit)
 
 
 if __name__ == "__main__":

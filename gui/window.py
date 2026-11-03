@@ -16,7 +16,7 @@ from common.threads import ThreadPool
 from .dialogs.layer import Dialogs
 from .kit import ui
 from .kit.menu import MenuHead, MenuItem
-from .kit.texts import T
+from common.texts import T
 from .kit.theme import GREEN, RED, plain
 from .menu_layer import MenuLayer
 from .side import SideList

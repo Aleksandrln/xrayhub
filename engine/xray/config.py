@@ -24,6 +24,7 @@ from typing import Any
 
 from common import loopback
 from common.parser.models import Server
+from common.texts import T
 
 _OBS_PREFIX = "obs-"
 _HUB_TAG = "hub"
@@ -38,10 +39,9 @@ def _load_templates(path: Path = _TEMPLATE_PATH) -> dict:
     t = tomllib.loads(path.read_text("utf-8"))
     obs = t["base"]["outbounds"]
     if not obs or obs[0].get("protocol") != "blackhole":
-        raise ValueError(f"{path}: первый outbound base должен быть blackhole")
+        raise ValueError(T.xray.base_blackhole.format(path=path))
     if t["base"]["routing"].get("rules") or t["base"]["routing"].get("balancers"):
-        raise ValueError(f"{path}: rules и balancers в base.routing должны быть пустыми — "
-                         "горячая перенастройка заменяет их целиком")
+        raise ValueError(T.xray.base_routing.format(path=path))
     return t
 
 
@@ -111,7 +111,7 @@ def _json_fragment(cfg: dict, port: int, gen: int, listen: str) -> Fragment:
         ob["tag"] = tag_map[orig] = prefix + orig
         outbounds.append(ob)
     if not outbounds:
-        raise ValueError("в конфиге нет outbounds")
+        raise ValueError(T.xray.no_outbounds)
 
     def remap(tag):
         return tag_map.get(tag)

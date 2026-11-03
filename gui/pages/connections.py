@@ -16,8 +16,8 @@ from app.services.conns import Proc
 from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
-from gui.kit.texts import T
-from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime, plural
+from common.texts import T, plural
+from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
 

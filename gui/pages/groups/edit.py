@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.state.models import Group
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import GREEN
 from .shared import promoted
 

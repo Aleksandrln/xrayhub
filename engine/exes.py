@@ -5,6 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from common.texts import T
 from .singbox.program import SingBox
 from .xray.program import Xray
 
@@ -27,7 +28,7 @@ def find_exe(name: str, near: str = "") -> str:
 
 def missing(path: str, name: str = "xray") -> str:
     """Что не так с путём к name.exe, без запуска; пусто — файл есть."""
-    return "" if path and Path(path).is_file() else f"Не найден {name}.exe — укажите путь в настройках"
+    return "" if path and Path(path).is_file() else T.process.exe_missing.format(name=name)
 
 
 def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[bool, str]:

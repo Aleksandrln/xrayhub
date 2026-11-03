@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from common.parser.models import Server
+from common.texts import T
 from .catalog import MANUAL
 from .groups import GroupList
 from .models import Group, Rule, Settings, Subscription, new_id
@@ -112,9 +113,9 @@ def read(path: Path) -> Archive:
             names = set(z.namelist())
             raw = {p: json.loads(z.read(f"{p}.json")) for p in PARTS if f"{p}.json" in names}
     except (zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise ValueError(f"не архив настроек XrayHub ({e})") from e
+        raise ValueError(T.backup.not_archive.format(error=e)) from e
     if not raw or not all(isinstance(v, dict) for v in raw.values()):
-        raise ValueError("в архиве нет файлов настроек XrayHub")
+        raise ValueError(T.backup.no_files)
     out = Archive()
     take = _Taker(out)
     if SETTINGS in raw:

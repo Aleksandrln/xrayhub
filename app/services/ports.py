@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Iterator
 
 from common.parser.models import Server
+from common.texts import T
 from engine.status import State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
@@ -34,7 +35,7 @@ def _plan(want: dict[int, Server], prev: dict[int, _Port], gen: Iterator[int],
         try:
             ports[port] = _Port(key, xray_config.fragment(srv, port, next(gen), listen))
         except (ValueError, KeyError, TypeError) as e:
-            errors[port] = f"конфиг сервера не поддерживается: {e}"
+            errors[port] = T.xray.unsupported.format(error=e)
     return ports, errors
 
 

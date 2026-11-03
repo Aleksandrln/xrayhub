@@ -9,7 +9,7 @@ from app.state.models import Group
 from app.state.rules import app_name
 from common import winapi
 from gui.kit.menu import App, Fold, Item, Label, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.present import group_title
 from gui.procs import Proc, snapshot
 from .shared import bind_app, revert_auto, undo_auto

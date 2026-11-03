@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from common import loopback
 from common.parser.models import Server
+from common.texts import T
 from app.state.models import MANUAL_GROUP, Group, Ref
 from app.state.store import Store
 from .changes import Changes
@@ -41,9 +42,9 @@ def _port_error(store: Store, g: Group, port: int) -> str:
     if not port:
         return ""
     if not _MIN_PORT <= port <= 65535:
-        return f"порт должен быть от {_MIN_PORT} до 65535"
+        return T.groups.port_range.format(min=_MIN_PORT)
     if other := next((x for x in store.groups if x.port == port and x is not g), None):
-        return f"порт {port} уже у группы «{other.name}»"
+        return T.groups.port_owned.format(port=port, group=other.name)
     return ""
 
 
@@ -54,7 +55,7 @@ class Groups:
 
     def add(self, name: str) -> Group:
         """Пустая обычная группа без порта; она становится выбранной."""
-        g = Group(self._store.groups.unique_name(name.strip() or "Группа"))
+        g = Group(self._store.groups.unique_name(name.strip() or T.groups.blank_name))
         self._store.groups.append(g)
         self._store.selected = g.id
         self._changes.groups()
@@ -163,9 +164,9 @@ class Groups:
         if not g:
             return ""
         if not name:
-            return "введите название"
+            return T.groups.name_empty
         if any(x.name == name for x in self._store.groups.manual() if x is not g):
-            return f"группа «{name}» уже есть"
+            return T.groups.name_taken.format(name=name)
         if g.auto:
             promote(self._store, g)
         g.name = name

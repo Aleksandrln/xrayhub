@@ -23,6 +23,8 @@ if IS_WINDOWS:
     _k32.AssignProcessToJobObject.argtypes = (w.HANDLE, w.HANDLE)
     _k32.CreateMutexW.restype = w.HANDLE
     _k32.CreateMutexW.argtypes = (w.LPVOID, w.BOOL, w.LPCWSTR)
+    _k32.GetUserDefaultUILanguage.restype = w.WORD
+    _k32.LCIDToLocaleName.argtypes = (w.DWORD, w.LPWSTR, ctypes.c_int, w.DWORD)
 
     _shell32 = ctypes.WinDLL("shell32")
     _shell32.ShellExecuteW.restype = ctypes.c_ssize_t  # HINSTANCE: > 32 — успех
@@ -129,6 +131,15 @@ def set_app_id(app_id: str) -> None:
     """Свой AppUserModelID: при запуске из python панель задач показывает значок окна, а не python."""
     if IS_WINDOWS:
         _shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+
+
+def ui_language() -> str:
+    """Язык интерфейса Windows ('ru-RU'); на других ОС — ''."""
+    if not IS_WINDOWS:
+        return ""
+    buf = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
+    # LANGID — это LCID с порядком сортировки по умолчанию
+    return buf.value if _k32.LCIDToLocaleName(_k32.GetUserDefaultUILanguage(), buf, len(buf), 0) else ""
 
 
 def is_admin() -> bool:

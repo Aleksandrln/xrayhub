@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed
 from gui.present import group_status
 from .apps import Apps

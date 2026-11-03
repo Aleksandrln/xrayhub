@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.controller import Controller
 from app.state.models import GROUP, Rule
 from engine.routing.plan import BLOCK, DIRECT
-from .kit.texts import T
+from common.texts import T
 from .kit.theme import GREEN, ping_text, plain, split_flag
 from .present import action_name, group_status, group_title, rule_target, rule_title
 

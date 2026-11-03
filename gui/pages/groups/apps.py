@@ -10,7 +10,7 @@ from app.state.rules import app_name
 from common import winapi
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import apps_text, group_title, rule_speeds, rule_title
 from .shared import address, bind_app, group_items, undo_auto

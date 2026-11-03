@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from common.texts import T
 from engine.status import State
 from .program import ClashApi, SingBox
 
@@ -99,19 +100,19 @@ class Router:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
             if err := self._box.check(self._path):
-                self._set_state(State.FAILED, f"конфиг sing-box не прошёл проверку:\n{err}")
+                self._set_state(State.FAILED, T.singbox.check_failed.format(error=err))
                 self._notify("log", {"line": f"[sing-box] check: {err}"})
                 return
             self._box.start(self._path, int(api["external_controller"].rsplit(":", 1)[1]), api["secret"])
         except (OSError, TimeoutError) as e:
-            self._fail(f"не удалось запустить sing-box: {e}")
+            self._fail(T.singbox.start_failed.format(error=e))
             return
         if not self._box.wait_api(10):
             if self._box.alive:
                 self._box.stop()
-                self._fail("Clash API sing-box не ответил за 10 с")
+                self._fail(T.singbox.api_timeout)
             else:
-                self._fail("sing-box завершился при запуске:\n" + self._box.last_lines(8))
+                self._fail(T.singbox.exited_at_start.format(lines=self._box.last_lines(8)))
             return
         self._started_at = time.monotonic()
         self._set_state(State.RUNNING)
@@ -121,7 +122,7 @@ class Router:
         delay = _RETRY_DELAYS[min(self._attempt, len(_RETRY_DELAYS) - 1)]
         self._attempt += 1
         self._restart_at = time.monotonic() + delay
-        self._notify("log", {"line": f"[xrayhub] sing-box: {detail.splitlines()[0]}; повтор через {delay} с"})
+        self._notify("log", {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
 
     def _watchdog(self) -> None:
         while True:
@@ -135,7 +136,6 @@ class Router:
                     self._launch()
                 elif self._state == State.RUNNING:
                     if not self._box.alive:
-                        self._fail(f"sing-box неожиданно завершился (код {self._box.returncode}):\n"
-                                   + self._box.last_lines(8))
+                        self._fail(T.singbox.exited.format(code=self._box.returncode, lines=self._box.last_lines(8)))
                     elif time.monotonic() - self._started_at > _STABLE_SEC:
                         self._attempt = 0

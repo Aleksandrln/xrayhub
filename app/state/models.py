@@ -54,6 +54,7 @@ class Settings(_Record):
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
     reconnect: str = KEEP  # какие открытые соединения закрывать при смене правил (routing.live.KEEP, TARGET)
+    language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
 
     @property
     def listen(self) -> str:

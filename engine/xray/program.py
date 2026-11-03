@@ -9,6 +9,7 @@ from typing import Callable
 from common import loopback
 from common.runtime.models import Executable
 from common.runtime.program import Program
+from common.texts import T
 
 
 class ApiError(RuntimeError):
@@ -77,8 +78,8 @@ class _XrayApi:
 def start_error(e: OSError) -> str:
     """Почему Xray.start не запустил процесс."""
     if isinstance(e, FileNotFoundError):
-        return "не найден xray.exe — укажите путь в настройках"
-    return f"не удалось запустить xray: {e}"
+        return T.xray.not_found
+    return T.xray.start_failed.format(error=e)
 
 
 class Xray(Program):
@@ -102,5 +103,5 @@ class Xray(Program):
         try:
             r = self.call(["version"])
         except OSError as e:
-            raise RuntimeError(f"xray не запускается: {e}") from e
+            raise RuntimeError(T.xray.not_starting.format(error=e)) from e
         return (r.out.splitlines() or [r.err.strip()])[0]

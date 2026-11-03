@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from common import processes, winapi
+from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.live import LiveRules
@@ -111,7 +112,7 @@ class Tun:
             else:
                 self._layout = None
         except (OSError, ClashError) as e:
-            self._post_event("error", f"Правила sing-box не применены: {e}")
+            self._post_event("error", T.singbox.rules_failed.format(error=e))
         if problem:
             self.status = Status(State.FAILED, problem)
             self._post_event("tun")
@@ -121,7 +122,7 @@ class Tun:
             try:
                 self._live.select(api)
             except ClashError as e:
-                self._post_event("error", f"Правила sing-box не применены: {e}")
+                self._post_event("error", T.singbox.rules_failed.format(error=e))
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""
@@ -163,6 +164,5 @@ class Tun:
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         self.conflicts = sorted(found)
         if found:
-            self._post_event("error", "Запущены программы, которые тоже перехватывают трафик: "
-                             + ", ".join(self.conflicts) + ". Правила XrayHub действуют не для всех приложений — как настроить, на странице «Правила».")
+            self._post_event("error", T.singbox.conflicts.format(names=", ".join(self.conflicts)))
         self._post_event("tun")

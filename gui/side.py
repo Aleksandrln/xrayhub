@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from .kit.menu import TITLE_H, App, Fold, Item, ItemList, MenuItem
-from .kit.texts import T
+from common.texts import T
 
 if TYPE_CHECKING:
     from .window import MainWindow

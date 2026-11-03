@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Callable
 from common.fetch import fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text
+from common.texts import T
 from common.threads import ThreadPool
 from app.state.models import Subscription
 from app.state.store import Store
@@ -35,11 +36,11 @@ def _parse_answer(body: str, headers: Message) -> _Answer:
 
 def _refusal_text(refusal: str, sub: Subscription) -> str:
     if refusal == "x-hwid-max-devices-reached":
-        return "достигнут лимит устройств — удалите лишнее устройство в панели провайдера"
+        return T.subs.hwid_limit
     if sub.hwid:
         # Панель может кэшировать ответ, полученный без HWID, на десятки секунд.
-        return "панель не приняла HWID — повторите обновление через минуту"
-    return "панель требует HWID — задайте его в настройках подписки"
+        return T.subs.hwid_rejected
+    return T.subs.hwid_required
 
 
 class Loader:
@@ -75,12 +76,12 @@ class Loader:
             answer = fetch(sub.url, _parse_answer, sub.headers)
         except OSError as e:
             self._post_event("busy", sub.id, False)
-            self._post_event("error", f"{sub.name}: не удалось загрузить подписку: {e}")
+            self._post_event("error", T.subs.load_failed.format(name=sub.name, error=e))
             return
         self._post_event("busy", sub.id, False)
         if answer.refusal:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
-            self._post_event("error", f"{sub.name}: {_refusal_text(answer.refusal, sub)} (серверы не обновлены)")
+            self._post_event("error", T.subs.refused.format(name=sub.name, reason=_refusal_text(answer.refusal, sub)))
             return
         if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
@@ -90,12 +91,12 @@ class Loader:
         self._post_event("sub", sub.id)
         self._post_event("groups")
         if answer.errors:
-            self._post_event("log", f"[{sub.name}] пропущено: " + "; ".join(answer.errors[:5]))
+            self._post_event("log", T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
         if answer.servers:
             names = ", ".join(s.name for s in answer.servers[:3]) + (" …" if len(answer.servers) > 3 else "")
-            self._post_event("info", f"{sub.name}: серверов {len(answer.servers)} — {names}")
+            self._post_event("info", T.subs.loaded.format(name=sub.name, n=len(answer.servers), names=names))
         else:
-            self._post_event("error", f"{sub.name}: в подписке не найдено серверов")
+            self._post_event("error", T.subs.no_servers.format(name=sub.name))
         self._on_loaded()
 
     def close(self) -> None:

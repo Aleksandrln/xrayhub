@@ -4,6 +4,8 @@ from __future__ import annotations
 import ipaddress
 import re
 
+from common.texts import T
+
 MATCH_ALL = {"network": ["tcp", "udp", "icmp"]}  # условие правила без условий
 
 
@@ -20,7 +22,7 @@ def process_rule(procs: list[str]) -> dict:
 
 def _one_port(s: str) -> int:
     if not s.isdigit() or not 1 <= int(s) <= 65535:
-        raise ValueError(f"неверный порт: {s}")
+        raise ValueError(T.singbox.bad_port.format(port=s))
     return int(s)
 
 
@@ -36,7 +38,7 @@ def port_items(ports: list[int | str]) -> tuple[list[int], list[str]]:
         lo, hi = s.split(":", 1)
         a, b = _one_port(lo) if lo else None, _one_port(hi) if hi else None
         if a is None and b is None or a is not None and b is not None and a > b:
-            raise ValueError(f"неверный диапазон портов: {p}")
+            raise ValueError(T.singbox.bad_range.format(ports=p))
         ranges.append(f"{'' if a is None else a}:{'' if b is None else b}")
     return single, ranges
 
@@ -47,7 +49,7 @@ def check_cidr(values: list[str]) -> None:
         try:
             ipaddress.ip_network(v, strict=False)
         except ValueError as e:
-            raise ValueError(f"неверный IP или подсеть: {v}") from e
+            raise ValueError(T.singbox.bad_ip.format(ip=v)) from e
 
 
 def conditions(processes: list[str], domains: list[str], ip_cidr: list[str], ports: list[int | str]) -> list[dict]:
