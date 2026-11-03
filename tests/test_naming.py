@@ -1,5 +1,5 @@
 """Правило «_» из CODESTYLE.md: имя, которое используется только внутри своего модуля, начинается с «_».
-Там же — константы модуля сверху, до функций и классов.
+Там же — константы модуля сверху, до функций и классов; вспомогательные функции и классы — выше вызывающих.
 
 Использование ищется по имени (Name, атрибут, импорт) в остальных модулях проекта и run.pyw; tests не считаются.
 Совпадение имён в разных модулях проверка не различает, поэтому она пропускает часть нарушений, но не даёт
@@ -113,3 +113,36 @@ def test_constants_on_top():
                     for c in ast.walk(n)):
                 bad.append(f"{path}:{n.lineno} {', '.join(names)}")
     assert not bad, "константы ниже функций и классов, перенести наверх:\n" + "\n".join(bad)
+
+
+def _used_in(node: ast.AST) -> set[str]:
+    """Имена, на которые ссылается определение, кроме аннотаций и своих локальных переменных."""
+    loads, stores = set(), set()
+
+    def walk(n: ast.AST) -> None:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for x in [*n.decorator_list, *n.args.defaults, *filter(None, n.args.kw_defaults), *n.body]:
+                walk(x)
+        elif isinstance(n, ast.AnnAssign):
+            if n.value:
+                walk(n.value)
+        elif isinstance(n, ast.Name):
+            (stores if isinstance(n.ctx, ast.Store) else loads).add(n.id)
+        elif not isinstance(n, ast.arg):
+            for c in ast.iter_child_nodes(n):
+                walk(c)
+
+    walk(node)
+    return loads - stores
+
+
+def test_helpers_above_callers():
+    """Функция или класс модуля — выше того, кто на них ссылается; взаимные ссылки не проверяются."""
+    bad = []
+    for path, tree in _TREES.items():
+        defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        used = {n.name: _used_in(n) - {n.name} for n in defs}
+        for i, n in enumerate(defs):
+            bad += [f"{path}:{n.lineno} {n.name} → {h.name}" for h in defs[i + 1:]
+                    if h.name in used[n.name] and n.name not in used[h.name]]
+    assert not bad, "вспомогательные ниже вызывающих, перенести выше:\n" + "\n".join(bad)

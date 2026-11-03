@@ -114,50 +114,6 @@ class MenuHead:
 type MenuItem = Item | App | Fold | Label | tuple | str | None | bool
 
 
-class ItemList:
-    """Список пунктов в разметке (ItemList в list.slint): у target свойства <prefix>items и, с поиском,
-    <prefix>query. Колбэки <prefix>picked и <prefix>searched владелец привязывает к on_pick и on_search.
-    Модель одна (Rows): при перестройке Slint получает только изменённые строки, прокрутка и наведение остаются."""
-
-    def __init__(self, target: object, prefix: str) -> None:
-        self._target, self._prefix = target, prefix
-        self._items: list[MenuItem] | Callable[[str], list[MenuItem]] = []
-        self._actions: dict[str, Item | App | Fold] = {}  # id строки → пункт
-        self._rows = Rows()
-        setattr(target, prefix + "items", self._rows)
-
-    def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> int:
-        """Пункты или функция «текст поиска → пункты» (текст сброшен). Высота списка; 0 — пунктов нет."""
-        self._items = items
-        if callable(items):
-            setattr(self._target, self._prefix + "query", "")
-        return self.refresh()
-
-    def refresh(self) -> int:
-        """Пункты заново по тексту поиска; высота списка."""
-        items = self._items(getattr(self._target, self._prefix + "query")) if callable(self._items) else self._items
-        rows, self._actions = _build_rows(items)
-        self._rows.show(rows)
-        if not rows:
-            return 0
-        return (sum(map(_height, rows)) + (_SEARCH_H if callable(self._items) else 0)
-                + (_WARN_H if any(r["warn"] for r in rows) else 0))
-
-    def item(self, key: str) -> Item | App | Fold | None:
-        return self._actions.get(key)
-
-    def shows(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> bool:
-        return self._items == items
-
-    def on_pick(self, key: str) -> None:
-        """Пункт с действием-функцией; список пунктов открывает владелец (MenuLayer)."""
-        if (item := self._actions.get(key)) and callable(item.action):
-            item.action()
-
-    def on_search(self, _text: str) -> None:
-        self.refresh()
-
-
 def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App | Fold]]:
     """Строки ListRow и пункты по id строки; разделители не повторяются и не стоят в конце."""
     actions: dict[str, Item | App | Fold] = {}
@@ -206,3 +162,47 @@ def _height(row: dict) -> int:
     kind = row["kind"]
     return {"sep": _SEP_H, "note": _NOTE_H, "label": _LABEL_H, "fold": _FOLD_H}.get(kind) or \
         (_TALL_H if row["detail"] else _ITEM_H)
+
+
+class ItemList:
+    """Список пунктов в разметке (ItemList в list.slint): у target свойства <prefix>items и, с поиском,
+    <prefix>query. Колбэки <prefix>picked и <prefix>searched владелец привязывает к on_pick и on_search.
+    Модель одна (Rows): при перестройке Slint получает только изменённые строки, прокрутка и наведение остаются."""
+
+    def __init__(self, target: object, prefix: str) -> None:
+        self._target, self._prefix = target, prefix
+        self._items: list[MenuItem] | Callable[[str], list[MenuItem]] = []
+        self._actions: dict[str, Item | App | Fold] = {}  # id строки → пункт
+        self._rows = Rows()
+        setattr(target, prefix + "items", self._rows)
+
+    def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> int:
+        """Пункты или функция «текст поиска → пункты» (текст сброшен). Высота списка; 0 — пунктов нет."""
+        self._items = items
+        if callable(items):
+            setattr(self._target, self._prefix + "query", "")
+        return self.refresh()
+
+    def refresh(self) -> int:
+        """Пункты заново по тексту поиска; высота списка."""
+        items = self._items(getattr(self._target, self._prefix + "query")) if callable(self._items) else self._items
+        rows, self._actions = _build_rows(items)
+        self._rows.show(rows)
+        if not rows:
+            return 0
+        return (sum(map(_height, rows)) + (_SEARCH_H if callable(self._items) else 0)
+                + (_WARN_H if any(r["warn"] for r in rows) else 0))
+
+    def item(self, key: str) -> Item | App | Fold | None:
+        return self._actions.get(key)
+
+    def shows(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> bool:
+        return self._items == items
+
+    def on_pick(self, key: str) -> None:
+        """Пункт с действием-функцией; список пунктов открывает владелец (MenuLayer)."""
+        if (item := self._actions.get(key)) and callable(item.action):
+            item.action()
+
+    def on_search(self, _text: str) -> None:
+        self.refresh()

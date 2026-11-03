@@ -7,6 +7,21 @@ from dataclasses import asdict, dataclass
 _PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
 
 
+def _user(settings: dict) -> str:
+    """uuid или пароль первого пользователя outbound."""
+    node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
+    user = (node.get("users") or [node])[0]
+    return str(user.get("id") or user.get("password") or user.get("user") or "")
+
+
+def main_outbound(cfg: dict) -> dict | None:
+    """Первый proxy outbound xray-конфига."""
+    for ob in cfg.get("outbounds", []):
+        if ob.get("protocol") in _PROXY_PROTOCOLS:
+            return ob
+    return None
+
+
 @dataclass
 class Server:
     name: str
@@ -53,18 +68,3 @@ class Server:
     @classmethod
     def from_dict(cls, d: dict) -> "Server":
         return cls(**d)
-
-
-def _user(settings: dict) -> str:
-    """uuid или пароль первого пользователя outbound."""
-    node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
-    user = (node.get("users") or [node])[0]
-    return str(user.get("id") or user.get("password") or user.get("user") or "")
-
-
-def main_outbound(cfg: dict) -> dict | None:
-    """Первый proxy outbound xray-конфига."""
-    for ob in cfg.get("outbounds", []):
-        if ob.get("protocol") in _PROXY_PROTOCOLS:
-            return ob
-    return None

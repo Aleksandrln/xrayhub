@@ -25,15 +25,6 @@ def find_exe(name: str, near: str = "") -> str:
     return shutil.which(exe) or ""
 
 
-def check_xray(path: str) -> tuple[bool, str]:
-    """(True, версия) или (False, что не так)."""
-    return _check(path, "xray", Xray)
-
-
-def check_singbox(path: str) -> tuple[bool, str]:
-    return _check(path, "sing-box", SingBox)
-
-
 def missing(path: str, name: str = "xray") -> str:
     """Что не так с путём к name.exe, без запуска; пусто — файл есть."""
     return "" if path and Path(path).is_file() else f"Не найден {name}.exe — укажите путь в настройках"
@@ -47,3 +38,11 @@ def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[b
     except RuntimeError as e:
         return False, str(e)
 
+
+def check_xray(path: str) -> tuple[bool, str]:
+    """(True, версия) или (False, что не так)."""
+    return _check(path, "xray", Xray)
+
+
+def check_singbox(path: str) -> tuple[bool, str]:
+    return _check(path, "sing-box", SingBox)

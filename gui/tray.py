@@ -10,18 +10,6 @@ from .kit.theme import GREEN, ping_text, plain, split_flag
 from .present import action_name, group_status, group_title, rule_target, rule_title
 
 
-def tray_menu(ctrl: Controller) -> list:
-    store = ctrl.store
-    running = sum(group_status(ctrl, g)[1] == GREEN for g in store.groups)
-    apps = [(f"{plain(rule_title(r))}\t{plain(rule_target(ctrl, r)['target'])}", _routes(ctrl, r))
-            for r in list(store.rules)]
-    items: list = [(T.tray.title.format(n=running), None), None]
-    if apps:
-        items += [(T.tray.apps, apps), None]
-    items += [(T.tray.show, "show"), (T.tray.exit, "exit")]
-    return items
-
-
 def _routes(ctrl: Controller, r: Rule) -> list:
     """Подменю приложения: группы (сервер и пинг или «выключена»), автогруппы, напрямую, блок."""
     store = ctrl.store
@@ -39,4 +27,16 @@ def _routes(ctrl: Controller, r: Rule) -> list:
         items.append((f"{plain(group_title(g))}\t{T.rules.auto}", ("route", r.id, "group", g.id), g.id == current))
     items += [None, (action_name(DIRECT), ("route", r.id, "action", DIRECT), r.action == DIRECT),
               (action_name(BLOCK), ("route", r.id, "action", BLOCK), r.action == BLOCK)]
+    return items
+
+
+def tray_menu(ctrl: Controller) -> list:
+    store = ctrl.store
+    running = sum(group_status(ctrl, g)[1] == GREEN for g in store.groups)
+    apps = [(f"{plain(rule_title(r))}\t{plain(rule_target(ctrl, r)['target'])}", _routes(ctrl, r))
+            for r in list(store.rules)]
+    items: list = [(T.tray.title.format(n=running), None), None]
+    if apps:
+        items += [(T.tray.apps, apps), None]
+    items += [(T.tray.show, "show"), (T.tray.exit, "exit")]
     return items

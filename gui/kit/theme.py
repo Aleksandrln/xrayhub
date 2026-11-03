@@ -49,12 +49,21 @@ def plural(n: int, one: str, few: str, many: str) -> str:
     return few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
 
 
-def fmt_speed(bps: float) -> str:
-    return T.units.speed.format(size=fmt_bytes(bps))
-
-
 def _units() -> tuple[str, ...]:
     return T.units.bytes, T.units.kb, T.units.mb, T.units.gb
+
+
+def fmt_bytes(n: float) -> str:
+    units = _units()
+    for unit in units:
+        if n < 1024 or unit == units[-1]:
+            return T.units.size.format(n=f"{n:.0f}" if unit == units[0] else f"{n:.1f}", unit=unit)
+        n /= 1024
+    return ""
+
+
+def fmt_speed(bps: float) -> str:
+    return T.units.speed.format(size=fmt_bytes(bps))
 
 
 def fmt_traffic(up: float, down: float) -> str:
@@ -66,15 +75,6 @@ def fmt_traffic(up: float, down: float) -> str:
         scale *= 1024
     digits = 0 if unit == units[0] else 1
     return T.units.traffic.format(up=f"{up / scale:.{digits}f}", down=f"{down / scale:.{digits}f}", unit=unit)
-
-
-def fmt_bytes(n: float) -> str:
-    units = _units()
-    for unit in units:
-        if n < 1024 or unit == units[-1]:
-            return T.units.size.format(n=f"{n:.0f}" if unit == units[0] else f"{n:.1f}", unit=unit)
-        n /= 1024
-    return ""
 
 
 def fmt_clock(sec: float) -> str:
