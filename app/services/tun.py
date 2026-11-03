@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import socket
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,8 +48,11 @@ class Tun:
     """ready, pop_stopped, update — из пула Controller._ops (Routing.sync); router и файлы правил трогает только
     свой однопоточный пул tun: запуск sing-box и UAC долгие."""
 
-    def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent) -> None:
+    def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent,
+                 on_declined: Callable[[], None]) -> None:
+        """on_declined — запрос UAC отклонён или остался без ответа: маршрутизацию выключить."""
         self._post_event = post_event
+        self._on_declined = on_declined
         self._config_path = config_path
         self.status = Status()
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
@@ -107,7 +111,10 @@ class Tun:
                 self._live.restart(plan)
                 self._layout = plan.layout
             self._router.apply(config)
-            if plan:
+            if config and isinstance(self._router, RemoteRouter) and self._router.declined:
+                self._post_event("error", T.singbox.routing_off.format(reason=self.status.detail))
+                self._on_declined()
+            elif plan:
                 self._live.apply(plan, self.api, reconnect)
             else:
                 self._layout = None

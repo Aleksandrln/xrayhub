@@ -1,16 +1,20 @@
 """Router, SingBox и RemoteRouter (посредник) на имитации sing-box (скрипт python): проверка конфига,
 запуск, Clash API, остановка."""
 import json
+import socket
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from app.services import tun
+from app.state.models import Settings
 from common.runtime import helper
 from common.runtime.models import Executable
 from common.runtime.process import Process
 from common.loopback import free_port
+from common.texts import T
 from engine.singbox import config as singbox_config
 from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import DIRECT, Layout
@@ -178,6 +182,30 @@ def test_remote_declined(router, monkeypatch):
     r.declined = False
     r.apply(_config())
     assert len(calls) == 2
+
+
+def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):
+    """Отказ UAC: тост с причиной и выключение маршрутизации (on_declined)."""
+    monkeypatch.setattr(helper, "spawn", lambda args: False)
+    monkeypatch.setattr(tun.winapi, "is_admin", lambda: False)
+    events, off = [], []
+    t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: events.append(e), lambda: off.append(1))
+    try:
+        t._apply(_config(), None, "", "")
+        assert off == [1] and ("error", T.singbox.routing_off.format(reason=T.singbox.uac_denied)) in events
+    finally:
+        t.close()
+
+
+def test_api_port_busy(router):
+    """Порт Clash API занят (второй sing-box): FAILED до запуска, а не ответ чужого API."""
+    r, events, _ = router
+    cfg = _config()
+    port = int(cfg["experimental"]["clash_api"]["external_controller"].rsplit(":", 1)[1])
+    with socket.create_server(("127.0.0.1", port)):
+        r.apply(cfg)
+    assert _states(events) == [State.STARTING, State.FAILED] and r.api is None
+    assert str(port) in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
 
 
 def test_output_without_uptime(router):
