@@ -1,8 +1,8 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (объединение автогрупп, сведения, подтверждение) — Modal: 320px (объединение —
-// 380px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора приложения (списки),
-// у форм — нет.
-import { Button, ComboBox } from "std-widgets.slint";
+// Короткие диалоги (объединение автогрупп, сведения, архив настроек, подтверждение) — Modal: 320px (объединение —
+// 380px, архив — 460px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора
+// приложения (списки), у форм и архива (поле пути) — нет.
+import { Button, CheckBox, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
 import { ListRow, ItemList, Side } from "list.slint";
@@ -22,7 +22,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rule, target, merge, info; "" — закрыт
+    in-out property <string> open;  // sub, rule, target, merge, info, backup; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -51,6 +51,19 @@ export global Dialogs {
     in property <string> merge-port;
 
     in property <[InfoRow]> info-rows;
+    // архив настроек: части, файл; backup-load — загрузка, backup-has-* — часть есть в архиве
+    in property <bool> backup-load;
+    in-out property <string> backup-path;
+    in-out property <bool> backup-settings;
+    in-out property <bool> backup-subs;
+    in-out property <bool> backup-servers;
+    in-out property <bool> backup-replace-subs;
+    in-out property <bool> backup-replace-groups;
+    in-out property <bool> backup-groups;
+    in property <bool> backup-has-settings;
+    in property <bool> backup-has-subs;
+    in property <bool> backup-has-servers;
+    in property <bool> backup-has-groups;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-query;
@@ -71,6 +84,7 @@ export global Dialogs {
     callback target-picked(string);
     callback merge-picked(int);
     callback info-copy(int);
+    callback backup-browse();
 }
 
 component Backdrop inherits Rectangle {
@@ -570,6 +584,99 @@ component InfoForm inherits Modal {
     }
 }
 
+// Часть архива настроек: галочка и пояснение под ней; нет в архиве — неактивна.
+component PartCheck inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    in property <length> indent;
+    in-out property <bool> checked;
+    padding-left: root.indent;
+    CheckBox {
+        text: root.text;
+        enabled: root.enabled;
+        checked <=> root.checked;
+    }
+    HorizontalLayout {
+        padding-left: 28px;
+        Text {
+            text: root.enabled ? root.hint : T.backup.absent;
+            font-size: Theme.small;
+            color: Theme.grey;
+            overflow: elide;
+        }
+    }
+}
+
+// «Сохранить в архив» / «Загрузить из архива»: что (части) и файл. Enter — OK.
+component BackupForm inherits Modal {
+    title: Dialogs.title;
+    ok-text: Dialogs.ok-text;
+    ok-kind: "primary";
+    card-width: 460px;
+    ok => { Dialogs.ok(); }
+    cancel => { Dialogs.cancel(); }
+    PartCheck {
+        text: T.backup.settings;
+        hint: T.backup.settings_hint;
+        enabled: Dialogs.backup-has-settings;
+        checked <=> Dialogs.backup-settings;
+    }
+    PartCheck {
+        text: T.backup.subs;
+        hint: T.backup.subs_hint;
+        enabled: Dialogs.backup-has-subs;
+        checked <=> Dialogs.backup-subs;
+    }
+    PartCheck {
+        indent: 28px;
+        text: T.backup.servers;
+        hint: Dialogs.backup-load ? T.backup.servers_load_hint : T.backup.servers_hint;
+        enabled: Dialogs.backup-subs && Dialogs.backup-has-servers;
+        checked <=> Dialogs.backup-servers;
+    }
+    if Dialogs.backup-load: PartCheck {
+        indent: 28px;
+        text: T.backup.replace_subs;
+        hint: T.backup.replace_subs_hint;
+        enabled: Dialogs.backup-subs && Dialogs.backup-has-subs;
+        checked <=> Dialogs.backup-replace-subs;
+    }
+    PartCheck {
+        text: T.backup.groups;
+        hint: Dialogs.backup-load ? T.backup.groups_load_hint : T.backup.groups_hint;
+        enabled: Dialogs.backup-has-groups;
+        checked <=> Dialogs.backup-groups;
+    }
+    if Dialogs.backup-load: PartCheck {
+        indent: 28px;
+        text: T.backup.replace_groups;
+        hint: T.backup.replace_groups_hint;
+        enabled: Dialogs.backup-groups && Dialogs.backup-has-groups;
+        checked <=> Dialogs.backup-replace-groups;
+    }
+    Field {
+        label: T.backup.path;
+        HorizontalLayout {
+            spacing: 6px;
+            TextLine {
+                text <=> Dialogs.backup-path;
+                accepted => { Dialogs.ok(); }
+            }
+            if Dialogs.can-browse: Button {
+                text: T.settings.browse;
+                clicked => { Dialogs.backup-browse(); }
+            }
+        }
+    }
+    if Dialogs.error != "": Text {
+        text: Dialogs.error;
+        font-size: Theme.small;
+        color: Theme.red;
+        wrap: word-wrap;
+    }
+}
+
 component Confirm inherits Modal {
     title: Dialogs.confirm-title;
     ok-text: Dialogs.confirm-ok;
@@ -594,8 +701,8 @@ export component DialogLayer inherits Rectangle {
             }
             reject
         }
-        if Dialogs.open == "sub" || Dialogs.open == "rule": Backdrop { }
-        if Dialogs.open != "sub" && Dialogs.open != "rule": Veil {
+        if Dialogs.open == "sub" || Dialogs.open == "rule" || Dialogs.open == "backup": Backdrop { }
+        if Dialogs.open != "sub" && Dialogs.open != "rule" && Dialogs.open != "backup": Veil {
             clicked => { Dialogs.cancel(); }
         }
         if Dialogs.open == "sub": SubscriptionForm { }
@@ -616,6 +723,7 @@ export component DialogLayer inherits Rectangle {
             init => { self.focus(); }
             InfoForm { }
         }
+        if Dialogs.open == "backup": BackupForm { }
     }
     if Dialogs.picker: FocusScope {
         key-pressed(e) => {

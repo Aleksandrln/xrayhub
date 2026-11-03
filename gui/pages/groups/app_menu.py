@@ -12,7 +12,7 @@ from gui.kit.menu import App, Fold, Item, Label, MenuItem
 from gui.kit.texts import T
 from gui.present import group_title
 from gui.procs import Proc, snapshot
-from .shared import revert_auto, undo_auto
+from .shared import bind_app, revert_auto, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -164,9 +164,8 @@ class AppMenu:
         self._win.show_rules(group_id)
 
     def _on_browse(self, group_id: str) -> None:
-        self._win.pick_file(T.groups.add_app, [(T.rule_dialog.exe_files, "*.exe")],
-                            lambda path: self._on_file(group_id, path))
+        self._win.pick_exe(T.groups.add_app, lambda path: self._on_file(group_id, path))
 
     def _on_file(self, group_id: str, path: str) -> None:
-        self._win.ctrl.rules.add_app(group_id, app_name(path), path)
+        bind_app(self._win, group_id, app_name(path), path)
 

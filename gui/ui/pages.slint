@@ -65,6 +65,8 @@ export global Prefs {
     callback browse-xray();
     callback browse-singbox();
     callback save();
+    callback backup-save();
+    callback backup-load();
 }
 
 component Field inherits VerticalLayout {
@@ -212,8 +214,18 @@ export component SettingsPage inherits Rectangle {
                 }
             }
         }
+        // архив настроек — слева, сохранение формы — справа
         HorizontalLayout {
-            alignment: end;
+            spacing: 8px;
+            Button {
+                text: T.backup.save;
+                clicked => { Prefs.backup-save(); }
+            }
+            Button {
+                text: T.backup.load;
+                clicked => { Prefs.backup-load(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
             Button {
                 text: T.settings.save;
                 primary: true;

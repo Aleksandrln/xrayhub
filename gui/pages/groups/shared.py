@@ -11,7 +11,7 @@ from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from gui.kit.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, ping_text, plain, split_flag
-from gui.present import apps_text, group_status, group_title, rule_title
+from gui.present import apps_text, group_status, group_title, rule_target, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -104,6 +104,16 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
     manual = [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if not g.auto]
     auto = [Item(**_auto_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if g.auto]
     return manual + (["-"] if manual and auto else []) + ([Label(T.groups.list_temp)] if auto else []) + auto
+
+
+def bind_app(win: MainWindow, group_id: str, exe: str, path: str = "") -> None:
+    """exe — в группу (`Rules.add_app`); правило у приложения уже было — тост «exe: было → группа»."""
+    ctrl = win.ctrl
+    old = ctrl.store.rules.for_app(exe)
+    before = rule_target(ctrl, old)["target"] if old else ""
+    if (rule := ctrl.rules.add_app(group_id, exe, path)) and old:
+        new = rule_target(ctrl, rule)["target"]
+        win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
 
 
 def undo_free(win: MainWindow, change: FreeChange) -> None:

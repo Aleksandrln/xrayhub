@@ -21,12 +21,17 @@ def _port_number(text: str) -> int:
 class SettingsPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
-        p, s = win.ui.Prefs, win.ctrl.store.settings
-        p.can_browse = winapi.IS_WINDOWS
+        win.ui.Prefs.can_browse = winapi.IS_WINDOWS
+        self._show()
+        win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox,
+                 save=self._on_save, backup_save=self._on_backup_save, backup_load=self._on_backup_load)
+
+    def _show(self) -> None:
+        """Поля формы — из настроек."""
+        p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
         p.loglevel, p.tray, p.reconnect = s.loglevel, s.close_to_tray, s.reconnect
-        win.bind(p, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox, save=self._on_save)
 
     # --- обработчики ---
 
@@ -59,6 +64,16 @@ class SettingsPage:
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
         win.background(ctrl.xray_ok, self._on_checked)
+
+    def _on_backup_save(self) -> None:
+        self._win.dialogs.backup(False, self._on_restored)
+
+    def _on_backup_load(self) -> None:
+        self._win.dialogs.backup(True, self._on_restored)
+
+    def _on_restored(self) -> None:
+        """Архив загружен: настройки могли смениться."""
+        self._show()
 
     def _on_checked(self, result: tuple[bool, str]) -> None:
         """Итог `xray version` (пул окна): настройки уже применены, тост — версия или что не так."""

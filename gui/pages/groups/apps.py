@@ -2,18 +2,18 @@
 «Убрать правило». Каждый перенос — тост с «Вернуть»."""
 from __future__ import annotations
 
-from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
 from app.state.models import OTHERS, Group
+from app.state.rules import app_name
 from common import winapi
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from gui.kit.texts import T
-from gui.kit.theme import GREEN, fmt_speed, plain
-from gui.present import apps_text, group_title, rule_speeds, rule_target, rule_title
-from .shared import address, group_items, undo_auto
+from gui.kit.theme import fmt_speed
+from gui.present import apps_text, group_title, rule_speeds, rule_title
+from .shared import address, bind_app, group_items, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -173,14 +173,7 @@ class Apps:
         self._win.dialogs.pick_app(lambda exe: self._on_app_picked(group_id, exe))
 
     def _on_browse_exe(self, group_id: str) -> None:
-        self._win.pick_file(T.groups.add_app, [(T.rule_dialog.exe_files, "*.exe"), (T.settings.all_files, "*.*")],
-                            lambda path: self._on_app_picked(group_id, PureWindowsPath(path).name))
+        self._win.pick_exe(T.groups.add_app, lambda path: self._on_app_picked(group_id, app_name(path), path))
 
-    def _on_app_picked(self, group_id: str, exe: str) -> None:
-        """Правило у приложения уже было — тост «exe: было → группа»."""
-        ctrl = self._win.ctrl
-        old = ctrl.store.rules.for_app(exe)
-        before = rule_target(ctrl, old)["target"] if old else ""
-        if (rule := ctrl.rules.add_app(group_id, exe)) and old:
-            new = rule_target(ctrl, rule)["target"]
-            self._win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
+    def _on_app_picked(self, group_id: str, exe: str, path: str = "") -> None:
+        bind_app(self._win, group_id, exe, path)

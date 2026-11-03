@@ -126,13 +126,19 @@ class MainWindow:
         """work — в пуле окна, then(результат) — в потоке интерфейса на такте опроса."""
         self._pool.submit(lambda: self._calls.put((then, work())))
 
-    def pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None]) -> None:
+    def pick_file(self, title: str, filters: list[tuple[str, str]], on_pick: Callable[[str], None],
+                  save_as: str = "") -> None:
         """Системный диалог выбора файла в пуле pick: окно Slint продолжает отрисовку, второй диалог ждёт закрытия
-        первого. on_pick получает путь в потоке интерфейса; отмена — не вызывается."""
+        первого. on_pick получает путь в потоке интерфейса; отмена — не вызывается. save_as — диалог сохранения
+        (winapi.pick_file)."""
         def picked(path: str) -> None:
             if path:
                 on_pick(path)
-        self._dialogs.submit(lambda: self._calls.put((picked, winapi.pick_file(title, filters))))
+        self._dialogs.submit(lambda: self._calls.put((picked, winapi.pick_file(title, filters, save_as=save_as))))
+
+    def pick_exe(self, title: str, on_pick: Callable[[str], None]) -> None:
+        """pick_file с фильтром exe; on_pick получает путь."""
+        self.pick_file(title, [(T.rule_dialog.exe_files, "*.exe"), (T.settings.all_files, "*.*")], on_pick)
 
     def _update_core(self) -> None:
         text, tone = core_status(self.ctrl, self._sys_stats)
