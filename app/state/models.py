@@ -139,7 +139,7 @@ class Group(_Record):
 @dataclass
 class View(_Record):
     """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
-    sort — "", name, ping (пусто — порядок подписки); rules — разделы правил: none, group, kind, state."""
+    sort — "", name, ping, source (пусто — порядок подписки); rules — разделы правил: none, group, kind, state."""
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг

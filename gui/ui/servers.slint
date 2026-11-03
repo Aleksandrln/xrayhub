@@ -341,12 +341,10 @@ export component ServersPage inherits Rectangle {
                 text: T.view.col_server + (Servers.sort == "name" ? T.view.sort_mark : "");
                 horizontal-stretch: 1;
             }
-            if root.show-source: Text {
+            if root.show-source: SortHeader {
+                key: "source";
                 width: Columns.source;
-                text: T.view.col_sub;
-                font-size: Theme.small;
-                color: Theme.grey;
-                vertical-alignment: center;
+                text: T.view.col_sub + (Servers.sort == "source" ? T.view.sort_mark : "");
             }
             Rectangle { width: Columns.mark; }
             SortHeader {

@@ -146,3 +146,14 @@ def test_settings_check_in_background():
     work, then = jobs.pop()
     then(work())
     assert calls == ["/x/xray.exe"] and len(toasts) == 1
+
+
+def test_servers_sort_by_source():
+    """«Подписка» сортирует раздел по названию подписки, внутри подписки — её порядок."""
+    names = {"a": "Durev VPN", "b": "atlanta VPN"}
+    catalog = SimpleNamespace(subscription=lambda sid: SimpleNamespace(name=names[sid]))
+    store = SimpleNamespace(view=SimpleNamespace(alive=False, sort="source"), catalog=catalog)
+    page = SimpleNamespace(_filter="", _win=SimpleNamespace(ctrl=SimpleNamespace(store=store,
+                                                                              pings=SimpleNamespace(ms={}))))
+    found = [SimpleNamespace(name=n, source=sid) for n, sid in [("1", "a"), ("2", "b"), ("3", "a"), ("4", "b")]]
+    assert [s.name for s in servers.ServersPage._shown(page, found)] == ["2", "4", "1", "3"]
