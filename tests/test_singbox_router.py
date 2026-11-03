@@ -19,7 +19,7 @@ from engine.singbox import config as singbox_config
 from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import DIRECT, Layout
 from engine.singbox.router import Router
-from engine.status import State
+from engine.status import State, Status
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="имитация — скрипт с shebang")
 
@@ -185,16 +185,16 @@ def test_remote_declined(router, monkeypatch):
 
 
 def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):
-    """Отказ UAC: тост с причиной и выключение маршрутизации (on_declined)."""
+    """Отказ UAC: маршрутизация выключается (on_declined), причина остаётся в status и после остановки."""
     monkeypatch.setattr(helper, "spawn", lambda args: False)
     monkeypatch.setattr(tun.winapi, "is_admin", lambda: False)
     events, off = [], []
     t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: events.append(e), lambda: off.append(1))
     try:
         t._apply(_config(), None, "", "")
-        t._apply(_config(), None, "", "")   # уже стоявшая в очереди: UAC не спрашивается, тост не повторяется
-        errors = [e for e in events if e[0] == "error"]
-        assert off == [1] and errors == [("error", T.singbox.routing_off.format(reason=T.singbox.uac_denied))]
+        t._apply(_config(), None, "", "")   # уже стоявшая в очереди: UAC не спрашивается
+        t._apply(None, None, "", "")        # маршрутизация выключена
+        assert off == [1] and t.status == Status(State.FAILED, T.singbox.uac_denied)
     finally:
         t.close()
 

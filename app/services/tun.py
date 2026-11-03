@@ -113,7 +113,6 @@ class Tun:
             asked = isinstance(self._router, RemoteRouter) and not self._router.declined  # после отказа UAC не спросит
             self._router.apply(config)
             if asked and self._router.declined:   # отказ — в этом apply
-                self._post_event("error", T.singbox.routing_off.format(reason=self.status.detail))
                 self._on_declined()
             elif plan:
                 self._live.apply(plan, self.api, reconnect)

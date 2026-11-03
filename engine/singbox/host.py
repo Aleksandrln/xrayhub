@@ -86,7 +86,7 @@ class RemoteRouter:
         with self._lock:
             if config is None and self._link is None:
                 self._config = None
-                if self._state != State.STOPPED:
+                if self._state != State.STOPPED and not self.declined:  # причина отказа UAC остаётся в состоянии
                     self._set_state(State.STOPPED)
                 return
             if self._link is None and not self._connect():
