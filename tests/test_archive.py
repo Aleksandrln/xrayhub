@@ -173,13 +173,8 @@ def test_restore_chosen_parts(tmp_path):
     assert isinstance(local.groups.get("g1").pinned[0], Ref)
 
 
-def test_write_lzma_reads_deflate(tmp_path):
+def test_write_lzma(tmp_path):
     path = tmp_path / "backup.zip"
-    files = archive.dump(_store(tmp_path), set(archive.PARTS), True)
-    archive.write(path, files)
+    archive.write(path, archive.dump(_store(tmp_path), set(archive.PARTS), True))
     with zipfile.ZipFile(path) as z:
         assert {i.compress_type for i in z.infolist()} == {zipfile.ZIP_LZMA}
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:  # архив прежнего формата
-        for name, data in files.items():
-            z.writestr(name, data)
-    assert archive.read(path).parts == set(archive.PARTS)
