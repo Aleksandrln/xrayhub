@@ -84,6 +84,7 @@ if IS_WINDOWS:
 
     _comdlg32 = ctypes.WinDLL("comdlg32")
     _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
+    _comdlg32.GetSaveFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
 
 _job = None
 _mutex = None
@@ -219,18 +220,23 @@ def message_box(title: str, text: str, error: bool = False) -> None:
     _u32.MessageBoxW(None, text, title, 0x10 if error else 0x40)  # MB_ICONERROR / MB_ICONINFORMATION
 
 
-def pick_file(title: str, filters: list[tuple[str, str]]) -> str:
-    """Диалог выбора файла; filters — (описание, маски через «;»). "" — отмена или не Windows.
+def pick_file(title: str, filters: list[tuple[str, str]], save_as: str = "") -> str:
+    """Диалог выбора файла; filters — (описание, маски через «;»); save_as — путь по умолчанию, диалог сохранения
+    (расширение — от save_as, существующий файл — с вопросом о замене). "" — отмена или не Windows.
     Блокирует поток до закрытия диалога: вызывать не из потока интерфейса."""
     if not IS_WINDOWS:
         return ""
     ctypes.WinDLL("ole32").CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED: диалог использует COM
     spec = ctypes.create_unicode_buffer("".join(f"{d}\0{m}\0" for d, m in filters) + "\0")
-    path = ctypes.create_unicode_buffer(1024)
+    path = ctypes.create_unicode_buffer(save_as, 1024)
+    ext = os.path.splitext(save_as)[1].lstrip(".") or None
     ofn = _OpenFileName(lStructSize=ctypes.sizeof(_OpenFileName), lpstrFilter=ctypes.cast(spec, w.LPCWSTR),
                         lpstrFile=ctypes.cast(path, w.LPWSTR), nMaxFile=len(path), lpstrTitle=title,
-                        Flags=0x1000 | 0x800 | 0x8)  # OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
-    return path.value if _comdlg32.GetOpenFileNameW(ctypes.byref(ofn)) else ""
+                        lpstrDefExt=ext,
+                        # OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR; открытие — и OFN_FILEMUSTEXIST
+                        Flags=0x2 | 0x800 | 0x8 if save_as else 0x1000 | 0x800 | 0x8)
+    dialog = _comdlg32.GetSaveFileNameW if save_as else _comdlg32.GetOpenFileNameW
+    return path.value if dialog(ctypes.byref(ofn)) else ""
 
 
 def _own_windows() -> list[int]:

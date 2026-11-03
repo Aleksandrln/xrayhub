@@ -27,7 +27,7 @@ GROUP = "group"
 OTHERS = "others"  # Rule.id «Все остальные»: правило без условий после всех (RuleList.others)
 
 
-def _new_id() -> str:
+def new_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
@@ -67,7 +67,7 @@ class Subscription(_Record):
     user_agent: str = DEFAULT_UA
     hwid: str = ""  # пусто — заголовки x-hwid не отправляются
     updated: float = 0  # time.time() последней загрузки серверов, 0 — не загружалась
-    id: str = field(default_factory=_new_id)
+    id: str = field(default_factory=new_id)
 
     @property
     def headers(self) -> dict[str, str]:
@@ -107,7 +107,7 @@ class Group(_Record):
     port: int = 0
     enabled: bool = False
     kind: str = MANUAL_GROUP
-    id: str = field(default_factory=_new_id)
+    id: str = field(default_factory=new_id)
 
     @classmethod
     def from_dict(cls, d: dict) -> Self:
@@ -159,7 +159,7 @@ class Rule(_Record):
     action: str = DIRECT
     group_id: str = ""
     enabled: bool = True
-    id: str = field(default_factory=_new_id)
+    id: str = field(default_factory=new_id)
 
     @property
     def single_app(self) -> bool:

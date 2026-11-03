@@ -1,6 +1,6 @@
 """Слой диалогов: открыт один диалог (`Dialogs.open`), кнопка «OK» и Esc идут в его обработчики; поверх —
 панель серверов, выбор запущенного приложения и подтверждение. Здесь же диалог подписки; правило, «Через»,
-объединение автогрупп и «Сведения» — в своих модулях."""
+объединение автогрупп, «Сведения» и архив настроек — в своих модулях."""
 from __future__ import annotations
 
 import uuid
@@ -13,6 +13,7 @@ from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url
 from gui.kit.texts import T
+from .backup import BackupDialog
 from .info import InfoDialog
 from .merge import MergeDialog
 from .picker import AppPicker
@@ -37,6 +38,7 @@ class Dialogs:
         self._target = TargetDialog(win, self, self._panel)
         self._merge = MergeDialog(win, self)
         self._details = InfoDialog(win, self)
+        self._backup = BackupDialog(win, self)
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
                  confirmed=self._on_confirmed)
 
@@ -120,6 +122,10 @@ class Dialogs:
         """Новые значения, если «Сведения» открыты; error — строка под значениями."""
         if self.showing() == "info":
             self._details.update(items, error)
+
+    def backup(self, load: bool, on_loaded: Callable[[], None]) -> None:
+        """Сохранить настройки в архив или (load) загрузить из него; on_loaded — после загрузки."""
+        self._backup.open(load, on_loaded)
 
     # --- правило ---
 

@@ -13,7 +13,7 @@ _HANDLER = re.compile(r"_?on_\w+")
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "confirm": 2}
 # методы MainWindow.dialogs → индексы колбэков
 _DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "auto_server": (1,), "merge": (2,),
-            "rule": (0,), "target": (1, 2, 3), "pick_app": (0,)}
+            "rule": (0,), "target": (1, 2, 3), "pick_app": (0,), "backup": (1,)}
 
 
 def _name(func: ast.expr) -> str:
