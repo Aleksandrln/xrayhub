@@ -80,6 +80,30 @@ def write(path: Path, files: dict[str, bytes]) -> None:
     tmp.replace(path)
 
 
+def _archived_server(d: dict) -> Server:
+    return Server.from_dict({k: v for k, v in d.items() if k in _SERVER_FIELDS})
+
+
+class _Taker:
+    """Записи архива из словарей; запись, которую не разобрать, пропускается и считается в Archive.skipped."""
+
+    def __init__(self, out: Archive) -> None:
+        self.out = out
+
+    def one[R](self, make: Callable[[dict], R], d: object) -> R | None:
+        if d is None:
+            return None
+        try:
+            return make(d)  # type: ignore[arg-type]
+        except (TypeError, ValueError, AttributeError, KeyError):
+            self.out.skipped += 1
+            return None
+
+    def all[R](self, make: Callable[[dict], R], items: object) -> list[R]:
+        got = (self.one(make, d) for d in items) if isinstance(items, list) else ()
+        return [x for x in got if x is not None]
+
+
 def read(path: Path) -> Archive:
     """ValueError — не архив настроек или файл в нём не JSON; OSError — файл не прочитать."""
     try:
@@ -108,30 +132,6 @@ def read(path: Path) -> Archive:
         sources = d.get("sources")
         out.sources = {k: v for k, v in sources.items() if isinstance(v, str)} if isinstance(sources, dict) else {}
     return out
-
-
-def _archived_server(d: dict) -> Server:
-    return Server.from_dict({k: v for k, v in d.items() if k in _SERVER_FIELDS})
-
-
-class _Taker:
-    """Записи архива из словарей; запись, которую не разобрать, пропускается и считается в Archive.skipped."""
-
-    def __init__(self, out: Archive) -> None:
-        self.out = out
-
-    def one[R](self, make: Callable[[dict], R], d: object) -> R | None:
-        if d is None:
-            return None
-        try:
-            return make(d)  # type: ignore[arg-type]
-        except (TypeError, ValueError, AttributeError, KeyError):
-            self.out.skipped += 1
-            return None
-
-    def all[R](self, make: Callable[[dict], R], items: object) -> list[R]:
-        got = (self.one(make, d) for d in items) if isinstance(items, list) else ()
-        return [x for x in got if x is not None]
 
 
 def settings(store: Store, found: Archive) -> Settings:
@@ -177,34 +177,6 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
     return load
 
 
-def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
-    """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
-    replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
-    обычной группы и порт (new_port) заменяются, автогруппа сервера, у которого она уже есть, не добавляется — её
-    правила переходят в существующую; правила — после текущих; выбранная — из архива, только если её нет.
-    Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
-    (подписки, которые ещё загружаются, не считаются)."""
-    cat = store.catalog
-    by_url: dict[str, str] = {}
-    for s in cat.subscriptions:
-        by_url.setdefault(s.url, s.id)
-    ids = {s.id for s in cat.subscriptions}
-    move = {old: old if old in ids and cat.subscription(old).url == url else by_url.get(url, old)
-            for old, url in found.sources.items()}
-    groups = GroupList(found.groups or [])
-    for g in groups:
-        for r in g.refs:
-            r.sub_id = move.get(r.sub_id, r.sub_id)
-    if replace_all:
-        store.groups = groups
-        store.rules = RuleList(found.rules, found.others)
-        store.selected = found.selected
-    else:
-        groups = _add_groups(store, groups, found, new_port)
-    return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
-               or (r.sub_id == MANUAL or cat.servers.get(r.sub_id)) and not cat.find(r))
-
-
 def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Callable[[], int]) -> list[Group]:
     """Группы и правила архива — к текущим (put_groups); возвращает добавленные группы."""
     moved, added = {}, []  # id группы архива → id в этом состоянии
@@ -232,3 +204,31 @@ def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Calla
     if not store.selected_group():
         store.selected = moved.get(found.selected, "")
     return added
+
+
+def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
+    """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
+    replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
+    обычной группы и порт (new_port) заменяются, автогруппа сервера, у которого она уже есть, не добавляется — её
+    правила переходят в существующую; правила — после текущих; выбранная — из архива, только если её нет.
+    Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
+    (подписки, которые ещё загружаются, не считаются)."""
+    cat = store.catalog
+    by_url: dict[str, str] = {}
+    for s in cat.subscriptions:
+        by_url.setdefault(s.url, s.id)
+    ids = {s.id for s in cat.subscriptions}
+    move = {old: old if old in ids and cat.subscription(old).url == url else by_url.get(url, old)
+            for old, url in found.sources.items()}
+    groups = GroupList(found.groups or [])
+    for g in groups:
+        for r in g.refs:
+            r.sub_id = move.get(r.sub_id, r.sub_id)
+    if replace_all:
+        store.groups = groups
+        store.rules = RuleList(found.rules, found.others)
+        store.selected = found.selected
+    else:
+        groups = _add_groups(store, groups, found, new_port)
+    return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
+               or (r.sub_id == MANUAL or cat.servers.get(r.sub_id)) and not cat.find(r))
