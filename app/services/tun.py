@@ -110,8 +110,10 @@ class Tun:
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
                 self._layout = plan.layout
+            remote = isinstance(self._router, RemoteRouter)
+            asked = remote and not self._router.declined   # после отказа apply UAC не спрашивает
             self._router.apply(config)
-            if config and isinstance(self._router, RemoteRouter) and self._router.declined:
+            if asked and self._router.declined:   # отказ — в этом apply
                 self._post_event("error", T.singbox.routing_off.format(reason=self.status.detail))
                 self._on_declined()
             elif plan:

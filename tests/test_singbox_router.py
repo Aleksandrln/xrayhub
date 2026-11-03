@@ -192,7 +192,9 @@ def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):
     t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: events.append(e), lambda: off.append(1))
     try:
         t._apply(_config(), None, "", "")
-        assert off == [1] and ("error", T.singbox.routing_off.format(reason=T.singbox.uac_denied)) in events
+        t._apply(_config(), None, "", "")   # уже стоявшая в очереди: UAC не спрашивается, тост не повторяется
+        errors = [e for e in events if e[0] == "error"]
+        assert off == [1] and errors == [("error", T.singbox.routing_off.format(reason=T.singbox.uac_denied))]
     finally:
         t.close()
 
