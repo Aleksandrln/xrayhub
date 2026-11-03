@@ -73,8 +73,7 @@ class RuleDialog:
         on_save(rule)
 
     def _on_browse(self) -> None:
-        self._win.pick_file(T.rule_dialog.title_new, [(T.rule_dialog.exe_files, "*.exe"),
-                                                      (T.settings.all_files, "*.*")], self._on_picked_exe)
+        self._win.pick_exe(T.rule_dialog.title_new, self._on_picked_exe)
 
     def _on_picked_exe(self, path: str) -> None:
         self._add_process(PureWindowsPath(path).name)

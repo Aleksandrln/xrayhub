@@ -136,6 +136,10 @@ class MainWindow:
                 on_pick(path)
         self._dialogs.submit(lambda: self._calls.put((picked, winapi.pick_file(title, filters, save_as=save_as))))
 
+    def pick_exe(self, title: str, on_pick: Callable[[str], None]) -> None:
+        """pick_file с фильтром exe; on_pick получает путь."""
+        self.pick_file(title, [(T.rule_dialog.exe_files, "*.exe"), (T.settings.all_files, "*.*")], on_pick)
+
     def _update_core(self) -> None:
         text, tone = core_status(self.ctrl, self._sys_stats)
         self.ui.Status.core_tone = tone
