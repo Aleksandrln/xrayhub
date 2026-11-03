@@ -12,7 +12,7 @@ from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
 from gui.kit.ui import Rows
 from gui.present import exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status

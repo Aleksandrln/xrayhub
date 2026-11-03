@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import winapi
+from .texts import T
 
 _KEEP = 1 << 20  # больше при запуске — лог становится .old.log: прошлый сеанс со сбоем не теряется на перезапуске
 _MAX = 8 << 20  # больше во время работы — файл очищается
@@ -40,24 +41,24 @@ def write(text: str) -> None:
 
 def _crash(where: str, e: BaseException) -> None:
     text = "".join(traceback.format_exception(e))
-    write(f"[сбой] {where}\n{text}")
+    write(f"{T.app.log_crash}{where}\n{text}")
     if _console:
         _console.write(text)
 
 
 def _on_exception(tp: type[BaseException], e: BaseException, tb: object) -> None:
-    _crash("необработанное исключение", e)
+    _crash(T.app.crash_unhandled, e)
 
 
 def _on_thread_exception(args: threading.ExceptHookArgs) -> None:
     if args.exc_value is not None:
-        _crash(f"поток {args.thread.name if args.thread else '?'}", args.exc_value)
+        _crash(T.app.crash_thread.format(name=args.thread.name if args.thread else "?"), args.exc_value)
 
 
 def _on_unraisable(u: sys.UnraisableHookArgs) -> None:
     """Исключение в __del__ и при освобождении объекта (pyo3: объект Slint освобождается не в своём потоке)."""
     if u.exc_value is not None:
-        _crash(u.err_msg or f"исключение при освобождении {type(u.object).__name__}", u.exc_value)
+        _crash(u.err_msg or T.app.crash_unraisable.format(type=type(u.object).__name__), u.exc_value)
 
 
 def start(path: Path) -> None:
@@ -80,4 +81,4 @@ def start(path: Path) -> None:
     sys.excepthook = _on_exception
     threading.excepthook = _on_thread_exception
     sys.unraisablehook = _on_unraisable
-    write(f"запуск: {' '.join(sys.argv)} · pid {os.getpid()} · Python {sys.version.split()[0]}")
+    write(T.app.log_start.format(argv=" ".join(sys.argv), pid=os.getpid(), version=sys.version.split()[0]))

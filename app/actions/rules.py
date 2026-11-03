@@ -1,6 +1,7 @@
 """Правила маршрутизации по приложениям."""
 from __future__ import annotations
 
+from common.texts import T
 from engine.singbox import rules as sb_rules
 from app.state.models import GROUP, Rule
 from app.state.rules import app_name
@@ -21,7 +22,7 @@ class Rules:
         except ValueError as e:
             return str(e)
         if rule.action == GROUP and not self._store.groups.get(rule.group_id):
-            return "выберите группу"
+            return T.rules.no_group
         return ""
 
     def save(self, rule: Rule) -> None:

@@ -9,15 +9,12 @@ from typing import TYPE_CHECKING
 
 from app.actions.backup import Restored
 from app.state import archive
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import GREEN, YELLOW
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
     from .layer import Dialogs
-
-_FILTERS = [(T.backup.archive, "*.zip"), (T.settings.all_files, "*.*")]
-
 
 def _default_path() -> str:
     docs = Path.home() / "Documents"
@@ -89,7 +86,9 @@ class BackupDialog:
     # --- обработчики ---
 
     def _on_browse(self) -> None:
-        self._win.pick_file(T.backup.load_title if self._for_load else T.backup.save_title, _FILTERS, self._on_pick,
+        title = T.backup.load_title if self._for_load else T.backup.save_title
+        filters = [(T.backup.archive, "*.zip"), (T.settings.all_files, "*.*")]
+        self._win.pick_file(title, filters, self._on_pick,
                             "" if self._for_load else str(_archive_path(self._g.backup_path or _default_path())))
 
     def _on_pick(self, path: str) -> None:

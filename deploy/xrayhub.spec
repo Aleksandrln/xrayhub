@@ -9,7 +9,7 @@ a = Analysis(
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, src), dst) for src, dst in [
         ("assets/*", "assets"),
-        ("gui/kit/texts.toml", "gui/kit"),
+        ("locales/*.toml", "locales"),
         ("gui/ui/*.slint", "gui/ui"),
         ("gui/ui/icons/*.svg", "gui/ui/icons"),
     ]],

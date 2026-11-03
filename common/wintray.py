@@ -8,6 +8,8 @@ import threading
 from collections.abc import Callable
 from ctypes import wintypes as w
 
+from .texts import T
+
 if sys.platform == "win32":
     _LRESULT = ctypes.c_ssize_t
     _WNDPROC = ctypes.WINFUNCTYPE(_LRESULT, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
@@ -90,13 +92,13 @@ class Tray:
     def __init__(self, tooltip: str, menu: Callable[[], list], on_action: Callable[[object], None],
                  icon_path: str | None = None) -> None:
         if sys.platform != "win32":
-            raise OSError("трей поддерживается только в Windows")
+            raise OSError(T.tray.unsupported)
         self._tooltip, self._menu, self._on_action, self._icon_path = tooltip, menu, on_action, icon_path
         self._ready = threading.Event()
         self._hwnd = None
         threading.Thread(target=self._run, name="tray", daemon=True).start()
         if not self._ready.wait(5) or not self._hwnd:
-            raise OSError("не удалось создать значок в трее")
+            raise OSError(T.tray.create_failed)
 
     def set_tooltip(self, text: str) -> None:
         self._nid.szTip = text[:127]

@@ -8,6 +8,7 @@ import time
 from typing import Callable
 
 from common import loopback
+from common.texts import T
 from engine.status import State
 from . import config as xray_config
 from .config import Fragment
@@ -112,8 +113,8 @@ class XrayCore:
             try:
                 self._hot_apply()
             except ApiError as e:
-                self._log(f"[xrayhub] API xray не отвечает, перезапуск: {e}")
-                self._restart("перенастройка")
+                self._log(T.xray.api_restart.format(error=e))
+                self._restart(T.xray.reason_reconfig)
 
     # --- внутреннее ---
 
@@ -151,15 +152,15 @@ class XrayCore:
         if not self._xray.wait_api(10):
             if self._xray.alive:
                 self._xray.stop()
-                self._fail("API xray не ответил за 10 с")
+                self._fail(T.xray.api_timeout)
             else:
-                self._fail("xray завершился при запуске:\n" + self._xray.last_lines(8))
+                self._fail(T.xray.exited_at_start.format(lines=self._xray.last_lines(8)))
             return
         try:
             self._hot_apply()
         except ApiError as e:
             self._xray.stop()
-            self._fail(f"API xray не ответил при добавлении портов: {e}")
+            self._fail(T.xray.api_ports.format(error=e))
             return
         self._started_at = time.monotonic()
         self._set_state(State.RUNNING)
@@ -171,7 +172,7 @@ class XrayCore:
             if loopback.port_free(p):
                 out[p] = f
             else:
-                self._notify("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
+                self._notify("port", {"port": p, "ok": False, "error": T.xray.port_busy})
         return out
 
     def _fail(self, detail: str, retry: bool = True) -> None:
@@ -182,7 +183,7 @@ class XrayCore:
             delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
             self._attempt += 1
             self._restart_at = time.monotonic() + delay
-            self._log(f"[xrayhub] повторный запуск через {delay} с")
+            self._log(T.xray.retry.format(delay=delay))
 
     def _hot_apply(self) -> None:
         """_live → fragments. Сначала одним шагом; xray его не принял — изменённые порты по одному, хаб последним
@@ -194,7 +195,7 @@ class XrayCore:
             self._step(target)
             return
         except _Rejected as e:
-            self._log(f"[xrayhub] xray не принял перенастройку, порты применяются по одному: {e}")
+            self._log(T.xray.reconfig_rejected.format(error=e))
         for p in sorted(target.keys() | self._live.keys(), key=lambda p: ((target.get(p) or self._live[p]).hub, p)):
             step = {q: f for q, f in self._live.items() if q != p} | ({p: target[p]} if p in target else {})
             if step == self._live:
@@ -205,10 +206,10 @@ class XrayCore:
                 if p not in target:
                     raise
                 self._rejected[p] = target[p]
-                self._log(f"[xrayhub] порт {p}: xray не принял конфиг сервера: {e}")
-                kept = "; работает прежний сервер" if p in self._live else ""
+                self._log(T.xray.port_rejected_log.format(port=p, error=e))
+                kept = T.xray.kept if p in self._live else ""
                 self._notify("port", {"port": p, "ok": False,
-                                      "error": f"xray не принял конфиг сервера{kept} (подробности — в логе)"})
+                                      "error": T.xray.port_rejected.format(kept=kept)})
 
     def _step(self, target: dict[int, Fragment]) -> None:
         """Дифф _live → target через API. Правила и балансировщики заменяются целиком одним вызовом:
@@ -261,8 +262,7 @@ class XrayCore:
                 if self._state != State.RUNNING:
                     continue
                 if not self._xray.alive:
-                    self._fail(f"xray неожиданно завершился (код {self._xray.returncode}):\n"
-                               + self._xray.last_lines(8))
+                    self._fail(T.xray.exited.format(code=self._xray.returncode, lines=self._xray.last_lines(8)))
                     continue
                 if time.monotonic() - self._started_at > _STABLE_AFTER:
                     self._attempt = 0
@@ -273,8 +273,8 @@ class XrayCore:
             except ApiError as e:
                 self._api_fails += 1
                 if self._api_fails >= _API_FAILS_BEFORE_RESTART:
-                    self._log(f"[xrayhub] API не отвечает ({e}), перезапуск")
-                    self._restart("API не отвечает")
+                    self._log(T.xray.api_down.format(error=e))
+                    self._restart(T.xray.reason_api)
                 continue
             self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 

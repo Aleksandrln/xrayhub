@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Callable
 
 from common.parser.models import Server
+from common.texts import T
 from engine.xray.probe import Pings
 from app.services.ports import Ports
 from app.state.models import Group
@@ -58,9 +59,9 @@ class Probe:
         alive = [(delay, s) for s in self._store.catalog.servers_of(g)
                  if isinstance(delay := ms.get(s.id), int) and delay >= 0]
         if not alive:
-            self._changes.post_event("error", "Нет доступных серверов")
+            self._changes.post_event("error", T.groups.no_alive)
             return
         delay, best = min(alive, key=lambda x: x[0])
         g.working = best.id
         self._changes.groups()
-        self._changes.post_event("info", f"Рабочий: {best.name} · {delay} мс")
+        self._changes.post_event("info", T.groups.fastest.format(name=best.name, delay=T.units.ms.format(n=delay)))

@@ -16,7 +16,7 @@ from common.threads import ThreadPool
 from .dialogs.layer import Dialogs
 from .kit import ui
 from .kit.menu import MenuHead, MenuItem
-from .kit.texts import T
+from common.texts import T
 from .kit.theme import GREEN, RED, plain
 from .menu_layer import MenuLayer
 from .side import SideList
@@ -148,6 +148,19 @@ class MainWindow:
         if self.tray and tip != self._tray_tip:
             self._tray_tip = tip
             self.tray.set_tooltip(tip)
+
+    def retranslate(self) -> None:
+        """Язык сменился (common.texts.use): тексты разметки и всё, что собирает Python. Строки лога, тосты и
+        тексты ошибок ядер остаются на языке, на котором появились."""
+        ui.retranslate(self.ui)
+        self.close_menu()
+        self.servers.rebuild()
+        self.servers.refresh_groups()
+        self.groups.refresh()
+        self._rules.refresh()
+        self._conns.show()
+        self._show_tun()
+        self._update_core()
 
     def attach_tray(self, tray) -> None:
         self.tray = tray

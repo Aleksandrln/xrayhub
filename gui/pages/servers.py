@@ -15,7 +15,7 @@ from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from gui.kit.menu import Item
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import GREEN, GREY, MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title

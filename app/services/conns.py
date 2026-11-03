@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from common import processes
 from engine.singbox.program import ClashApi, ClashError
+from common.texts import T
 from common.threads import ThreadPool
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ class Connections:
             for cid in ids if ids is not None else [""]:
                 api.disconnect(cid)
         except ClashError as e:
-            self._post_event("error", f"Не удалось разорвать соединение: {e}")
+            self._post_event("error", T.conns.close_failed.format(error=e))
         self._fetch(api, True)
         self._post_event("conns")
 

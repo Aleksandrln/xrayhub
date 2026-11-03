@@ -23,5 +23,5 @@
 
 - Из корня: `pyinstaller --noconfirm deploy/xrayhub.spec` (файлы сборки — в `deploy/`, версия — `requirements-build.txt`; `build/`, `dist/` — в корне).
 - `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
-- Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `gui/kit/texts.toml` — добавить туда.
+- Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).

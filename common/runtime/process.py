@@ -6,6 +6,7 @@ import subprocess
 from typing import Iterator
 
 from common import winapi
+from common.texts import T
 from .models import Executable, Result
 
 
@@ -40,7 +41,7 @@ class Process:
             r = subprocess.run([self._exe.path, *args], input=stdin, capture_output=True, cwd=self._exe.cwd,
                                env=self._exe.env, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired as e:
-            raise TimeoutError(f"нет ответа за {timeout} с") from e
+            raise TimeoutError(T.process.timeout.format(sec=timeout)) from e
         return Result(r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace"))
 
     @property

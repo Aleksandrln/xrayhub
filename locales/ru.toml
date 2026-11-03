@@ -1,5 +1,9 @@
-# Тексты интерфейса. В коде: T.раздел.ключ, подстановки {…} — через .format().
-# tests/test_texts.py проверяет, что ключи из кода есть здесь и что здесь нет неиспользуемых.
+# Тексты на русском — эталон (common/texts.py). В коде: T.раздел.ключ, подстановки {…} — через .format().
+# tests/test_texts.py проверяет, что ключи из кода есть здесь, здесь нет неиспользуемых, у других языков те же
+# ключи и подстановки.
+
+[meta]
+name = "Русский"
 
 [app]
 name = "XrayHub"
@@ -11,12 +15,19 @@ crash = "Внутренняя ошибка: {error} — подробности �
 log_crash = "[сбой] "
 log_error = "[ошибка] "
 log_file = "[xrayhub] файл лога: {path}"
+quit = "выход"
+log_start = "запуск: {argv} · pid {pid} · Python {version}"
+crash_unhandled = "необработанное исключение"
+crash_thread = "поток {name}"
+crash_unraisable = "исключение при освобождении {type}"
 
 [tray]
 title = "XrayHub · работает групп: {n}"
 show = "Открыть XrayHub"
 apps = "Приложения"
 exit = "Выход"
+unsupported = "трей поддерживается только в Windows"
+create_failed = "не удалось создать значок в трее"
 
 [nav]
 logo = "XH"
@@ -38,6 +49,14 @@ empty = "Подписок нет. Нажмите «+ Подписка»."
 manual = "Добавленные вручную"
 delete_title = "Удалить подписку"
 delete_ask = "Удалить «{name}»? Её серверы уйдут из групп, опустевшие группы удалятся."
+hwid_limit = "достигнут лимит устройств — удалите лишнее устройство в панели провайдера"
+hwid_rejected = "панель не приняла HWID — повторите обновление через минуту"
+hwid_required = "панель требует HWID — задайте его в настройках подписки"
+load_failed = "{name}: не удалось загрузить подписку: {error}"
+refused = "{name}: {reason} (серверы не обновлены)"
+skipped = "[{name}] пропущено: {errors}"
+loaded = "{name}: серверов {n} — {names}"
+no_servers = "{name}: в подписке не найдено серверов"
 
 [section]
 count = "{shown} из {total}"
@@ -189,6 +208,13 @@ delete_title = "Удалить группу «{name}»?"
 delete_port = "Порт {port} освободится. "
 delete_apps = "{apps} перейдут в «Все остальные»."
 delete_no_apps = "Приложений в группе нет."
+port_range = "порт должен быть от {min} до 65535"
+port_owned = "порт {port} уже у группы «{group}»"
+blank_name = "Группа"
+name_empty = "введите название"
+name_taken = "группа «{name}» уже есть"
+no_alive = "Нет доступных серверов"
+fastest = "Рабочий: {name} · {delay}"
 
 [hint]
 power_all = "Включить или выключить все группы"
@@ -288,9 +314,11 @@ menu_up = "Выше"
 menu_down = "Ниже"
 filter = "Группа «{name}»"
 filter_empty = "Нет приложений с правилом на эту группу."
+no_group = "выберите группу"
 
 # Рамка на странице «Правила», пока при запуске sing-box найдены другие перехватчики трафика (Tun.conflicts).
 # Строки: «# » — подзаголовок, «+ » — как надо, «- » — как не надо, остальные — пояснение.
+
 [conflict]
 title = "Трафик перехватывает не только XrayHub: {names}"
 proxifier = """
@@ -367,6 +395,7 @@ route_app = "Куда идёт {app}…"
 host_rule = "Правило для {app}…"
 edit_rule = "Изменить правило «{rule}»…"
 show_group = "Перейти к серверам"
+close_failed = "Не удалось разорвать соединение: {error}"
 
 [conn_info]
 closed = "Соединение закрыто — показаны последние значения."
@@ -424,6 +453,9 @@ clear = "Очистить"
 
 [settings]
 title = "Настройки"
+language = "Язык"
+language_system = "Как в системе ({name})"
+language_apply = "Применить"
 xray = "Путь к xray.exe"
 xray_hint = "Рядом должны лежать geoip.dat и geosite.dat (есть в архиве Xray-core)"
 browse = "Обзор…"
@@ -488,6 +520,8 @@ saved = "Сохранено: {path}"
 loaded = "Загружено: {parts}"
 missing = "серверов групп не найдено: {n} (в группах — «нет в подписке»)"
 skipped = "пропущено повреждённых записей: {n}"
+not_archive = "не архив настроек XrayHub ({error})"
+no_files = "в архиве нет файлов настроек XrayHub"
 
 [dialog]
 cancel = "Отмена"
@@ -519,3 +553,62 @@ stay = "{apps} остаются"
 port = "Порт {port} освободится"
 ok = "Объединить"
 
+[parse]
+bad_base64 = "невалидный base64: {error}"
+xhttp_extra = "xhttp extra не JSON: {error}"
+reality_pbk = "reality без pbk"
+port = "порт: {error}"
+no_address = "нет адреса или порта"
+no_id = "нет uuid/пароля"
+vmess = "vmess: нет add/port/id"
+scheme = "неподдерживаемая схема: {scheme}"
+no_outbound = "в JSON-конфиге нет proxy outbound"
+unknown_format = "не удалось распознать формат (не JSON, не ссылки, не base64)"
+happ = "happ://{kind}/… пропущена: шифрованные и служебные ссылки Happ не поддерживаются"
+
+[process]
+timeout = "нет ответа за {sec} с"
+exit_code = "код {code}"
+exe_missing = "Не найден {name}.exe — укажите путь в настройках"
+
+[xray]
+not_found = "не найден xray.exe — укажите путь в настройках"
+start_failed = "не удалось запустить xray: {error}"
+not_starting = "xray не запускается: {error}"
+exited_at_start = "xray завершился при запуске:\n{lines}"
+exited = "xray неожиданно завершился (код {code}):\n{lines}"
+api_timeout = "API xray не ответил за 10 с"
+api_ports = "API xray не ответил при добавлении портов: {error}"
+api_restart = "[xrayhub] API xray не отвечает, перезапуск: {error}"
+api_down = "[xrayhub] API не отвечает ({error}), перезапуск"
+reason_reconfig = "перенастройка"
+reason_api = "API не отвечает"
+retry = "[xrayhub] повторный запуск через {delay} с"
+reconfig_rejected = "[xrayhub] xray не принял перенастройку, порты применяются по одному: {error}"
+port_rejected_log = "[xrayhub] порт {port}: xray не принял конфиг сервера: {error}"
+port_rejected = "xray не принял конфиг сервера{kept} (подробности — в логе)"
+kept = "; работает прежний сервер"
+port_busy = "порт занят другой программой"
+unsupported = "конфиг сервера не поддерживается: {error}"
+base_blackhole = "{path}: первый outbound base должен быть blackhole"
+base_routing = "{path}: rules и balancers в base.routing должны быть пустыми — горячая перенастройка заменяет их целиком"
+no_outbounds = "в конфиге нет outbounds"
+
+[singbox]
+not_starting = "sing-box не запускается: {error}"
+start_failed = "не удалось запустить sing-box: {error}"
+check_failed = "конфиг sing-box не прошёл проверку:\n{error}"
+exited_at_start = "sing-box завершился при запуске:\n{lines}"
+exited = "sing-box неожиданно завершился (код {code}):\n{lines}"
+api_timeout = "Clash API sing-box не ответил за 10 с"
+retry = "[xrayhub] sing-box: {detail}; повтор через {delay} с"
+not_json = "конфиг sing-box — не объект JSON"
+uac_denied = "нужны права администратора: запрос UAC отклонён"
+helper_no_connect = "процесс с правами администратора не подключился"
+helper_lost = "связь с процессом sing-box потеряна: {error}"
+helper_exited = "процесс с правами администратора завершился"
+bad_port = "неверный порт: {port}"
+bad_range = "неверный диапазон портов: {ports}"
+bad_ip = "неверный IP или подсеть: {ip}"
+rules_failed = "Правила sing-box не применены: {error}"
+conflicts = "Запущены программы, которые тоже перехватывают трафик: {names}. Правила XrayHub действуют не для всех приложений — как настроить, на странице «Правила»."

@@ -8,8 +8,8 @@ import slint
 
 from app.state.models import Group
 from gui.kit.flags import flag
-from gui.kit.texts import T
-from gui.kit.theme import ping_text, plural, split_flag
+from common.texts import T, plural
+from gui.kit.theme import ping_text, split_flag
 from gui.present import group_status, group_title, rule_title
 
 if TYPE_CHECKING:

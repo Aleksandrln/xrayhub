@@ -1,5 +1,6 @@
 """gui/kit/ui.py: пакет обновлений, модель строк, компиляция разметки, полнота строк моделей (дисплей не нужен)."""
 import re
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,8 @@ import slint
 
 from app.state.models import GROUP, Rule, Settings
 from app.state.store import Store
+from common import texts
+from common.texts import T
 from gui import procs
 from gui.kit import menu, ui
 from gui.pages import connections, servers, settings
@@ -146,6 +149,28 @@ def test_settings_check_in_background():
     work, then = jobs.pop()
     then(work())
     assert calls == ["/x/xray.exe"] and len(toasts) == 1
+
+
+def test_language_applied_at_once():
+    """Галочка у «Язык»: язык сохраняется, тексты и окно переводятся сразу; «Сохранить» язык не трогает."""
+    store = SimpleNamespace(settings=Settings(language="ru"))
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
+                           set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
+                           xray_ok=lambda: (True, "1.0"))
+    redraws = []
+    win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
+                          background=lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))
+    page = settings.SettingsPage(win)
+    p = win.ui.Prefs
+    p.language = page._langs.index("en")
+    page._on_save()
+    assert store.settings.language == "ru" and texts.current() == "ru" and not redraws
+    try:
+        page._on_apply_language()
+        assert store.settings.language == "en" and p.saved_language == p.language and redraws == ["Language"]
+        assert p.languages.row_data(0).startswith("System default")
+    finally:
+        texts.use("ru")
 
 
 def test_servers_sort_by_source_and_ping():

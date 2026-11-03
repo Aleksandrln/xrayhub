@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import ACCENT, GREY, RED, fmt_clock, fmt_speed, ping_text, split_flag
 from gui.kit.ui import Rows
 from gui.present import ago, group_title, source_title

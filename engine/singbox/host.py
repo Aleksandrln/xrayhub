@@ -3,8 +3,9 @@
 TUN требует прав администратора, а XrayHub работает без них. Через UAC запускается только посредник
 (командная строка — common/runtime/helper.py): он подключается к 127.0.0.1:<порт> приложения, предъявляет
 токен и держит `Router` — процесс sing-box. По сокету — строки JSON:
-  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null}
+  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "lang": код языка}
   посредник → приложение  {"token"}, затем события Router {"kind", "data"}
+Язык сообщений посредника — "lang" последнего apply (common.texts.current приложения).
 Сокет закрылся (XrayHub завершился или упал) — посредник останавливает sing-box и выходит.
 """
 from __future__ import annotations
@@ -15,9 +16,10 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from common import loopback
+from common import loopback, texts
 from common.loopback import JsonLines
 from common.runtime import helper
+from common.texts import T
 from engine.status import State
 from .program import ClashApi
 from .router import Router
@@ -42,9 +44,11 @@ def main(args: helper.Args) -> None:
             if "init" in msg:
                 router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
             elif "apply" in msg and router:
+                if msg["lang"] != texts.current():
+                    texts.use(msg["lang"])
                 try:
                     if not isinstance(msg["apply"], dict | None):
-                        raise TypeError("конфиг sing-box — не объект JSON")
+                        raise TypeError(T.singbox.not_json)
                     router.apply(msg["apply"])  # синтаксис проверяет sing-box check
                 except (TypeError, ValueError) as e:
                     router.stop()
@@ -88,7 +92,7 @@ class RemoteRouter:
             if self._link is None and not self._connect():
                 return
             self._config = config
-            self._send({"apply": config})
+            self._send({"apply": config, "lang": texts.current()})
 
     def stop(self) -> None:
         self.apply(None)
@@ -97,7 +101,7 @@ class RemoteRouter:
         """Остановить sing-box и завершить посредник."""
         with self._lock:
             if self._link:
-                self._send({"apply": None})
+                self._send({"apply": None, "lang": texts.current()})
                 self._drop()
 
     # --- внутреннее ---
@@ -114,7 +118,7 @@ class RemoteRouter:
 
     def _connect(self) -> bool:
         if self.declined:
-            self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
+            self._set_state(State.FAILED, T.singbox.uac_denied)
             return False
         token = secrets.token_hex(16)
         with loopback.listen() as srv:
@@ -122,14 +126,14 @@ class RemoteRouter:
             self._set_state(State.STARTING)
             if not helper.spawn(helper.Args(srv.getsockname()[1], token)):
                 self.declined = True
-                self._set_state(State.FAILED, "нужны права администратора: запрос UAC отклонён")
+                self._set_state(State.FAILED, T.singbox.uac_denied)
                 return False
             try:
                 while not (link := self._accept(srv, token)):
                     pass   # чужое подключение: ждать своё
             except OSError:
                 self.declined = True  # запрос UAC оставлен без ответа — не повторять его на каждое изменение
-                self._set_state(State.FAILED, "процесс с правами администратора не подключился")
+                self._set_state(State.FAILED, T.singbox.helper_no_connect)
                 return False
         self._link = link
         self._send({"init": {"exe": self._exe, "config_path": str(self._path)}})
@@ -157,7 +161,7 @@ class RemoteRouter:
             self._link.send(msg)
         except OSError as e:
             self._drop()
-            self._set_state(State.FAILED, f"связь с процессом sing-box потеряна: {e}")
+            self._set_state(State.FAILED, T.singbox.helper_lost.format(error=e))
 
     def _drop(self) -> None:
         if self._link:
@@ -176,4 +180,4 @@ class RemoteRouter:
         with self._lock:
             if self._link is link:   # посредник завершился сам, а не через close
                 self._drop()
-                self._set_state(State.FAILED, "процесс с правами администратора завершился")
+                self._set_state(State.FAILED, T.singbox.helper_exited)

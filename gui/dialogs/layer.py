@@ -12,7 +12,7 @@ from app.state.models import DEFAULT_UA, Group, Rule, Subscription
 from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url
-from gui.kit.texts import T
+from common.texts import T
 from .backup import BackupDialog
 from .info import InfoDialog
 from .merge import MergeDialog

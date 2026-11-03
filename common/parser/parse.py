@@ -6,6 +6,7 @@ import binascii
 import json
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from common.texts import T
 from .errors import LinkError
 from .models import Server, main_outbound
 
@@ -16,7 +17,7 @@ def _b64decode(s: str) -> bytes:
     try:
         return base64.urlsafe_b64decode(s.replace("+", "-").replace("/", "_"))
     except (binascii.Error, ValueError) as e:
-        raise LinkError(f"невалидный base64: {e}") from e
+        raise LinkError(T.parse.bad_base64.format(error=e)) from e
 
 
 def _clean(d: dict) -> dict:
@@ -41,7 +42,7 @@ def _stream(q: dict, address: str) -> dict:
             try:
                 x["extra"] = json.loads(q["extra"])
             except json.JSONDecodeError as e:
-                raise LinkError(f"xhttp extra не JSON: {e}") from e
+                raise LinkError(T.parse.xhttp_extra.format(error=e)) from e
         ss["xhttpSettings"] = x
     elif net == "grpc":
         ss["grpcSettings"] = _clean({
@@ -66,7 +67,7 @@ def _stream(q: dict, address: str) -> dict:
         })
     elif sec == "reality":
         if not q.get("pbk"):
-            raise LinkError("reality без pbk")
+            raise LinkError(T.parse.reality_pbk)
         ss["realitySettings"] = _clean({
             "serverName": q.get("sni"),
             "fingerprint": q.get("fp") or "chrome",
@@ -86,9 +87,9 @@ def _hostport(url) -> tuple[str, int]:
     try:
         host, port = url.hostname, url.port
     except ValueError as e:
-        raise LinkError(f"порт: {e}") from e
+        raise LinkError(T.parse.port.format(error=e)) from e
     if not host or not port:
-        raise LinkError("нет адреса или порта")
+        raise LinkError(T.parse.no_address)
     return host, port
 
 
@@ -109,7 +110,7 @@ def _vless_trojan(link: str, proto: str) -> Server:
     q = _query(u)
     secret = unquote(u.username or "")
     if not secret:
-        raise LinkError("нет uuid/пароля")
+        raise LinkError(T.parse.no_id)
     if proto == "vless":
         settings = {"vnext": [{"address": host, "port": port, "users": [_clean({
             "id": secret, "encryption": q.get("encryption") or "none", "flow": q.get("flow"),
@@ -128,7 +129,7 @@ def _vmess(link: str) -> Server:
         raise LinkError(f"vmess: {e}") from e
     host, port = j.get("add"), int(j.get("port") or 0)
     if not host or not port or not j.get("id"):
-        raise LinkError("vmess: нет add/port/id")
+        raise LinkError(T.parse.vmess)
     net = j.get("net") or "tcp"
     q = {
         "type": net, "security": j.get("tls") or "none", "sni": j.get("sni"), "host": j.get("host"),
@@ -193,7 +194,7 @@ def _parse_link(link: str) -> Server:
             return _socks_http(link, "http")
     except UnicodeDecodeError as e:
         raise LinkError(str(e)) from e
-    raise LinkError(f"неподдерживаемая схема: {scheme}")
+    raise LinkError(T.parse.scheme.format(scheme=scheme))
 
 
 def _ob_address(ob: dict) -> tuple[str, int]:
@@ -205,7 +206,7 @@ def _ob_address(ob: dict) -> tuple[str, int]:
 def _server_from_json(cfg: dict, index: int = 0) -> Server:
     ob = main_outbound(cfg)
     if not ob:
-        raise LinkError("в JSON-конфиге нет proxy outbound")
+        raise LinkError(T.parse.no_outbound)
     host, port = _ob_address(ob)
     raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
     name = cfg.get("remarks") or f"json-{index + 1}"
@@ -236,7 +237,7 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         try:
             text = _b64decode(text).decode()
         except (LinkError, UnicodeDecodeError):
-            return [], ["не удалось распознать формат (не JSON, не ссылки, не base64)"]
+            return [], [T.parse.unknown_format]
 
     servers, errors = [], []
     for line in text.splitlines():
@@ -245,7 +246,7 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
             continue
         if line.startswith("happ://"):
             kind = line[len("happ://"):].split("/", 1)[0] or "…"
-            errors.append(f"happ://{kind}/… пропущена: шифрованные и служебные ссылки Happ не поддерживаются")
+            errors.append(T.parse.happ.format(kind=kind))
             continue
         try:
             servers.append(_parse_link(line))

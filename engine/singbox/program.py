@@ -8,6 +8,7 @@ from typing import Callable
 from common import loopback
 from common.runtime.models import Executable
 from common.runtime.program import Program
+from common.texts import T
 
 
 class ClashError(RuntimeError):
@@ -65,7 +66,7 @@ class SingBox(Program):
         OSError — sing-box не запускается."""
         config = config.resolve()
         r = self.call(["check", "--disable-color", "-c", str(config), "-D", str(config.parent)], timeout=20)
-        return "" if r.code == 0 else (r.out + r.err).strip() or f"код {r.code}"
+        return "" if r.code == 0 else (r.out + r.err).strip() or T.process.exit_code.format(code=r.code)
 
     def start(self, config: Path, api_port: int, secret: str) -> None:
         """Рабочий каталог — каталог конфига: относительные пути конфига (cache_file, rule-set) — от него.
@@ -82,5 +83,5 @@ class SingBox(Program):
         try:
             r = self.call(["version"])
         except OSError as e:
-            raise RuntimeError(f"sing-box не запускается: {e}") from e
+            raise RuntimeError(T.singbox.not_starting.format(error=e)) from e
         return (r.out.splitlines() or [r.err.strip()])[0]

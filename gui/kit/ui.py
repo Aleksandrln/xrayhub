@@ -8,7 +8,7 @@ from types import ModuleType
 
 import slint
 
-from .texts import slint_source
+from common.texts import T
 
 _STYLE = "fluent-dark"
 # Скомпилированные модули живут до выхода. Объекты Slint (здесь — прототипы структур в классах модуля)
@@ -18,12 +18,36 @@ _STYLE = "fluent-dark"
 _modules: dict[Path, ModuleType] = {}
 
 
+def _literal(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def _texts_slint() -> str:
+    """Модуль Slint с глобалом T из текстов common.texts.T: раздел — структура, ключ — её поле
+    (`T.subs.add_sub` в разметке). Начальные значения — язык на момент компиляции, смену задаёт retranslate."""
+    sections = {name: vars(keys) for name, keys in vars(T).items()}
+    out = [f"struct Texts_{name} {{ {', '.join(f'{k}: string' for k in keys)} }}" for name, keys in sections.items()]
+    out.append("export global T {")
+    for name, keys in sections.items():
+        values = ", ".join(f"{k}: {_literal(v)}" for k, v in keys.items())
+        out.append(f"    in-out property <Texts_{name}> {name}: {{ {values} }};")
+    out.append("}")
+    return "\n".join(out) + "\n"
+
+
+def retranslate(component: slint.Component) -> None:
+    """Глобал T компонента — тексты common.texts.T: Slint пересчитывает только привязки, читающие T."""
+    glob = component.T
+    for name, keys in vars(T).items():
+        setattr(glob, name, vars(keys))
+
+
 def load(path: Path) -> ModuleType:
-    """Компиляция `path`. Глобал T (texts.slint) собирается из texts.toml во временный каталог, который
-    подключается как путь импорта: `import { T } from "texts.slint";`."""
+    """Компиляция `path`. Глобал T (texts.slint) пишется во временный каталог, который подключается как путь
+    импорта: `import { T } from "texts.slint";`; компонент должен экспортировать T (retranslate)."""
     if path not in _modules:
         with tempfile.TemporaryDirectory(prefix="xrayhub-ui-") as tmp:
-            Path(tmp, "texts.slint").write_text(slint_source(), "utf-8")
+            Path(tmp, "texts.slint").write_text(_texts_slint(), "utf-8")
             _modules[path] = slint.load_file(path, style=_STYLE, include_paths=[Path(tmp)])
     return _modules[path]
 

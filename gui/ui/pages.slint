@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки».
 import { Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, PageTitle, Segmented, TextLine } from "theme.slint";
+import { Theme, PageTitle, Segmented, TextLine, IconButton } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -62,9 +62,13 @@ export global Prefs {
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
     in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET
+    in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
+    in-out property <int> language;
+    in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
     callback browse-xray();
     callback browse-singbox();
     callback save();
+    callback apply-language();
     callback backup-save();
     callback backup-load();
 }
@@ -128,6 +132,25 @@ export component SettingsPage inherits Rectangle {
             VerticalLayout {
                 padding: 16px;
                 spacing: 14px;
+                Field {
+                    label: T.settings.language;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        ComboBox {
+                            width: 240px;
+                            model: Prefs.languages;
+                            current-index <=> Prefs.language;
+                        }
+                        if Prefs.language != Prefs.saved-language: IconButton {
+                            icon: @image-url("icons/check.svg");
+                            tint: Theme.accent;
+                            hint: T.settings.language_apply;
+                            anchor: false;
+                            clicked => { Prefs.apply-language(); }
+                        }
+                    }
+                }
                 Field {
                     label: T.settings.xray;
                     hint: T.settings.xray_hint;

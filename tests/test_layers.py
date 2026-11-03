@@ -20,7 +20,7 @@ _ALLOWED = {
     "app.state": {"app.state", "engine", "common"},
     "app.services": {"app.services", "app.state", "app.controller", "engine", "common"},
     "app.actions": {"app.actions", "app.services", "app.state", "app.controller", "engine", "common"},
-    "gui.kit": {"gui.kit"},
+    "gui.kit": {"gui.kit", "common"},
 }
 
 
@@ -63,7 +63,7 @@ def test_no_parent_relative_imports():
 
 def test_helper_without_gui():
     """Посредник sing-box (run.pyw --tun-helper) стартует до импорта GUI: без slint, psutil, app и gui."""
-    code = ("import sys, common.winapi, common.runtime.helper, engine.singbox.host, gui.kit.texts; "
+    code = ("import sys, common.winapi, common.runtime.helper, engine.singbox.host, common.texts; "
             "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
     loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
-    assert set(loaded.stdout.split()) <= {"gui", "gui.kit", "gui.kit.texts"}
+    assert not loaded.stdout.split()

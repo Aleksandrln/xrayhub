@@ -102,6 +102,11 @@ class Controller:
         else:
             self._resync_routing()
 
+    def set_language(self, lang: str) -> None:
+        """Settings.language → state.json; ядра и маршрутизацию не трогает (тексты меняет GUI)."""
+        self.store.settings = replace(self.store.settings, language=lang)
+        self._save_soon()
+
     def set_collapsed(self, section_id: str, on: bool) -> None:
         """section_id — id подписки или «группировка:ключ» раздела списка серверов."""
         (self.store.collapsed.add if on else self.store.collapsed.discard)(section_id)

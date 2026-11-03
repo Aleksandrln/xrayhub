@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from gui.kit.menu import ItemList, Label, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.present import group_title
 from gui.procs import Proc, snapshot
 

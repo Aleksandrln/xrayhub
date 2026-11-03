@@ -11,7 +11,7 @@ import slint
 
 from app.state.models import GROUP, Rule
 from engine.routing.plan import BLOCK, DIRECT
-from gui.kit.texts import T
+from common.texts import T
 from gui.present import action_name, group_choice
 from .picker import AppPicker
 

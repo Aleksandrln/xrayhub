@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from app.state.models import Group
 from common.parser.models import Server
 from gui.kit.menu import Fold, Item, MenuItem
-from gui.kit.texts import T
+from common.texts import T
 from gui.kit.theme import split_flag
 from gui.present import rule_title, source_title
 from .rows import server_entry
