@@ -72,9 +72,10 @@ def dump(store: Store, parts: set[str], servers: bool) -> dict[str, bytes]:
 
 
 def write(path: Path, files: dict[str, bytes]) -> None:
-    """Через временный файл: прерванная запись не портит прежний архив."""
+    """Через временный файл: прерванная запись не портит прежний архив. LZMA сжимает на четверть лучше deflate;
+    Проводник Windows такой zip не открывает, 7-Zip — да. read читает и deflate."""
     tmp = path.with_name(path.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_LZMA) as z:
         for name, data in files.items():
             z.writestr(name, data)
     tmp.replace(path)

@@ -341,7 +341,7 @@ others:    «Все остальные» — правило без услови�
 
 ## Архив настроек
 
-Zip, в нём до трёх файлов (`app/state/archive.py`), у каждого `version` (сейчас 1, при загрузке не проверяется):
+Zip со сжатием LZMA (Проводник Windows его не открывает, 7-Zip — да; читаются и архивы deflate), в нём до трёх файлов (`app/state/archive.py`), у каждого `version` (сейчас 1, при загрузке не проверяется):
 
 ```
 settings.json:       settings — как в state.json, без routing_enabled

@@ -171,3 +171,10 @@ def test_restore_chosen_parts(tmp_path):
     assert calls == [("subs",), ("rules",), ("refresh", "a1")]
     assert [r.sub_id for r in local.groups.get("g1").refs] == ["a1", MANUAL]
     assert isinstance(local.groups.get("g1").pinned[0], Ref)
+
+
+def test_write_lzma(tmp_path):
+    path = tmp_path / "backup.zip"
+    archive.write(path, archive.dump(_store(tmp_path), set(archive.PARTS), True))
+    with zipfile.ZipFile(path) as z:
+        assert {i.compress_type for i in z.infolist()} == {zipfile.ZIP_LZMA}
