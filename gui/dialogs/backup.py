@@ -64,7 +64,7 @@ class BackupDialog:
         g.backup_load = load
         g.backup_path = self._last if load else self._last or _default_path()
         g.backup_settings = g.backup_subs = g.backup_servers = g.backup_groups = True
-        g.backup_replace = False
+        g.backup_replace_subs, g.backup_replace_groups = False, True
         self._available(None)
         self._layer.open("backup", T.backup.load_title if load else T.backup.save_title,
                          T.backup.load_ok if load else T.backup.save_ok, self._on_ok)
@@ -142,7 +142,8 @@ class BackupDialog:
             return
         self._last = str(path)
         self._layer.close()
-        done = self._win.ctrl.backup.restore(found, parts, g.backup_servers and found.has_servers, g.backup_replace)
+        done = self._win.ctrl.backup.restore(found, parts, g.backup_servers and found.has_servers,
+                                             g.backup_replace_subs, g.backup_replace_groups)
         self._on_loaded()
         self._toast_result(done, found.skipped)
 

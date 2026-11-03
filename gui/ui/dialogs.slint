@@ -57,7 +57,8 @@ export global Dialogs {
     in-out property <bool> backup-settings;
     in-out property <bool> backup-subs;
     in-out property <bool> backup-servers;
-    in-out property <bool> backup-replace;
+    in-out property <bool> backup-replace-subs;
+    in-out property <bool> backup-replace-groups;
     in-out property <bool> backup-groups;
     in property <bool> backup-has-settings;
     in property <bool> backup-has-subs;
@@ -636,16 +637,23 @@ component BackupForm inherits Modal {
     }
     if Dialogs.backup-load: PartCheck {
         indent: 28px;
-        text: T.backup.replace;
-        hint: T.backup.replace_hint;
+        text: T.backup.replace_subs;
+        hint: T.backup.replace_subs_hint;
         enabled: Dialogs.backup-subs && Dialogs.backup-has-subs;
-        checked <=> Dialogs.backup-replace;
+        checked <=> Dialogs.backup-replace-subs;
     }
     PartCheck {
         text: T.backup.groups;
         hint: Dialogs.backup-load ? T.backup.groups_load_hint : T.backup.groups_hint;
         enabled: Dialogs.backup-has-groups;
         checked <=> Dialogs.backup-groups;
+    }
+    if Dialogs.backup-load: PartCheck {
+        indent: 28px;
+        text: T.backup.replace_groups;
+        hint: T.backup.replace_groups_hint;
+        enabled: Dialogs.backup-groups && Dialogs.backup-has-groups;
+        checked <=> Dialogs.backup-replace-groups;
     }
     Field {
         label: T.backup.path;

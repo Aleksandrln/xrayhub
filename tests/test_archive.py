@@ -34,6 +34,10 @@ def _store(tmp_path, name: str = "a") -> Store:
     return store
 
 
+def _no_port() -> int:
+    raise AssertionError("порт не нужен")
+
+
 def _roundtrip(store: Store, tmp_path, parts=set(archive.PARTS), servers=True) -> archive.Archive:
     path = tmp_path / "backup.zip"
     archive.write(path, archive.dump(store, parts, servers))
@@ -91,7 +95,7 @@ def test_groups_follow_subscription_url(tmp_path):
     local.catalog.subscriptions.append(Subscription("Mine", "https://a.example/sub", id="x1"))
     local.catalog.set_servers("x1", [_server("s1", "x1")])
     local.catalog.set_servers(MANUAL, [_server("m1", MANUAL)])
-    assert archive.put_groups(local, found) == 0
+    assert archive.put_groups(local, found, True, _no_port) == 0
     g = local.groups.get("g1")
     assert [r.sub_id for r in g.refs] == ["x1", MANUAL] and local.catalog.resolve(g).name == "s1"
     assert local.rules[0].group_id == "g1" and local.selected == "g1"
@@ -101,12 +105,31 @@ def test_groups_with_missing_servers(tmp_path):
     """Группа загружается и без своих подписок и серверов — они считаются; ещё не загруженные — нет."""
     found = _roundtrip(_store(tmp_path), tmp_path)
     local = Store(tmp_path / "b")
-    assert archive.put_groups(local, found) == 2  # нет подписки, нет ручного сервера
+    assert archive.put_groups(local, found, True, _no_port) == 2  # нет подписки, нет ручного сервера
     assert [r.name for r in local.groups.get("g1").refs] == ["s1", "m1"]
     local = Store(tmp_path / "c")
     local.catalog.subscriptions.append(Subscription("Mine", "https://a.example/sub", id="x1"))
     local.catalog.set_servers("x1", [])  # загружается
-    assert archive.put_groups(local, found) == 1
+    assert archive.put_groups(local, found, True, _no_port) == 1
+
+
+def test_add_groups_to_current(tmp_path):
+    """Без замены: занятые id, имя и порт — новые, правила — после текущих, выбранная и «Все остальные» — свои;
+    автогруппа сервера, у которого она уже есть, не добавляется — правила переходят в существующую."""
+    found = _roundtrip(_store(tmp_path), tmp_path)
+    found.groups.append(Group("s1", pinned=[Ref("a1", found.groups[0].pinned[0].server_id)], port=10808,
+                              kind="auto", id="t1"))
+    found.rules.append(Rule("auto", ["b.exe"], action=GROUP, group_id="t1"))
+    local = _store(tmp_path, "b")
+    local.groups.append(Group("auto", pinned=[local.groups[0].pinned[0]], port=10809, kind="auto", id="t0"))
+    local.rules.others.action, others = GROUP, local.rules.others
+    local.selected = "g1"
+    assert archive.put_groups(local, found, False, lambda: 30000) == 0
+    added = local.groups[2]
+    assert [g.id for g in local.groups] == ["g1", "t0", added.id] and added.id != "g1"
+    assert (added.name, added.port) == ("G (2)", 30000)
+    assert [(r.name, r.group_id) for r in local.rules] == [("app", "g1"), ("app", added.id), ("auto", "t0")]
+    assert len({r.id for r in local.rules}) == 3 and local.rules.others is others and local.selected == "g1"
 
 
 def test_old_archive_tolerated(tmp_path):
@@ -143,7 +166,7 @@ def test_restore_chosen_parts(tmp_path):
     changes = SimpleNamespace(post_event=lambda *a: calls.append(a), rules=lambda: calls.append(("rules",)))
     subs = SimpleNamespace(refresh=lambda sid: calls.append(("refresh", sid)))
     backup = Backup(local, changes, subs, lambda s: calls.append(("settings",)))
-    done = backup.restore(found, set(archive.PARTS), servers=True, replace_subs=False)
+    done = backup.restore(found, set(archive.PARTS), servers=True, replace_subs=False, replace_groups=True)
     assert done.parts == [archive.SUBS, archive.GROUPS] and done.missing == 0  # a1 ещё загружается
     assert calls == [("subs",), ("rules",), ("refresh", "a1")]
     assert [r.sub_id for r in local.groups.get("g1").refs] == ["a1", MANUAL]

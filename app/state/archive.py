@@ -177,10 +177,13 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
     return load
 
 
-def put_groups(store: Store, found: Archive) -> int:
-    """Группы, правила, «Все остальные» и выбранная группа из архива вместо текущих. Ссылка групп переходит на
-    подписку с URL из sources; её нет — id остаётся прежним. Возвращает число ссылок без сервера: подписки нет или
-    в загруженной подписке нет сервера (подписки, которые ещё загружаются, не считаются)."""
+def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
+    """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
+    replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
+    обычной группы и порт (new_port) заменяются, автогруппа сервера, у которого она уже есть, не добавляется — её
+    правила переходят в существующую; правила — после текущих; выбранная — из архива, только если её нет.
+    Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
+    (подписки, которые ещё загружаются, не считаются)."""
     cat = store.catalog
     by_url: dict[str, str] = {}
     for s in cat.subscriptions:
@@ -192,8 +195,40 @@ def put_groups(store: Store, found: Archive) -> int:
     for g in groups:
         for r in g.refs:
             r.sub_id = move.get(r.sub_id, r.sub_id)
-    store.groups = groups
-    store.rules = RuleList(found.rules, found.others)
-    store.selected = found.selected
+    if replace_all:
+        store.groups = groups
+        store.rules = RuleList(found.rules, found.others)
+        store.selected = found.selected
+    else:
+        groups = _add_groups(store, groups, found, new_port)
     return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
                or (r.sub_id == MANUAL or cat.servers.get(r.sub_id)) and not cat.find(r))
+
+
+def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Callable[[], int]) -> list[Group]:
+    """Группы и правила архива — к текущим (put_groups); возвращает добавленные группы."""
+    moved, added = {}, []  # id группы архива → id в этом состоянии
+    for g in groups:
+        srv = store.catalog.find(g.pinned[0]) if g.auto and g.pinned else None
+        if srv and (twin := store.auto_group(srv)):
+            moved[g.id] = twin.id
+            continue
+        old = g.id
+        if store.groups.get(g.id):
+            g.id = new_id()
+        moved[old] = g.id
+        if not g.auto:
+            g.name = store.groups.unique_name(g.name)
+        if g.port and any(x.port == g.port for x in store.groups):
+            g.port = new_port()
+        store.groups.append(g)
+        added.append(g)
+    taken = {r.id for r in store.rules}
+    for r in found.rules:
+        if r.id in taken:
+            r.id = new_id()
+        r.group_id = moved.get(r.group_id, r.group_id)
+        store.rules.append(r)
+    if not store.selected_group():
+        store.selected = moved.get(found.selected, "")
+    return added

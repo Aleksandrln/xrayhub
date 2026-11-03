@@ -8,12 +8,13 @@ from app.state import archive
 from app.state.models import Settings
 from app.state.store import Store
 from .changes import Changes
+from .groups import free_port
 from .subs import Subscriptions
 
 
 class Restored(NamedTuple):
     parts: list[str]  # загруженные части, в порядке archive.PARTS
-    missing: int      # ссылок групп без сервера (archive.put_groups)
+    missing: int      # ссылок загруженных групп без сервера (archive.put_groups)
 
 
 class Backup:
@@ -28,14 +29,17 @@ class Backup:
         """Файлы архива (archive.dump); запись — archive.write в фоне."""
         return archive.dump(self._store, parts, servers)
 
-    def restore(self, found: archive.Archive, parts: set[str], servers: bool, replace_subs: bool) -> Restored:
+    def restore(self, found: archive.Archive, parts: set[str], servers: bool, replace_subs: bool,
+                replace_groups: bool) -> Restored:
         """Части parts, которые есть в архиве: настройки, затем подписки (replace_subs — вместо текущих, иначе
-        добавить новые), затем группы и правила вместо текущих. Подписки без серверов загружаются."""
+        добавить новые), затем группы и правила (replace_groups — вместо текущих, иначе добавить). Подписки без
+        серверов загружаются."""
         store, done = self._store, [p for p in archive.PARTS if p in parts & found.parts]
         if archive.SETTINGS in done:
             self._update_settings(archive.settings(store, found))
         load = archive.put_subscriptions(store, found, servers, replace_subs) if archive.SUBS in done else []
-        missing = archive.put_groups(store, found) if archive.GROUPS in done else 0
+        missing = (archive.put_groups(store, found, replace_groups, lambda: free_port(store))
+                   if archive.GROUPS in done else 0)
         if archive.SUBS in done or archive.GROUPS in done:
             self._changes.post_event("subs")
             self._changes.rules()
