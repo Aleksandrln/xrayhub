@@ -138,6 +138,9 @@ class ServersPage:
             out.sort(key=_name_key)
         elif view.sort == "ping":
             out.sort(key=lambda s: _ping_key(pings.get(s.id)))
+        elif view.sort == "source":   # внутри подписки — её порядок
+            titles = {sid: source_title(self._win.ctrl, sid).casefold() for sid in {s.source for s in out}}
+            out.sort(key=lambda s: titles[s.source])
         return out
 
     def rebuild(self) -> None:
