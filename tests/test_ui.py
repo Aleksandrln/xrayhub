@@ -148,12 +148,35 @@ def test_settings_check_in_background():
     assert calls == ["/x/xray.exe"] and len(toasts) == 1
 
 
-def test_servers_sort_by_source():
-    """«Подписка» сортирует раздел по названию подписки, внутри подписки — её порядок."""
+def test_servers_sort_by_source_and_ping():
+    """«Подписка» — по названию подписки, внутри подписки её порядок; «-» — по убыванию;
+    по пингу неответившие в конце при любом направлении."""
     names = {"a": "Durev VPN", "b": "atlanta VPN"}
     catalog = SimpleNamespace(subscription=lambda sid: SimpleNamespace(name=names[sid]))
-    store = SimpleNamespace(view=SimpleNamespace(alive=False, sort="source"), catalog=catalog)
-    page = SimpleNamespace(_filter="", _win=SimpleNamespace(ctrl=SimpleNamespace(store=store,
-                                                                              pings=SimpleNamespace(ms={}))))
-    found = [SimpleNamespace(name=n, source=sid) for n, sid in [("1", "a"), ("2", "b"), ("3", "a"), ("4", "b")]]
-    assert [s.name for s in servers.ServersPage._shown(page, found)] == ["2", "4", "1", "3"]
+    view = SimpleNamespace(alive=False, sort="source")
+    pings = {"1": 50, "2": -1, "4": 200}
+    page = SimpleNamespace(_filter="", _win=SimpleNamespace(ctrl=SimpleNamespace(
+        store=SimpleNamespace(view=view, catalog=catalog), pings=SimpleNamespace(ms=pings))))
+    found = [SimpleNamespace(id=n, name=n, source=sid) for n, sid in [("1", "a"), ("2", "b"), ("3", "a"), ("4", "b")]]
+    order = {}
+    for view.sort in ("source", "-source", "ping", "-ping"):
+        order[view.sort] = [s.name for s in servers.ServersPage._shown(page, found)]
+    assert order == {"source": ["2", "4", "1", "3"], "-source": ["1", "3", "2", "4"],
+                     "ping": ["1", "4", "2", "3"], "-ping": ["4", "1", "2", "3"]}
+
+
+def test_servers_sort_click_cycle():
+    """Клики по колонке: по возрастанию, по убыванию, исходный порядок; другая колонка — сразу по возрастанию."""
+    store = SimpleNamespace(view=SimpleNamespace(sort=""))
+
+    def set_view(sort):
+        store.view.sort = sort
+        return store.view
+    ui = SimpleNamespace(Servers=SimpleNamespace(sort=""))
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store, set_view=set_view), ui=ui),
+                           rebuild=lambda: None)
+    seen = []
+    for key in ("source", "source", "source", "name", "ping"):
+        servers.ServersPage._on_sort(page, key)
+        seen.append(ui.Servers.sort)
+    assert seen == ["source", "-source", "", "name", "ping"]
