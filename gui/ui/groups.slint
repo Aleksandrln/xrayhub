@@ -1659,16 +1659,16 @@ export component GroupsPanel inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: 6px;
-                TextLine {
-                    placeholder-text: T.groups.search;
-                    text <=> Groups.search;
-                    edited(text) => { Groups.search-edited(text); }
-                }
                 VerticalLayout {
                     alignment: center;
                     AddButton {
                         clicked => { Groups.add(); }
                     }
+                }
+                TextLine {
+                    placeholder-text: T.groups.search;
+                    text <=> Groups.search;
+                    edited(text) => { Groups.search-edited(text); }
                 }
             }
         }
