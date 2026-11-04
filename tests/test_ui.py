@@ -102,7 +102,7 @@ def test_rows_have_all_struct_fields():
 
 
 def test_inputs_only_through_wrappers():
-    """Поля ввода — только в theme.slint: обёртки TextLine/TextBox/InlineLine/SearchLine держат Ctrl+C/V/X при кириллице.
+    """Поля ввода — только в theme.slint: обёртки TextLine/TextBox/InlineLine держат Ctrl+C/V/X при кириллице.
     Исключение — скрытый TextInput буфера обмена в app.slint."""
     used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
             for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}

@@ -1,7 +1,7 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, SearchLine, Dashed } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, TextLine, Dashed } from "theme.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -319,9 +319,8 @@ export component ServersPage inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        SearchLine {
+        TextLine {
             placeholder-text: T.subs.search;
-            clear-hint: T.hint.clear;
             text <=> Servers.search;
             edited(text) => { Servers.search-edited(text); }
         }
