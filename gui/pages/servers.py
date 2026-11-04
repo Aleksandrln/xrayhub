@@ -17,14 +17,13 @@ from gui.kit.flags import flag
 from gui.kit.menu import Item
 from common.texts import T
 from gui.kit.theme import GREEN, GREY, MUTED, YELLOW, ping_text, plain, split_flag
-from gui.kit.ui import Rows
+from gui.kit.ui import SEARCH_PAUSE, Rows
 from gui.present import ago, group_title, source_title
 from .groups.shared import undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_SEARCH_PAUSE = timedelta(milliseconds=250)
 _META_TICK = timedelta(seconds=30)
 _WORD = re.compile(r"[^\W\d_]+")
 
@@ -302,7 +301,7 @@ class ServersPage:
         self._draw()
 
     def _on_search(self, _text: str) -> None:
-        self._search_timer.start(slint.TimerMode.SingleShot, _SEARCH_PAUSE, self._on_search_pause)
+        self._search_timer.start(slint.TimerMode.SingleShot, SEARCH_PAUSE, self._on_search_pause)
 
     def _on_search_pause(self) -> None:
         self._filter = self._win.ui.Servers.search.strip()

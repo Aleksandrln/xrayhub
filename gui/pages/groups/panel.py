@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING
 
 import slint
 
+from app.state.models import Group
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed
+from gui.kit.ui import SEARCH_PAUSE
 from gui.present import group_status
 from .apps import Apps
 from .autos import Autos
@@ -20,7 +22,15 @@ from .edit import FieldEdit
 from .shared import address
 
 if TYPE_CHECKING:
+    from app.controller import Controller
     from gui.window import MainWindow
+
+
+def _matches(ctrl: Controller, g: Group, query: str) -> bool:
+    """Поиск групп: имя, порт, серверы (и ненайденные в подписках — по имени ссылки), приложения."""
+    names = [g.name, str(g.port or ""), *(r.name for r in g.refs), *(s.name for s in ctrl.store.catalog.servers_of(g)),
+             *ctrl.store.rules.apps_of(g.id)]
+    return any(query in n.casefold() for n in names)
 
 
 class GroupsPanel:
@@ -33,23 +43,27 @@ class GroupsPanel:
         self.autos = Autos(win, self._edit)
         self._menu = GroupMenu(win, self._edit)
         self._apps = Apps(win)
+        self._group_query = ""  # поиск групп, casefold
         g = win.ui.Groups
         g.autos_shown = True
-        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch,
-                 copy=self._on_copy, toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos)
+        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
+                 toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos,
+                 search_edited=self._on_search)
+        self._search_timer = slint.Timer()
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
     def refresh(self) -> None:
-        """Карточки и строки автогрупп по store: интерфейс получает только изменённые."""
+        """Карточки и строки автогрупп по store и поиску: интерфейс получает только изменённые."""
         self._track()
         ctrl, ui = self._win.ctrl, self._win.ui.Groups
         groups = ctrl.store.groups
-        manual, auto = groups.manual(), groups.auto()
+        shown = [g for g in groups if _matches(ctrl, g, self._group_query)] if self._group_query else list(groups)
+        manual, auto = [g for g in shown if not g.auto], [g for g in shown if g.auto]
         picked = self._apps.picked(list(groups))
         ui.empty = not groups
+        ui.none_found = bool(groups) and not shown
         ui.n_auto = len(auto)
-        ui.count = T.groups.count.format(n=len(groups), on=sum(g.enabled for g in groups))
         ui.auto_count = T.groups.auto_count.format(n=len(auto))
         ui.editing = self._edit.check()
         ui.selecting = picked is not None
@@ -61,6 +75,12 @@ class GroupsPanel:
             self._cards.show(manual, self._since, picked, self._open)
             self.autos.show(auto, self._since, picked, self._open)
         self._show_power()
+
+    def clear_search(self) -> None:
+        """Новая группа и переход к группе не скрываются поиском."""
+        if self._group_query:
+            self._group_query = self._win.ui.Groups.search = ""
+            self.refresh()
 
     def replaced(self, old: str, new: str) -> None:
         """Автогруппа old слилась с new: раскрытие переходит на new."""
@@ -102,6 +122,13 @@ class GroupsPanel:
         else:
             self._track()
 
+    def _on_search(self, _text: str) -> None:
+        self._search_timer.start(slint.TimerMode.SingleShot, SEARCH_PAUSE, self._on_search_pause)
+
+    def _on_search_pause(self) -> None:
+        self._group_query = self._win.ui.Groups.search.strip().casefold()
+        self.refresh()
+
     def _on_power(self) -> None:
         ctrl = self._win.ctrl
         ctrl.groups.set_all(not any(g.enabled for g in ctrl.store.groups))
@@ -124,6 +151,8 @@ class GroupsPanel:
     def reveal(self, group_id: str) -> None:
         """Прокрутка к карточке группы или строке автогруппы (блок «Временные» раскрывается)."""
         g = self._win.ctrl.store.groups.get(group_id)
+        if g and self._group_query and not _matches(self._win.ctrl, g, self._group_query):
+            self.clear_search()
         if g and g.auto:
             self._win.ui.Groups.autos_shown = True
         self._win.ui.Groups.reveal = group_id

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+from datetime import timedelta
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -11,6 +12,7 @@ import slint
 from common.texts import T
 
 _STYLE = "fluent-dark"
+SEARCH_PAUSE = timedelta(milliseconds=250)  # поле поиска: фильтр — после паузы ввода
 # Скомпилированные модули живут до выхода. Объекты Slint (здесь — прототипы структур в классах модуля)
 # можно освобождать только в потоке интерфейса, а классы модуля образуют циклы ссылок: выброшенный модуль
 # освободил бы сборщик циклов в том потоке, где он сработал (пинг, загрузка подписок), и pyo3 аварийно
