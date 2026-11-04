@@ -319,21 +319,10 @@ export component ServersPage inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        HorizontalLayout {
-            spacing: 6px;
-            TextLine {
-                placeholder-text: T.subs.search;
-                text <=> Servers.search;
-                edited(text) => { Servers.search-edited(text); }
-            }
-            if Servers.search != "": IconButton {
-                icon: @image-url("icons/close.svg");
-                hint: T.hint.clear;
-                clicked => {
-                    Servers.search = "";
-                    Servers.search-edited("");
-                }
-            }
+        TextLine {
+            placeholder-text: T.subs.search;
+            text <=> Servers.search;
+            edited(text) => { Servers.search-edited(text); }
         }
         // заголовок колонок: справа место под полосу прокрутки списка
         HorizontalLayout {

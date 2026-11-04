@@ -282,21 +282,10 @@ export component ConnectionsPage inherits Rectangle {
             font-size: Theme.small;
             color: Theme.muted;
         }
-        HorizontalLayout {
-            spacing: 6px;
-            TextLine {
-                placeholder-text: T.conns.search;
-                text <=> Conns.search;
-                edited(text) => { Conns.search-edited(text); }
-            }
-            if Conns.search != "": IconButton {
-                icon: @image-url("icons/close.svg");
-                hint: T.hint.clear;
-                clicked => {
-                    Conns.search = "";
-                    Conns.search-edited("");
-                }
-            }
+        TextLine {
+            placeholder-text: T.conns.search;
+            text <=> Conns.search;
+            edited(text) => { Conns.search-edited(text); }
         }
         // заголовок колонок: щелчок — сортировка
         HorizontalLayout {
