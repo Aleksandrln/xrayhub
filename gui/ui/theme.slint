@@ -450,16 +450,64 @@ export component TextLine inherits LineEdit {
     }
 }
 
-// Поле в строке карточки (порт, имя группы): голый TextInput — у LineEdit своя рамка, ширина от 160px и «×»,
-// которую не отключить. Подчёркнуто акцентом, сочетания — из EditKeys.
+// TextInput с прокруткой за курсором (как в LineEditBase из std-widgets) и сочетаниями из EditKeys.
+component EditInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <InputType> input-type <=> input.input-type;
+    in property <length> font-size <=> input.font-size;
+    in property <int> font-weight <=> input.font-weight;
+    in property <string> font-family <=> input.font-family;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    public function select-all() {
+        input.select-all();
+    }
+    forward-focus: input;
+    clip: true;
+    input := TextInput {
+        property <length> scroll;
+        x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+        width: max(parent.width - self.text-cursor-width, self.preferred-width);
+        height: 100%;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.text;
+        selection-background-color: Theme.accent.transparentize(0.6);
+        selection-foreground-color: Theme.text;
+        cursor-position-changed(p) => {
+            if (p.x + self.scroll < 0) {
+                self.scroll = -p.x;
+            } else if (p.x + self.scroll > parent.width - self.text-cursor-width) {
+                self.scroll = parent.width - p.x - self.text-cursor-width;
+            }
+        }
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(e) => {
+            let a = EditKeys.action(e);
+            if (a == "copy") { self.copy(); }
+            else if (a == "paste") { self.paste(); }
+            else if (a == "cut") { self.cut(); }
+            else if (a == "select-all") { self.select-all(); }
+            else if (a == "undo") { self.undo(); }
+            else if (a == "redo") { self.redo(); }
+            else { return reject; }
+            accept
+        }
+    }
+}
+
+// Поле в строке карточки (порт, имя группы): у LineEdit своя рамка, ширина от 160px и «×», которую не отключить.
+// Подчёркнуто акцентом.
 export component InlineLine inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <InputType> input-type <=> input.input-type;
     in property <bool> mono: true;
     in property <length> font-size: 14px;
     in property <int> font-weight: 600;
-    callback accepted(string);
-    callback edited(string);
+    callback accepted <=> input.accepted;
+    callback edited <=> input.edited;
     public function select-all() {
         input.select-all();
     }
@@ -468,51 +516,69 @@ export component InlineLine inherits Rectangle {
     border-radius: 4px;
     clip: true;
     background: Theme.panel;
-    Rectangle {
+    input := EditInput {
         x: 6px;
         width: parent.width - 12px;
         height: parent.height - 2px;
-        clip: true;
-        // Прокрутка за курсором — как в LineEditBase из std-widgets.
-        input := TextInput {
-            property <length> scroll;
-            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
-            width: max(parent.width - self.text-cursor-width, self.preferred-width);
-            height: 100%;
-            single-line: true;
-            vertical-alignment: center;
-            font-size: root.font-size;
-            font-weight: root.font-weight;
-            font-family: root.mono ? Theme.mono : "";
-            color: Theme.text;
-            selection-background-color: Theme.accent.transparentize(0.6);
-            selection-foreground-color: Theme.text;
-            cursor-position-changed(p) => {
-                if (p.x + self.scroll < 0) {
-                    self.scroll = -p.x;
-                } else if (p.x + self.scroll > parent.width - self.text-cursor-width) {
-                    self.scroll = parent.width - p.x - self.text-cursor-width;
-                }
-            }
-            accepted => { root.accepted(self.text); }
-            edited => { root.edited(self.text); }
-            key-pressed(e) => {
-                let a = EditKeys.action(e);
-                if (a == "copy") { self.copy(); }
-                else if (a == "paste") { self.paste(); }
-                else if (a == "cut") { self.cut(); }
-                else if (a == "select-all") { self.select-all(); }
-                else if (a == "undo") { self.undo(); }
-                else if (a == "redo") { self.redo(); }
-                else { return reject; }
-                accept
-            }
-        }
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        font-family: root.mono ? Theme.mono : "";
     }
     Rectangle {
         y: parent.height - self.height;
         height: 2px;
         background: Theme.accent;
+    }
+}
+
+// Поле поиска с кнопкой очистки справа, пока есть текст. Не LineEdit: его «×» в фокусе дублировал бы кнопку.
+export component SearchLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <string> clear-hint;
+    callback edited <=> input.edited;
+    forward-focus: input;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        spacing: 6px;
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 32px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: input.has-focus ? Theme.panel : Theme.card;
+            if root.text == "": Text {
+                x: 12px;
+                width: parent.width - 24px;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.placeholder-text;
+                color: Theme.grey;
+                overflow: elide;
+            }
+            input := EditInput {
+                x: 12px;
+                width: parent.width - 24px;
+                height: 100%;
+            }
+            if input.has-focus: Rectangle {
+                x: 4px;
+                y: parent.height - self.height;
+                width: parent.width - 8px;
+                height: 2px;
+                border-radius: 1px;
+                background: Theme.accent;
+            }
+        }
+        if root.text != "": IconButton {
+            icon: @image-url("icons/close.svg");
+            hint: root.clear-hint;
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+        }
     }
 }
 
