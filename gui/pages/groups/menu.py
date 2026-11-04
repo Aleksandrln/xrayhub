@@ -33,8 +33,7 @@ class GroupMenu:
         kind = T.groups.head_auto if auto else \
             plural(servers, T.groups.servers_one, T.groups.servers_few, T.groups.servers_many).format(n=servers)
         merge = group_items(ctrl, g.id, lambda x: self._on_merge(g, x)) if auto else []
-        same = [x.id for x in store.groups if x.auto == auto]
-        i = same.index(g.id)
+        up, down = store.groups.near(g)
         self._win.menu([
             auto and Item(T.groups.change_server, lambda: self._on_server_panel(g), "swap",
                           T.groups.for_all.format(n=n), panel=True),
@@ -48,9 +47,9 @@ class GroupMenu:
                  "pencil", str(g.port or "")),
             auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin"),
             "-",
-            i > 0 and Item(T.groups.menu_up, lambda: self._on_move(g, -1), "up"),
-            i < len(same) - 1 and Item(T.groups.menu_down, lambda: self._on_move(g, 1), "down"),
-            len(same) > 1 and "-",
+            up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
+            down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),
+            (up or down) and "-",
             self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
         ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
 
@@ -84,8 +83,8 @@ class GroupMenu:
         if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
 
-    def _on_move(self, g: Group, step: int) -> None:
-        self._win.ctrl.groups.move(g.id, step)
+    def _on_swap(self, g: Group, other: Group) -> None:
+        self._win.ctrl.groups.swap(g.id, other.id)
 
     def _on_make_group(self, g: Group) -> None:
         old = g.port

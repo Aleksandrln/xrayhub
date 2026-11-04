@@ -57,15 +57,13 @@ def test_collapsed_persists(tmp_path, monkeypatch):
     assert c.store.collapsed == set()
 
 
-def test_group_move(tmp_path, monkeypatch):
+def test_group_swap(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     a, b = c.groups.add("a"), c.groups.add("b")
     x = Group("x", kind=AUTO_GROUP)
     c.store.groups.insert(1, x)
-    c.groups.move(b.id, -1)  # автогруппа между ними не мешает
-    assert [g.name for g in c.store.groups] == ["b", "x", "a"]
-    c.groups.move(b.id, -1)
-    c.groups.move(x.id, 1)
+    assert c.store.groups.near(b) == (a, None) and c.store.groups.near(x) == (None, None)
+    c.groups.swap(b.id, a.id)  # автогруппа между ними остаётся на месте
     _saved(c)
     s = Store(tmp_path)
     s.load()

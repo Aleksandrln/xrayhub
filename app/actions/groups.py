@@ -183,9 +183,11 @@ class Groups:
             self._store.selected = group_id
             self._changes.save()
 
-    def move(self, group_id: str, step: int) -> None:
-        """«Выше» (step -1) и «Ниже» (1) в меню группы: порядок карточек и строк автогрупп (GroupList.move)."""
-        if self._store.groups.move(group_id, step):
+    def swap(self, group_id: str, other_id: str) -> None:
+        """«Выше» и «Ниже» в меню группы: other — соседняя того же вида (GroupList.near)."""
+        g, other = self._store.groups.get(group_id), self._store.groups.get(other_id)
+        if g and other:
+            self._store.groups.swap(g, other)
             self._changes.groups()
 
     def remove(self, group_id: str) -> None:
