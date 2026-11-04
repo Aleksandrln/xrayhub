@@ -72,6 +72,7 @@ class Cards:
     # --- обработчики ---
 
     def _on_add(self) -> None:
+        self._win.groups.clear_search()
         self._win.ctrl.groups.add(T.groups.default_name)
 
     def _on_select(self, group_id: str) -> None:

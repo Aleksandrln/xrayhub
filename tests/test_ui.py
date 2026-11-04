@@ -6,13 +6,14 @@ from types import SimpleNamespace
 
 import slint
 
-from app.state.models import GROUP, Rule, Settings
+from app.state.models import GROUP, Group, Ref, Rule, Settings
 from app.state.store import Store
 from common import texts
 from common.texts import T
 from gui import procs
 from gui.kit import menu, ui
 from gui.pages import connections, servers, settings
+from gui.pages.groups import panel
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 
@@ -106,6 +107,16 @@ def test_inputs_only_through_wrappers():
     used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
             for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}
     assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}
+
+
+def test_group_search(tmp_path):
+    store = Store(tmp_path)
+    g = Group("Браузер", port=12334, pinned=[Ref("s", "x", name="🇵🇱 Poland")])
+    store.groups.append(g)
+    store.rules.append(Rule("r", ["/opt/Zoom.exe"], action=GROUP, group_id=g.id))
+    ctrl = SimpleNamespace(store=store)
+    assert all(panel._matches(ctrl, g, q) for q in ("браузер", "233", "poland", "zoom"))
+    assert not panel._matches(ctrl, g, "ssh")
 
 
 def test_procs_snapshot_in_background(tmp_path, monkeypatch):

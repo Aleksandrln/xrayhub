@@ -3,7 +3,9 @@
 // приложения). Приложения перетаскиваются между любыми группами, режим выбора — во всех.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine } from "theme.slint";
+import {
+    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, TextLine,
+} from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
 
@@ -105,7 +107,8 @@ export global Groups {
     in-out property <string> reveal;
     in-out property <length> reveal-y: -100000px;
     in property <bool> empty;
-    in property <string> count;
+    in property <bool> none-found;  // поиск не нашёл ни одной группы
+    in-out property <string> search;
     in property <string> auto_count;
     in property <string> state;
     in property <string> timer;
@@ -122,6 +125,7 @@ export global Groups {
     in-out property <length> hole-height;
     callback power();
     callback add();
+    callback search-edited(string);
     callback select(string);
     callback menu(string);
     callback switch(string, bool);
@@ -1654,18 +1658,24 @@ export component GroupsPanel inherits Rectangle {
                 }
             }
             HorizontalLayout {
-                spacing: 10px;
-                AddButton {
-                    clicked => { Groups.add(); }
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    AddButton {
+                        clicked => { Groups.add(); }
+                    }
                 }
-                Text {
-                    text: Groups.count;
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                    overflow: elide;
+                TextLine {
+                    placeholder-text: T.groups.search;
+                    text <=> Groups.search;
+                    edited(text) => { Groups.search-edited(text); }
                 }
             }
+        }
+        if Groups.none-found: Text {
+            text: T.groups.not_found;
+            font-size: Theme.body;
+            color: Theme.muted;
         }
         if Groups.empty: Text {
             text: T.groups.empty;
