@@ -183,6 +183,11 @@ class Groups:
             self._store.selected = group_id
             self._changes.save()
 
+    def move(self, group_id: str, step: int) -> None:
+        """«Выше» (step -1) и «Ниже» (1) в меню группы: порядок карточек и строк автогрупп (GroupList.move)."""
+        if self._store.groups.move(group_id, step):
+            self._changes.groups()
+
     def remove(self, group_id: str) -> None:
         """Приложения группы переходят в «Все остальные»: их правила удаляются; «Все остальные» через группу
         получают Settings.on_port_down. Вместо выбранной выбирается первая оставшаяся обычная группа."""
