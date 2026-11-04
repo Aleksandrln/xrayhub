@@ -183,6 +183,13 @@ class Groups:
             self._store.selected = group_id
             self._changes.save()
 
+    def swap(self, group_id: str, other_id: str) -> None:
+        """«Выше» и «Ниже» в меню группы: other — соседняя того же вида (GroupList.near)."""
+        g, other = self._store.groups.get(group_id), self._store.groups.get(other_id)
+        if g and other:
+            self._store.groups.swap(g, other)
+            self._changes.groups()
+
     def remove(self, group_id: str) -> None:
         """Приложения группы переходят в «Все остальные»: их правила удаляются; «Все остальные» через группу
         получают Settings.on_port_down. Вместо выбранной выбирается первая оставшаяся обычная группа."""

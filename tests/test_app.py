@@ -57,6 +57,19 @@ def test_collapsed_persists(tmp_path, monkeypatch):
     assert c.store.collapsed == set()
 
 
+def test_group_swap(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    a, b = c.groups.add("a"), c.groups.add("b")
+    x = Group("x", kind=AUTO_GROUP)
+    c.store.groups.insert(1, x)
+    assert c.store.groups.near(b) == (a, None) and c.store.groups.near(x) == (None, None)
+    c.groups.swap(b.id, a.id)  # автогруппа между ними остаётся на месте
+    _saved(c)
+    s = Store(tmp_path)
+    s.load()
+    assert [g.name for g in s.groups] == ["b", "x", "a"]
+
+
 def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])

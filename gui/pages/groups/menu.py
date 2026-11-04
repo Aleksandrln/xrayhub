@@ -24,7 +24,8 @@ class GroupMenu:
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
-        и самый быстрый. Затем адрес, порт, «Сделать постоянной», приложения."""
+        и самый быстрый. Затем адрес, порт, «Сделать постоянной»; «Выше» и «Ниже» — среди групп того же вида;
+        приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, auto = len(store.rules.of(g)), g.auto
@@ -32,6 +33,7 @@ class GroupMenu:
         kind = T.groups.head_auto if auto else \
             plural(servers, T.groups.servers_one, T.groups.servers_few, T.groups.servers_many).format(n=servers)
         merge = group_items(ctrl, g.id, lambda x: self._on_merge(g, x)) if auto else []
+        up, down = store.groups.near(g)
         self._win.menu([
             auto and Item(T.groups.change_server, lambda: self._on_server_panel(g), "swap",
                           T.groups.for_all.format(n=n), panel=True),
@@ -45,6 +47,9 @@ class GroupMenu:
                  "pencil", str(g.port or "")),
             auto and Item(T.groups.menu_make, lambda: self._on_make_group(g), "pin"),
             "-",
+            up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
+            down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),
+            (up or down) and "-",
             self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
         ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
 
@@ -77,6 +82,9 @@ class GroupMenu:
         ctrl = self._win.ctrl
         if change := ctrl.autos.move_apps([r.id for r in ctrl.store.rules.of(gone)], keep.id):
             undo_auto(self._win, T.groups.merged_with.format(gone=group_title(gone), keep=group_title(keep)), change)
+
+    def _on_swap(self, g: Group, other: Group) -> None:
+        self._win.ctrl.groups.swap(g.id, other.id)
 
     def _on_make_group(self, g: Group) -> None:
         old = g.port
