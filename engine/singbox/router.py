@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from common import loopback
 from common.texts import T
 from engine.status import State
 from .program import ClashApi, SingBox
@@ -96,6 +97,10 @@ class Router:
         self._set_state(State.STARTING)
         cfg = self._config
         api = cfg["experimental"]["clash_api"]
+        port = int(api["external_controller"].rsplit(":", 1)[1])
+        if not loopback.port_free(port):   # иначе wait_api примет ответ чужого процесса за свой
+            self._fail(T.singbox.api_port_busy.format(port=port))
+            return
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
@@ -103,7 +108,7 @@ class Router:
                 self._set_state(State.FAILED, T.singbox.check_failed.format(error=err))
                 self._notify("log", {"line": f"[sing-box] check: {err}"})
                 return
-            self._box.start(self._path, int(api["external_controller"].rsplit(":", 1)[1]), api["secret"])
+            self._box.start(self._path, port, api["secret"])
         except (OSError, TimeoutError) as e:
             self._fail(T.singbox.start_failed.format(error=e))
             return

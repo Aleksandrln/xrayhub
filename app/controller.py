@@ -50,7 +50,7 @@ class Controller:
         if not s.singbox_path:
             s.singbox_path = exes.find_exe("sing-box", s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down
-        self.tun = Tun(s, store.singbox_config, self.post_event)
+        self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)

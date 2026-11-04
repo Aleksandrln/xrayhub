@@ -601,6 +601,7 @@ check_failed = "конфиг sing-box не прошёл проверку:\n{erro
 exited_at_start = "sing-box завершился при запуске:\n{lines}"
 exited = "sing-box неожиданно завершился (код {code}):\n{lines}"
 api_timeout = "Clash API sing-box не ответил за 10 с"
+api_port_busy = "порт Clash API {port} занят другим процессом (второй sing-box?)"
 retry = "[xrayhub] sing-box: {detail}; повтор через {delay} с"
 not_json = "конфиг sing-box — не объект JSON"
 uac_denied = "нужны права администратора: запрос UAC отклонён"
