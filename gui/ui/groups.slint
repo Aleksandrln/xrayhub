@@ -38,6 +38,7 @@ export struct GroupCard {
     selected: bool,
     live: bool,
     enabled: bool,
+    locked: bool,  // замок: серверы и рабочий не меняются
     power_tone: string,
     status: string,
     status_tone: string,
@@ -129,6 +130,7 @@ export global Groups {
     callback select(string);
     callback menu(string);
     callback switch(string, bool);
+    callback lock(string, bool);
     callback copy(string);
     callback edit(string, string);  // группа, port или name
     callback save-edit(string, string, string);
@@ -414,12 +416,14 @@ component ServerSelect inherits Rectangle {
     in property <bool> empty;
     in property <length> font-size: 14px;
     in property <int> font-weight: 600;
+    in property <bool> enabled: true;  // false — без ▾, щелчок не открывает список
     callback clicked();
+    property <bool> hot: area.has-hover && root.enabled;
     height: 32px;
     border-radius: 6px;
     border-width: 1px;
-    border-color: area.has-hover ? Theme.border : transparent;
-    background: area.has-hover ? Theme.hover : transparent;
+    border-color: root.hot ? Theme.border : transparent;
+    background: root.hot ? Theme.hover : transparent;
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
@@ -468,15 +472,18 @@ component ServerSelect inherits Rectangle {
             overflow: elide;
         }
         Rectangle { horizontal-stretch: 1; }
-        Icon {
+        if root.enabled: Icon {
             source: @image-url("icons/caret.svg");
             size: 14px;
             tint: Theme.grey;
         }
     }
     area := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            if !root.enabled {
+                return;
+            }
             Hint.text = "";
             Side.x = root.absolute-position.x;
             Side.left = root.absolute-position.x + root.width;
@@ -497,17 +504,24 @@ component ServerSelect inherits Rectangle {
 
 // Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг. У свободного вместо флага,
 // имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых); пустой — без булавки и кружка.
+// locked — группа заблокирована: булавка — только значок, щелчок и выбор сервера не действуют.
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
     in property <bool> free;
     in property <bool> last;
+    in property <bool> locked;
     property <bool> empty: root.s.key == "";
+    property <bool> active: !root.empty && !root.locked;
     height: 34px;
-    background: s.working ? Theme.active : area.has-hover && !root.empty ? Theme.badge : transparent;
+    background: s.working ? Theme.active : area.has-hover && root.active ? Theme.badge : transparent;
     area := TouchArea {
-        mouse-cursor: root.empty ? default : pointer;
-        clicked => { Groups.slot-pick(root.group, root.s.key); }
+        mouse-cursor: root.active ? pointer : default;
+        clicked => {
+            if root.active {
+                Groups.slot-pick(root.group, root.s.key);
+            }
+        }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !root.empty) {
                 Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
@@ -521,7 +535,13 @@ component SlotLine inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
         if root.empty: Rectangle { width: 52px; }  // булавка и кружок
-        if !root.empty: IconButton {
+        if !root.empty && root.locked: Icon {
+            width: 26px;  // как у IconButton
+            source: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+        }
+        if root.active: IconButton {
             icon: root.free ? @image-url("icons/pin.svg") : @image-url("icons/pin-filled.svg");
             size: 14px;
             tint: root.free ? Theme.grey : Theme.accent;
@@ -556,6 +576,7 @@ component SlotLine inherits Rectangle {
                 source: root.s.detail;
                 missing: root.s.missing;
                 empty: root.empty;
+                enabled: !root.locked;
                 font-size: Theme.body;
                 font-weight: 400;
                 clicked => { Groups.change-free(root.group); }
@@ -1101,6 +1122,12 @@ component Card inherits Rectangle {
                         }
                         Rectangle { horizontal-stretch: 1; }
                         IconButton {
+                            icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
+                            tint: root.card.locked ? Theme.accent : Theme.muted;
+                            hint: root.card.locked ? T.hint.unlock : T.hint.lock;
+                            clicked => { Groups.lock(root.card.id, !root.card.locked); }
+                        }
+                        IconButton {
                             icon: @image-url("icons/more.svg");
                             hint: T.hint.group_menu;
                             clicked => { Groups.menu(root.card.id); }
@@ -1198,6 +1225,7 @@ component Card inherits Rectangle {
                     s: root.card.free;
                     free: true;
                     last: true;
+                    locked: root.card.locked;
                 }
                 if root.card.pinned.length > 0: ListHead {
                     icon: @image-url("icons/pin-filled.svg");
@@ -1208,6 +1236,7 @@ component Card inherits Rectangle {
                     group: root.card.id;
                     s: s;
                     last: i == root.card.pinned.length - 1;
+                    locked: root.card.locked;
                 }
             }
         }

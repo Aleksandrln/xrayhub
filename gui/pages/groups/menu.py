@@ -24,7 +24,7 @@ class GroupMenu:
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
-        и самый быстрый. Затем адрес, порт, «Сделать постоянной»; «Выше» и «Ниже» — среди групп того же вида;
+        и самый быстрый (у заблокированной их нет). Затем адрес, порт, «Сделать постоянной»; «Выше» и «Ниже» — среди групп того же вида;
         приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
@@ -34,12 +34,14 @@ class GroupMenu:
             plural(servers, T.groups.servers_one, T.groups.servers_few, T.groups.servers_many).format(n=servers)
         merge = group_items(ctrl, g.id, lambda x: self._on_merge(g, x)) if auto else []
         up, down = store.groups.near(g)
+        edit = not auto and not g.locked
         self._win.menu([
             auto and Item(T.groups.change_server, lambda: self._on_server_panel(g), "swap",
                           T.groups.for_all.format(n=n), panel=True),
-            not auto and Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
+            edit and Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
-            len(store.catalog.servers_of(g)) > 1 and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
+            not g.locked and len(store.catalog.servers_of(g)) > 1
+            and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             bool(merge) and Item(T.groups.menu_merge, merge, "merge"),
             "-",
             copy_item(self._win, g),

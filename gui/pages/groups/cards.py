@@ -28,7 +28,7 @@ class Cards:
         g.cards = self._rows
         win.bind(g, add=self._on_add, select=self._on_select, slot_pick=self._on_slot_pick, slot_pin=self._on_slot_pin,
                  slot_menu=self._on_slot_menu, slot_ping=self._on_slot_ping, ping=self._on_group_ping,
-                 change_free=self._on_change_free)
+                 change_free=self._on_change_free, lock=self._on_lock)
 
     def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
         """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
@@ -44,7 +44,8 @@ class Cards:
         found = store.catalog.locate(g)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
         return row | self._edit.fields(g) | {
-            "dim": not g.port, "selected": store.selected_group() is g, "status": status, "status_tone": tone,
+            "dim": not g.port, "selected": store.selected_group() is g, "locked": g.locked,
+            "status": status, "status_tone": tone,
             "timer": fmt_clock(time.monotonic() - since[g.id] if g.id in since else 0),
             "timer_tone": ACCENT if row["live"] else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),
@@ -101,17 +102,18 @@ class Cards:
             return
         g, ref = found
         srv = self._win.ctrl.store.catalog.find(ref)
+        edit = not g.locked
         self._win.menu([
-            g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
-            (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
+            edit and g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
+            edit and (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
-            "-",
-            (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
+            edit and "-",
+            edit and (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
         ], plain(split_flag(ref.name)[1] or ref.name))
 
     def _on_change_free(self, group_id: str) -> None:
         """Выбор свободного сервера под кнопкой карточки (место панели — Dialogs.server-*)."""
-        if (g := self._win.ctrl.store.groups.get(group_id)) and not g.auto:
+        if (g := self._win.ctrl.store.groups.get(group_id)) and not g.auto and not g.locked:
             self._win.dialogs.free_server(g, lambda s: self._on_free(group_id, s))
 
     def _on_free(self, group_id: str, server: Server) -> None:
@@ -125,6 +127,9 @@ class Cards:
     def _on_group_ping(self, group_id: str) -> None:
         if g := self._win.ctrl.store.groups.get(group_id):
             self._win.ctrl.probe.ping_group(g)
+
+    def _on_lock(self, group_id: str, on: bool) -> None:
+        self._win.ctrl.groups.set_locked(group_id, on)
 
     def _on_remove(self, group_id: str, server_id: str) -> None:
         self._win.ctrl.groups.remove_server(group_id, server_id)
