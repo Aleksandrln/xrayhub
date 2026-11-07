@@ -73,7 +73,7 @@ class ServerPanel:
             return None
         if g.auto:
             return catalog.resolve(g)
-        return catalog.locate(g).get(g.free.server_id) if g.free else None
+        return catalog.found(g).get(g.free.server_id) if g.free else None
 
     def _server(self, srv: Server) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})

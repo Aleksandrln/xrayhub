@@ -41,7 +41,7 @@ class Cards:
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         row = base_row(g, tone)
-        found = store.catalog.locate(g)
+        found = store.catalog.found(g)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
         return row | self._edit.fields(g) | {
             "dim": not g.port, "selected": store.selected_group() is g, "locked": g.locked,

@@ -2,8 +2,9 @@
 
 Ссылки между файлами — id из state.json: групп в правилах, подписок в ссылках групп. К подпискам ссылок групп
 groups.json хранит их URL (sources): при загрузке ссылка переходит на подписку этого состояния с тем же URL, поэтому
-группы загружаются и без subscriptions.json, и после добавления подписок под другими id. Сервера ссылки нет —
-группа всё равно загружается, ссылка остаётся «нет в подписке» (missing). Незнакомые поля записей отбрасываются,
+группы загружаются и без subscriptions.json, и после добавления подписок под другими id. Сервер ссылки ищется по
+id, затем по ключу и имени (Catalog.relink): сразу или после загрузки подписки. Сервера нет — группа всё равно
+загружается, ссылка остаётся «нет в подписке» (missing). Незнакомые поля записей отбрасываются,
 отсутствующие получают значения по умолчанию, записи без обязательных полей пропускаются (skipped)."""
 from __future__ import annotations
 
@@ -173,8 +174,8 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
     cat.subscriptions = out if replace_all else cat.subscriptions + out
     manual = found.servers.get(MANUAL, [])
     if not replace_all:
-        have = {s.id for s in cat.servers.get(MANUAL, [])}
-        manual = cat.servers.get(MANUAL, []) + [s for s in manual if s.id not in have]
+        have = {s.raw for s in cat.servers.get(MANUAL, [])}
+        manual = cat.servers.get(MANUAL, []) + [s for s in manual if s.raw not in have]
     cat.set_servers(MANUAL, manual)
     return load
 
@@ -226,6 +227,7 @@ def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callab
     for g in groups:
         for r in g.refs:
             r.sub_id = move.get(r.sub_id, r.sub_id)
+        cat.relink(g)
     if replace_all:
         store.groups = groups
         store.rules = RuleList(found.rules, found.others)

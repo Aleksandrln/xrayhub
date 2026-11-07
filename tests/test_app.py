@@ -17,6 +17,7 @@ from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscriptio
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
+from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.threads import ThreadPool
 from engine import exes
@@ -423,6 +424,21 @@ def test_connect_free_slot(tmp_path, monkeypatch):
     assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
 
 
+def test_same_link_in_two_subs(tmp_path, monkeypatch):
+    """Одна ссылка в двух подписках — два сервера с разными id: оба закрепляются, рабочим выбирается каждый."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    c.store.catalog.subscriptions.append(Subscription("t", "https://b.example.ru/1", id="t"))
+    c.store.catalog.set_servers("t", parse_text(f"{x.raw}\n")[0])
+    (x2,) = c.store.catalog.servers["t"]
+    assert x2.id != x.id and Server.from_dict(x2.to_dict()).id == x2.id
+    g = c.groups.add("g")
+    c.groups.add_pinned(g.id, x)
+    c.groups.add_pinned(g.id, x2)
+    assert [r.sub_id for r in g.pinned] == [sub.id, "t"]
+    c.groups.pick(g.id, x2.id)
+    assert c.store.catalog.resolve(g) is x2
+
+
 def test_pins(tmp_path, monkeypatch):
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.add("g")
@@ -762,18 +778,19 @@ def test_bind_apps(tmp_path, monkeypatch):
     assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
 
 
-def test_server_key_survives_update(tmp_path, monkeypatch):
-    """Подписка переименовала сервер и сменила транспорт: ссылка группы находит его по ключу."""
+def test_server_keeps_id_on_update(tmp_path, monkeypatch):
+    """Подписка переименовала серверы и сменила транспорт: id прежние, ссылки группы и рабочий не меняются."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(y)
     c.groups.add_pinned(g.id, x)
-    c.store.catalog.set_servers(sub.id, parse_text("trojan://p@x.com:443?type=ws#x-new\ntrojan://p@x.com:444?type=ws#y-new\n")[0])
+    new = "trojan://p@x.com:443?type=ws#x-new\ntrojan://p@x.com:444?type=ws#y-new\n"
+    c.store.set_servers(sub.id, parse_text(new)[0])
     x2, y2 = c.store.catalog.servers[sub.id]
-    assert x2.id != x.id and x2.key == x.key
+    assert (x2.id, y2.id) == (x.id, y.id) and x2.raw != x.raw
     assert c.store.catalog.resolve(g) is y2 and [s.name for s in c.store.catalog.servers_of(g)] == ["x-new", "y-new"]
-    assert g.working == y2.id and g.free.name == "y-new"
-    c.store.catalog.set_servers(sub.id, [x2])                          # сервер пропал: ссылка остаётся, рабочего нет
-    assert c.store.catalog.resolve(g) is None and g.free.server_id == y2.id
+    assert g.working == y.id and g.free.name == "y-new"
+    c.store.set_servers(sub.id, [x2])                                  # сервер пропал: ссылка остаётся, рабочего нет
+    assert c.store.catalog.resolve(g) is None and g.free.server_id == y.id
 
 
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):

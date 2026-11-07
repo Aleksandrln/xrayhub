@@ -255,7 +255,6 @@ class ServersPage:
         store = self._win.ctrl.store
         self._target, self._marks = self._target_group(), {}
         if g := self._target:
-            store.catalog.locate(g)  # уточняет id ссылок
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
                 self._marks[(g.free.sub_id, g.free.server_id)] = "free"

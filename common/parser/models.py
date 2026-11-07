@@ -1,8 +1,8 @@
 """Server: сервер из ссылки (xray outbound) или из xray-JSON подписки (полный конфиг)."""
 from __future__ import annotations
 
-import hashlib
-from dataclasses import asdict, dataclass
+import uuid
+from dataclasses import asdict, dataclass, field
 
 _PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
 
@@ -28,15 +28,12 @@ class Server:
     protocol: str                 # протокол для отображения; "json" не используется — см. is_json
     address: str
     port: int
-    raw: str                      # исходная ссылка или JSON-строка; по ней считается id
+    raw: str                      # исходная ссылка или JSON-строка
     outbound: dict | None = None  # для ссылок: готовый xray outbound
     config: dict | None = None    # для xray-JSON из подписки: полный конфиг
     source: str = "manual"        # id подписки или "manual"
-    id: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.id:
-            self.id = hashlib.sha1(self.raw.encode()).hexdigest()[:12]
+    # Выдаётся при разборе; при обновлении подписки тот же сервер получает прежний id (Catalog.set_servers).
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     @property
     def is_json(self) -> bool:
@@ -45,7 +42,7 @@ class Server:
     @property
     def key(self) -> str:
         """Протокол, адрес, порт и пользователь: не меняются, когда подписка переименовывает сервер или меняет
-        параметры транспорта (а с ними raw и id)."""
+        параметры транспорта (а с ними raw)."""
         ob = self.outbound or main_outbound(self.config or {}) or {}
         return f"{self.protocol}|{self.address}|{self.port}|{_user(ob.get('settings') or {})}"
 

@@ -16,7 +16,7 @@ from .models import Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
-_VERSION = 3
+_VERSION = 4
 
 
 def _app_dir() -> Path:
@@ -130,8 +130,14 @@ class Store:
 
     def auto_groups_of(self, server: Server) -> list[Group]:
         """Автогруппы сервера: больше одной бывает только посреди отмены, которая их сливает."""
-        return [g for g in self.groups.auto() if g.pinned and (s := self.catalog.find(g.pinned[0]))
-                and (s.source, s.id) == (server.source, server.id)]
+        return [g for g in self.groups.auto() if g.pinned
+                and (g.pinned[0].sub_id, g.pinned[0].server_id) == (server.source, server.id)]
+
+    def set_servers(self, sub_id: str, servers: list[Server]) -> None:
+        """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""
+        self.catalog.set_servers(sub_id, servers)
+        for g in list(self.groups):
+            self.catalog.relink(g)
 
     def remove_subscription(self, sub_id: str) -> None:
         """Серверы подписки уходят из групп; автогруппы на них удаляются, правила остаются без группы."""
