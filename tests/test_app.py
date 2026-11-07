@@ -457,6 +457,35 @@ def test_pins(tmp_path, monkeypatch):
     assert [r.server_id for r in g2.refs] == [a.id] and g2.working == a.id and not g.refs
 
 
+def test_locked(tmp_path, monkeypatch):
+    """Замок: серверы и рабочий заблокированной группы не меняются; порт и включение — меняются; сохраняется."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(x)
+    c.groups.add_pinned(g.id, y)
+    change = c.groups.connect(z)
+    c.groups.set_locked(g.id, True)
+    before = ([r.server_id for r in g.pinned], g.free.server_id, g.working)
+    assert c.groups.connect(a) is None and c.groups.set_free(g.id, a) is None
+    c.groups.revert_free(change)
+    c.groups.pick(g.id, y.id)
+    c.groups.pin(g.id)
+    c.groups.unpin(g.id, y.id)
+    c.groups.add_pinned(g.id, x)
+    c.groups.remove_server(g.id, z.id)
+    c.pings.ms[y.id] = 10
+    c.probe.choose_fastest(g.id)
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == before
+    c.groups.set_enabled(g.id, False)
+    assert c.groups.set_port(g.id, 2000) == "" and (g.port, g.enabled) == (2000, False)
+    _saved(c)
+    s = Store(tmp_path)
+    s.load()
+    assert s.groups.get(g.id).locked
+    c.groups.set_locked(g.id, False)
+    c.groups.pick(g.id, y.id)
+    assert g.working == y.id
+
+
 def test_ports(tmp_path, monkeypatch):
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)

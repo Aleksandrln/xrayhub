@@ -265,8 +265,11 @@ class ServersPage:
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
         target = self._target_group()
+        if target and target.locked:
+            target = None
         ref = target and not target.auto and store.catalog.ref_of(target, server)
-        pin_to = [g for g in store.groups.manual() if all(r.server_id != server.id for r in g.pinned)]
+        pin_to = [g for g in store.groups.manual()
+                  if not g.locked and all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
             target and Item(T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id),
@@ -342,14 +345,16 @@ class ServersPage:
 
     def _on_connect(self, server_id: str) -> None:
         """Клик по серверу: сервер выбранной автогруппы, иначе свободный слот выбранной группы;
-        заменённый свободный можно вернуть из тоста. Цели нет, а группы есть — подсказка."""
+        заменённый свободный можно вернуть из тоста. Цели нет, а группы есть, или она заблокирована — подсказка."""
         if not (server := self._servers.get(server_id)):
             return
         store = self._win.ctrl.store
         if self._win.groups.autos.target():
             self._win.groups.autos.connect(server)
-        elif not store.selected_group() and store.groups.manual():
+        elif not (g := store.selected_group()) and store.groups.manual():
             self._win.toast(T.section.no_target, YELLOW)
+        elif g and g.locked:
+            self._win.toast(T.section.locked.format(group=group_title(g)), YELLOW)
         elif change := self._win.ctrl.groups.connect(server):
             undo_free(self._win, change)
 

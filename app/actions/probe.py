@@ -52,8 +52,9 @@ class Probe:
             self._changes.post_event("fastest", group_id)
 
     def choose_fastest(self, group_id: str) -> None:
-        """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний."""
-        if not (g := self._store.groups.get(group_id)):
+        """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний.
+        Заблокированная за время пинга группа не меняется."""
+        if not (g := self._store.groups.get(group_id)) or g.locked:
             return
         ms = self._pings.ms
         alive = [(delay, s) for s in self._store.catalog.servers_of(g)
