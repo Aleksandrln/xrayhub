@@ -48,7 +48,7 @@ class MenuLayer:
         if not (item := self._list.item(key)):
             return
         if isinstance(item, Item) and isinstance(item.action, list):
-            self._win.side.open(item.search or item.action, item.heading, item.placeholder)
+            self._win.side.open(item.search or item.action)
             return
         item.action()
         if isinstance(item, App | Fold) or isinstance(item, Item) and item.keep:

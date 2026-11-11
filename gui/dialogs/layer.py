@@ -143,10 +143,6 @@ class Dialogs:
         (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
         self._target.open(rule, on_group, on_server, on_action)
 
-    def pick_app(self, on_pick: Callable[[str], None]) -> None:
-        """Список запущенных приложений; on_pick получает имя exe."""
-        self._picker.open(on_pick)
-
     # --- подтверждение ---
 
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:

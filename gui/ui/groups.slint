@@ -29,6 +29,8 @@ export struct AppChip {
     letter: string,
     hue: int,
     checked: bool,  // отмечено в режиме выбора
+    count: string,  // число exe правила, "" — один
+    hint: string,  // exe правила через запятую — подсказка чипа, "" — один
 }
 
 export struct GroupCard {
@@ -144,7 +146,7 @@ export global Groups {
     callback ping(string);  // пинг серверов группы
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
-    // «+ Приложение», «все N — в «Правилах»»
+    // «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback change-server(string);
     callback toggle(string);
     callback app-menu(string, string);
@@ -664,6 +666,15 @@ component AppGrip inherits TouchArea {
     property <bool> moving;  // нажатие ушло дальше 6px: это не щелчок
     mouse-cursor: Groups.selecting ? MouseCursor.pointer
         : Groups.drag-app == root.app.key ? MouseCursor.grabbing : MouseCursor.grab;
+    changed has-hover => {
+        if self.has-hover && root.app.hint != "" && Groups.drag-app == "" && !Menu.shown {
+            Hint.text = root.app.hint;
+            Hint.x = self.absolute-position.x;
+            Hint.y = self.absolute-position.y + self.height + 4px;
+        } else if !self.has-hover && Hint.text == root.app.hint {
+            Hint.text = "";
+        }
+    }
     function open-menu() {
         Hint.text = "";
         Groups.menu-app = root.app.key;
@@ -737,17 +748,18 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок. Пока его
-// тянут — пунктирная дырка, пока открыто его меню — подсвечено.
+// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у правила
+// нескольких exe — их число справа, список — подсказкой. Пока его тянут — пунктирная дырка, пока открыто его меню —
+// подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
     property <bool> hole: Groups.drag-app == root.app.key;
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
-    preferred-width: 100px;
+    preferred-width: root.app.count != "" ? 124px : 100px;
     min-width: 40px;
-    max-width: 120px;
+    max-width: root.app.count != "" ? 144px : 120px;
     horizontal-stretch: 1;
     height: 24px;
     border-radius: 6px;
@@ -770,6 +782,21 @@ component Chip inherits Rectangle {
             color: Theme.text;
             vertical-alignment: center;
             overflow: elide;
+        }
+        if root.app.count != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 16px;
+                border-radius: 4px;
+                background: Theme.badge;
+                Text {
+                    text: root.app.count;
+                    font-size: Theme.tiny;
+                    font-weight: 600;
+                    color: Theme.muted;
+                }
+            }
         }
     }
     grip := AppGrip {
@@ -1240,8 +1267,8 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
-        if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
+        // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений — «+ Приложение»), раскрыто — сеткой
+        if !root.card.expanded: HorizontalLayout {
             spacing: 6px;
             for a in root.card.chips: Chip {
                 group: root.card.id;
@@ -1253,6 +1280,23 @@ component Card inherits Rectangle {
                 text: root.card.more;
                 icon: @image-url("icons/caret.svg");
                 clicked => { Groups.toggle(root.card.id); }
+            }
+            if root.card.chips.length > 0 && !root.over: IconButton {
+                icon: @image-url("icons/plus.svg");
+                size: 14px;
+                hint: T.hint.add_app;
+                clicked => { Groups.add-app(root.card.id); }
+            }
+            if root.card.chips.length == 0 && !root.over: VerticalLayout {
+                alignment: center;
+                SmallButton {
+                    width: 120px;
+                    height: 28px;
+                    icon: @image-url("icons/plus.svg");
+                    text: T.groups.add_app;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.card.id); }
+                }
             }
             Rectangle { horizontal-stretch: 1; }
         }
@@ -1537,6 +1581,12 @@ component AutoLine inherits Rectangle {
                     text: root.it.more;
                     icon: @image-url("icons/caret.svg");
                     clicked => { Groups.toggle(root.it.id); }
+                }
+                if !root.over: IconButton {
+                    icon: @image-url("icons/plus.svg");
+                    size: 14px;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.it.id); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.it.missing: ChangeButton { group: root.it.id; }

@@ -1,6 +1,7 @@
 """Панель «Группы»: плашка «включить/выключить все» (состояние, время работы, трафик), один список — карточки обычных
 групп, затем сворачиваемый блок «Временные» (автогруппы), и общие колбэки (меню, питание, адрес, раскрытие).
-Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`."""
+Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`, их добавление —
+`AppDialog`."""
 from __future__ import annotations
 
 import time
@@ -14,6 +15,7 @@ from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed
 from gui.kit.ui import SEARCH_PAUSE
 from gui.present import group_status
+from .app_dialog import AppDialog
 from .apps import Apps
 from .autos import Autos
 from .cards import Cards
@@ -41,8 +43,9 @@ class GroupsPanel:
         self._edit = FieldEdit(win)
         self._cards = Cards(win, self._edit)
         self.autos = Autos(win, self._edit)
-        self._menu = GroupMenu(win, self._edit)
-        self._apps = Apps(win)
+        dialog = AppDialog(win)
+        self._menu = GroupMenu(win, self._edit, dialog)
+        self._apps = Apps(win, dialog)
         self._group_query = ""  # поиск групп, casefold
         g = win.ui.Groups
         g.autos_shown = True

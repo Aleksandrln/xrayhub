@@ -1,7 +1,7 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
 // Короткие диалоги (объединение автогрупп, сведения, архив настроек, подтверждение) — Modal: 320px (объединение —
-// 380px, архив — 460px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора
-// приложения (списки), у форм и архива (поле пути) — нет.
+// 380px, архив — 460px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через», приложений группы
+// и выбора приложения (списки), у форм и архива (поле пути) — нет.
 import { Button, CheckBox, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
@@ -22,7 +22,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rule, target, merge, info, backup; "" — закрыт
+    in-out property <string> open;  // sub, rule, target, apps, merge, info, backup; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -64,6 +64,9 @@ export global Dialogs {
     in property <bool> backup-has-subs;
     in property <bool> backup-has-servers;
     in property <bool> backup-has-groups;
+    // приложения группы
+    in-out property <string> apps-query;
+    in property <[ListRow]> apps-items;
     // выбор приложения
     in-out property <bool> picker;
     in-out property <string> picker-query;
@@ -77,6 +80,11 @@ export global Dialogs {
     callback generate-hwid();
     callback browse();
     callback running();
+    callback apps-searched(string);
+    callback apps-picked(string);
+    callback apps-accepted(string);
+    callback apps-browse();
+    callback apps-rules();
     callback picker-searched(string);
     callback picker-picked(string);
     callback confirmed();
@@ -421,6 +429,41 @@ component Picker inherits Card {
     }
 }
 
+// Приложения группы: процессы по разделам, щелчок привязывает или отвязывает, диалог остаётся открытым; Enter в поле
+// поиска добавляет введённое имя.
+component AppsForm inherits Card {
+    title: Dialogs.title;
+    card-width: 520px;
+    ItemList {
+        height: 420px;
+        items: Dialogs.apps-items;
+        search: true;
+        placeholder: T.groups.apps_search;
+        query <=> Dialogs.apps-query;
+        list-background: Theme.card;
+        picked(e) => { Dialogs.apps-picked(e.id); }
+        searched(text) => { Dialogs.apps-searched(text); }
+        accepted(text) => { Dialogs.apps-accepted(text); }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        if Dialogs.can-browse: Button {
+            text: T.groups.apps_browse;
+            clicked => { Dialogs.apps-browse(); }
+        }
+        Button {
+            text: T.groups.apps_rules;
+            clicked => { Dialogs.apps-rules(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: T.dialog.close;
+            primary: true;
+            clicked => { Dialogs.cancel(); }
+        }
+    }
+}
+
 // Карточка-радиокнопка окна объединения.
 component MergeCard inherits Rectangle {
     in property <MergeOption> option;
@@ -708,6 +751,7 @@ export component DialogLayer inherits Rectangle {
         if Dialogs.open == "sub": SubscriptionForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
+        if Dialogs.open == "apps": AppsForm { }
         if Dialogs.open == "merge": FocusScope {
             init => { self.focus(); }
             key-pressed(e) => {

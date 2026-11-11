@@ -1,29 +1,29 @@
-"""Приложения групп: меню приложения, перенос (меню, перетаскивание чипа, режим выбора), «+ Приложение»,
-«Убрать правило». Каждый перенос — тост с «Вернуть»."""
+"""Приложения групп: меню приложения, перенос (меню, перетаскивание чипа, режим выбора), «+» (диалог
+«Приложения · группа»), «Убрать правило». Каждый перенос — тост с «Вернуть»."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
-from app.state.models import OTHERS, Group
-from app.state.rules import app_name
-from common import winapi
+from app.state.models import OTHERS, Group, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import apps_text, group_title, rule_speeds, rule_title
-from .shared import address, bind_app, group_items, undo_auto
+from .shared import address, chip_apps, group_items, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
+    from .app_dialog import AppDialog
 
 _SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
 
 
 class Apps:
-    def __init__(self, win: MainWindow) -> None:
+    def __init__(self, win: MainWindow, dialog: AppDialog) -> None:
         self._win = win
+        self._dialog = dialog
         self._picked: set[str] | None = None  # режим выбора: id отмеченных правил; None — режим выключен
         win.bind(win.ui.Groups, app_menu=self._on_app_menu, add_app=self._on_add_app, drop=self._on_drop, drop_new=self._on_drop_new, pick_app=self._on_pick_app,
                  select_cancel=self._on_select_cancel, select_move=self._on_select_move)
@@ -53,8 +53,14 @@ class Apps:
         return group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query)
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: перенос, затем выбор нескольких."""
+        """Меню приложения: у правила нескольких exe — их список и «Изменить правило…»; перенос, затем выбор
+        нескольких."""
+        r = self._win.ctrl.store.rules.get(rule_id)
+        many = r is not None and len(r.processes) > 1
         return [
+            many and (T.groups.app_exes.format(apps=chip_apps(r)),),
+            many and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
+            many and "-",
             *self._move_items([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
@@ -156,6 +162,13 @@ class Apps:
 
     # --- обработчики: добавление и удаление ---
 
+    def _on_rule_edit(self, rule_id: str) -> None:
+        if r := self._win.ctrl.store.rules.get(rule_id):
+            self._win.dialogs.rule(self._on_rule_save, r)
+
+    def _on_rule_save(self, rule: Rule) -> None:
+        self._win.ctrl.rules.save(rule)
+
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""
         r = self._win.ctrl.store.rules.get(rule_id)
@@ -163,17 +176,4 @@ class Apps:
             undo_auto(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
 
     def _on_add_app(self, group_id: str) -> None:
-        """«+ Приложение»: из запущенных или файл exe (на Windows)."""
-        self._win.menu([
-            Item(T.rule_dialog.running, lambda: self._on_pick_running(group_id), "apps"),
-            winapi.IS_WINDOWS and Item(T.rule_dialog.browse, lambda: self._on_browse_exe(group_id), "plus"),
-        ])
-
-    def _on_pick_running(self, group_id: str) -> None:
-        self._win.dialogs.pick_app(lambda exe: self._on_app_picked(group_id, exe))
-
-    def _on_browse_exe(self, group_id: str) -> None:
-        self._win.pick_exe(T.groups.add_app, lambda path: self._on_app_picked(group_id, app_name(path), path))
-
-    def _on_app_picked(self, group_id: str, exe: str, path: str = "") -> None:
-        bind_app(self._win, group_id, exe, path)
+        self._dialog.open(group_id)

@@ -58,14 +58,13 @@ export global Menu {
 
 // Боковой список (SidePanel, gui/side.py) у пункта меню, строки диалога или кнопки: справа от x, без места справа —
 // слева от left; верх — y, ставится при открытии (serial) и дальше не двигается: сворачивание раздела меняет только
-// низ. height — высота содержимого (заголовок heading, поле поиска search, строки), её считает Python.
+// низ. height — высота содержимого (поле поиска search, строки), её считает Python.
 export global Side {
     in-out property <bool> shown;
     in-out property <length> x;
     in-out property <length> left;
     in-out property <length> y;
     in-out property <int> serial;
-    in-out property <string> heading;
     in-out property <[ListRow]> items;
     in-out property <length> height;
     in-out property <bool> search;
@@ -75,7 +74,7 @@ export global Side {
     callback searched(string);
 }
 
-// Заголовок меню и бокового списка (высота — _TITLE_H в gui/kit/menu.py).
+// Заголовок меню (высота — TITLE_H в gui/kit/menu.py).
 export component MenuTitle inherits HorizontalLayout {
     in property <string> text;
     height: 26px;
@@ -355,6 +354,7 @@ export component ItemList inherits VerticalLayout {
     property <string> warn;
     callback picked(ListRow, length);
     callback searched(string);
+    callback accepted(string);  // Enter в поле поиска
     spacing: 6px;
     if root.search: TextLine {
         height: 32px;
@@ -362,6 +362,7 @@ export component ItemList inherits VerticalLayout {
         text <=> root.query;
         init => { self.focus(); }
         edited(text) => { root.searched(text); }
+        accepted(text) => { root.accepted(text); }
     }
     Rectangle {
         vertical-stretch: 1;
@@ -450,7 +451,6 @@ export component SidePanel inherits FocusScope {
         }
         VerticalLayout {
             padding: 6px;
-            if Side.heading != "": MenuTitle { text: Side.heading; }
             ItemList {
                 items: Side.items;
                 search: Side.search;

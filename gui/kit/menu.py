@@ -16,7 +16,7 @@ _icons: dict[str, slint.Image] = {}  # одна картинка на значо
 # Высоты в list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
 # раздел, поле поиска с отступом, плашка с отступом.
 _ITEM_H, _TALL_H, _SEP_H, _NOTE_H, _LABEL_H, _FOLD_H, _SEARCH_H, _WARN_H = 30, 42, 9, 62, 24, 34, 38, 62
-TITLE_H = 26  # заголовок меню и бокового списка (MenuTitle)
+TITLE_H = 26  # заголовок меню (MenuTitle)
 _UNDO = "undo:"  # префикс ключа кнопки «Вернуть» строки процесса: его добавляет ItemList в list.slint
 _BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
           "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False,
@@ -39,9 +39,9 @@ class Item:
     panel — функция сама открывает боковой список (панель серверов), у пункта стрелка, как у списка. icon —
     значок из ui/icons, hint — серый текст справа, checked — галочка и подсветка, danger — красный пункт, mono —
     моноширинный текст, disabled — серый, не нажимается, dim — приглушённый текст, warn — плашка под списком, пока
-    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются). Боковой список: heading —
-    заголовок над ним, placeholder — подсказка поля поиска. Строка группы или сервера: flag — код страны (флаг вместо
-    значка), dot — тон точки состояния, detail — вторая строка, right — текст справа тоном right_tone (пинг)."""
+    пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются). Строка группы или сервера: flag —
+    код страны (флаг вместо значка), dot — тон точки состояния, detail — вторая строка, right — текст справа тоном
+    right_tone (пинг)."""
     text: str
     action: Callable[[], None] | list
     icon: str = ""
@@ -60,8 +60,6 @@ class Item:
     warn: str = ""
     dim: bool = False
     keep: bool = False
-    heading: str = ""
-    placeholder: str = ""
 
 
 @dataclass(frozen=True)
@@ -195,9 +193,6 @@ class ItemList:
 
     def item(self, key: str) -> Item | App | Fold | None:
         return self._actions.get(key)
-
-    def shows(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> bool:
-        return self._items == items
 
     def on_pick(self, key: str) -> None:
         """Пункт с действием-функцией; список пунктов открывает владелец (MenuLayer)."""

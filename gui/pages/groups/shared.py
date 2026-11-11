@@ -11,7 +11,7 @@ from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, ping_text, plain, split_flag
-from gui.present import apps_text, group_status, group_title, rule_target, rule_title
+from gui.present import apps_text, exe_name, group_status, group_title, rule_target, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -39,11 +39,18 @@ def base_row(g: Group, tone: str) -> dict:
             "port": str(g.port) if g.port else ""}
 
 
+def chip_apps(r: Rule) -> str:
+    """exe правила через запятую."""
+    return ", ".join(exe_name(p) for p in r.processes)
+
+
 def _chip(r: Rule, checked: bool) -> dict:
-    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила»."""
+    """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила». У правила нескольких exe — их
+    число (count) и список (hint, подсказка чипа)."""
     title = rule_title(r)
+    many = len(r.processes) > 1
     return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
-            "checked": checked}
+            "checked": checked, "count": str(len(r.processes)) if many else "", "hint": chip_apps(r) if many else ""}
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, target: str) -> dict:

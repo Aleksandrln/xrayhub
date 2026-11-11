@@ -8,19 +8,19 @@ from common.parser.models import Server
 from gui.kit.menu import Item
 from common.texts import T, plural
 from gui.present import apps_text, group_title
-from .app_menu import AppMenu
 from .edit import FieldEdit
 from .shared import copy_item, group_items, menu_head, promoted, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
+    from .app_dialog import AppDialog
 
 
 class GroupMenu:
-    def __init__(self, win: MainWindow, edit: FieldEdit) -> None:
+    def __init__(self, win: MainWindow, edit: FieldEdit, apps: AppDialog) -> None:
         self._win = win
         self._edit = edit
-        self._apps = AppMenu(win)
+        self._apps = apps
 
     def open(self, g: Group) -> None:
         """Серверы: у автогруппы — смена сервера всем приложениям и «Объединить с ▸», у обычной — закрепление
@@ -52,10 +52,13 @@ class GroupMenu:
             up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
             down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),
             (up or down) and "-",
-            self._apps.item(g, T.groups.apps_hint.format(n=n) if n else ""),
+            Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps", T.groups.apps_hint.format(n=n) if n else ""),
         ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
 
     # --- обработчики ---
+
+    def _on_apps(self, g: Group) -> None:
+        self._apps.open(g.id)
 
     def _on_server_panel(self, g: Group) -> None:
         self._win.groups.autos.server_panel(g)
