@@ -54,7 +54,7 @@ class Apps:
         self._picked = None
 
     def _move_items(self, rule_ids: list[str], skip: str) -> list[MenuItem]:
-        """Куда перенести приложения: «В группу ▸» (кроме skip; от _SEARCH_FROM — с поиском), «Другой сервер… ▸»."""
+        """Куда перенести приложения: «Переместить в группу ▸» (кроме skip; от _SEARCH_FROM — с поиском), «Через другой VPN… ▸»."""
         ctrl = self._win.ctrl
         many = sum(g.id != skip for g in ctrl.store.groups) >= _SEARCH_FROM
         return [
@@ -114,7 +114,7 @@ class Apps:
         return self._group_items(rule_ids, skip, query)
 
     def _on_move_panel(self, rule_ids: list[str], group_id: str) -> None:
-        """«Другой сервер…»: из автогруппы — сначала быстрые, иначе — серверы по подпискам."""
+        """«Через другой VPN…»: из автогруппы — сначала быстрые, иначе — серверы по подпискам."""
         g = self._win.ctrl.store.groups.get(group_id)
         self._win.dialogs.auto_server(g if g and g.auto else None, lambda s: self._on_move_server(rule_ids, s), False)
 
@@ -166,7 +166,7 @@ class Apps:
         self._win.groups.refresh()
 
     def _on_select_move(self) -> None:
-        """«Перенести в ▾»: «В группу ▸» (все), «Другой сервер… ▸»; приложения, уже стоящие в цели, пропускаются."""
+        """«Перенести в ▾»: «Переместить в группу ▸» (все), «Через другой VPN… ▸»; приложения, уже стоящие в цели, пропускаются."""
         if not self._picked:
             return
         rules = self._win.ctrl.store.rules
