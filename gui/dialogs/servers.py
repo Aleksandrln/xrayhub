@@ -52,7 +52,7 @@ class ServerPanel:
         cur = self._current()
         items: list[MenuItem] = []
         for sid in store.catalog.sources():
-            servers = store.catalog.servers.get(sid, [])
+            servers = store.catalog.servers_in(sid)
             whole = q in source_title(ctrl, sid).lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:
@@ -73,7 +73,7 @@ class ServerPanel:
             return None
         if g.auto:
             return catalog.resolve(g)
-        return catalog.locate(g).get(g.free.server_id) if g.free else None
+        return catalog.found(g).get(g.free.server_id) if g.free else None
 
     def _server(self, srv: Server) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})

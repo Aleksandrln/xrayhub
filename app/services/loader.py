@@ -86,7 +86,7 @@ class Loader:
         if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
         current.updated = time.time()
-        self._store.catalog.set_servers(sub.id, answer.servers)
+        self._store.set_servers(sub.id, answer.servers)
         self._store.save()
         self._post_event("sub", sub.id)
         self._post_event("groups")

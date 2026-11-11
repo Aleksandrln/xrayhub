@@ -1,6 +1,7 @@
 """app/state/archive.py и app/actions/backup.py: архив настроек — запись, чтение, загрузка частей."""
 import json
 import zipfile
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from app.actions.backup import Backup
 from app.state import archive
 from app.state.catalog import MANUAL
-from app.state.models import GROUP, Group, Ref, Rule, Subscription
+from app.state.models import AUTO_GROUP, GROUP, Group, Ref, Rule, Subscription
 from app.state.store import Store
 from common.parser.models import Server
 
@@ -24,7 +25,7 @@ def _store(tmp_path, name: str = "a") -> Store:
     store.catalog.subscriptions.append(sub)
     store.catalog.set_servers("a1", [_server("s1", "a1")])
     store.catalog.set_servers(MANUAL, [_server("m1", MANUAL)])
-    s1, m1 = store.catalog.servers["a1"][0], store.catalog.servers[MANUAL][0]
+    s1, m1 = store.catalog.servers_in("a1")[0], store.catalog.servers_in(MANUAL)[0]
     store.groups.append(Group("G", pinned=[store.catalog.ref(s1)], free=store.catalog.ref(m1), working=s1.id,
                               port=10808, enabled=True, id="g1"))
     store.rules.append(Rule("app", ["app.exe"], action=GROUP, group_id="g1"))
@@ -72,7 +73,7 @@ def test_add_subscriptions_keeps_current(tmp_path):
     subs = local.catalog.subscriptions
     assert [s.name for s in subs] == ["Mine", "Other", "New"] and subs[0].id == "x1"
     assert subs[2].id not in ("x1", "a1") and load == [subs[2].id]
-    assert [s.name for s in local.catalog.servers[MANUAL]] == ["m1"]
+    assert [s.name for s in local.catalog.servers_in(MANUAL)] == ["m1"]
 
 
 def test_replace_subscriptions(tmp_path):
@@ -85,7 +86,7 @@ def test_replace_subscriptions(tmp_path):
     local.catalog.set_servers("z1", [])
     load = archive.put_subscriptions(local, found, servers=True, replace_all=True)
     assert [(s.id, s.name) for s in local.catalog.subscriptions] == [("x1", "A")] and not load
-    assert [s.source for s in local.catalog.servers["x1"]] == ["x1"] and "z1" not in local.catalog.servers
+    assert [s.source for s in local.catalog.servers_in("x1")] == ["x1"] and "z1" not in local.catalog.server_lists()
 
 
 def test_groups_follow_subscription_url(tmp_path):
@@ -101,6 +102,15 @@ def test_groups_follow_subscription_url(tmp_path):
     assert local.rules[0].group_id == "g1" and local.selected == "g1"
 
 
+def test_relink_moves_working(tmp_path):
+    """Ссылка без сервера с её id находит его по ключу; рабочий переходит вместе с ней."""
+    store = _store(tmp_path)
+    s1 = store.catalog.servers_in("a1")[0]
+    g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old", kind=AUTO_GROUP)
+    store.catalog.relink(g)
+    assert (g.pinned[0].server_id, g.pinned[0].name, g.working) == (s1.id, "s1", s1.id)
+
+
 def test_groups_with_missing_servers(tmp_path):
     """Группа загружается и без своих подписок и серверов — они считаются; ещё не загруженные — нет."""
     found = _roundtrip(_store(tmp_path), tmp_path)
@@ -111,13 +121,15 @@ def test_groups_with_missing_servers(tmp_path):
     local.catalog.subscriptions.append(Subscription("Mine", "https://a.example/sub", id="x1"))
     local.catalog.set_servers("x1", [])  # загружается
     assert archive.put_groups(local, found, True, _no_port) == 1
+    local.set_servers("x1", [_server("s1", "x1")])  # загрузилась: ссылка находит сервер
+    assert local.catalog.resolve(local.groups.get("g1")).name == "s1"
 
 
 def test_add_groups_to_current(tmp_path):
     """Без замены: занятые id, имя и порт — новые, правила — после текущих, выбранная и «Все остальные» — свои;
     автогруппа сервера, у которого она уже есть, не добавляется — правила переходят в существующую."""
     found = _roundtrip(_store(tmp_path), tmp_path)
-    found.groups.append(Group("s1", pinned=[Ref("a1", found.groups[0].pinned[0].server_id)], port=10808,
+    found.groups.append(Group("s1", pinned=[replace(found.groups[0].pinned[0])], port=10808,
                               kind="auto", id="t1"))
     found.rules.append(Rule("auto", ["b.exe"], action=GROUP, group_id="t1"))
     local = _store(tmp_path, "b")

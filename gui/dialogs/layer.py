@@ -77,6 +77,9 @@ class Dialogs:
         if not url:
             self.error(T.sub_dialog.url_error)
             return
+        if (twin := self._win.ctrl.store.catalog.with_url(url)) and not (sub and twin.id == sub.id):
+            self.error(T.sub_dialog.url_taken.format(name=twin.name))
+            return
         name, ua, hwid = g.sub_name.strip(), g.ua.strip() or DEFAULT_UA, g.hwid.strip()
         if sub:
             sub = replace(sub, name=name or sub.name, url=url, user_agent=ua, hwid=hwid)
@@ -92,7 +95,7 @@ class Dialogs:
 
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
         """Панель «Выбрать VPN» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
-        found = self._win.ctrl.store.catalog.locate(group)
+        found = self._win.ctrl.store.catalog.found(group)
         marks = {(srv.source, srv.id): {"hint": T.target.free} if r is group.free
                  else {"hint": T.target.pinned, "disabled": True}
                  for r in group.refs if (srv := found.get(r.server_id))}
@@ -105,7 +108,7 @@ class Dialogs:
 
     def free_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
         """Выбор свободного сервера группы под кнопкой карточки, как у автогруппы; закреплённые неактивны."""
-        found = self._win.ctrl.store.catalog.locate(group)
+        found = self._win.ctrl.store.catalog.found(group)
         marks = {(srv.source, srv.id): {"hint": T.target.pinned, "disabled": True}
                  for r in group.pinned if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick, group)

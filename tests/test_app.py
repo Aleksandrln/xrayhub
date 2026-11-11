@@ -17,6 +17,7 @@ from app.state.models import AUTO_GROUP, GROUP, OTHERS, Group, Rule, Subscriptio
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
+from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.threads import ThreadPool
 from engine import exes
@@ -73,7 +74,7 @@ def test_group_swap(tmp_path, monkeypatch):
 def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
-    a, b = c.store.catalog.servers[MANUAL]
+    a, b = c.store.catalog.servers_in(MANUAL)
     applied = []
     c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
     ga = Group("a", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1080, enabled=True)
@@ -112,7 +113,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     Ports._ports), Ports.set_hub только запоминает хаб."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
-    (srv,) = c.store.catalog.servers[MANUAL]
+    (srv,) = c.store.catalog.servers_in(MANUAL)
     g = Group("g", [Catalog.ref(srv)], working=srv.id, port=10808, enabled=True)
     c.store.groups[:] = [g]
     c.store.settings.routing_enabled = True
@@ -180,7 +181,7 @@ def test_others_through_group(tmp_path, monkeypatch):
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
 
-    (srv,) = c.store.catalog.servers[MANUAL]
+    (srv,) = c.store.catalog.servers_in(MANUAL)
     c.autos.move_to_server([OTHERS], srv)                     # отдельный сервер: автогруппа держится на «Все остальные»
     auto = c.store.auto_group(srv)
     assert auto and c.store.rules.of(auto) == [others] and c.store.rules.of(g) == []
@@ -356,7 +357,7 @@ def test_store_save_concurrent(tmp_path):
     def work():
         try:
             for i in range(30):
-                s.catalog.servers[f"x{threading.get_ident()}-{i}"] = []
+                s.catalog.set_servers(f"x{threading.get_ident()}-{i}", [])
                 s.collapsed.add(f"{threading.get_ident()}-{i}")
                 s.save()
         except Exception as e:  # noqa: BLE001 — ошибка потока проверяется ниже
@@ -382,7 +383,7 @@ def _two_subs(tmp_path, monkeypatch):
                                            "trojan://p@x.com:445#z\n")[0])
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: None)
     monkeypatch.setattr(loopback, "port_free", lambda port: port != 10809)
-    return c, sub, c.store.catalog.servers[MANUAL][0], *c.store.catalog.servers[sub.id]
+    return c, sub, c.store.catalog.servers_in(MANUAL)[0], *c.store.catalog.servers_in(sub.id)
 
 
 def test_connect_free_slot(tmp_path, monkeypatch):
@@ -421,6 +422,21 @@ def test_connect_free_slot(tmp_path, monkeypatch):
     assert (change.old_name, change.new_name) == ("z", "x")
     c.groups.set_enabled(other.id, True)                        # включение назначает следующий за наибольшим порт
     assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
+
+
+def test_same_link_in_two_subs(tmp_path, monkeypatch):
+    """Одна ссылка в двух подписках — два сервера с разными id: оба закрепляются, рабочим выбирается каждый."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    c.store.catalog.subscriptions.append(Subscription("t", "https://b.example.ru/1", id="t"))
+    c.store.catalog.set_servers("t", parse_text(f"{x.raw}\n")[0])
+    (x2,) = c.store.catalog.servers_in("t")
+    assert x2.id != x.id and Server.from_dict(x2.to_dict()).id == x2.id
+    g = c.groups.add("g")
+    c.groups.add_pinned(g.id, x)
+    c.groups.add_pinned(g.id, x2)
+    assert [r.sub_id for r in g.pinned] == [sub.id, "t"]
+    c.groups.pick(g.id, x2.id)
+    assert c.store.catalog.resolve(g) is x2
 
 
 def test_pins(tmp_path, monkeypatch):
@@ -762,18 +778,19 @@ def test_bind_apps(tmp_path, monkeypatch):
     assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
 
 
-def test_server_key_survives_update(tmp_path, monkeypatch):
-    """Подписка переименовала сервер и сменила транспорт: ссылка группы находит его по ключу."""
+def test_server_keeps_id_on_update(tmp_path, monkeypatch):
+    """Подписка переименовала серверы и сменила транспорт: id прежние, ссылки группы и рабочий не меняются."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(y)
     c.groups.add_pinned(g.id, x)
-    c.store.catalog.set_servers(sub.id, parse_text("trojan://p@x.com:443?type=ws#x-new\ntrojan://p@x.com:444?type=ws#y-new\n")[0])
-    x2, y2 = c.store.catalog.servers[sub.id]
-    assert x2.id != x.id and x2.key == x.key
+    new = "trojan://p@x.com:443?type=ws#x-new\ntrojan://p@x.com:444?type=ws#y-new\n"
+    c.store.set_servers(sub.id, parse_text(new)[0])
+    x2, y2 = c.store.catalog.servers_in(sub.id)
+    assert (x2.id, y2.id) == (x.id, y.id) and x2.raw != x.raw
     assert c.store.catalog.resolve(g) is y2 and [s.name for s in c.store.catalog.servers_of(g)] == ["x-new", "y-new"]
-    assert g.working == y2.id and g.free.name == "y-new"
-    c.store.catalog.set_servers(sub.id, [x2])                          # сервер пропал: ссылка остаётся, рабочего нет
-    assert c.store.catalog.resolve(g) is None and g.free.server_id == y2.id
+    assert g.working == y.id and g.free.name == "y-new"
+    c.store.set_servers(sub.id, [x2])                                  # сервер пропал: ссылка остаётся, рабочего нет
+    assert c.store.catalog.resolve(g) is None and g.free.server_id == y.id
 
 
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):

@@ -29,7 +29,7 @@ class Subscriptions:
         if not sub.name:
             sub.name = _unique_name(sub.url, {s.name for s in cat.subscriptions})
         cat.subscriptions.append(sub)
-        cat.servers[sub.id] = []
+        cat.set_servers(sub.id, [])
         self._changes.save()
         self._changes.post_event("subs")
         self.refresh(sub.id)
@@ -64,7 +64,6 @@ class Subscriptions:
         return True
 
     def remove_manual_server(self, server_id: str) -> None:
-        servers = self._store.catalog.servers
-        servers[MANUAL] = [s for s in servers[MANUAL] if s.id != server_id]
+        self._store.catalog.remove_server(MANUAL, server_id)
         self._changes.post_event("sub", MANUAL)
         self._changes.groups()
