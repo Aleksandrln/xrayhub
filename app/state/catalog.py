@@ -51,18 +51,18 @@ class Catalog:
         self.servers[sub_id] = servers
 
     def relink(self, g: Group) -> None:
-        """Ссылки группы на загруженные источники — на их серверы: по id, иначе по ключу и имени (группы из
-        архива); ключ и имя ссылки — как у сервера, рабочий — за ссылкой. Ссылка без сервера не меняется."""
+        """Ссылки группы — на серверы загруженных источников: по id, иначе по ключу и имени (группы из архива).
+        Ключ и имя ссылки — как у сервера, рабочий — за ссылкой."""
         for r in g.refs:
-            if not (lst := self.servers.get(r.sub_id)):
-                continue
-            taken = {x.server_id for x in g.refs if x is not r and x.sub_id == r.sub_id}
-            if not (srv := self.find(r)) and (srv := _match([s for s in lst if s.id not in taken], r.key, r.name)):
+            if srv := self.find(r) or self._guess(g, r):
                 if g.working == r.server_id:
                     g.working = srv.id
-                r.server_id = srv.id
-            if srv:
-                r.key, r.name = srv.key, srv.name
+                r.server_id, r.key, r.name = srv.id, srv.key, srv.name
+
+    def _guess(self, g: Group, r: Ref) -> Server | None:
+        """Сервер ссылки по ключу и имени среди серверов её источника, на которые не ссылается группа."""
+        taken = {x.server_id for x in g.refs if x.sub_id == r.sub_id}
+        return _match([s for s in self.servers.get(r.sub_id, []) if s.id not in taken], r.key, r.name)
 
     @staticmethod
     def ref(server: Server) -> Ref:
