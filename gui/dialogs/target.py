@@ -70,7 +70,7 @@ class TargetDialog:
         autos = [(g, srv) for g in store.groups.auto() if (srv := store.catalog.resolve(g))]
         taken = {(srv.source, srv.id) for _, srv in autos}
         if q:
-            extra = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])
+            extra = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)
                      if q in s.name.lower() and (s.source, s.id) not in taken]
         else:
             extra = fastest(ctrl, _FAST_TARGETS, lambda s: (s.source, s.id) in taken)

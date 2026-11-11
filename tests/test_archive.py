@@ -25,7 +25,7 @@ def _store(tmp_path, name: str = "a") -> Store:
     store.catalog.subscriptions.append(sub)
     store.catalog.set_servers("a1", [_server("s1", "a1")])
     store.catalog.set_servers(MANUAL, [_server("m1", MANUAL)])
-    s1, m1 = store.catalog.servers["a1"][0], store.catalog.servers[MANUAL][0]
+    s1, m1 = store.catalog.servers_in("a1")[0], store.catalog.servers_in(MANUAL)[0]
     store.groups.append(Group("G", pinned=[store.catalog.ref(s1)], free=store.catalog.ref(m1), working=s1.id,
                               port=10808, enabled=True, id="g1"))
     store.rules.append(Rule("app", ["app.exe"], action=GROUP, group_id="g1"))
@@ -73,7 +73,7 @@ def test_add_subscriptions_keeps_current(tmp_path):
     subs = local.catalog.subscriptions
     assert [s.name for s in subs] == ["Mine", "Other", "New"] and subs[0].id == "x1"
     assert subs[2].id not in ("x1", "a1") and load == [subs[2].id]
-    assert [s.name for s in local.catalog.servers[MANUAL]] == ["m1"]
+    assert [s.name for s in local.catalog.servers_in(MANUAL)] == ["m1"]
 
 
 def test_replace_subscriptions(tmp_path):
@@ -86,7 +86,7 @@ def test_replace_subscriptions(tmp_path):
     local.catalog.set_servers("z1", [])
     load = archive.put_subscriptions(local, found, servers=True, replace_all=True)
     assert [(s.id, s.name) for s in local.catalog.subscriptions] == [("x1", "A")] and not load
-    assert [s.source for s in local.catalog.servers["x1"]] == ["x1"] and "z1" not in local.catalog.servers
+    assert [s.source for s in local.catalog.servers_in("x1")] == ["x1"] and "z1" not in local.catalog.server_lists()
 
 
 def test_groups_follow_subscription_url(tmp_path):
@@ -105,7 +105,7 @@ def test_groups_follow_subscription_url(tmp_path):
 def test_relink_moves_working(tmp_path):
     """Ссылка без сервера с её id находит его по ключу; рабочий переходит вместе с ней."""
     store = _store(tmp_path)
-    s1 = store.catalog.servers["a1"][0]
+    s1 = store.catalog.servers_in("a1")[0]
     g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old", kind=AUTO_GROUP)
     store.catalog.relink(g)
     assert (g.pinned[0].server_id, g.pinned[0].name, g.working) == (s1.id, "s1", s1.id)

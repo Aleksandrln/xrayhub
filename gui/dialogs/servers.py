@@ -52,7 +52,7 @@ class ServerPanel:
         cur = self._current()
         items: list[MenuItem] = []
         for sid in store.catalog.sources():
-            servers = store.catalog.servers.get(sid, [])
+            servers = store.catalog.servers_in(sid)
             whole = q in source_title(ctrl, sid).lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:

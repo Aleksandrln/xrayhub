@@ -106,9 +106,9 @@ class ServersPage:
         ctrl = self._win.ctrl
         store, by = ctrl.store, ctrl.store.view.grouping
         if by == "sub":
-            return [_Plan(sid, source_title(ctrl, sid), store.catalog.servers.get(sid, []), sub_id=sid)
+            return [_Plan(sid, source_title(ctrl, sid), store.catalog.servers_in(sid), sub_id=sid)
                     for sid in store.catalog.sources()]
-        servers = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])]
+        servers = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)]
         if by == "group":
             plans = [_Plan(f"group:{g.id}", group_title(g), found) for g in store.groups
                      if (found := store.catalog.servers_of(g))]
@@ -159,7 +159,7 @@ class ServersPage:
         if store.view.grouping != "sub" or i < 0:
             self.rebuild()
             return
-        plan = replace(self._sections[i][0], servers=store.catalog.servers.get(sub_id, []))
+        plan = replace(self._sections[i][0], servers=store.catalog.servers_in(sub_id))
         self._sections[i] = (plan, self._shown(plan.servers))
         self._find_state()
         self._draw()

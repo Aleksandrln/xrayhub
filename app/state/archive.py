@@ -60,7 +60,7 @@ def dump(store: Store, parts: set[str], servers: bool) -> dict[str, bytes]:
     if SETTINGS in parts:
         out[SETTINGS] = {"settings": {k: v for k, v in asdict(store.settings).items() if k not in _LOCAL}}
     if SUBS in parts:
-        keep = cat.servers if servers else {MANUAL: cat.servers.get(MANUAL, [])}
+        keep = cat.server_lists() if servers else {MANUAL: cat.servers_in(MANUAL)}
         out[SUBS] = {"subscriptions": [asdict(s) for s in cat.subscriptions],
                      "servers": {k: [s.to_dict() for s in v] for k, v in keep.items()}}
     if GROUPS in parts:
@@ -158,7 +158,7 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
                 continue
             sub.id = old.id
             if lst is None:
-                lst, sub.updated = cat.servers.get(old.id, []), old.updated
+                lst, sub.updated = cat.servers_in(old.id), old.updated
         else:
             if any(s.id == sub.id for s in cat.subscriptions + out):
                 sub.id = new_id()
@@ -174,8 +174,8 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
     cat.subscriptions = out if replace_all else cat.subscriptions + out
     manual = found.servers.get(MANUAL, [])
     if not replace_all:
-        have = {s.raw for s in cat.servers.get(MANUAL, [])}
-        manual = cat.servers.get(MANUAL, []) + [s for s in manual if s.raw not in have]
+        have = {s.raw for s in cat.servers_in(MANUAL)}
+        manual = cat.servers_in(MANUAL) + [s for s in manual if s.raw not in have]
     cat.set_servers(MANUAL, manual)
     return load
 
@@ -235,4 +235,4 @@ def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callab
     else:
         groups = _add_groups(store, groups, found, new_port)
     return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
-               or (r.sub_id == MANUAL or cat.servers.get(r.sub_id)) and not cat.find(r))
+               or (r.sub_id == MANUAL or cat.servers_in(r.sub_id)) and not cat.find(r))

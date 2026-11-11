@@ -1,8 +1,6 @@
 """Подписки и их серверы; поиск сервера по ссылке группы."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 from common.parser.models import Server
 from .models import Group, Ref, Subscription
 
@@ -15,17 +13,31 @@ def _match(pool: list[Server], key: str, name: str) -> Server | None:
     return same[0] if len(same) == 1 else next((s for s in pool if s.name == name), None)
 
 
-@dataclass
 class Catalog:
-    subscriptions: list[Subscription] = field(default_factory=list)
-    servers: dict[str, list[Server]] = field(default_factory=lambda: {MANUAL: []})  # sub_id → серверы
+    """Серверы меняются только методами каталога. Словарь серверов источника при изменении заменяется целиком:
+    Store.save читает их из фонового потока."""
+
+    def __init__(self, subscriptions: list[Subscription] | None = None,
+                 servers: dict[str, list[Server]] | None = None) -> None:
+        self.subscriptions = subscriptions or []
+        self._servers: dict[str, dict[str, Server]] = {MANUAL: {}}  # sub_id → id → сервер, в порядке подписки
+        for sub_id, lst in (servers or {}).items():
+            self._servers[sub_id] = {s.id: s for s in lst}
 
     def sources(self) -> list[str]:
         """sub_id источников серверов в порядке отображения; MANUAL — в конце, если не пусто."""
         out = [s.id for s in self.subscriptions]
-        if self.servers.get(MANUAL):
+        if self._servers.get(MANUAL):
             out.append(MANUAL)
         return out
+
+    def servers_in(self, sub_id: str) -> list[Server]:
+        """Серверы источника по порядку; пусто — нет или ещё не загружены."""
+        return list(self._servers.get(sub_id, {}).values())
+
+    def server_lists(self) -> dict[str, list[Server]]:
+        """Серверы всех источников, для записи в файл."""
+        return {k: list(v.values()) for k, v in list(self._servers.items())}
 
     def subscription(self, sub_id: str) -> Subscription | None:
         return next((s for s in self.subscriptions if s.id == sub_id), None)
@@ -36,7 +48,7 @@ class Catalog:
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника. Сервер прежнего списка сохраняет id: совпала ссылка, иначе ключ
         (если он у одного сервера), иначе имя. Поэтому ссылки групп после обновления подписки не устаревают."""
-        pool, rest = list(self.servers.get(sub_id, [])), []
+        pool, rest = self.servers_in(sub_id), []
         for s in servers:
             s.source = sub_id
             if old := next((o for o in pool if o.raw == s.raw), None):
@@ -48,7 +60,13 @@ class Catalog:
             if old := _match(pool, s.key, s.name):
                 s.id = old.id
                 pool.remove(old)
-        self.servers[sub_id] = servers
+        self._servers[sub_id] = {s.id: s for s in servers}
+
+    def remove_server(self, sub_id: str, server_id: str) -> None:
+        self._servers[sub_id] = {k: s for k, s in self._servers.get(sub_id, {}).items() if k != server_id}
+
+    def remove_servers(self, sub_id: str) -> None:
+        self._servers.pop(sub_id, None)
 
     def relink(self, g: Group) -> None:
         """Ссылки группы — на серверы загруженных источников: по id, иначе по ключу и имени (группы из архива).
@@ -62,14 +80,14 @@ class Catalog:
     def _guess(self, g: Group, r: Ref) -> Server | None:
         """Сервер ссылки по ключу и имени среди серверов её источника, на которые не ссылается группа."""
         taken = {x.server_id for x in g.refs if x.sub_id == r.sub_id}
-        return _match([s for s in self.servers.get(r.sub_id, []) if s.id not in taken], r.key, r.name)
+        return _match([s for s in self.servers_in(r.sub_id) if s.id not in taken], r.key, r.name)
 
     @staticmethod
     def ref(server: Server) -> Ref:
         return Ref(server.source, server.id, server.key, server.name)
 
     def find(self, ref: Ref) -> Server | None:
-        return next((s for s in self.servers.get(ref.sub_id, []) if s.id == ref.server_id), None)
+        return self._servers.get(ref.sub_id, {}).get(ref.server_id)
 
     def found(self, g: Group) -> dict[str, Server]:
         """id ссылки → сервер для ссылок группы, сервер которых есть."""

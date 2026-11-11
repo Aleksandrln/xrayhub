@@ -22,6 +22,6 @@ def server_entry(ctrl: Controller, srv: Server, detail: str = "") -> dict:
 def fastest(ctrl: Controller, n: int, skip: Callable[[Server], bool]) -> list[Server]:
     """n доступных серверов всех подписок с наименьшим пингом."""
     store, pings = ctrl.store, ctrl.pings.ms
-    alive = [s for sid in store.catalog.sources() for s in store.catalog.servers.get(sid, [])
+    alive = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)
              if isinstance(pings.get(s.id), int) and pings[s.id] >= 0 and not skip(s)]
     return sorted(alive, key=lambda s: pings[s.id])[:n]
