@@ -38,7 +38,7 @@ export struct ListRow {
     undo: string,
 }
 
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними, head-lines — строки списка ниже;
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними, head-extra — ещё строка;
 // head-delete — подсказка корзины, "" — без корзины). height — высота содержимого, её считает Python по пунктам.
 // shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
 export global Menu {
@@ -47,7 +47,7 @@ export global Menu {
     in-out property <string> head-status;
     in-out property <string> head-tone;
     in-out property <string> head-detail;
-    in-out property <[string]> head-lines;
+    in-out property <string> head-extra;
     in-out property <string> head-delete;
     in-out property <[ListRow]> items;
     in-out property <length> height;

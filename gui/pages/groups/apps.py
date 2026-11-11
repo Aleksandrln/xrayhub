@@ -18,17 +18,11 @@ if TYPE_CHECKING:
     from .app_dialog import AppDialog
 
 _SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
-_EXES = 6  # exe в шапке меню правила; больше — первые _EXES - 1 и «Ещё N»
 
 
-def _exe_lines(r: Rule) -> tuple[str, ...]:
-    """exe правила нескольких exe — по строке; у правила одного exe — ничего (он в имени)."""
-    exes = [exe_name(p) for p in r.processes]
-    if len(exes) <= 1:
-        return ()
-    if len(exes) <= _EXES:
-        return tuple(exes)
-    return *exes[:_EXES - 1], T.groups.apps_more.format(n=len(exes) - _EXES + 1)
+def _exes(r: Rule) -> str:
+    """exe правила нескольких exe через запятую; "" — у правила один exe или нет имени (exe и так в заголовке)."""
+    return ", ".join(exe_name(p) for p in r.processes) if len(r.processes) > 1 and r.name else ""
 
 
 class Apps:
@@ -95,8 +89,8 @@ class Apps:
     # --- обработчики: перенос ---
 
     def _on_app_menu(self, group_id: str, rule_id: str) -> None:
-        """Шапка: приложение, группа, порт и скорость, у правила нескольких exe — они по строке; «Убрать правило» —
-        корзина (у «Все остальные» её нет)."""
+        """Шапка: приложение, группа, порт и скорость, у именованного правила нескольких exe — они строкой ниже;
+        «Убрать правило» — корзина (у «Все остальные» её нет)."""
         ctrl = self._win.ctrl
         store = ctrl.store
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
@@ -105,7 +99,7 @@ class Apps:
         traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
         head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
                         None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove,
-                        _exe_lines(r))
+                        _exes(r))
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 
     def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:

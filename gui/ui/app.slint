@@ -161,10 +161,11 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px)
+    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); со строкой extra (список) — шире
     property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
-        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
-        200px, 320px);
+        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-extra.preferred-width + 14px,
+        menu-title.preferred-width + 16px),
+        200px, Menu.head-extra != "" ? 380px : 320px);
     // выше — прокрутка; вложенный список с поиском — длинные списки
     property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
@@ -426,6 +427,16 @@ export component MainWindow inherits Window {
         font-size: Theme.small;
         font-family: Theme.mono;
     }
+    menu-extra := Text {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        visible: false;
+        text: Menu.head-extra;
+        font-size: Theme.small;
+        font-family: Theme.mono;
+    }
     menu-title := Text {
         x: 0;
         y: 0;
@@ -458,7 +469,7 @@ export component MainWindow inherits Window {
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
-            height: 61px + 18px * Menu.head-lines.length;
+            height: Menu.head-extra != "" ? 79px : 61px;
             VerticalLayout {
                 height: 52px;
                 padding-left: 10px;
@@ -501,13 +512,13 @@ export component MainWindow inherits Window {
                     overflow: elide;
                 }
             }
-            // строки списка (_LINE_H)
-            VerticalLayout {
+            // строка extra (_LINE_H)
+            if Menu.head-extra != "": HorizontalLayout {
+                height: 18px;
                 padding-left: 10px;
                 padding-right: 4px;
-                for line in Menu.head-lines: Text {
-                    height: 18px;
-                    text: line;
+                Text {
+                    text: Menu.head-extra;
                     font-size: Theme.small;
                     font-family: Theme.mono;
                     color: Theme.text;

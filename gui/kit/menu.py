@@ -97,15 +97,15 @@ class Fold:
 
 @dataclass(frozen=True)
 class MenuHead:
-    """Шапка меню вместо заголовка: имя, плашка состояния (текст и тон), строка под ними, lines — строки списка
-    ниже (exe правила); on_delete — корзина справа от плашки, delete_hint — её подсказка."""
+    """Шапка меню вместо заголовка: имя, плашка состояния (текст и тон), строка под ними, extra — ещё строка ниже
+    ("" — нет); on_delete — корзина справа от плашки, delete_hint — её подсказка."""
     name: str
     status: str
     tone: str
     detail: str
     on_delete: Callable[[], None] | None = None
     delete_hint: str = ""
-    lines: tuple[str, ...] = ()
+    extra: str = ""
 
 
 # Пункт: Item, App, Fold, (текст, действие) или (текст, действие, отмечен); (текст,) — пояснение мелким текстом;
