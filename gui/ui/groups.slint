@@ -1148,6 +1148,11 @@ component Card inherits Rectangle {
                             horizontal-stretch: 0;
                         }
                         Rectangle { horizontal-stretch: 1; }
+                        if root.card.chips.length == 0 && !root.card.expanded: IconButton {
+                            icon: @image-url("icons/plus.svg");
+                            hint: T.hint.add_app;
+                            clicked => { Groups.add-app(root.card.id); }
+                        }
                         IconButton {
                             icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
                             tint: root.card.locked ? Theme.accent : Theme.muted;
@@ -1267,8 +1272,9 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений — «+ Приложение»), раскрыто — сеткой
-        if !root.card.expanded: HorizontalLayout {
+        // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений строки нет, «+» — в заголовке), раскрыто —
+        // сеткой
+        if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
             spacing: 6px;
             for a in root.card.chips: Chip {
                 group: root.card.id;
@@ -1286,17 +1292,6 @@ component Card inherits Rectangle {
                 size: 14px;
                 hint: T.hint.add_app;
                 clicked => { Groups.add-app(root.card.id); }
-            }
-            if root.card.chips.length == 0 && !root.over: VerticalLayout {
-                alignment: center;
-                SmallButton {
-                    width: 120px;
-                    height: 28px;
-                    icon: @image-url("icons/plus.svg");
-                    text: T.groups.add_app;
-                    hint: T.hint.add_app;
-                    clicked => { Groups.add-app(root.card.id); }
-                }
             }
             Rectangle { horizontal-stretch: 1; }
         }

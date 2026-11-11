@@ -16,7 +16,7 @@ from .shared import address, group_items, undo_auto
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
+_SEARCH_FROM = 7  # групп в меню «Переместить в группу» и «Добавить в группу», с которых над ними поле поиска
 
 
 def _head_name(r: Rule) -> tuple[str, tuple[str, ...]]:
@@ -42,12 +42,13 @@ class Apps:
             self._picked = {r.id for g in groups for r in store.rules.of(g)} & self._picked if groups else None
         return self._picked
 
-    def add(self, group_id: str) -> None:
-        """«+» и «Добавить приложения…»: окно нового правила с действием «эта группа»."""
+    def add(self, group_id: str, processes: tuple[str, ...] = ()) -> None:
+        """«+», «Добавить приложения…» и «Добавить в группу» чипа: окно нового правила с действием «эта группа»,
+        processes — уже вписанные exe."""
         if self._win.ctrl.store.groups.get(group_id):
             self._win.close_menu()
-            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True,
-                                  apps=True)
+            self._win.dialogs.rule(self._on_apps_save, Rule(processes=list(processes), action=GROUP,
+                                                            group_id=group_id), new=True, apps=True)
 
     def stop(self) -> None:
         """Режим выбора выключен; перерисовку делает вызывающий."""
@@ -67,16 +68,28 @@ class Apps:
         return group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query)
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: у правила нескольких exe — «Изменить правило…»; перенос, затем выбор нескольких."""
-        r = self._win.ctrl.store.rules.get(rule_id)
+        """Меню приложения: у правила нескольких exe — «Изменить правило…»; «Переместить в группу ▸», «Добавить в
+        группу ▸» — окно нового правила выбранной группы с exe правила (как «+» группы), «Другой сервер… ▸»; выбор
+        нескольких."""
+        ctrl = self._win.ctrl
+        r = ctrl.store.rules.get(rule_id)
         many = r is not None and len(r.processes) > 1
+        search = sum(g.id != group_id for g in ctrl.store.groups) >= _SEARCH_FROM
+        move, server = self._move_items([rule_id], group_id)
         return [
             many and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
             many and "-",
-            *self._move_items([rule_id], group_id),
+            move,
+            bool(r and r.processes) and Item(
+                T.groups.add_to_group, self._add_items(rule_id, group_id), "plus",
+                search=(lambda q: self._on_add_search(rule_id, group_id, q)) if search else None),
+            server,
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
+
+    def _add_items(self, rule_id: str, skip: str, query: str = "") -> list[MenuItem]:
+        return group_items(self._win.ctrl, skip, lambda g: self._on_add_to(rule_id, g.id), query)
 
     def _moved(self, change: AutoChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
@@ -176,6 +189,13 @@ class Apps:
         self._win.menu(self._move_items(ids, ""))
 
     # --- обработчики: добавление и удаление ---
+
+    def _on_add_search(self, rule_id: str, skip: str, query: str) -> list[MenuItem]:
+        return self._add_items(rule_id, skip, query)
+
+    def _on_add_to(self, rule_id: str, group_id: str) -> None:
+        if r := self._win.ctrl.store.rules.get(rule_id):
+            self.add(group_id, tuple(r.processes))
 
     def _on_rule_edit(self, rule_id: str) -> None:
         if r := self._win.ctrl.store.rules.get(rule_id):
