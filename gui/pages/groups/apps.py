@@ -10,14 +10,25 @@ from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import fmt_speed
-from gui.present import apps_text, group_title, rule_speeds, rule_title
-from .shared import address, chip_apps, group_items, undo_auto
+from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
+from .shared import address, group_items, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
     from .app_dialog import AppDialog
 
 _SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
+_EXES = 6  # exe в шапке меню правила; больше — первые _EXES - 1 и «Ещё N»
+
+
+def _exe_lines(r: Rule) -> tuple[str, ...]:
+    """exe правила нескольких exe — по строке; у правила одного exe — ничего (он в имени)."""
+    exes = [exe_name(p) for p in r.processes]
+    if len(exes) <= 1:
+        return ()
+    if len(exes) <= _EXES:
+        return tuple(exes)
+    return *exes[:_EXES - 1], T.groups.apps_more.format(n=len(exes) - _EXES + 1)
 
 
 class Apps:
@@ -53,12 +64,10 @@ class Apps:
         return group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query)
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: у правила нескольких exe — их список и «Изменить правило…»; перенос, затем выбор
-        нескольких."""
+        """Меню приложения: у правила нескольких exe — «Изменить правило…»; перенос, затем выбор нескольких."""
         r = self._win.ctrl.store.rules.get(rule_id)
         many = r is not None and len(r.processes) > 1
         return [
-            many and (T.groups.app_exes.format(apps=chip_apps(r)),),
             many and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
             many and "-",
             *self._move_items([rule_id], group_id),
@@ -86,7 +95,8 @@ class Apps:
     # --- обработчики: перенос ---
 
     def _on_app_menu(self, group_id: str, rule_id: str) -> None:
-        """Шапка: приложение, группа, порт и скорость; «Убрать правило» — корзина (у «Все остальные» её нет)."""
+        """Шапка: приложение, группа, порт и скорость, у правила нескольких exe — они по строке; «Убрать правило» —
+        корзина (у «Все остальные» её нет)."""
         ctrl = self._win.ctrl
         store = ctrl.store
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
@@ -94,7 +104,8 @@ class Apps:
         speed = rule_speeds(ctrl).get(rule_id)
         traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
         head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
-                        None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove)
+                        None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove,
+                        _exe_lines(r))
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 
     def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:

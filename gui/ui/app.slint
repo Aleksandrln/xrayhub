@@ -458,7 +458,7 @@ export component MainWindow inherits Window {
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
-            height: 61px;
+            height: 61px + 18px * Menu.head-lines.length;
             VerticalLayout {
                 height: 52px;
                 padding-left: 10px;
@@ -498,6 +498,20 @@ export component MainWindow inherits Window {
                     font-size: Theme.small;
                     font-family: Theme.mono;
                     color: Theme.grey;
+                    overflow: elide;
+                }
+            }
+            // строки списка (_LINE_H)
+            VerticalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                for line in Menu.head-lines: Text {
+                    height: 18px;
+                    text: line;
+                    font-size: Theme.small;
+                    font-family: Theme.mono;
+                    color: Theme.text;
+                    vertical-alignment: center;
                     overflow: elide;
                 }
             }
