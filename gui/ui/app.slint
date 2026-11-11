@@ -161,11 +161,10 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); со строкой extra (список) — шире
+    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с extra в шапке — шире
     property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
-        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-extra.preferred-width + 14px,
-        menu-title.preferred-width + 16px),
-        200px, Menu.head-extra != "" ? 380px : 320px);
+        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
+        200px, Menu.head-extra != "" ? 480px : 320px);
     // выше — прокрутка; вложенный список с поиском — длинные списки
     property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
@@ -399,7 +398,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.items;
     }
-    // шапка: имя, плашка, корзина (26px) — как в MenuPane ниже
+    // шапка: имя, extra, плашка, корзина (26px) — как в MenuPane ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -414,6 +413,11 @@ export component MainWindow inherits Window {
             font-size: 14px;
             font-weight: 600;
         }
+        if Menu.head-extra != "": Text {
+            text: Menu.head-extra;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+        }
         if Menu.head-status != "": Pill { text: Menu.head-status; }
         if Menu.head-delete != "": Rectangle { width: 26px; }
     }
@@ -424,16 +428,6 @@ export component MainWindow inherits Window {
         height: 0;
         visible: false;
         text: Menu.head-detail;
-        font-size: Theme.small;
-        font-family: Theme.mono;
-    }
-    menu-extra := Text {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        visible: false;
-        text: Menu.head-extra;
         font-size: Theme.small;
         font-family: Theme.mono;
     }
@@ -469,7 +463,7 @@ export component MainWindow inherits Window {
         escape => { root.close-menu(); }
         // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
         if Menu.head-name != "": VerticalLayout {
-            height: Menu.head-extra != "" ? 79px : 61px;
+            height: 61px;
             VerticalLayout {
                 height: 52px;
                 padding-left: 10px;
@@ -484,6 +478,15 @@ export component MainWindow inherits Window {
                         font-size: 14px;
                         font-weight: 600;
                         color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: Menu.head-extra != "" ? 0 : 1;
+                    }
+                    if Menu.head-extra != "": Text {
+                        text: Menu.head-extra;
+                        font-size: Theme.small;
+                        font-family: Theme.mono;
+                        color: Theme.grey;
                         vertical-alignment: center;
                         overflow: elide;
                         horizontal-stretch: 1;
@@ -509,20 +512,6 @@ export component MainWindow inherits Window {
                     font-size: Theme.small;
                     font-family: Theme.mono;
                     color: Theme.grey;
-                    overflow: elide;
-                }
-            }
-            // строка extra (_LINE_H)
-            if Menu.head-extra != "": HorizontalLayout {
-                height: 18px;
-                padding-left: 10px;
-                padding-right: 4px;
-                Text {
-                    text: Menu.head-extra;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: Theme.text;
-                    vertical-alignment: center;
                     overflow: elide;
                 }
             }

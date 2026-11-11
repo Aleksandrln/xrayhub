@@ -10,8 +10,8 @@ from .kit.menu import TITLE_H, App, Fold, Item, ItemList, MenuHead, MenuItem
 if TYPE_CHECKING:
     from .window import MainWindow
 
-# Высоты в app.slint: шапка с разделителем, её строка extra, отступы рамки.
-_HEAD_H, _LINE_H, _PAD_H = 61, 18, 10
+# Высоты в app.slint: шапка с разделителем, отступы рамки.
+_HEAD_H, _PAD_H = 61, 10
 
 
 class MenuLayer:
@@ -31,7 +31,7 @@ class MenuLayer:
             (head.name, head.status, head.tone, head.detail, head.extra) if head else ("", "", "", "", "")
         self._on_delete = head.on_delete if head else None
         m.head_delete = head.delete_hint if self._on_delete else ""
-        m.height = height + _PAD_H + (_HEAD_H + (_LINE_H if head.extra else 0) if head else TITLE_H if title else 0)
+        m.height = height + _PAD_H + (_HEAD_H if head else TITLE_H if title else 0)
         self._win.ui.open_menu()
 
     def close(self) -> None:
