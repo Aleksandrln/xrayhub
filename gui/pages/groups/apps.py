@@ -20,9 +20,13 @@ if TYPE_CHECKING:
 _SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
 
 
-def _exes(r: Rule) -> str:
-    """exe правила нескольких exe через запятую; "" — у правила один exe или нет имени (exe и так в заголовке)."""
-    return ", ".join(exe_name(p) for p in r.processes) if len(r.processes) > 1 and r.name else ""
+def _head_name(r: Rule) -> tuple[str, tuple[str, ...]]:
+    """Имя шапки меню и метки после него: у правила нескольких exe — имя правила (без имени — первый exe) и
+    остальные exe."""
+    exes = tuple(exe_name(p) for p in r.processes)
+    if len(exes) < 2:
+        return rule_title(r), ()
+    return (r.name, exes) if r.name else (exes[0], exes[1:])
 
 
 class Apps:
@@ -89,17 +93,18 @@ class Apps:
     # --- обработчики: перенос ---
 
     def _on_app_menu(self, group_id: str, rule_id: str) -> None:
-        """Шапка: приложение, группа, порт и скорость, у именованного правила нескольких exe — они после имени;
-        «Убрать правило» — корзина (у «Все остальные» её нет)."""
+        """Шапка: приложение, группа, порт и скорость, у правила нескольких exe — они метками после имени
+        (не поместившиеся — «+N», открывает окно правила); «Убрать правило» — корзина (у «Все остальные» её нет)."""
         ctrl = self._win.ctrl
         store = ctrl.store
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
             return
         speed = rule_speeds(ctrl).get(rule_id)
         traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
-        head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
+        name, tags = _head_name(r)
+        head = MenuHead(name, "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
                         None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove,
-                        _exes(r))
+                        tags, lambda: self._on_rule_edit(rule_id), T.groups.app_rule_edit)
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 
     def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:

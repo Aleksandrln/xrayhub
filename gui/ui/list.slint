@@ -38,8 +38,9 @@ export struct ListRow {
     undo: string,
 }
 
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-extra — мелко после имени;
-// head-delete — подсказка корзины, "" — без корзины). height — высота содержимого, её считает Python по пунктам.
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-tags — метки после имени,
+// head-more — нажимаемая метка «+N» за ними ("" — нет), head-more-hint — её подсказка; head-delete — подсказка корзины,
+// "" — без корзины). height — высота содержимого, её считает Python по пунктам.
 // shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
 export global Menu {
     in-out property <string> title;
@@ -47,7 +48,9 @@ export global Menu {
     in-out property <string> head-status;
     in-out property <string> head-tone;
     in-out property <string> head-detail;
-    in-out property <string> head-extra;
+    in-out property <[string]> head-tags;
+    in-out property <string> head-more;
+    in-out property <string> head-more-hint;
     in-out property <string> head-delete;
     in-out property <[ListRow]> items;
     in-out property <length> height;
@@ -55,6 +58,7 @@ export global Menu {
     in-out property <string> active;
     callback picked(string);
     callback head-deleted();
+    callback head-more-clicked();
 }
 
 // Боковой список (SidePanel, gui/side.py) у пункта меню, строки диалога или кнопки: справа от x, без места справа —
