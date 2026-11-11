@@ -35,6 +35,7 @@ export global Dialogs {
     // правило
     in-out property <string> rule-name;
     in-out property <string> procs;
+    in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
@@ -77,6 +78,7 @@ export global Dialogs {
     callback generate-hwid();
     callback browse();
     callback running();
+    callback procs-edited();
     callback picker-searched(string);
     callback picker-picked(string);
     callback confirmed();
@@ -327,6 +329,13 @@ component RuleForm inherits Card {
             height: 96px;
             text <=> Dialogs.procs;
             wrap: no-wrap;
+            edited => { Dialogs.procs-edited(); }
+        }
+        if Dialogs.procs-note != "": Text {
+            text: Dialogs.procs-note;
+            font-size: Theme.small;
+            color: Theme.yellow;
+            wrap: word-wrap;
         }
         HorizontalLayout {
             spacing: 6px;

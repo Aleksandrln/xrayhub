@@ -135,7 +135,7 @@ class Dialogs:
     def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
              apps: bool = False) -> None:
         """on_save получает новое правило или копию rule с тем же id; new — rule не из списка, а заполненные поля
-        нового правила; apps — без приложений не сохраняется."""
+        нового правила; apps — окно из «+» группы: под приложениями — у каких exe уже есть правило (Rules.add_apps)."""
         self._rule.open(on_save, rule, new, apps)
 
     def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],

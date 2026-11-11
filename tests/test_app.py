@@ -287,7 +287,9 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert "порт" in c.rules.check(Rule(ports=["99999"]))
     assert "IP" in c.rules.check(Rule(ip_cidr=["example.com"]))
     assert c.rules.check(Rule(action=GROUP, group_id="nope")) == "выберите группу"
-    assert c.rules.check(Rule(action=GROUP, group_id=g.id)) == ""
+    assert c.rules.check(Rule("", ["x.exe"], action=GROUP, group_id=g.id)) == ""
+    assert "«Все остальные»" in c.rules.check(Rule(action=GROUP, group_id=g.id))  # без условий — весь трафик
+    assert c.rules.check(c.store.rules.others) == ""
 
     s = Store(tmp_path)
     s.load()
@@ -709,21 +711,24 @@ def test_move_apps(tmp_path, monkeypatch):
 
 
 def test_add_apps(tmp_path, monkeypatch):
-    """«+» группы — новое правило приложений: свои правила его exe удаляются, оно — перед первым общим."""
+    """«+» группы — новое правило приложений: его exe убираются из правил только с приложениями (опустевшие
+    удаляются), оно — перед первым правилом с условиями, под которое подходит его exe."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)
     c.rules.save(Rule("tg", ["C:\\Apps\\Telegram.exe"], enabled=False))
     c.rules.save(Rule("chat", ["slack.exe", "zoom.exe"]))
-    tg, chat = c.store.rules
+    c.rules.save(Rule("web", ["zoom.exe"], domains=["zoom.us"]))
+    tg, chat, web = c.store.rules
     c.autos.move_to_server([chat.id], y)
     new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
     c.rules.add_apps(new)
     bound = c.store.rules.bound
-    assert c.store.rules == [new, chat] and bound("telegram.exe") is new and bound("zoom.exe") is new
-    assert bound("slack.exe") is chat and c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
-    steam = Rule("", ["steam.exe"], action=GROUP, group_id=g.id)
-    c.rules.add_apps(steam)
-    assert c.store.rules == [new, chat, steam] and c.store.rules.of(g) == [new, steam]
+    assert c.store.rules == [chat, new, web] and chat.processes == ["slack.exe"] and web.processes == ["zoom.exe"]
+    assert bound("telegram.exe") is new and bound("zoom.exe") is new and bound("slack.exe") is chat
+    assert c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
+    steam = Rule("", ["steam.exe", "slack.exe"], action=GROUP, group_id=g.id)
+    c.rules.add_apps(steam)                                      # chat опустело — удалено, его автогруппа тоже
+    assert c.store.rules == [new, web, steam] and c.store.auto_group(y) is None
 
 
 def test_rules_from_connections(tmp_path, monkeypatch):

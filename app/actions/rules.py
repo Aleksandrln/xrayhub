@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from common.texts import T
 from engine.singbox import rules as sb_rules
-from app.state.models import GROUP, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import app_name
 from app.state.store import Store
 from .changes import Changes
@@ -15,7 +15,7 @@ class Rules:
         self._changes = changes
 
     def check(self, rule: Rule) -> str:
-        """'' или текст ошибки."""
+        """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные»."""
         try:
             sb_rules.port_items(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
@@ -23,6 +23,8 @@ class Rules:
             return str(e)
         if rule.action == GROUP and not self._store.groups.get(rule.group_id):
             return T.rules.no_group
+        if rule.id != OTHERS and not (rule.processes or rule.domains or rule.ip_cidr or rule.ports):
+            return T.rules.no_conditions
         return ""
 
     def save(self, rule: Rule) -> None:
@@ -98,10 +100,17 @@ class Rules:
         return rule
 
     def add_apps(self, rule: Rule) -> None:
-        """Новое правило приложений («+» группы): свои правила его exe удаляются, правило — перед первым, под
-        которое подходит какой-нибудь его exe (срабатывает раньше прежних), иначе в конец."""
+        """Новое правило приложений («+» группы): его exe убираются из правил только с приложениями (опустевшие
+        удаляются); правило — перед первым оставшимся (с хостами, IP, портами), под которое подходит какой-нибудь
+        его exe, — срабатывает раньше него, иначе в конец."""
         rules = self._store.rules
-        exes = [app_name(p) for p in rule.processes]
-        rules.delete({r.id for e in exes if (r := rules.own(e))})
+        exes = {app_name(p) for p in rule.processes}
+        emptied = set()
+        for r in rules:
+            if r.processes and not (r.domains or r.ip_cidr or r.ports):
+                r.processes = [p for p in r.processes if app_name(p) not in exes]
+                if not r.processes:
+                    emptied.add(r.id)
+        rules.delete(emptied)
         rules.insert(min((rules.index(r) for e in exes if (r := rules.for_app(e))), default=len(rules)), rule)
         self._changes.rules()
