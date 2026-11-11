@@ -708,21 +708,22 @@ def test_move_apps(tmp_path, monkeypatch):
     assert c.autos.move_to_server(["nope"], z) is None and c.store.auto_group(z) is None
 
 
-def test_add_app(tmp_path, monkeypatch):
-    """«+ Приложение»: своё правило приложения перенаправляется, общее — новое правило перед ним."""
+def test_add_apps(tmp_path, monkeypatch):
+    """«+» группы — новое правило приложений: свои правила его exe удаляются, оно — перед первым общим."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(x)
     c.rules.save(Rule("tg", ["C:\\Apps\\Telegram.exe"], enabled=False))
     c.rules.save(Rule("chat", ["slack.exe", "zoom.exe"]))
     tg, chat = c.store.rules
     c.autos.move_to_server([chat.id], y)
-    g = c.store.auto_group(y)
-    find = c.store.rules.for_app
-    assert find("telegram.exe") is tg and find("zoom.exe") is chat and find("x.exe") is None
-    assert c.rules.add_app(g.id, "telegram.exe") is tg and (tg.action, tg.group_id, tg.enabled) == (GROUP, g.id, True)
-    zoom = c.rules.add_app(g.id, "zoom.exe")
-    assert c.store.rules == [tg, zoom, chat] and zoom.processes == ["zoom.exe"]
-    new = c.rules.add_app(g.id, "steam.exe")
-    assert c.store.rules[-1] is new and c.store.rules.of(g) == [tg, zoom, chat, new]
+    new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
+    c.rules.add_apps(new)
+    bound = c.store.rules.bound
+    assert c.store.rules == [new, chat] and bound("telegram.exe") is new and bound("zoom.exe") is new
+    assert bound("slack.exe") is chat and c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
+    steam = Rule("", ["steam.exe"], action=GROUP, group_id=g.id)
+    c.rules.add_apps(steam)
+    assert c.store.rules == [new, chat, steam] and c.store.rules.of(g) == [new, steam]
 
 
 def test_rules_from_connections(tmp_path, monkeypatch):
@@ -749,9 +750,9 @@ def test_rules_from_connections(tmp_path, monkeypatch):
     assert s.rules[1].group_id == c.store.auto_group(y).id and s.rules[3].enabled
 
 
-def test_bind_apps(tmp_path, monkeypatch):
-    """Привязка приложения к группе — правило: первое включённое правило приложения с действием «группа».
-    Отвязка: своё правило удаляется, из общего exe убирается, правило с условиями выключается."""
+def test_bound_apps(tmp_path, monkeypatch):
+    """Привязка приложения к группе — первое включённое правило приложения с действием «группа»; пути exe
+    правил — в известных приложениях."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g, h = c.groups.new(x), c.groups.new(y)
     c.rules.save(Rule("off", ["skype.exe"], action=GROUP, group_id=h.id, enabled=False))
@@ -762,20 +763,11 @@ def test_bind_apps(tmp_path, monkeypatch):
     bound = c.store.rules.bound
     assert bound("SKYPE.exe") is None and bound("zoom.exe") is chat and bound("curl.exe") is None
     assert c.store.rules.apps_of(h.id) == ["slack.exe", "zoom.exe"] and c.store.rules.apps_of(g.id) == ["firefox.exe"]
-    tg = c.rules.add_app(g.id, "telegram.exe", "C:\\Apps\\Telegram.exe")
-    assert bound("telegram.exe") is tg and c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
     assert c.store.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe" and c.store.apps["skype.exe"] == ""
-    c.rules.unbind_app("telegram.exe")
-    c.rules.unbind_app("zoom.exe")
-    c.rules.unbind_app("firefox.exe")
-    c.rules.unbind_app("curl.exe")
-    assert c.store.rules == [off, chat, web, direct] and chat.processes == ["slack.exe"]
-    assert not web.enabled and bound("firefox.exe") is None and direct.action == DIRECT
-    assert "telegram.exe" in c.store.apps                       # отвязанное остаётся известным
     _saved(c)
     s = Store(tmp_path)
     s.load()
-    assert s.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe" and s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
+    assert s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
 
 
 def test_server_keeps_id_on_update(tmp_path, monkeypatch):

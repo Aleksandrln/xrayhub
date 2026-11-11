@@ -32,8 +32,9 @@ class RuleDialog:
         self._picker = picker
         win.bind(self._g, browse=self._on_browse, running=self._on_running)
 
-    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False) -> None:
-        """new — rule не из списка, а заполненные поля нового правила."""
+    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
+             apps: bool = False) -> None:
+        """new — rule не из списка, а заполненные поля нового правила; apps — без приложений не сохраняется."""
         g, ctrl = self._g, self._win.ctrl
         r = rule or Rule()
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
@@ -45,7 +46,7 @@ class RuleDialog:
         g.action = choices.index(current) if current in choices else -1
         edit = rule is not None and not new
         self._layer.open("rule", T.rule_dialog.title_edit if edit else T.rule_dialog.title_new,
-                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
+                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, choices, on_save, apps))
 
     def _add_process(self, name: str) -> None:
         lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]
@@ -55,7 +56,7 @@ class RuleDialog:
 
     # --- обработчики ---
 
-    def _on_ok(self, r: Rule, choices: list[tuple[str, str]], on_save: Callable[[Rule], None]) -> None:
+    def _on_ok(self, r: Rule, choices: list[tuple[str, str]], on_save: Callable[[Rule], None], apps: bool) -> None:
         g = self._g
         if not 0 <= g.action < len(choices):
             self._layer.error(T.rule_dialog.no_action)
@@ -66,6 +67,9 @@ class RuleDialog:
         rule = replace(r, name=g.rule_name.strip(),
                        processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
                        domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
+        if apps and not rule.processes:
+            self._layer.error(T.rule_dialog.no_apps)
+            return
         if err := self._win.ctrl.rules.check(rule):
             self._layer.error(err)
             return

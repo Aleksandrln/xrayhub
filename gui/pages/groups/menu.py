@@ -13,11 +13,11 @@ from .shared import copy_item, group_items, menu_head, promoted, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
-    from .app_dialog import AppDialog
+    from .apps import Apps
 
 
 class GroupMenu:
-    def __init__(self, win: MainWindow, edit: FieldEdit, apps: AppDialog) -> None:
+    def __init__(self, win: MainWindow, edit: FieldEdit, apps: Apps) -> None:
         self._win = win
         self._edit = edit
         self._apps = apps
@@ -58,7 +58,7 @@ class GroupMenu:
     # --- обработчики ---
 
     def _on_apps(self, g: Group) -> None:
-        self._apps.open(g.id)
+        self._apps.add(g.id)
 
     def _on_server_panel(self, g: Group) -> None:
         self._win.groups.autos.server_panel(g)

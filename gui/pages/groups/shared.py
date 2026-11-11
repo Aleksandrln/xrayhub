@@ -11,7 +11,7 @@ from app.state.models import OTHERS, Group, Rule
 from gui.kit.menu import Item, Label, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, ping_text, plain, split_flag
-from gui.present import apps_text, exe_name, group_status, group_title, rule_target, rule_title
+from gui.present import apps_text, exe_name, group_status, group_title, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -109,16 +109,6 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
     return manual + (["-"] if manual and auto else []) + ([Label(T.groups.list_temp)] if auto else []) + auto
 
 
-def bind_app(win: MainWindow, group_id: str, exe: str, path: str = "") -> None:
-    """exe — в группу (`Rules.add_app`); правило у приложения уже было — тост «exe: было → группа»."""
-    ctrl = win.ctrl
-    old = ctrl.store.rules.for_app(exe)
-    before = rule_target(ctrl, old)["target"] if old else ""
-    if (rule := ctrl.rules.add_app(group_id, exe, path)) and old:
-        new = rule_target(ctrl, rule)["target"]
-        win.toast(plain(T.groups.app_moved.format(app=exe, old=before, new=new)), GREEN)
-
-
 def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
     win.ctrl.groups.revert_free(change)
 
@@ -130,15 +120,11 @@ def undo_free(win: MainWindow, change: FreeChange) -> None:
               (T.section.revert, lambda: _on_undo_free(win, change)))
 
 
-def revert_auto(win: MainWindow, change: AutoChange) -> None:
+def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
     """`Autos.revert`; прежний порт удалённой автогруппы занят — она вернулась с новым: тост об этом."""
     if moved := win.ctrl.autos.revert(change):
         win.toast("; ".join(T.groups.port_taken.format(old=old, name=group_title(g), port=g.port)
                             for g, old in moved), YELLOW)
-
-
-def _on_undo_auto(win: MainWindow, change: AutoChange) -> None:
-    revert_auto(win, change)
 
 
 def undo_auto(win: MainWindow, text: str, change: AutoChange) -> None:

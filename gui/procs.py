@@ -1,4 +1,4 @@
-"""Процессы для выбора приложения (диалог «Приложения · группа», «Запущенные» в правилах): строка — значок или
+"""Процессы для выбора приложения («Из запущенных…» в окне правила): строка — значок или
 буква, имя exe, справа группа, к которой приложение привязано."""
 from __future__ import annotations
 
@@ -36,10 +36,9 @@ class Proc:
         q = query.strip().lower()
         return q in self.exe or q in self.title.lower()
 
-    def row(self, action: Callable[[], None], checked: bool = False, hint: str = "",
-            undo: Callable[[], None] | None = None, undo_hint: str = "") -> App:
+    def row(self, action: Callable[[], None], hint: str = "") -> App:
         return App(self.exe, action, self.icon, (self.title or self.exe)[:1].upper(), app_hue(self.exe),
-                   self.running, checked, hint, undo, undo_hint)
+                   self.running, False, hint)
 
 
 def _running() -> dict[str, str]:
