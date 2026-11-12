@@ -6,7 +6,7 @@ from app.controller import Controller
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
-from gui.pages.groups import sessions
+from gui.pages.groups import counters
 from gui.pages.rules import _rule_sections
 from gui.present import rule_speeds
 
@@ -43,28 +43,36 @@ def test_rule_sections(tmp_path):
     assert _rule_sections(c, [], "group") == []
 
 
-def test_sessions_volume(monkeypatch):
-    """Объём группы — приращение Ports.volume её порта с начала сессии; новый порт — без прежнего объёма; общий
-    объём сбрасывается, когда не работает ни одна группа."""
+
+def test_counters_volume(monkeypatch):
+    """Объём группы — приращение Ports.volume её порта, в том числе после остановки; новый порт — без прежнего
+    объёма; сброс группы не меняет общий объём, сброс всех — обнуляет."""
     a, b = Group("a", port=1), Group("b", port=2)
     up = {a.id, b.id}
-    monkeypatch.setattr(sessions, "group_status", lambda _c, g: ("", "green" if g.id in up else "grey"))
-    monkeypatch.setattr(sessions, "GREEN", "green")
+    monkeypatch.setattr(counters, "group_status", lambda _c, g: ("", "green" if g.id in up else "grey"))
+    monkeypatch.setattr(counters, "GREEN", "green")
     ports = SimpleNamespace(volume={1: (100, 1000), 2: (5, 50)})
     ctrl = SimpleNamespace(store=SimpleNamespace(groups=[a, b]), ports=ports)
-    s = sessions.Sessions()
-    s.track(ctrl)
-    assert s.volume == {a.id: (0, 0), b.id: (0, 0)} and s.total == (0, 0)
+    c = counters.Counters()
+    c.track(ctrl)
+    assert c.volume == {a.id: (0, 0), b.id: (0, 0)} and c.total == (0, 0)
     ports.volume = {1: (110, 1100), 2: (6, 60), 3: (500, 500)}
-    s.track(ctrl)
-    assert s.volume == {a.id: (10, 100), b.id: (1, 10)} and s.total == (11, 110)
+    c.track(ctrl)
+    assert c.volume == {a.id: (10, 100), b.id: (1, 10)} and c.total == (11, 110)
     a.port = 3
     ports.volume = {1: (120, 1200), 2: (6, 60), 3: (510, 510)}
-    s.track(ctrl)
-    assert s.volume[a.id] == (10, 100) and s.total == (11, 110)
+    c.track(ctrl)
+    assert c.volume[a.id] == (10, 100) and c.total == (11, 110)
     ports.volume = {1: (120, 1200), 2: (6, 60), 3: (520, 530)}
-    s.track(ctrl)
-    assert s.volume[a.id] == (20, 120) and s.total == (21, 130)
+    c.track(ctrl)
+    assert c.volume[a.id] == (20, 120) and c.total == (21, 130)
     up.clear()
-    s.track(ctrl)
-    assert s.volume == {} and s.total == (0, 0) and s.since == {}
+    c.track(ctrl)
+    assert c.volume[a.id] == (20, 120) and c.total == (21, 130) and c.since == {}
+    c.reset(a.id)
+    ports.volume = {1: (120, 1200), 2: (6, 60), 3: (521, 530)}
+    c.track(ctrl)
+    assert c.volume[a.id] == (1, 0) and c.total == (22, 130)
+    c.reset()
+    c.track(ctrl)
+    assert c.volume == {a.id: (0, 0), b.id: (0, 0)} and c.total == (0, 0)

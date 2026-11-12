@@ -209,6 +209,8 @@ no_alive = "No servers available"
 fastest = "Active: {name} · {delay}"
 
 [hint]
+reset_volume = "Reset the group's traffic counter"
+reset_volumes = "Reset traffic counters of all groups"
 lock = "Lock: the group's servers stay as they are"
 unlock = "Unlock: the group's servers can be changed"
 power_all = "Turn all groups on or off"

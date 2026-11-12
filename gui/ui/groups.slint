@@ -53,7 +53,7 @@ export struct GroupCard {
     draft: string,
     error: string,
     traffic: string,  // скорость
-    volume: string,  // объём за сессию
+    volume: string,  // объём с запуска приложения или сброса
     pinned_title: string,
     pinned: [SlotRow],
     free: SlotRow,
@@ -152,7 +152,8 @@ export global Groups {
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
-    callback all-apps(string);  // страница «Правила» с правилами группы
+    callback all-apps(string);
+    callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)  // страница «Правила» с правилами группы
     // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
     // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
@@ -870,6 +871,53 @@ component BarButton inherits Rectangle {
 }
 
 // Текстовая кнопка со значком справа: «ещё N ▾», «свернуть ▴».
+// Скорость и объём трафика строками справа: щелчок — сброс объёма (hint).
+component TrafficBox inherits Rectangle {
+    in property <string> first;
+    in property <string> second;
+    in property <length> font-size: Theme.tiny;
+    in property <string> hint;
+    callback clicked();
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: area.has-hover ? Theme.hover : transparent;
+    VerticalLayout {
+        alignment: center;
+        padding-left: 4px;
+        padding-right: 4px;
+        Text {
+            text: root.first;
+            font-size: root.font-size;
+            font-family: Theme.mono;
+            color: area.has-hover ? Theme.text : Theme.muted;
+            horizontal-alignment: right;
+        }
+        if root.second != "": Text {
+            text: root.second;
+            font-size: root.font-size;
+            font-family: Theme.mono;
+            color: area.has-hover ? Theme.text : Theme.muted;
+            horizontal-alignment: right;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            root.clicked();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.hint != "") {
+                Hint.text = root.hint;
+                Hint.x = root.absolute-position.x;
+                Hint.y = root.absolute-position.y + root.height + 4px;
+            } else if (Hint.text == root.hint) {
+                Hint.text = "";
+            }
+        }
+    }
+}
+
 component TextButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -1218,23 +1266,12 @@ component Card inherits Rectangle {
                                 }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            // скорость, под ней объём за сессию
-                            VerticalLayout {
-                                alignment: center;
-                                Text {
-                                    text: root.card.traffic;
-                                    font-size: Theme.tiny;
-                                    font-family: Theme.mono;
-                                    color: Theme.muted;
-                                    horizontal-alignment: right;
-                                }
-                                if root.card.volume != "": Text {
-                                    text: root.card.volume;
-                                    font-size: Theme.tiny;
-                                    font-family: Theme.mono;
-                                    color: Theme.muted;
-                                    horizontal-alignment: right;
-                                }
+                            // скорость, под ней объём
+                            if root.card.volume != "": TrafficBox {
+                                first: root.card.traffic;
+                                second: root.card.volume;
+                                hint: T.hint.reset_volume;
+                                clicked => { Groups.reset-volume(root.card.id); }
                             }
                         }
                     }
@@ -1726,19 +1763,14 @@ export component GroupsPanel inherits Rectangle {
                             overflow: elide;
                         }
                     }
-                    VerticalLayout {
+                    if Groups.up != "": VerticalLayout {
                         alignment: center;
-                        Text {
-                            text: Groups.up;
+                        TrafficBox {
+                            first: Groups.up;
+                            second: Groups.down;
                             font-size: Theme.small;
-                            color: Theme.muted;
-                            horizontal-alignment: right;
-                        }
-                        Text {
-                            text: Groups.down;
-                            font-size: Theme.small;
-                            color: Theme.muted;
-                            horizontal-alignment: right;
+                            hint: T.hint.reset_volumes;
+                            clicked => { Groups.reset-volume(""); }
                         }
                     }
                 }

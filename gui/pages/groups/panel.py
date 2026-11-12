@@ -1,7 +1,7 @@
 """Панель «Группы»: плашка «включить/выключить все» (состояние, время работы, трафик), один список — карточки обычных
 групп, затем сворачиваемый блок «Временные» (автогруппы), и общие колбэки (меню, питание, адрес, раскрытие).
-Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`, время и объём работы —
-`Sessions`."""
+Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`, время работы и объём
+трафика — `Counters`."""
 from __future__ import annotations
 
 import time
@@ -19,7 +19,7 @@ from .apps import Apps
 from .autos import Autos
 from .cards import Cards
 from .menu import GroupMenu
-from .sessions import Sessions
+from .counters import Counters
 from .edit import FieldEdit
 from .shared import address
 
@@ -38,7 +38,7 @@ def _matches(ctrl: Controller, g: Group, query: str) -> bool:
 class GroupsPanel:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
-        self._sessions = Sessions()
+        self._counters = Counters()
         self._open = ""  # id раскрытой группы: приложения сеткой
         self._edit = FieldEdit(win)
         self._cards = Cards(win, self._edit)
@@ -50,14 +50,14 @@ class GroupsPanel:
         g.autos_shown = True
         win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
                  toggle=self._on_toggle, all_apps=self._on_all_apps, fold_autos=self._on_fold_autos,
-                 search_edited=self._on_search)
+                 search_edited=self._on_search, reset_volume=self._on_reset_volume)
         self._search_timer = slint.Timer()
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
     def refresh(self) -> None:
         """Карточки и строки автогрупп по store и поиску: интерфейс получает только изменённые."""
-        self._sessions.track(self._win.ctrl)
+        self._counters.track(self._win.ctrl)
         ctrl, ui = self._win.ctrl, self._win.ui.Groups
         groups = ctrl.store.groups
         shown = [g for g in groups if _matches(ctrl, g, self._group_query)] if self._group_query else list(groups)
@@ -74,8 +74,8 @@ class GroupsPanel:
         # Пока тянут приложение, строки не обновляются: новая модель чипов пересоздала бы чип под курсором вместе
         # с его нажатием.
         if not ui.drag_app:
-            self._cards.show(manual, self._sessions, picked, self._open)
-            self.autos.show(auto, self._sessions.since, picked, self._open)
+            self._cards.show(manual, self._counters, picked, self._open)
+            self.autos.show(auto, self._counters.since, picked, self._open)
         self._show_power()
 
     def clear_search(self) -> None:
@@ -90,11 +90,11 @@ class GroupsPanel:
             self._open = new
 
     def _show_power(self) -> None:
-        """Плашка: состояние, время работы, сколько включённых групп (обычных и авто) работает, их скорость и объём
-        за сессию плашки."""
+        """Плашка: состояние, время работы, сколько включённых групп (обычных и авто) работает, их скорость; объём
+        всех групп с запуска приложения или сброса."""
         ctrl, groups, ui = self._win.ctrl, self._win.ctrl.store.groups, self._win.ui.Groups
         enabled = [g for g in groups if g.enabled]
-        since = self._sessions.since
+        since = self._counters.since
         running = T.groups.running.format(n=len(since), total=len(enabled))
         if since:
             tone, caption = ACCENT, T.power.on
@@ -108,9 +108,10 @@ class GroupsPanel:
         ui.timer, ui.timer_tone = f"{clock} · {running}", tone if tone != GREY else MUTED
         stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
         up, down = sum(s["up"] for s in stats), sum(s["down"] for s in stats)
-        sent, got = self._sessions.total
-        ui.up = T.groups.up_total.format(speed=fmt_speed(up), size=fmt_bytes(sent)) if stats else ""
-        ui.down = T.groups.down_total.format(speed=fmt_speed(down), size=fmt_bytes(got)) if stats else ""
+        sent, got = self._counters.total
+        shown = bool(stats or sent or got)
+        ui.up = T.groups.up_total.format(speed=fmt_speed(up), size=fmt_bytes(sent)) if shown else ""
+        ui.down = T.groups.down_total.format(speed=fmt_speed(down), size=fmt_bytes(got)) if shown else ""
 
     # --- обработчики ---
 
@@ -120,7 +121,12 @@ class GroupsPanel:
         if self._win.visible:
             self.refresh()
         else:
-            self._sessions.track(self._win.ctrl)
+            self._counters.track(self._win.ctrl)
+
+    def _on_reset_volume(self, group_id: str) -> None:
+        """Объём группы; "" — плашка: всех групп."""
+        self._counters.reset(group_id)
+        self.refresh()
 
     def _on_search(self, _text: str) -> None:
         self._search_timer.start(slint.TimerMode.SingleShot, SEARCH_PAUSE, self._on_search_pause)
