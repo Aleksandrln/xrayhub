@@ -53,25 +53,24 @@ class Apps:
         """Режим выбора выключен; перерисовку делает вызывающий."""
         self._picked = None
 
-    def _move_items(self, rule_ids: list[str], skip: str) -> list[MenuItem]:
-        """Куда перенести приложения: «Переместить в группу ▸» (кроме skip; от _SEARCH_FROM — с поиском), «Через другой VPN… ▸»."""
-        ctrl = self._win.ctrl
-        many = sum(g.id != skip for g in ctrl.store.groups) >= _SEARCH_FROM
-        return [
-            Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
-                 search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None),
-            Item(T.groups.other_server, lambda: self._on_move_panel(rule_ids, skip), "swap", panel=True),
-        ]
+    def _move_item(self, rule_ids: list[str], skip: str) -> Item:
+        """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая временная
+        группа…» (панель серверов)."""
+        many = sum(g.id != skip for g in self._win.ctrl.store.groups) >= _SEARCH_FROM
+        return Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
+                    search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None)
 
     def _group_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
-        return group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query)
+        """Группы под query; «Новая временная группа…» поиском не скрывается."""
+        return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query), "-",
+                Item(T.groups.new_auto, lambda: self._on_move_panel(rule_ids, skip), "plus")]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
         """Меню приложения: «Изменить правило…» (у «Все остальные» нет), перенос, выбор нескольких."""
         return [
             rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
             rule_id != OTHERS and "-",
-            *self._move_items([rule_id], group_id),
+            self._move_item([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
@@ -114,7 +113,8 @@ class Apps:
         return self._group_items(rule_ids, skip, query)
 
     def _on_move_panel(self, rule_ids: list[str], group_id: str) -> None:
-        """«Через другой VPN…»: из автогруппы — сначала быстрые, иначе — серверы по подпискам."""
+        """«Новая временная группа…»: панель серверов; из автогруппы — сначала быстрые, иначе — по подпискам. Есть
+        временная группа выбранного сервера — приложения в неё."""
         g = self._win.ctrl.store.groups.get(group_id)
         self._win.dialogs.auto_server(g if g and g.auto else None, lambda s: self._on_move_server(rule_ids, s), False)
 
@@ -166,12 +166,12 @@ class Apps:
         self._win.groups.refresh()
 
     def _on_select_move(self) -> None:
-        """«Перенести в ▾»: «Переместить в группу ▸» (все), «Через другой VPN… ▸»; приложения, уже стоящие в цели, пропускаются."""
+        """«Перенести в ▾»: «Переместить в группу ▸» (все); приложения, уже стоящие в цели, пропускаются."""
         if not self._picked:
             return
         rules = self._win.ctrl.store.rules
         ids = [r.id for r in [*rules, rules.others] if r.id in self._picked]
-        self._win.menu(self._move_items(ids, ""))
+        self._win.menu([self._move_item(ids, "")])
 
     # --- обработчики: добавление и удаление ---
 
