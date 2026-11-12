@@ -76,3 +76,11 @@ def test_counters_volume(monkeypatch):
     c.reset()
     c.track(ctrl)
     assert c.volume == {a.id: (0, 0), b.id: (0, 0)} and c.total == (0, 0)
+
+
+def test_traffic_cells():
+    """Ряд скорости пуст, пока группа не работает; единица — по большему числу ряда."""
+    cells = counters.traffic_cells(None, (900, 2560))
+    assert cells[:3] == ["", "", ""] and cells[3].endswith("0.9") and cells[4].endswith("2.5")
+    cells = counters.traffic_cells((0, 2 * 1024 ** 2), (0, 0))
+    assert cells[0].endswith("0.0") and cells[1].endswith("2.0") and cells[3].endswith("0")

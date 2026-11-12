@@ -5,11 +5,23 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from gui.kit.theme import GREEN
+from common.texts import T
+from gui.kit.theme import GREEN, fmt_pair
 from gui.present import group_status
 
 if TYPE_CHECKING:
     from app.controller import Controller
+
+
+def traffic_cells(speed: tuple[float, float] | None, volume: tuple[int, int]) -> list[str]:
+    """Ячейки TrafficBox по рядам — ↑, ↓, общая единица: скорость (None — группа не работает, ряд пустой) над
+    объёмом."""
+    top = ["", "", ""]
+    if speed:
+        up, down, unit = fmt_pair(*speed)
+        top = [T.groups.up.format(value=up), T.groups.down.format(value=down), T.units.speed.format(size=unit)]
+    up, down, unit = fmt_pair(*volume)
+    return [*top, T.groups.up.format(value=up), T.groups.down.format(value=down), unit]
 
 
 class Counters:

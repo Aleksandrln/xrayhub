@@ -12,14 +12,14 @@ import slint
 
 from app.state.models import Group
 from common.texts import T
-from gui.kit.theme import ACCENT, GREY, MUTED, RED, YELLOW, fmt_bytes, fmt_clock, fmt_speed
+from gui.kit.theme import ACCENT, GREY, MUTED, RED, YELLOW, fmt_clock
 from gui.kit.ui import SEARCH_PAUSE
 from gui.present import group_status
 from .apps import Apps
 from .autos import Autos
 from .cards import Cards
 from .menu import GroupMenu
-from .counters import Counters
+from .counters import Counters, traffic_cells
 from .edit import FieldEdit
 from .shared import address
 
@@ -109,9 +109,8 @@ class GroupsPanel:
         stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
         up, down = sum(s["up"] for s in stats), sum(s["down"] for s in stats)
         sent, got = self._counters.total
-        shown = bool(stats or sent or got)
-        ui.up = T.groups.up_total.format(speed=fmt_speed(up), size=fmt_bytes(sent)) if shown else ""
-        ui.down = T.groups.down_total.format(speed=fmt_speed(down), size=fmt_bytes(got)) if shown else ""
+        ui.traffic = slint.ListModel(traffic_cells((up, down) if stats else None, (sent, got))
+                                     if stats or sent or got else [])
 
     # --- обработчики ---
 

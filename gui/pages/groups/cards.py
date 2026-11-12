@@ -9,15 +9,15 @@ from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
 from common.texts import T
-from gui.kit.theme import ACCENT, GREY, fmt_bytes, fmt_clock, fmt_traffic, ping_text, plain, split_flag
+from gui.kit.theme import ACCENT, GREY, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
+from .counters import Counters, traffic_cells
 from .edit import FieldEdit
 from .shared import apps_row, base_row, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
-    from .counters import Counters
 
 
 class Cards:
@@ -38,7 +38,7 @@ class Cards:
                          for g in groups])
 
     def _card(self, g: Group, counters: Counters) -> dict:
-        """traffic — скорость, пока группа работает; volume — объём с запуска приложения или сброса."""
+        """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         row = base_row(g, tone)
@@ -51,8 +51,8 @@ class Cards:
             "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
             "timer_tone": ACCENT if row["live"] else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),
-            "traffic": fmt_traffic(stats["up"], stats["down"]) if stats else "",
-            "volume": T.groups.volume.format(up=fmt_bytes(up), down=fmt_bytes(down)) if stats or up or down else "",
+            "traffic": traffic_cells((stats["up"], stats["down"]) if stats else None, (up, down))
+            if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
             "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", "", "", T.groups.free_empty), {}),

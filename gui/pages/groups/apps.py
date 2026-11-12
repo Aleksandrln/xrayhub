@@ -102,7 +102,7 @@ class Apps:
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
             return
         speed = rule_speeds(ctrl).get(rule_id)
-        traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
+        traffic = T.groups.down.format(value=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
         name, tags = _head_name(r)
         head = MenuHead(name, "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
                         None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove,
