@@ -52,7 +52,8 @@ export struct GroupCard {
     editing: string,  // правка в карточке: port, name; "" — нет
     draft: string,
     error: string,
-    traffic: string,
+    traffic: string,  // скорость
+    volume: string,  // объём за сессию
     pinned_title: string,
     pinned: [SlotRow],
     free: SlotRow,
@@ -1217,12 +1218,23 @@ component Card inherits Rectangle {
                                 }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            Text {
-                                text: root.card.traffic;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.muted;
-                                vertical-alignment: center;
+                            // скорость, под ней объём за сессию
+                            VerticalLayout {
+                                alignment: center;
+                                Text {
+                                    text: root.card.traffic;
+                                    font-size: Theme.tiny;
+                                    font-family: Theme.mono;
+                                    color: Theme.muted;
+                                    horizontal-alignment: right;
+                                }
+                                if root.card.volume != "": Text {
+                                    text: root.card.volume;
+                                    font-size: Theme.tiny;
+                                    font-family: Theme.mono;
+                                    color: Theme.muted;
+                                    horizontal-alignment: right;
+                                }
                             }
                         }
                     }

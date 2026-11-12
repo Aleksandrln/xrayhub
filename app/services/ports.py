@@ -49,7 +49,8 @@ class Ports:
         self._on_failed = on_failed
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
-        self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
+        self.stats: dict[int, dict] = {}     # порт → скорость и объём за интервал (событие ядра "stats")
+        self.volume: dict[int, tuple[int, int]] = {}  # порт → отправлено и получено с запуска приложения
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None
@@ -138,6 +139,11 @@ class Ports:
             self._post_event("log", data["line"])
         elif kind == "stats":
             self.stats = data["ports"]
+            volume = dict(self.volume)  # читает поток GUI: словарь заменяется целиком
+            for port, s in self.stats.items():
+                up, down = volume.get(port, (0, 0))
+                volume[port] = (up + s["up_bytes"], down + s["down_bytes"])
+            self.volume = volume
             self._post_event("stats", data.get("sys", {}))
         elif kind == "port":
             if data["ok"]:

@@ -1,6 +1,7 @@
 """Панель «Группы»: плашка «включить/выключить все» (состояние, время работы, трафик), один список — карточки обычных
 групп, затем сворачиваемый блок «Временные» (автогруппы), и общие колбэки (меню, питание, адрес, раскрытие).
-Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`."""
+Карточки — `Cards`, автогруппы — `Autos`, меню группы — `GroupMenu`, приложения — `Apps`, время и объём работы —
+`Sessions`."""
 from __future__ import annotations
 
 import time
@@ -11,13 +12,14 @@ import slint
 
 from app.state.models import Group
 from common.texts import T
-from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock, fmt_speed
+from gui.kit.theme import ACCENT, GREY, MUTED, RED, YELLOW, fmt_bytes, fmt_clock, fmt_speed
 from gui.kit.ui import SEARCH_PAUSE
 from gui.present import group_status
 from .apps import Apps
 from .autos import Autos
 from .cards import Cards
 from .menu import GroupMenu
+from .sessions import Sessions
 from .edit import FieldEdit
 from .shared import address
 
@@ -36,7 +38,7 @@ def _matches(ctrl: Controller, g: Group, query: str) -> bool:
 class GroupsPanel:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
-        self._since: dict[str, float] = {}  # id группы → time.monotonic() перехода в «работает»
+        self._sessions = Sessions()
         self._open = ""  # id раскрытой группы: приложения сеткой
         self._edit = FieldEdit(win)
         self._cards = Cards(win, self._edit)
@@ -55,7 +57,7 @@ class GroupsPanel:
 
     def refresh(self) -> None:
         """Карточки и строки автогрупп по store и поиску: интерфейс получает только изменённые."""
-        self._track()
+        self._sessions.track(self._win.ctrl)
         ctrl, ui = self._win.ctrl, self._win.ui.Groups
         groups = ctrl.store.groups
         shown = [g for g in groups if _matches(ctrl, g, self._group_query)] if self._group_query else list(groups)
@@ -72,8 +74,8 @@ class GroupsPanel:
         # Пока тянут приложение, строки не обновляются: новая модель чипов пересоздала бы чип под курсором вместе
         # с его нажатием.
         if not ui.drag_app:
-            self._cards.show(manual, self._since, picked, self._open)
-            self.autos.show(auto, self._since, picked, self._open)
+            self._cards.show(manual, self._sessions, picked, self._open)
+            self.autos.show(auto, self._sessions.since, picked, self._open)
         self._show_power()
 
     def clear_search(self) -> None:
@@ -87,30 +89,28 @@ class GroupsPanel:
         if self._open == old:
             self._open = new
 
-    def _track(self) -> None:
-        ctrl, now = self._win.ctrl, time.monotonic()
-        running = {g.id for g in ctrl.store.groups if group_status(ctrl, g)[1] == GREEN}
-        self._since = {gid: self._since.get(gid, now) for gid in running}
-
     def _show_power(self) -> None:
-        """Плашка: состояние, время работы, сколько включённых групп (обычных и авто) работает, их трафик."""
+        """Плашка: состояние, время работы, сколько включённых групп (обычных и авто) работает, их скорость и объём
+        за сессию плашки."""
         ctrl, groups, ui = self._win.ctrl, self._win.ctrl.store.groups, self._win.ui.Groups
         enabled = [g for g in groups if g.enabled]
-        running = T.groups.running.format(n=len(self._since), total=len(enabled))
-        if self._since:
+        since = self._sessions.since
+        running = T.groups.running.format(n=len(since), total=len(enabled))
+        if since:
             tone, caption = ACCENT, T.power.on
-            clock = fmt_clock(time.monotonic() - min(self._since.values()))
+            clock = fmt_clock(time.monotonic() - min(since.values()))
         else:
             tones = {group_status(ctrl, g)[1] for g in enabled}
             tone, caption = (GREY, T.power.off) if not tones else (RED, T.power.error) if tones == {RED} \
                 else (YELLOW, T.power.wait)
             clock = fmt_clock(0)
-        ui.power_tone, ui.power_on, ui.state = tone, bool(self._since), caption
+        ui.power_tone, ui.power_on, ui.state = tone, bool(since), caption
         ui.timer, ui.timer_tone = f"{clock} · {running}", tone if tone != GREY else MUTED
-        stats = [s for g in groups if g.id in self._since and (s := ctrl.ports.stats.get(g.port))]
+        stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
         up, down = sum(s["up"] for s in stats), sum(s["down"] for s in stats)
-        ui.up = T.groups.up.format(speed=fmt_speed(up)) if stats else ""
-        ui.down = T.groups.down.format(speed=fmt_speed(down)) if stats else ""
+        sent, got = self._sessions.total
+        ui.up = T.groups.up_total.format(speed=fmt_speed(up), size=fmt_bytes(sent)) if stats else ""
+        ui.down = T.groups.down_total.format(speed=fmt_speed(down), size=fmt_bytes(got)) if stats else ""
 
     # --- обработчики ---
 
@@ -120,7 +120,7 @@ class GroupsPanel:
         if self._win.visible:
             self.refresh()
         else:
-            self._track()
+            self._sessions.track(self._win.ctrl)
 
     def _on_search(self, _text: str) -> None:
         self._search_timer.start(slint.TimerMode.SingleShot, SEARCH_PAUSE, self._on_search_pause)

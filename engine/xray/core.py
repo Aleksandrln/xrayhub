@@ -25,7 +25,8 @@ _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время x
 # on_event(kind, data):
 #   "state"  {"state": State, "detail": str}
 #   "log"    {"line": str}   — вывод xray с префиксом [xray], без его времени
-#   "stats"  {"ports": {port: {"up": B/s, "down": B/s, "up_total": B, "down_total": B}}, "sys": dict}
+#   "stats"  {"ports": {port: {"up": B/s, "down": B/s, "up_bytes": B, "down_bytes": B}}, "sys": dict} — *_bytes за
+#            интервал с прошлого события
 #   "port"   {"port": int, "ok": bool, "error": str}   — результат применения фрагмента
 _EventCb = Callable[[str, dict], None]
 
@@ -279,7 +280,8 @@ class XrayCore:
             self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
-        """Скорость и объём портов. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
+        """Скорость портов и объём с прошлого вызова: по приращению каждого счётчика, новый счётчик — с нуля
+        (логин хаба, перешедший в порт, не приносит свой прежний объём), уменьшившийся — 0. Трафик пользователя хаба (маршрутизация по приложениям) — в порт, куда он
         ведёт (Fragment.app_rules): он входит в xray через хаб, счётчики inbound порта его не видят."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
@@ -292,13 +294,12 @@ class XrayCore:
                 if p in names:
                     names[p].append(f"user>>>{user}")
 
-        def total(keys: list[str], direction: str) -> tuple[int, float]:
+        def grown(keys: list[str], direction: str) -> int:
             keys = [f"{k}>>>traffic>>>{direction}" for k in keys]
-            return (sum(stats.get(k, 0) for k in keys),
-                    sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) for k in keys) / dt)
+            return sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) for k in keys)
 
         out = {}
         for port, keys in names.items():
-            (up_total, up), (down_total, down) = total(keys, "uplink"), total(keys, "downlink")
-            out[port] = {"up": up, "down": down, "up_total": up_total, "down_total": down_total}
+            up, down = grown(keys, "uplink"), grown(keys, "downlink")
+            out[port] = {"up": up / dt, "down": down / dt, "up_bytes": up, "down_bytes": down}
         return out
