@@ -70,15 +70,24 @@ class Cards:
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
     def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
-        """«Копировать в группу ▸»: обычные группы без замка, кроме g; где сервер уже есть — серыми в конце; затем
-        «Новая группа»."""
+        """«Копировать в группу ▸»: обычные группы, кроме g; серыми — с замком (значок замка), затем где сервер уже
+        есть; в конце «Новая группа»."""
         ctrl = self._win.ctrl
-        groups = [x for x in ctrl.store.groups.manual() if x is not g and not x.locked]
-        has = {x.id for x in groups if ctrl.store.catalog.ref_of(x, server)}
-        items = [Item(**group_entry(ctrl, x), action=lambda x=x: self._on_copy_to(x, server),
-                      hint=T.groups.copy_has if x.id in has else "", disabled=x.id in has)
-                 for x in sorted(groups, key=lambda x: x.id in has)]
-        return [*items, "-", Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")]
+        items = []
+        for x in ctrl.store.groups.manual():
+            if x is g:
+                continue
+            entry = group_entry(ctrl, x)
+            if ctrl.store.catalog.ref_of(x, server):
+                rank, hint = 2, T.groups.copy_has
+            elif x.locked:
+                rank, hint, entry = 1, "", entry | {"dot": "", "icon": "lock"}
+            else:
+                rank, hint = 0, ""
+            items.append((rank, Item(**entry, action=lambda x=x: self._on_copy_to(x, server), hint=hint,
+                                     disabled=rank > 0)))
+        items.sort(key=lambda r: r[0])
+        return [*(item for _, item in items), "-", Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")]
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
