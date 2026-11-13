@@ -39,8 +39,10 @@ export global Dialogs {
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
-    in property <[string]> actions;  // Direct, Block, группы
+    in property <[string]> actions;  // Direct, Block, группы, «Новая группа…»
     in-out property <int> action;
+    in property <int> action-new;  // номер пункта «Новая группа…»: под списком — поле названия
+    in-out property <string> new-group;
     // цель правила
     in-out property <string> target-query;
     in property <[ListRow]> target-items;
@@ -374,6 +376,11 @@ component RuleForm inherits Card {
             model: Dialogs.actions;
             current-index <=> Dialogs.action;
         }
+    }
+    if Dialogs.action == Dialogs.action-new: Field {
+        label: T.rule_dialog.new_group_name;
+        hint: T.rule_dialog.new_group_hint;
+        TextLine { text <=> Dialogs.new-group; }
     }
     Buttons { }
 }

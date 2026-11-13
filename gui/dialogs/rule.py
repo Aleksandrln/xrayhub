@@ -1,4 +1,5 @@
-"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие."""
+"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие; новая группа — пустая,
+создаётся при сохранении."""
 from __future__ import annotations
 
 import re
@@ -15,6 +16,8 @@ from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
 from gui.present import action_name, group_choice, rule_target, rule_title
 from .picker import AppPicker
+
+_NEW = "new"  # действие «Новая группа…»
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -42,8 +45,10 @@ class RuleDialog:
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
         g.domains, g.ip, g.ports = ", ".join(r.domains), ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
         groups = ctrl.store.groups
-        choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups]  # (action, group_id) пунктов
-        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
+        choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups] + [(_NEW, "")]  # (action, group_id)
+        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups]
+                                    + [T.rule_dialog.new_group])
+        g.action_new, g.new_group = len(choices) - 1, ""
         current = (r.action, r.group_id if r.action == GROUP else "")
         g.action = choices.index(current) if current in choices else -1
         self._apps = apps
@@ -84,9 +89,13 @@ class RuleDialog:
         rule = replace(r, name=g.rule_name.strip(),
                        processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
                        domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
-        if err := self._win.ctrl.rules.check(rule):
+        ctrl = self._win.ctrl
+        if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)
             return
+        if action == _NEW:
+            name = g.new_group.strip() or rule_title(rule)
+            rule = replace(rule, action=GROUP, group_id=ctrl.groups.add(name).id)
         self._layer.close()
         on_save(rule)
 
