@@ -67,9 +67,9 @@ class Groups:
         self._changes.groups()
         return g
 
-    def new(self, server: Server) -> Group:
-        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная."""
-        g = Group(self._store.groups.unique_name(server.name), free=self._store.catalog.ref(server),
+    def new(self, server: Server, name: str = "") -> Group:
+        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная; name "" — имя сервера."""
+        g = Group(self._store.groups.unique_name(name.strip() or server.name), free=self._store.catalog.ref(server),
                   working=server.id, port=self.free_port(), enabled=True)
         self._store.groups.append(g)
         self._store.selected = g.id
@@ -216,15 +216,24 @@ class Groups:
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:
-        """Включение группы без порта назначает ей свободный порт. Без рабочего сервера не включается."""
-        g = self._store.groups.get(group_id)
-        if not g:
+        """Кнопка питания группы: порт (power) и все правила группы — включаются и выключаются вместе с ней."""
+        if not (g := self._store.groups.get(group_id)):
             return
-        on = on and self._store.catalog.resolve(g) is not None
+        if self.power(g, on):
+            for r in self._store.rules.of(g):
+                r.enabled = on
+        self._changes.rules()
+
+    def power(self, g: Group, on: bool) -> bool:
+        """Только порт группы, без правил и без сохранения; False — не включилась: нет рабочего сервера. Включение
+        группы без порта назначает ей свободный порт."""
+        if on and self._store.catalog.resolve(g) is None:
+            g.enabled = False
+            return False
         if on and not g.port:
             g.port = self.free_port()
         g.enabled = on
-        self._changes.groups()
+        return True
 
     def set_port(self, group_id: str, port: int) -> str:
         """Порт группы из её карточки или строки автогруппы; включённая группа переходит на него. Новый порт

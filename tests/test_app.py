@@ -156,7 +156,8 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c)[0] == DIRECT
 
     del c.ports.errors[10808]
-    c.groups.set_enabled(g.id, False)                                                    # порт выключен
+    c.groups.power(g, False)                                                             # порт выключен
+    c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
     c.store.rules[0].group_id = "nope"                                                  # группы нет
     c.routing.sync()
@@ -297,7 +298,8 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
 
 
 def test_rules_switch_group(tmp_path, monkeypatch):
-    """Выключение последнего включённого правила группы выключает её, включение правила — включает."""
+    """Выключение последнего включённого правила группы выключает её, включение правила — включает её и только
+    это правило; кнопка группы включает и выключает все её правила."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
@@ -306,8 +308,12 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     assert g.enabled
     c.rules.set_enabled(b.id, False)
     assert not g.enabled and g.port == 10808
-    c.rules.set_enabled(a.id, True)
+    c.rules.set_enabled(a.id, True)                             # включается только это правило
     assert g.enabled and (a.enabled, b.enabled) == (True, False)
+    c.groups.set_enabled(g.id, False)                           # кнопка группы — все её правила
+    assert not g.enabled and not a.enabled and not b.enabled
+    c.groups.set_enabled(g.id, True)
+    assert g.enabled and a.enabled and b.enabled
 
 
 def test_rules_merge_split(tmp_path, monkeypatch):

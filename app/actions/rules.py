@@ -65,7 +65,7 @@ class Rules:
         r.enabled = on
         g = self._store.groups.get(r.group_id) if r.action == GROUP else None
         if g and on and not g.enabled:
-            self._groups.set_enabled(g.id, True)
+            self._groups.power(g, True)
         elif g and not on and g.enabled and not any(x.enabled for x in self._store.rules.of(g)):
             g.enabled = False
         self._changes.rules()

@@ -41,8 +41,11 @@ export global Dialogs {
     in-out property <string> ports;
     in property <[string]> actions;  // Direct, Block, группы, «Новая группа…»
     in-out property <int> action;
-    in property <int> action-new;  // номер пункта «Новая группа…»: под списком — поле названия
+    in property <int> action-new;  // номер пункта «Новая группа…»: под списком — сервер и название
     in-out property <string> new-group;
+    in property <string> new-server;  // имя выбранного сервера новой группы, "" — не выбран
+    in property <image> new-flag;
+    in property <bool> new-has-flag;
     // цель правила
     in-out property <string> target-query;
     in property <[ListRow]> target-items;
@@ -81,6 +84,7 @@ export global Dialogs {
     callback browse();
     callback running();
     callback procs-edited();
+    callback new-server-pick();  // список серверов — под кнопкой (Side.*)
     callback picker-searched(string);
     callback picker-picked(string);
     callback confirmed();
@@ -248,6 +252,43 @@ component Field inherits VerticalLayout {
     }
 }
 
+// Сервер новой группы в окне правила: флаг, имя или приглашение, ▾; список — под кнопкой.
+component ServerButton inherits Rectangle {
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : Theme.border;
+    background: area.has-hover ? Theme.hover : Theme.badge;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        if Dialogs.new-has-flag: Pic {
+            source: Dialogs.new-flag;
+            w: 20px;
+            h: 14px;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: Dialogs.new-server != "" ? Dialogs.new-server : T.rule_dialog.new_group_pick;
+            font-size: Theme.body;
+            color: Dialogs.new-server != "" ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon { source: @image-url("icons/caret.svg"); size: 14px; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Side.x = root.absolute-position.x;
+            Side.left = root.absolute-position.x + root.width;
+            Side.y = root.absolute-position.y + root.height + 4px;
+            Dialogs.new-server-pick();
+        }
+    }
+}
+
 component Buttons inherits VerticalLayout {
     spacing: 8px;
     if Dialogs.error != "": Text {
@@ -377,10 +418,21 @@ component RuleForm inherits Card {
             current-index <=> Dialogs.action;
         }
     }
-    if Dialogs.action == Dialogs.action-new: Field {
-        label: T.rule_dialog.new_group_name;
-        hint: T.rule_dialog.new_group_hint;
-        TextLine { text <=> Dialogs.new-group; }
+    if Dialogs.action == Dialogs.action-new: HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: T.rule_dialog.new_group_server;
+            hint: T.rule_dialog.new_group_server_hint;
+            ServerButton { }
+        }
+        Field {
+            label: T.rule_dialog.new_group_name;
+            hint: T.rule_dialog.new_group_hint;
+            TextLine {
+                text <=> Dialogs.new-group;
+                placeholder-text: Dialogs.new-server;
+            }
+        }
     }
     Buttons { }
 }
