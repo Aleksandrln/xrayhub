@@ -241,7 +241,19 @@ class Groups:
         return ""
 
     def set_all(self, on: bool) -> None:
-        """Включить группы с портом и сервером или выключить все."""
-        for g in self._store.groups:
-            g.enabled = on and bool(g.port) and self._store.catalog.resolve(g) is not None
+        """Выключить все, запомнив включённые (Group.resume), или включить запомненные; запомненных нет — все.
+        Включаются только группы с портом и сервером."""
+        groups = self._store.groups
+        if on:
+            ready = [g for g in groups if g.port and self._store.catalog.resolve(g) is not None]
+            for g in [g for g in ready if g.resume] or ready:
+                g.enabled = True
+            for g in groups:
+                g.resume = False
+        else:
+            if any(g.enabled for g in groups):  # повторное «выключить» не стирает запомненное
+                for g in groups:
+                    g.resume = g.enabled
+            for g in groups:
+                g.enabled = False
         self._changes.groups()

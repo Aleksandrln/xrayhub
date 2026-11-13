@@ -520,6 +520,12 @@ def test_ports(tmp_path, monkeypatch):
     c.groups.add_pinned(g3.id, z)
     c.groups.set_all(True)                                            # группы без порта не включаются
     assert (g.enabled, g2.enabled, g3.enabled) == (True, True, False)
+    c.groups.set_enabled(g2.id, False)
+    c.groups.set_all(False)
+    c.groups.set_all(False)                                           # повторное выключение помнит прежние
+    assert (g.enabled, g2.enabled, g.resume, g2.resume) == (False, False, True, False)
+    c.groups.set_all(True)                                            # включаются только бывшие включёнными
+    assert (g.enabled, g2.enabled, g.resume) == (True, False, False)
     assert c.groups.set_port(g2.id, 10811) == "" and g2.port == 10811
     c.groups.remove(g2.id)
     assert c.groups.free_port() == 10808                              # наибольший порт ушёл — снова с первого

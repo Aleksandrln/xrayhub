@@ -100,13 +100,15 @@ class Group(_Record):
     """Закреплённые серверы и один свободный, из них работает один (working — id сервера ссылки)
     на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled — порт включён.
     Свободный и закреплённые не пересекаются. Автогруппа (kind AUTO_GROUP) — один закреплённый сервер,
-    без свободного; живёт, пока на неё ссылаются правила. locked — серверы и рабочий не меняются (замок карточки)."""
+    без свободного; живёт, пока на неё ссылаются правила. locked — серверы и рабочий не меняются (замок карточки).
+    resume — была включена до «Выключить все»: «Включить все» включает такие."""
     name: str
     pinned: list[Ref] = field(default_factory=list)
     free: Ref | None = None
     working: str = ""
     port: int = 0
     enabled: bool = False
+    resume: bool = False
     kind: str = MANUAL_GROUP
     locked: bool = False
     id: str = field(default_factory=new_id)
