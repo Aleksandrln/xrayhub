@@ -29,6 +29,8 @@ export struct AppChip {
     letter: string,
     hue: int,
     checked: bool,  // отмечено в режиме выбора
+    count: string,  // число exe правила, "" — один
+    hint: string,  // exe правила через запятую — подсказка чипа, "" — один
 }
 
 export struct GroupCard {
@@ -50,7 +52,7 @@ export struct GroupCard {
     editing: string,  // правка в карточке: port, name; "" — нет
     draft: string,
     error: string,
-    traffic: string,
+    traffic: [string],  // ячейки TrafficBox; пусто — блока нет
     pinned_title: string,
     pinned: [SlotRow],
     free: SlotRow,
@@ -116,8 +118,7 @@ export global Groups {
     in property <string> timer_tone;
     in property <string> power_tone;
     in property <bool> power_on;
-    in property <string> up;
-    in property <string> down;
+    in property <[string]> traffic;  // ячейки TrafficBox плашки; пусто — блока нет
     // Правка порта или имени: слой поверх окна отменяет её щелчком мимо строки правки (hole — её место в окне).
     in property <bool> editing;
     in-out property <length> hole-x;
@@ -144,12 +145,13 @@ export global Groups {
     callback ping(string);  // пинг серверов группы
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
-    // «+ Приложение», «все N — в «Правилах»»
+    // «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback change-server(string);
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
-    callback all-apps(string);  // страница «Правила» с правилами группы
+    callback all-apps(string);
+    callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)  // страница «Правила» с правилами группы
     // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
     // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
@@ -664,6 +666,15 @@ component AppGrip inherits TouchArea {
     property <bool> moving;  // нажатие ушло дальше 6px: это не щелчок
     mouse-cursor: Groups.selecting ? MouseCursor.pointer
         : Groups.drag-app == root.app.key ? MouseCursor.grabbing : MouseCursor.grab;
+    changed has-hover => {
+        if self.has-hover && root.app.hint != "" && Groups.drag-app == "" && !Menu.shown {
+            Hint.text = root.app.hint;
+            Hint.x = self.absolute-position.x;
+            Hint.y = self.absolute-position.y + self.height + 4px;
+        } else if !self.has-hover && Hint.text == root.app.hint {
+            Hint.text = "";
+        }
+    }
     function open-menu() {
         Hint.text = "";
         Groups.menu-app = root.app.key;
@@ -737,17 +748,18 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок. Пока его
-// тянут — пунктирная дырка, пока открыто его меню — подсвечено.
+// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у правила
+// нескольких exe — их число справа, список — подсказкой. Пока его тянут — пунктирная дырка, пока открыто его меню —
+// подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
     property <bool> hole: Groups.drag-app == root.app.key;
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
-    preferred-width: 100px;
+    preferred-width: root.app.count != "" ? 124px : 100px;
     min-width: 40px;
-    max-width: 120px;
+    max-width: root.app.count != "" ? 144px : 120px;
     horizontal-stretch: 1;
     height: 24px;
     border-radius: 6px;
@@ -770,6 +782,21 @@ component Chip inherits Rectangle {
             color: Theme.text;
             vertical-alignment: center;
             overflow: elide;
+        }
+        if root.app.count != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 16px;
+                border-radius: 4px;
+                background: Theme.badge;
+                Text {
+                    text: root.app.count;
+                    font-size: Theme.tiny;
+                    font-weight: 600;
+                    color: Theme.muted;
+                }
+            }
         }
     }
     grip := AppGrip {
@@ -837,6 +864,58 @@ component BarButton inherits Rectangle {
             Anchor.x = root.absolute-position.x;
             Anchor.y = root.absolute-position.y + root.height;
             root.clicked();
+        }
+    }
+}
+
+component TrafficCell inherits Text {
+    font-family: Theme.mono;
+    horizontal-alignment: right;
+}
+
+// Скорость (пока группа работает) над объёмом: столбцы ↑, ↓ и единица ряда выровнены по правому краю.
+// cells — 6 строк по рядам; щелчок — сброс объёма (hint).
+component TrafficBox inherits Rectangle {
+    in property <[string]> cells;
+    in property <length> font-size: Theme.tiny;
+    in property <string> hint;
+    callback clicked();
+    property <color> tint: area.has-hover ? Theme.text : Theme.muted;
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: area.has-hover ? Theme.hover : transparent;
+    VerticalLayout {
+        alignment: center;
+        padding-left: 4px;
+        padding-right: 4px;
+        GridLayout {
+            spacing-horizontal: 6px;
+            Row {
+                TrafficCell { text: root.cells[0]; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[1]; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
+            }
+            Row {
+                TrafficCell { text: root.cells[3]; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[4]; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            root.clicked();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.hint != "") {
+                Hint.text = root.hint;
+                Hint.x = root.absolute-position.x;
+                Hint.y = root.absolute-position.y + root.height + 4px;
+            } else if (Hint.text == root.hint) {
+                Hint.text = "";
+            }
         }
     }
 }
@@ -1121,6 +1200,11 @@ component Card inherits Rectangle {
                             horizontal-stretch: 0;
                         }
                         Rectangle { horizontal-stretch: 1; }
+                        if root.card.chips.length == 0 && !root.card.expanded: IconButton {
+                            icon: @image-url("icons/plus.svg");
+                            hint: T.hint.add_app;
+                            clicked => { Groups.add-app(root.card.id); }
+                        }
                         IconButton {
                             icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
                             tint: root.card.locked ? Theme.accent : Theme.muted;
@@ -1185,12 +1269,11 @@ component Card inherits Rectangle {
                                 }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            Text {
-                                text: root.card.traffic;
-                                font-size: Theme.small;
-                                font-family: Theme.mono;
-                                color: Theme.muted;
-                                vertical-alignment: center;
+                            // скорость, под ней объём
+                            if root.card.traffic.length > 0: TrafficBox {
+                                cells: root.card.traffic;
+                                hint: T.hint.reset_volume;
+                                clicked => { Groups.reset-volume(root.card.id); }
                             }
                         }
                     }
@@ -1240,7 +1323,8 @@ component Card inherits Rectangle {
                 }
             }
         }
-        // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
+        // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений строки нет, «+» — в заголовке), раскрыто —
+        // сеткой
         if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
             spacing: 6px;
             for a in root.card.chips: Chip {
@@ -1253,6 +1337,12 @@ component Card inherits Rectangle {
                 text: root.card.more;
                 icon: @image-url("icons/caret.svg");
                 clicked => { Groups.toggle(root.card.id); }
+            }
+            if root.card.chips.length > 0 && !root.over: IconButton {
+                icon: @image-url("icons/plus.svg");
+                size: 14px;
+                hint: T.hint.add_app;
+                clicked => { Groups.add-app(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
         }
@@ -1538,6 +1628,12 @@ component AutoLine inherits Rectangle {
                     icon: @image-url("icons/caret.svg");
                     clicked => { Groups.toggle(root.it.id); }
                 }
+                if !root.over: IconButton {
+                    icon: @image-url("icons/plus.svg");
+                    size: 14px;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.it.id); }
+                }
                 Rectangle { horizontal-stretch: 1; }
                 if root.it.missing: ChangeButton { group: root.it.id; }
                 if !root.it.missing: Text {
@@ -1669,19 +1765,13 @@ export component GroupsPanel inherits Rectangle {
                             overflow: elide;
                         }
                     }
-                    VerticalLayout {
+                    if Groups.traffic.length > 0: VerticalLayout {
                         alignment: center;
-                        Text {
-                            text: Groups.up;
+                        TrafficBox {
+                            cells: Groups.traffic;
                             font-size: Theme.small;
-                            color: Theme.muted;
-                            horizontal-alignment: right;
-                        }
-                        Text {
-                            text: Groups.down;
-                            font-size: Theme.small;
-                            color: Theme.muted;
-                            horizontal-alignment: right;
+                            hint: T.hint.reset_volumes;
+                            clicked => { Groups.reset-volume(""); }
                         }
                     }
                 }

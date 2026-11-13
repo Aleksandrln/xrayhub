@@ -155,7 +155,7 @@ class RulesPage:
         return {"id": r.id, "letter": title[:1].upper(), "hue": app_hue(title), "title": title, "path": path,
                 "enabled": r.enabled, "target": t["target"], "detail": t["detail"], "detail_tone": t["detail_tone"],
                 "dot_tone": t["dot_tone"], "auto": t["auto"], "flag": flag(t["cc"]),
-                "traffic": T.groups.down.format(speed=fmt_speed(down[r.id])) if r.id in down else ""}
+                "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
 

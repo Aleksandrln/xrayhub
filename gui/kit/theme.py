@@ -59,15 +59,21 @@ def fmt_speed(bps: float) -> str:
     return T.units.speed.format(size=fmt_bytes(bps))
 
 
-def fmt_traffic(up: float, down: float) -> str:
-    """«↑ 0.9  ↓ 6.1 МБ/с»: единица одна на оба числа — по большему."""
+def fmt_pair(a: float, b: float) -> tuple[str, str, str]:
+    """Два объёма в одной единице — по большему: ("0.9", "6.1", "МБ")."""
     scale, units = 1, _units()
     for unit in units:
-        if max(up, down) < 1024 * scale or unit == units[-1]:
+        if max(a, b) < 1024 * scale or unit == units[-1]:
             break
         scale *= 1024
     digits = 0 if unit == units[0] else 1
-    return T.units.traffic.format(up=f"{up / scale:.{digits}f}", down=f"{down / scale:.{digits}f}", unit=unit)
+    return f"{a / scale:.{digits}f}", f"{b / scale:.{digits}f}", unit
+
+
+def fmt_traffic(up: float, down: float) -> str:
+    """«↑ 0.9  ↓ 6.1 МБ/с»."""
+    up_s, down_s, unit = fmt_pair(up, down)
+    return T.units.traffic.format(up=up_s, down=down_s, unit=unit)
 
 
 def fmt_clock(sec: float) -> str:

@@ -8,12 +8,14 @@ from typing import TYPE_CHECKING
 from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
+from gui.kit.menu import Item, MenuItem
 from common.texts import T
-from gui.kit.theme import ACCENT, GREY, fmt_clock, fmt_traffic, ping_text, plain, split_flag
+from gui.kit.theme import ACCENT, GREY, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
+from .counters import Counters, traffic_cells
 from .edit import FieldEdit
-from .shared import apps_row, base_row, undo_free
+from .shared import apps_row, base_row, group_entry, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -30,26 +32,28 @@ class Cards:
                  slot_menu=self._on_slot_menu, slot_ping=self._on_slot_ping, ping=self._on_group_ping,
                  change_free=self._on_change_free, lock=self._on_lock)
 
-    def show(self, groups: list[Group], since: dict[str, float], picked: set[str] | None, open_id: str) -> None:
-        """since — id группы → time.monotonic() перехода в «работает»; picked — режим выбора; open_id — раскрытая
-        группа."""
+    def show(self, groups: list[Group], counters: Counters, picked: set[str] | None, open_id: str) -> None:
+        """counters — время работы и объём трафика групп; picked — режим выбора; open_id — раскрытая группа."""
         rules = self._win.ctrl.store.rules
-        self._rows.show([self._card(g, since) | apps_row(g, rules.of(g), picked, g.id == open_id, group_title(g))
+        self._rows.show([self._card(g, counters) | apps_row(g, rules.of(g), picked, g.id == open_id, group_title(g))
                          for g in groups])
 
-    def _card(self, g: Group, since: dict[str, float]) -> dict:
+    def _card(self, g: Group, counters: Counters) -> dict:
+        """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         row = base_row(g, tone)
         found = store.catalog.found(g)
         stats = ctrl.ports.stats.get(g.port) if row["live"] else None
+        up, down = counters.volume.get(g.id, (0, 0))
         return row | self._edit.fields(g) | {
             "dim": not g.port, "selected": store.selected_group() is g, "locked": g.locked,
             "status": status, "status_tone": tone,
-            "timer": fmt_clock(time.monotonic() - since[g.id] if g.id in since else 0),
+            "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
             "timer_tone": ACCENT if row["live"] else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),
-            "traffic": fmt_traffic(stats["up"], stats["down"]) if stats else "",
+            "traffic": traffic_cells((stats["up"], stats["down"]) if stats else None, (up, down))
+            if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
             "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", "", "", T.groups.free_empty), {}),
@@ -64,6 +68,28 @@ class Cards:
                 "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing if ref.server_id else "",
                 "flag": flag(cc), "has_flag": bool(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
+
+    def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
+        """«Копировать в группу ▸»: обычные группы, кроме g, затем серыми — с замком (значок замка), «Новая группа»,
+        в конце серыми — где сервер уже есть."""
+        ctrl = self._win.ctrl
+        items = []
+        for x in ctrl.store.groups.manual():
+            if x is g:
+                continue
+            entry = group_entry(ctrl, x)
+            if ctrl.store.catalog.ref_of(x, server):
+                rank, hint = 2, T.groups.copy_has
+            elif x.locked:
+                rank, hint, entry = 1, "", entry | {"dot": "", "icon": "lock"}
+            else:
+                rank, hint = 0, ""
+            items.append((rank, Item(**entry, action=lambda x=x: self._on_copy_to(x, server), hint=hint,
+                                     disabled=rank > 0)))
+        items.sort(key=lambda r: r[0])
+        new_group = Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")
+        return [*(item for rank, item in items if rank < 2), "-", new_group, "-",
+                *(item for rank, item in items if rank == 2)]
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
@@ -101,11 +127,13 @@ class Cards:
         if not (found := self._ref(group_id, server_id)):
             return
         g, ref = found
-        srv = self._win.ctrl.store.catalog.find(ref)
+        store = self._win.ctrl.store
+        srv = store.catalog.find(ref)
         edit = not g.locked
         self._win.menu([
             edit and g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
             edit and (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
+            srv and (T.groups.menu_copy_to, self._copy_items(g, srv)),
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
             edit and "-",
             edit and (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
@@ -119,6 +147,13 @@ class Cards:
     def _on_free(self, group_id: str, server: Server) -> None:
         if change := self._win.ctrl.groups.set_free(group_id, server):
             undo_free(self._win, change)
+
+    def _on_copy_to(self, g: Group, server: Server) -> None:
+        """Сервер — в закреплённые группы g; в исходной он остаётся."""
+        self._win.ctrl.groups.add_pinned(g.id, server)
+
+    def _on_copy_new(self, server: Server) -> None:
+        self._win.ctrl.groups.new(server)
 
     def _on_slot_ping(self, group_id: str, server_id: str) -> None:
         if (found := self._ref(group_id, server_id)) and (srv := self._win.ctrl.store.catalog.find(found[1])):

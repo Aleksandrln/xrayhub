@@ -132,20 +132,17 @@ class Dialogs:
 
     # --- правило ---
 
-    def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False) -> None:
+    def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
+             apps: bool = False) -> None:
         """on_save получает новое правило или копию rule с тем же id; new — rule не из списка, а заполненные поля
-        нового правила."""
-        self._rule.open(on_save, rule, new)
+        нового правила; apps — окно из «+» группы: под приложениями — у каких exe уже есть правило (Rules.add_apps)."""
+        self._rule.open(on_save, rule, new, apps)
 
     def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
                on_action: Callable[[str, str], None]) -> None:
         """Цель правила: группа (on_group(id правила, id группы)), отдельный сервер — его автогруппа
         (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
         self._target.open(rule, on_group, on_server, on_action)
-
-    def pick_app(self, on_pick: Callable[[str], None]) -> None:
-        """Список запущенных приложений; on_pick получает имя exe."""
-        self._picker.open(on_pick)
 
     # --- подтверждение ---
 

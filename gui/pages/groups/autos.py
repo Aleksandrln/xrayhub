@@ -56,7 +56,7 @@ class Autos:
             "timer": fmt_clock(time.monotonic() - since[g.id] if g.id in since else 0),
             "timer_tone": ACCENT if row["live"] else GREY, "listen": f"{LOOPBACK}:",
             "address": address(g), "ping": ping, "ping_tone": ping_tone,
-            "traffic": T.groups.down.format(speed=fmt_speed(stats["down"])) if stats else "",
+            "traffic": T.groups.down.format(value=fmt_speed(stats["down"])) if stats else "",
         }
 
     def target(self) -> Group | None:

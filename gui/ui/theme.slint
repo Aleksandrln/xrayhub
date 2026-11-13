@@ -419,6 +419,48 @@ export component Pill inherits Rectangle {
     }
 }
 
+// Метка: мелкий моноширинный текст на подложке (на фоне меню и бейджа видна). link — нажимается (под курсором
+// светлее, hint — подсказка).
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> link;
+    in property <string> hint;
+    callback clicked();
+    horizontal-stretch: 0;
+    min-width: label.preferred-width + 10px;
+    preferred-width: self.min-width;
+    min-height: 18px;
+    face := Rectangle {
+        height: 18px;
+        border-radius: 4px;
+        background: area.has-hover ? Theme.line : Theme.border;
+        label := Text {
+            text: root.text;
+            font-size: Theme.tiny;
+            font-family: Theme.mono;
+            color: root.link ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+        }
+        area := TouchArea {
+            enabled: root.link;
+            mouse-cursor: root.link ? pointer : default;
+            clicked => {
+                Hint.text = "";
+                root.clicked();
+            }
+            changed has-hover => {
+                if (self.has-hover && root.hint != "") {
+                    Hint.text = root.hint;
+                    Hint.x = face.absolute-position.x;
+                    Hint.y = face.absolute-position.y + face.height + 4px;
+                } else if (Hint.text == root.hint) {
+                    Hint.text = "";
+                }
+            }
+        }
+    }
+}
+
 // Сочетания полей ввода при кириллической раскладке. Slint узнаёт Ctrl+C/V/X/A/Z/Y по символу клавиши,
 // а при ЙЦУКЕН на тех же клавишах приходят «с», «м», «ч», «ф», «я», «н»: поле такое нажатие пропускает.
 global EditKeys {

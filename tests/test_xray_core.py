@@ -182,4 +182,4 @@ def test_rates_include_hub_users(running):
     c._rates({"inbound>>>in-1>>>traffic>>>uplink": 10, "user>>>slot-0>>>traffic>>>uplink": 10})
     rates = c._rates({"inbound>>>in-1>>>traffic>>>uplink": 20, "user>>>slot-0>>>traffic>>>uplink": 14,
                       "user>>>slot-1>>>traffic>>>uplink": 6, "inbound>>>hub>>>traffic>>>uplink": 100})
-    assert set(rates) == {1, 2} and rates[1]["up_total"] == 40 and rates[1]["up"] > 0
+    assert set(rates) == {1, 2} and rates[1]["up_bytes"] == 14 and rates[1]["up"] > 0

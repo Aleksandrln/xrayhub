@@ -1,24 +1,31 @@
-"""Приложения групп: меню приложения, перенос (меню, перетаскивание чипа, режим выбора), «+ Приложение»,
-«Убрать правило». Каждый перенос — тост с «Вернуть»."""
+"""Приложения групп: меню приложения, перенос (меню, перетаскивание чипа, режим выбора), «+» (окно нового правила
+с действием «группа»), «Убрать правило». Каждый перенос — тост с «Вернуть»."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from app.actions.autos import AutoChange
-from app.state.models import OTHERS, Group
-from app.state.rules import app_name
-from common import winapi
+from app.state.models import GROUP, OTHERS, Group, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import fmt_speed
-from gui.present import apps_text, group_title, rule_speeds, rule_title
-from .shared import address, bind_app, group_items, undo_auto
+from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
+from .shared import address, group_items, undo_auto
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_SEARCH_FROM = 7  # групп в меню «В группу», с которых над ними поле поиска
+_SEARCH_FROM = 7  # групп в меню «Переместить в группу», с которых над ними поле поиска
+
+
+def _head_name(r: Rule) -> tuple[str, tuple[str, ...]]:
+    """Имя шапки меню и метки после него: у правила нескольких exe — имя правила (без имени — первый exe) и
+    остальные exe."""
+    exes = tuple(exe_name(p) for p in r.processes)
+    if len(exes) < 2:
+        return rule_title(r), ()
+    return (r.name, exes) if r.name else (exes[0], exes[1:])
 
 
 class Apps:
@@ -35,27 +42,35 @@ class Apps:
             self._picked = {r.id for g in groups for r in store.rules.of(g)} & self._picked if groups else None
         return self._picked
 
+    def add(self, group_id: str) -> None:
+        """«+» и «Добавить приложения…»: окно нового правила с действием «эта группа»."""
+        if self._win.ctrl.store.groups.get(group_id):
+            self._win.close_menu()
+            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True,
+                                  apps=True)
+
     def stop(self) -> None:
         """Режим выбора выключен; перерисовку делает вызывающий."""
         self._picked = None
 
-    def _move_items(self, rule_ids: list[str], skip: str) -> list[MenuItem]:
-        """Куда перенести приложения: «В группу ▸» (кроме skip; от _SEARCH_FROM — с поиском), «Другой сервер… ▸»."""
-        ctrl = self._win.ctrl
-        many = sum(g.id != skip for g in ctrl.store.groups) >= _SEARCH_FROM
-        return [
-            Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
-                 search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None),
-            Item(T.groups.other_server, lambda: self._on_move_panel(rule_ids, skip), "swap", panel=True),
-        ]
+    def _move_item(self, rule_ids: list[str], skip: str) -> Item:
+        """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая временная
+        группа…» (панель серверов)."""
+        many = sum(g.id != skip for g in self._win.ctrl.store.groups) >= _SEARCH_FROM
+        return Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
+                    search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None)
 
     def _group_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
-        return group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query)
+        """Группы под query; «Новая временная группа…» поиском не скрывается."""
+        return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query), "-",
+                Item(T.groups.new_auto, lambda: self._on_move_panel(rule_ids, skip), "plus")]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: перенос, затем выбор нескольких."""
+        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), перенос, выбор нескольких."""
         return [
-            *self._move_items([rule_id], group_id),
+            rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
+            rule_id != OTHERS and "-",
+            self._move_item([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
@@ -80,22 +95,26 @@ class Apps:
     # --- обработчики: перенос ---
 
     def _on_app_menu(self, group_id: str, rule_id: str) -> None:
-        """Шапка: приложение, группа, порт и скорость; «Убрать правило» — корзина (у «Все остальные» её нет)."""
+        """Шапка: приложение, группа, порт и скорость, у правила нескольких exe — они метками после имени
+        (не поместившиеся — «+N», открывает окно правила); «Убрать правило» — корзина (у «Все остальные» её нет)."""
         ctrl = self._win.ctrl
         store = ctrl.store
         if not (g := store.groups.get(group_id)) or not (r := store.rules.get(rule_id)):
             return
         speed = rule_speeds(ctrl).get(rule_id)
-        traffic = T.groups.down.format(speed=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
-        head = MenuHead(rule_title(r), "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
-                        None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove)
+        traffic = T.groups.down.format(value=fmt_speed(speed)) if speed is not None else T.groups.no_traffic
+        name, tags = _head_name(r)
+        head = MenuHead(name, "", "", " · ".join(x for x in (group_title(g), address(g), traffic) if x),
+                        None if rule_id == OTHERS else lambda: self._on_app_remove(rule_id), T.groups.app_remove,
+                        tags, lambda: self._on_rule_edit(rule_id), T.groups.app_rule_edit)
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 
     def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:
         return self._group_items(rule_ids, skip, query)
 
     def _on_move_panel(self, rule_ids: list[str], group_id: str) -> None:
-        """«Другой сервер…»: из автогруппы — сначала быстрые, иначе — серверы по подпискам."""
+        """«Новая временная группа…»: панель серверов; из автогруппы — сначала быстрые, иначе — по подпискам. Есть
+        временная группа выбранного сервера — приложения в неё."""
         g = self._win.ctrl.store.groups.get(group_id)
         self._win.dialogs.auto_server(g if g and g.auto else None, lambda s: self._on_move_server(rule_ids, s), False)
 
@@ -147,14 +166,24 @@ class Apps:
         self._win.groups.refresh()
 
     def _on_select_move(self) -> None:
-        """«Перенести в ▾»: «В группу ▸» (все), «Другой сервер… ▸»; приложения, уже стоящие в цели, пропускаются."""
+        """«Перенести в ▾»: «Переместить в группу ▸» (все); приложения, уже стоящие в цели, пропускаются."""
         if not self._picked:
             return
         rules = self._win.ctrl.store.rules
         ids = [r.id for r in [*rules, rules.others] if r.id in self._picked]
-        self._win.menu(self._move_items(ids, ""))
+        self._win.menu([self._move_item(ids, "")])
 
     # --- обработчики: добавление и удаление ---
+
+    def _on_rule_edit(self, rule_id: str) -> None:
+        if r := self._win.ctrl.store.rules.get(rule_id):
+            self._win.dialogs.rule(self._on_rule_save, r)
+
+    def _on_rule_save(self, rule: Rule) -> None:
+        self._win.ctrl.rules.save(rule)
+
+    def _on_apps_save(self, rule: Rule) -> None:
+        self._win.ctrl.rules.add_apps(rule)
 
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""
@@ -163,17 +192,4 @@ class Apps:
             undo_auto(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
 
     def _on_add_app(self, group_id: str) -> None:
-        """«+ Приложение»: из запущенных или файл exe (на Windows)."""
-        self._win.menu([
-            Item(T.rule_dialog.running, lambda: self._on_pick_running(group_id), "apps"),
-            winapi.IS_WINDOWS and Item(T.rule_dialog.browse, lambda: self._on_browse_exe(group_id), "plus"),
-        ])
-
-    def _on_pick_running(self, group_id: str) -> None:
-        self._win.dialogs.pick_app(lambda exe: self._on_app_picked(group_id, exe))
-
-    def _on_browse_exe(self, group_id: str) -> None:
-        self._win.pick_exe(T.groups.add_app, lambda path: self._on_app_picked(group_id, app_name(path), path))
-
-    def _on_app_picked(self, group_id: str, exe: str, path: str = "") -> None:
-        bind_app(self._win, group_id, exe, path)
+        self.add(group_id)

@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.state.models import GROUP, Rule
+from app.state.rules import app_name
 from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
-from gui.present import action_name, group_choice
+from gui.present import action_name, group_choice, rule_target, rule_title
 from .picker import AppPicker
 
 if TYPE_CHECKING:
@@ -30,10 +31,12 @@ class RuleDialog:
         self._g = win.ui.Dialogs
         self._layer = layer
         self._picker = picker
-        win.bind(self._g, browse=self._on_browse, running=self._on_running)
+        self._apps = False  # окно из «+» группы (open, apps)
+        win.bind(self._g, browse=self._on_browse, running=self._on_running, procs_edited=self._on_procs_edited)
 
-    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False) -> None:
-        """new — rule не из списка, а заполненные поля нового правила."""
+    def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
+             apps: bool = False) -> None:
+        """new — rule не из списка, а заполненные поля нового правила; apps — окно из «+» группы."""
         g, ctrl = self._g, self._win.ctrl
         r = rule or Rule()
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
@@ -43,6 +46,8 @@ class RuleDialog:
         g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
         current = (r.action, r.group_id if r.action == GROUP else "")
         g.action = choices.index(current) if current in choices else -1
+        self._apps = apps
+        self._on_procs_edited()
         edit = rule is not None and not new
         self._layer.open("rule", T.rule_dialog.title_edit if edit else T.rule_dialog.title_new,
                          T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
@@ -52,6 +57,19 @@ class RuleDialog:
         if name.lower() not in {x.lower() for x in lines}:
             lines.append(name)
         self._g.procs = "\n".join(lines)
+        self._on_procs_edited()
+
+    def _taken(self) -> str:
+        """По строке на введённый exe, у которого уже есть включённое правило: куда он идёт сейчас (Rules.add_apps
+        перенесёт его в новое правило)."""
+        ctrl = self._win.ctrl
+        out = []
+        for exe in dict.fromkeys(app_name(p.strip().strip('"')) for p in self._g.procs.splitlines() if p.strip()):
+            if (r := ctrl.store.rules.for_app(exe)) and r.enabled:
+                target = rule_target(ctrl, r)["target"]
+                out.append(T.rule_dialog.app_taken_rule.format(exe=exe, target=target, rule=rule_title(r))
+                           if len(r.processes) > 1 else T.rule_dialog.app_taken.format(exe=exe, target=target))
+        return "\n".join(out)
 
     # --- обработчики ---
 
@@ -77,6 +95,10 @@ class RuleDialog:
 
     def _on_picked_exe(self, path: str) -> None:
         self._add_process(PureWindowsPath(path).name)
+
+    def _on_procs_edited(self) -> None:
+        """Окно из «+» группы: под полем — exe, которые перейдут из других правил."""
+        self._g.procs_note = self._taken() if self._apps else ""
 
     def _on_running(self) -> None:
         self._picker.open(self._on_running_picked)

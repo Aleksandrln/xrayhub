@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from common.texts import T
 from engine.singbox import rules as sb_rules
-from app.state.models import GROUP, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import app_name
 from app.state.store import Store
 from .changes import Changes
@@ -15,7 +15,7 @@ class Rules:
         self._changes = changes
 
     def check(self, rule: Rule) -> str:
-        """'' или текст ошибки."""
+        """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные»."""
         try:
             sb_rules.port_items(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
@@ -23,6 +23,8 @@ class Rules:
             return str(e)
         if rule.action == GROUP and not self._store.groups.get(rule.group_id):
             return T.rules.no_group
+        if rule.id != OTHERS and not (rule.processes or rule.domains or rule.ip_cidr or rule.ports):
+            return T.rules.no_conditions
         return ""
 
     def save(self, rule: Rule) -> None:
@@ -97,26 +99,18 @@ class Rules:
             self._store.remember_apps(path)
         return rule
 
-    def add_app(self, group_id: str, exe: str, path: str = "") -> Rule | None:
-        """Привязка exe к группе («+ Приложение», «Добавить приложения») — его правилом (app_rule). Возвращает
-        правило приложения."""
-        if not self._store.groups.get(group_id):
-            return None
-        rule = self.app_rule(exe, path)
-        rule.action, rule.group_id = GROUP, group_id
-        self._changes.rules()
-        return rule
-
-    def unbind_app(self, exe: str) -> None:
-        """exe больше не привязан к группе: своё правило удаляется, из общего exe убирается; правило с одним exe
-        и другими условиями выключается — условия остаются в «Правилах»."""
-        if not (r := self._store.rules.bound(exe)):
-            return
-        rest = [p for p in r.processes if app_name(p) != exe.lower()]
-        if rest:
-            r.processes = rest
-        elif r.domains or r.ip_cidr or r.ports:
-            r.enabled = False
-        else:
-            self._store.rules.delete({r.id})
+    def add_apps(self, rule: Rule) -> None:
+        """Новое правило приложений («+» группы): его exe убираются из правил только с приложениями (опустевшие
+        удаляются); правило — перед первым оставшимся (с хостами, IP, портами), под которое подходит какой-нибудь
+        его exe, — срабатывает раньше него, иначе в конец."""
+        rules = self._store.rules
+        exes = {app_name(p) for p in rule.processes}
+        emptied = set()
+        for r in rules:
+            if r.processes and not (r.domains or r.ip_cidr or r.ports):
+                r.processes = [p for p in r.processes if app_name(p) not in exes]
+                if not r.processes:
+                    emptied.add(r.id)
+        rules.delete(emptied)
+        rules.insert(min((rules.index(r) for e in exes if (r := rules.for_app(e))), default=len(rules)), rule)
         self._changes.rules()

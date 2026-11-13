@@ -49,7 +49,7 @@ class Ports:
         self._on_failed = on_failed
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
-        self.stats: dict[int, dict] = {}     # порт → скорость и объём (событие ядра "stats")
+        self.stats: dict[int, dict] = {}     # порт → скорость и объём за интервал (событие ядра "stats")
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None
@@ -138,7 +138,7 @@ class Ports:
             self._post_event("log", data["line"])
         elif kind == "stats":
             self.stats = data["ports"]
-            self._post_event("stats", data.get("sys", {}))
+            self._post_event("stats", data["ports"], data.get("sys", {}))
         elif kind == "port":
             if data["ok"]:
                 self.errors.pop(data["port"], None)

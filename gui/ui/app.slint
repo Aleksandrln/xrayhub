@@ -1,6 +1,6 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, Pill, Anchor, Hint } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Pill, Tag, Anchor, Hint } from "theme.slint";
 import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuTitle, SidePanel } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
@@ -161,10 +161,10 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px)
+    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с метками в шапке — шире
     property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
         menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
-        200px, 320px);
+        200px, Menu.head-tags.length > 0 || Menu.head-more != "" ? 480px : 320px);
     // выше — прокрутка; вложенный список с поиском — длинные списки
     property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
     property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
@@ -398,7 +398,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.items;
     }
-    // шапка: имя, плашка, корзина (26px) — как в MenuPane ниже
+    // шапка: имя, метки, плашка, корзина (26px) — как в MenuPane ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -412,6 +412,11 @@ export component MainWindow inherits Window {
             text: Menu.head-name;
             font-size: 14px;
             font-weight: 600;
+        }
+        if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
+            spacing: 4px;
+            for t in Menu.head-tags: Tag { text: t; }
+            if Menu.head-more != "": Tag { text: Menu.head-more; }
         }
         if Menu.head-status != "": Pill { text: Menu.head-status; }
         if Menu.head-delete != "": Rectangle { width: 26px; }
@@ -475,7 +480,23 @@ export component MainWindow inherits Window {
                         color: Theme.text;
                         vertical-alignment: center;
                         overflow: elide;
+                        horizontal-stretch: Menu.head-tags.length > 0 || Menu.head-more != "" ? 0 : 1;
+                        min-width: Menu.head-tags.length > 0 || Menu.head-more != "" ? self.preferred-width : 0;
+                    }
+                    if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
+                        spacing: 4px;
                         horizontal-stretch: 1;
+                        for t in Menu.head-tags: Tag { text: t; }
+                        if Menu.head-more != "": Tag {
+                            text: Menu.head-more;
+                            link: true;
+                            hint: Menu.head-more-hint;
+                            clicked => {
+                                root.close-menu();
+                                Menu.head-more-clicked();
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                     if Menu.head-status != "": Pill {
                         text: Menu.head-status;

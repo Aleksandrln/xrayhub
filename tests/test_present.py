@@ -6,6 +6,7 @@ from app.controller import Controller
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
+from gui.pages.groups import counters
 from gui.pages.rules import _rule_sections
 from gui.present import rule_speeds
 
@@ -40,3 +41,32 @@ def test_rule_sections(tmp_path):
     assert split("state") == [("state:on", [d.id, a.id, gone.id, b.id]), ("state:off", [gr.id])]
     assert split("none") == [("none", [r.id for r in rules])]
     assert _rule_sections(c, [], "group") == []
+
+
+
+def test_counters_volume():
+    """Объём за интервал — к группе по её текущему порту; сброс группы не меняет общий объём, сброс всех — обнуляет."""
+    a, b = Group("a", port=1), Group("b", port=2)
+    c = counters.Counters()
+
+    def tick(**ports):
+        c.add([a, b], {int(p[1:]): {"up_bytes": u, "down_bytes": d} for p, (u, d) in ports.items()})
+
+    tick(p1=(10, 100), p2=(1, 10), p3=(500, 500))
+    assert c.volume == {a.id: (10, 100), b.id: (1, 10)} and c.total == (11, 110)
+    a.port = 3
+    tick(p1=(7, 7), p3=(10, 20))
+    assert c.volume[a.id] == (20, 120) and c.total == (21, 130)
+    c.reset(a.id)
+    tick(p3=(1, 0))
+    assert c.volume[a.id] == (1, 0) and c.total == (22, 130)
+    c.reset()
+    assert c.volume == {} and c.total == (0, 0)
+
+
+def test_traffic_cells():
+    """Ряд скорости пуст, пока группа не работает; единица — по большему числу ряда."""
+    cells = counters.traffic_cells(None, (900, 2560))
+    assert cells[:3] == ["", "", ""] and cells[3].endswith("0.9") and cells[4].endswith("2.5")
+    cells = counters.traffic_cells((0, 2 * 1024 ** 2), (0, 0))
+    assert cells[0].endswith("0.0") and cells[1].endswith("2.0") and cells[3].endswith("0")
