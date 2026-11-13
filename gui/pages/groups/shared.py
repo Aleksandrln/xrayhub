@@ -41,12 +41,13 @@ def base_row(g: Group, tone: str) -> dict:
 
 def _chip(r: Rule, checked: bool) -> dict:
     """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила». У правила нескольких exe — их
-    число (count) и список (hint, подсказка чипа)."""
+    число (count) и список (hint, подсказка чипа). Выключенное правило — серое (off), в подсказке — что оно выключено."""
     title = rule_title(r)
     many = len(r.processes) > 1
+    hint = [T.groups.app_disabled] * (not r.enabled) + [", ".join(exe_name(p) for p in r.processes)] * many
     return {"key": r.id, "name": title, "letter": "*" if r.id == OTHERS else title[:1].upper(), "hue": app_hue(title),
-            "checked": checked, "count": str(len(r.processes)) if many else "",
-            "hint": ", ".join(exe_name(p) for p in r.processes) if many else ""}
+            "checked": checked, "count": str(len(r.processes)) if many else "", "off": not r.enabled,
+            "hint": "\n".join(hint)}
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, target: str) -> dict:

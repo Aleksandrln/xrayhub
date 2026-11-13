@@ -30,7 +30,8 @@ export struct AppChip {
     hue: int,
     checked: bool,  // отмечено в режиме выбора
     count: string,  // число exe правила, "" — один
-    hint: string,  // exe правила через запятую — подсказка чипа, "" — один
+    hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
+    off: bool,  // правило выключено (страница «Правила»): чип серый
 }
 
 export struct GroupCard {
@@ -638,18 +639,19 @@ component AppIcon inherits Rectangle {
     in property <string> letter;
     in property <int> hue;
     in property <length> size: 16px;
+    in property <bool> dim;
     width: size;
     min-height: size;
     Rectangle {
         width: root.size;
         height: root.size;
         border-radius: root.size / 4;
-        background: Theme.app(root.hue);
+        background: root.dim ? Theme.badge : Theme.app(root.hue);
         Text {
             text: root.letter;
             font-size: root.size * 0.62;
             font-weight: 700;
-            color: Theme.text;
+            color: root.dim ? Theme.muted : Theme.text;
         }
     }
 }
@@ -775,11 +777,12 @@ component Chip inherits Rectangle {
         if !Groups.selecting: AppIcon {
             letter: root.app.letter;
             hue: root.app.hue;
+            dim: root.app.off;
         }
         Text {
             text: root.app.name;
             font-size: Theme.small;
-            color: Theme.text;
+            color: root.app.off ? Theme.muted : Theme.text;
             vertical-alignment: center;
             overflow: elide;
         }

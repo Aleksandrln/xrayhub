@@ -6,7 +6,9 @@ from app.controller import Controller
 from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
+from common.texts import T
 from gui.pages.groups import counters
+from gui.pages.groups.shared import _chip
 from gui.pages.rules import _off_group, _rule_sections
 from gui.present import rule_speeds
 
@@ -79,3 +81,9 @@ def test_traffic_cells():
     assert cells[:3] == ["", "", ""] and cells[3].endswith("0.9") and cells[4].endswith("2.5")
     cells = counters.traffic_cells((0, 2 * 1024 ** 2), (0, 0))
     assert cells[0].endswith("0.0") and cells[1].endswith("2.0") and cells[3].endswith("0")
+
+
+def test_chip_off():
+    on, off = _chip(Rule(processes=["a.exe"]), False), _chip(Rule(processes=["a.exe", "b.exe"], enabled=False), False)
+    assert (on["off"], on["hint"]) == (False, "")
+    assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"

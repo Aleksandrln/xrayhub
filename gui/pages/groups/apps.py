@@ -66,14 +66,20 @@ class Apps:
                 Item(T.groups.new_auto, lambda: self._on_move_panel(rule_ids, skip), "plus")]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), перенос, выбор нескольких."""
+        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор нескольких."""
+        r = self._win.ctrl.store.rules.get(rule_id)
+        on = bool(r and r.enabled)
         return [
             rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
-            rule_id != OTHERS and "-",
+            Item(T.groups.app_off if on else T.groups.app_on, lambda: self._on_rule_enable(rule_id, not on), "power"),
+            "-",
             self._move_item([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
+
+    def _on_rule_enable(self, rule_id: str, on: bool) -> None:
+        self._win.ctrl.rules.set_enabled(rule_id, on)
 
     def _moved(self, change: AutoChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
