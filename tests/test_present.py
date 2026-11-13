@@ -7,7 +7,7 @@ from app.state.models import AUTO_GROUP, GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
 from gui.pages.groups import counters
-from gui.pages.rules import _rule_sections
+from gui.pages.rules import _off_group, _rule_sections
 from gui.present import rule_speeds
 
 
@@ -41,6 +41,15 @@ def test_rule_sections(tmp_path):
     assert split("state") == [("state:on", [d.id, a.id, gone.id, b.id]), ("state:off", [gr.id])]
     assert split("none") == [("none", [r.id for r in rules])]
     assert _rule_sections(c, [], "group") == []
+
+
+def test_off_group():
+    on, off = Group("on", enabled=True), Group("off", enabled=False)
+    store = SimpleNamespace(groups=SimpleNamespace(get={on.id: on, off.id: off}.get))
+    assert _off_group(store, Rule(action=GROUP, group_id=off.id)) is off
+    assert _off_group(store, Rule(action=GROUP, group_id=on.id)) is None
+    assert _off_group(store, Rule(action=GROUP, group_id="gone")) is None
+    assert _off_group(store, Rule(action=BLOCK, group_id=off.id)) is None
 
 
 

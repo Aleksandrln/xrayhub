@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, Rule
+from app.state.models import GROUP, Group, Rule
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.flags import flag
@@ -46,6 +46,12 @@ def _target_key(store: Store, r: Rule) -> str:
     if r.action != GROUP:
         return r.action
     return f"g:{r.group_id}" if store.groups.get(r.group_id) else _GONE
+
+
+def _off_group(store: Store, r: Rule) -> Group | None:
+    """Выключенная группа — цель правила: переключатель правила показан выключенным."""
+    g = store.groups.get(r.group_id) if r.action == GROUP else None
+    return g if g and not g.enabled else None
 
 
 def _plain_head(title: str, dot: str = "") -> dict:
@@ -153,7 +159,7 @@ class RulesPage:
         path = " · ".join(x for x in (procs or (not r.processes and T.rules.any),
                                       _short(r.domains + r.ip_cidr + r.ports)) if x)
         return {"id": r.id, "letter": title[:1].upper(), "hue": app_hue(title), "title": title, "path": path,
-                "enabled": r.enabled, "target": t["target"], "detail": t["detail"], "detail_tone": t["detail_tone"],
+                "enabled": r.enabled and not _off_group(self._win.ctrl.store, r), "target": t["target"], "detail": t["detail"], "detail_tone": t["detail_tone"],
                 "dot_tone": t["dot_tone"], "auto": t["auto"], "flag": flag(t["cc"]),
                 "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
@@ -186,7 +192,11 @@ class RulesPage:
             self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        self._win.ctrl.rules.set_enabled(rule_id, on)
+        """Включение правила включает и его выключенную группу; выключение группу не трогает."""
+        ctrl = self._win.ctrl
+        if on and (rule := ctrl.store.rules.get(rule_id)) and (g := _off_group(ctrl.store, rule)):
+            ctrl.groups.set_enabled(g.id, True)
+        ctrl.rules.set_enabled(rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):
