@@ -90,7 +90,7 @@ def _auto_entry(ctrl: Controller, g: Group) -> dict:
             "detail": plain(" · ".join(x for x in detail if x)), "right": ping, "right_tone": tone}
 
 
-def _group_entry(ctrl: Controller, g: Group) -> dict:
+def group_entry(ctrl: Controller, g: Group) -> dict:
     """Поля пункта обычной группы: точка состояния, имя, «рабочий сервер · :порт · N приложений»."""
     srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
@@ -104,7 +104,7 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
     и приложениями."""
     q = query.strip().lower()
     fits = [g for g in ctrl.store.groups if g.id != skip and q in group_title(g).lower()]
-    manual = [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if not g.auto]
+    manual = [Item(**group_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if not g.auto]
     auto = [Item(**_auto_entry(ctrl, g), action=lambda g=g: on_pick(g)) for g in fits if g.auto]
     return manual + (["-"] if manual and auto else []) + ([Label(T.groups.list_temp)] if auto else []) + auto
 

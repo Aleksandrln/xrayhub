@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
+from gui.kit.menu import Item, MenuItem
 from common.texts import T
 from gui.kit.theme import ACCENT, GREY, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, source_title
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
-from .shared import apps_row, base_row, undo_free
+from .shared import apps_row, base_row, group_entry, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -68,6 +69,17 @@ class Cards:
                 "flag": flag(cc), "has_flag": bool(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
+    def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
+        """«Копировать в группу ▸»: обычные группы без замка, кроме g; где сервер уже есть — серыми в конце; затем
+        «Новая группа»."""
+        ctrl = self._win.ctrl
+        groups = [x for x in ctrl.store.groups.manual() if x is not g and not x.locked]
+        has = {x.id for x in groups if ctrl.store.catalog.ref_of(x, server)}
+        items = [Item(**group_entry(ctrl, x), action=lambda x=x: self._on_copy_to(x, server),
+                      hint=T.groups.copy_has if x.id in has else "", disabled=x.id in has)
+                 for x in sorted(groups, key=lambda x: x.id in has)]
+        return [*items, "-", Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")]
+
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
         ref = next((r for r in g.refs if r.server_id == server_id), None) if g else None
@@ -104,11 +116,13 @@ class Cards:
         if not (found := self._ref(group_id, server_id)):
             return
         g, ref = found
-        srv = self._win.ctrl.store.catalog.find(ref)
+        store = self._win.ctrl.store
+        srv = store.catalog.find(ref)
         edit = not g.locked
         self._win.menu([
             edit and g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
             edit and (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
+            srv and (T.groups.menu_copy_to, self._copy_items(g, srv)),
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
             edit and "-",
             edit and (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
@@ -122,6 +136,13 @@ class Cards:
     def _on_free(self, group_id: str, server: Server) -> None:
         if change := self._win.ctrl.groups.set_free(group_id, server):
             undo_free(self._win, change)
+
+    def _on_copy_to(self, g: Group, server: Server) -> None:
+        """Сервер — в закреплённые группы g; в исходной он остаётся."""
+        self._win.ctrl.groups.add_pinned(g.id, server)
+
+    def _on_copy_new(self, server: Server) -> None:
+        self._win.ctrl.groups.new(server)
 
     def _on_slot_ping(self, group_id: str, server_id: str) -> None:
         if (found := self._ref(group_id, server_id)) and (srv := self._win.ctrl.store.catalog.find(found[1])):
