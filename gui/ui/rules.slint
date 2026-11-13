@@ -24,11 +24,9 @@ export struct RuleRow {
     traffic: string,
 }
 
-// Раздел: заголовок — цель (как кнопка «Через»), вид цели или состояние; без группировки заголовка нет (head).
-// dot_tone "" — без точки.
+// Раздел: заголовок — цель (как кнопка «Через»); dot_tone "" — без точки.
 export struct RuleSection {
     key: string,
-    head: bool,
     title: string,
     detail: string,
     detail_tone: string,
@@ -55,7 +53,6 @@ export global Rules {
     in property <string> fallback;  // «Если прокси не работает»: direct, block
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
-    in property <string> grouping;  // none, group, kind, state
     in-out property <string> search;
     in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
     in property <string> conflict;  // заголовок рамки о других перехватчиках трафика, "" — рамки нет
@@ -69,7 +66,6 @@ export global Rules {
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
-    callback grouping-changed(string);
     callback search-edited(string);
     callback fold(string);
     callback fallback-changed(string);
@@ -101,7 +97,7 @@ component AutoMark inherits VerticalLayout {
 }
 
 // Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние); brief — без неё (она в заголовке
-// раздела цели).
+// раздела цели, «Все остальные» — с ней).
 component RouteButton inherits Rectangle {
     in property <RuleRow> r;
     in property <bool> brief;
@@ -210,7 +206,7 @@ component RuleLine inherits Rectangle {
             alignment: center;
             RouteButton {
                 r: root.r;
-                brief: Rules.grouping == "group";
+                brief: true;
                 clicked => { Rules.route(root.r.id); }
             }
         }
@@ -307,11 +303,11 @@ component SectionCard inherits Rectangle {
     clip: true;
     VerticalLayout {
         padding: 1px;
-        if root.s.head: SectionHead { s: root.s; }
+        SectionHead { s: root.s; }
         if !root.s.collapsed: VerticalLayout {
-            for r[i] in root.s.rules: RuleLine {
+            for r in root.s.rules: RuleLine {
                 r: r;
-                top-line: root.s.head || i > 0;
+                top-line: true;
             }
         }
     }
@@ -511,22 +507,6 @@ export component RulesPage inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
             padding-right: RuleColumns.scroll;
-            Text {
-                text: T.view.grouping;
-                font-size: Theme.small;
-                color: Theme.muted;
-                vertical-alignment: center;
-            }
-            Segmented {
-                value: Rules.grouping;
-                items: [
-                    { key: "none", text: T.view.by_none },
-                    { key: "group", text: T.view.by_group },
-                    { key: "kind", text: T.rules.by_kind },
-                    { key: "state", text: T.rules.by_state },
-                ];
-                picked(key) => { Rules.grouping-changed(key); }
-            }
             TextLine {
                 horizontal-stretch: 1;
                 placeholder-text: T.rules.search;

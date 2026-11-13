@@ -33,16 +33,10 @@ def test_rule_sections(tmp_path):
              Rule(processes=["x.exe"], action=GROUP, group_id="gone"), Rule(processes=["b.exe"], action=BLOCK)]
     d, a, gr, gone, b = rules
 
-    def split(by):
-        return [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules, by)]
-
-    assert split("group") == [(f"group:g:{g.id}", [gr.id]), (f"group:g:{auto.id}", [a.id]),
-                              ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
-    assert split("kind") == [("kind:groups", [gr.id, gone.id]), ("kind:autos", [a.id]), ("kind:direct", [d.id]),
-                             ("kind:block", [b.id])]
-    assert split("state") == [("state:on", [d.id, a.id, gone.id, b.id]), ("state:off", [gr.id])]
-    assert split("none") == [("none", [r.id for r in rules])]
-    assert _rule_sections(c, [], "group") == []
+    split = [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules)]
+    assert split == [(f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),        # временные — сверху
+                     ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
+    assert _rule_sections(c, []) == []
 
 
 def test_off_group():
