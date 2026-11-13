@@ -192,11 +192,7 @@ class RulesPage:
             self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        """Включение правила включает и его выключенную группу; выключение группу не трогает."""
-        ctrl = self._win.ctrl
-        if on and (rule := ctrl.store.rules.get(rule_id)) and (g := _off_group(ctrl.store, rule)):
-            ctrl.groups.set_enabled(g.id, True)
-        ctrl.rules.set_enabled(rule_id, on)
+        self._win.ctrl.rules.set_enabled(rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):

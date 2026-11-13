@@ -296,6 +296,20 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert [r.name for r in s.rules] == ["a", "b", "b", "c"]
 
 
+def test_rules_switch_group(tmp_path, monkeypatch):
+    """Выключение последнего включённого правила группы выключает её, включение правила — включает."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
+    c.rules.save(a)
+    c.rules.save(b)
+    c.rules.set_enabled(a.id, False)
+    assert g.enabled
+    c.rules.set_enabled(b.id, False)
+    assert not g.enabled and g.port == 10808
+    c.rules.set_enabled(a.id, True)
+    assert g.enabled and (a.enabled, b.enabled) == (True, False)
+
+
 def test_rules_merge_split(tmp_path, monkeypatch):
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
     rules = c.store.rules
