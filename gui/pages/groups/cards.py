@@ -70,8 +70,8 @@ class Cards:
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
     def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
-        """«Копировать в группу ▸»: обычные группы, кроме g; серыми — с замком (значок замка), затем где сервер уже
-        есть; в конце «Новая группа»."""
+        """«Копировать в группу ▸»: обычные группы, кроме g, затем серыми — с замком (значок замка), «Новая группа»,
+        в конце серыми — где сервер уже есть."""
         ctrl = self._win.ctrl
         items = []
         for x in ctrl.store.groups.manual():
@@ -87,7 +87,9 @@ class Cards:
             items.append((rank, Item(**entry, action=lambda x=x: self._on_copy_to(x, server), hint=hint,
                                      disabled=rank > 0)))
         items.sort(key=lambda r: r[0])
-        return [*(item for _, item in items), "-", Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")]
+        new_group = Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")
+        return [*(item for rank, item in items if rank < 2), "-", new_group, "-",
+                *(item for rank, item in items if rank == 2)]
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
