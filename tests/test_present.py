@@ -44,38 +44,24 @@ def test_rule_sections(tmp_path):
 
 
 
-def test_counters_volume(monkeypatch):
-    """Объём группы — приращение Ports.volume её порта, в том числе после остановки; новый порт — без прежнего
-    объёма; сброс группы не меняет общий объём, сброс всех — обнуляет."""
+def test_counters_volume():
+    """Объём за интервал — к группе по её текущему порту; сброс группы не меняет общий объём, сброс всех — обнуляет."""
     a, b = Group("a", port=1), Group("b", port=2)
-    up = {a.id, b.id}
-    monkeypatch.setattr(counters, "group_status", lambda _c, g: ("", "green" if g.id in up else "grey"))
-    monkeypatch.setattr(counters, "GREEN", "green")
-    ports = SimpleNamespace(volume={1: (100, 1000), 2: (5, 50)})
-    ctrl = SimpleNamespace(store=SimpleNamespace(groups=[a, b]), ports=ports)
     c = counters.Counters()
-    c.track(ctrl)
-    assert c.volume == {a.id: (0, 0), b.id: (0, 0)} and c.total == (0, 0)
-    ports.volume = {1: (110, 1100), 2: (6, 60), 3: (500, 500)}
-    c.track(ctrl)
+
+    def tick(**ports):
+        c.add([a, b], {int(p[1:]): {"up_bytes": u, "down_bytes": d} for p, (u, d) in ports.items()})
+
+    tick(p1=(10, 100), p2=(1, 10), p3=(500, 500))
     assert c.volume == {a.id: (10, 100), b.id: (1, 10)} and c.total == (11, 110)
     a.port = 3
-    ports.volume = {1: (120, 1200), 2: (6, 60), 3: (510, 510)}
-    c.track(ctrl)
-    assert c.volume[a.id] == (10, 100) and c.total == (11, 110)
-    ports.volume = {1: (120, 1200), 2: (6, 60), 3: (520, 530)}
-    c.track(ctrl)
+    tick(p1=(7, 7), p3=(10, 20))
     assert c.volume[a.id] == (20, 120) and c.total == (21, 130)
-    up.clear()
-    c.track(ctrl)
-    assert c.volume[a.id] == (20, 120) and c.total == (21, 130) and c.since == {}
     c.reset(a.id)
-    ports.volume = {1: (120, 1200), 2: (6, 60), 3: (521, 530)}
-    c.track(ctrl)
+    tick(p3=(1, 0))
     assert c.volume[a.id] == (1, 0) and c.total == (22, 130)
     c.reset()
-    c.track(ctrl)
-    assert c.volume == {a.id: (0, 0), b.id: (0, 0)} and c.total == (0, 0)
+    assert c.volume == {} and c.total == (0, 0)
 
 
 def test_traffic_cells():

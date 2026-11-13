@@ -311,8 +311,10 @@ class MainWindow:
         self.later(self.servers.update_ping, server_id)
         self.later(self.groups.refresh)
 
-    def _on_stats(self, sys_stats: dict) -> None:
+    def _on_stats(self, ports: dict[int, dict], sys_stats: dict) -> None:
+        """ports — Ports.stats этого события: объём за интервал учитывается ровно один раз."""
         self._sys_stats = sys_stats
+        self.groups.add_traffic(ports)
         self.later(self.groups.refresh)
         self.later(self._update_core)
 

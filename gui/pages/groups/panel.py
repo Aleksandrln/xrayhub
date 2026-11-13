@@ -122,6 +122,10 @@ class GroupsPanel:
         else:
             self._counters.track(self._win.ctrl)
 
+    def add_traffic(self, ports: dict[int, dict]) -> None:
+        """Объём за интервал из события ядра "stats" (Ports.stats)."""
+        self._counters.add(self._win.ctrl.store.groups, ports)
+
     def _on_reset_volume(self, group_id: str) -> None:
         """Объём группы; "" — плашка: всех групп."""
         self._counters.reset(group_id)
