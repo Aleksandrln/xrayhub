@@ -876,14 +876,19 @@ component TrafficCell inherits Text {
     horizontal-alignment: right;
 }
 
-// Скорость (пока группа работает) над объёмом: столбцы ↑, ↓ и единица ряда выровнены по правому краю.
-// cells — 6 строк по рядам; щелчок — сброс объёма (hint).
+component TrafficUnit inherits TrafficCell {
+    horizontal-alignment: left;
+}
+
+// Скорость (пока группа работает) над объёмом: стрелки — столбцами, числа — по правому краю, единицы — рядом
+// с числами по левому. cells — 6 строк по рядам (отправлено, получено, единица); щелчок — сброс объёма (hint).
 component TrafficBox inherits Rectangle {
     in property <[string]> cells;
     in property <length> font-size: Theme.tiny;
     in property <string> hint;
     callback clicked();
     property <color> tint: area.has-hover ? Theme.text : Theme.muted;
+    property <bool> speed: root.cells[0] != "";
     horizontal-stretch: 0;
     border-radius: 4px;
     background: area.has-hover ? Theme.hover : transparent;
@@ -892,16 +897,22 @@ component TrafficBox inherits Rectangle {
         padding-left: 4px;
         padding-right: 4px;
         GridLayout {
-            spacing-horizontal: 6px;
+            spacing-horizontal: 3px;
             Row {
+                TrafficCell { text: root.speed ? T.groups.up_mark : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[0]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: root.speed ? T.groups.down_mark : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[1]; font-size: root.font-size; color: root.tint; }
-                TrafficCell { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
             }
             Row {
+                TrafficCell { text: T.groups.up_mark; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[3]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: T.groups.down_mark; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[4]; font-size: root.font-size; color: root.tint; }
-                TrafficCell { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
             }
         }
     }
