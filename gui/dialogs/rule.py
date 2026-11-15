@@ -103,7 +103,7 @@ class RuleDialog:
             if not self._server:
                 self._layer.error(T.rule_dialog.no_server)
                 return
-            rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, g.new_group).id)
+            rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, g.new_group, auto_port=True).id)
         self._layer.close()
         on_save(rule)
 
@@ -114,7 +114,7 @@ class RuleDialog:
             flag(cc), bool(cc)
 
     def _on_new_server_pick(self) -> None:
-        self._layer.auto_server(None, self._show_server, False)
+        self._layer.server(self._show_server)
 
     def _on_browse(self) -> None:
         self._win.pick_exe(T.rule_dialog.title_new, self._on_picked_exe)

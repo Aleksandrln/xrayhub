@@ -328,7 +328,7 @@ class ConnectionsPage:
 
     def _on_app_server(self, exe: str, path: str, server: Server) -> None:
         rule = self.ctrl.rules.app_rule(exe, path)
-        if not self.ctrl.autos.move_to_server([rule.id], server):  # уже там — сохранить включение правила
+        if not self.ctrl.apps.move_to_server([rule.id], server):  # уже там — сохранить включение правила
             self.ctrl.rules.set_enabled(rule.id, True)
 
     def _on_app_action(self, exe: str, path: str, action: str) -> None:

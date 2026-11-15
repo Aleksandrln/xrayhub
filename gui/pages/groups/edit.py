@@ -1,5 +1,4 @@
-"""Правка в строке группы: порт (карточка и строка автогруппы) или имя (карточка). Открыта одна, ошибка — под
-строкой."""
+"""Правка в карточке группы: порт или имя. Открыта одна, ошибка — под строкой."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +7,6 @@ from typing import TYPE_CHECKING
 from app.state.models import Group
 from common.texts import T
 from gui.kit.theme import GREEN
-from .shared import promoted
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -56,15 +54,9 @@ class FieldEdit:
         self._win.groups.refresh()
 
     def _save_port(self, group_id: str, text: str) -> str:
-        """Новый порт автогруппы делает её обычной группой: тост с отменой."""
-        g = self._win.ctrl.store.groups.get(group_id)
-        was_auto, old = bool(g and g.auto), g.port if g else 0
         if err := self._win.ctrl.groups.set_port(group_id, int(text)) if text.isdigit() else T.groups.port_digits:
             return err
-        if was_auto:
-            promoted(self._win, g, old)
-        else:
-            self._win.toast(T.groups.port_saved, GREEN)
+        self._win.toast(T.groups.port_saved, GREEN)
         return ""
 
     def _on_cancel(self) -> None:

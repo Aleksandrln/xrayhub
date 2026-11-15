@@ -11,11 +11,11 @@ from .present import action_name, group_status, group_title, rule_target, rule_t
 
 
 def _routes(ctrl: Controller, r: Rule) -> list:
-    """Подменю приложения: группы (сервер и пинг или «выключена»), автогруппы, напрямую, блок."""
+    """Подменю приложения: группы (сервер и пинг или «выключена»), напрямую, блок."""
     store = ctrl.store
     current = r.group_id if r.action == GROUP else ""
     items: list = []
-    for g in store.groups.manual():
+    for g in store.groups:
         srv = store.catalog.resolve(g)
         if g.enabled and srv:
             detail = " · ".join(x for x in (split_flag(srv.name)[1], ping_text(ctrl.pings.ms.get(srv.id, False))[0])
@@ -23,8 +23,6 @@ def _routes(ctrl: Controller, r: Rule) -> list:
         else:
             detail = T.status.off
         items.append((f"{plain(group_title(g))}\t{plain(detail)}", ("route", r.id, "group", g.id), g.id == current))
-    for g in store.groups.auto():
-        items.append((f"{plain(group_title(g))}\t{T.rules.auto}", ("route", r.id, "group", g.id), g.id == current))
     items += [None, (action_name(DIRECT), ("route", r.id, "action", DIRECT), r.action == DIRECT),
               (action_name(BLOCK), ("route", r.id, "action", BLOCK), r.action == BLOCK)]
     return items

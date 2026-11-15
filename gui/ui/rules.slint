@@ -3,7 +3,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, Pic, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine, AppTile
+    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
@@ -19,8 +19,6 @@ export struct RuleRow {
     detail: string,
     detail_tone: string,
     dot_tone: string,
-    auto: bool,
-    flag: image,
     traffic: string,
 }
 
@@ -31,8 +29,6 @@ export struct RuleSection {
     detail: string,
     detail_tone: string,
     dot_tone: string,
-    auto: bool,
-    flag: image,
     count: string,
     collapsed: bool,
     rules: [RuleRow],
@@ -81,21 +77,6 @@ global RuleColumns {
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
 
-// Метка «временная» у автогруппы.
-component AutoMark inherits VerticalLayout {
-    alignment: center;
-    Rectangle {
-        width: auto-text.preferred-width + 14px;
-        height: 18px;
-        Dashed { radius: 9px; }
-        auto-text := Text {
-            text: T.rules.auto;
-            font-size: Theme.tiny;
-            color: Theme.muted;
-        }
-    }
-}
-
 // Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние); brief — без неё (она в заголовке
 // раздела цели, «Все остальные» — с ней).
 component RouteButton inherits Rectangle {
@@ -111,12 +92,7 @@ component RouteButton inherits Rectangle {
         padding-left: 10px;
         padding-right: 8px;
         spacing: 8px;
-        if root.r.auto: Pic {
-            source: root.r.flag;
-            w: 20px;
-            h: 14px;
-        }
-        if !root.r.auto: Dot { tint: Theme.tone(root.r.dot_tone); }
+        Dot { tint: Theme.tone(root.r.dot_tone); }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -133,7 +109,6 @@ component RouteButton inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.r.auto && !root.brief: AutoMark { }
         Icon { source: @image-url("icons/caret.svg"); size: 14px; }
     }
     area := TouchArea {
@@ -260,12 +235,7 @@ component SectionHead inherits Rectangle {
             source: root.s.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
             tint: Theme.grey;
         }
-        if root.s.auto: Pic {
-            source: root.s.flag;
-            w: 20px;
-            h: 14px;
-        }
-        if !root.s.auto && root.s.dot_tone != "": Dot { tint: Theme.tone(root.s.dot_tone); }
+        if root.s.dot_tone != "": Dot { tint: Theme.tone(root.s.dot_tone); }
         Text {
             text: root.s.title;
             font-size: Theme.title;
@@ -275,7 +245,6 @@ component SectionHead inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 0;
         }
-        if root.s.auto: AutoMark { }
         Text {
             text: root.s.detail;
             font-size: Theme.small;

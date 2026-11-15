@@ -1,11 +1,11 @@
-"""Диалог «Через»: куда идёт приложение или «Все остальные» — группа, отдельный сервер (его автогруппа), напрямую
-или блок."""
+"""Диалог «Через»: куда идёт приложение или «Все остальные» — группа, сервер (группа только этого сервера,
+Apps.move_to_server), напрямую или блок."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.state.models import AUTO_GROUP, GROUP, OTHERS, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
@@ -48,14 +48,15 @@ class TargetDialog:
         self._layer.open("target", title, "", self._layer.close)
 
     def _items(self, query: str) -> list[MenuItem]:
-        """Без поиска: группы, серверы автогрупп, _FAST_TARGETS быстрых по пингу и «Все серверы…» (панель по
-        подпискам); с поиском — все подходящие серверы."""
+        """Без поиска: группы, _FAST_TARGETS быстрых по пингу серверов и «Все серверы…» (панель по подпискам);
+        с поиском — группы по имени и серверам и подходящие серверы. Серверы групп только из них не повторяются."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
         q = query.strip().lower()
         current = store.groups.get(r.group_id) if r.action == GROUP else None
         items: list[MenuItem] = []
 
-        groups = [g for g in store.groups.manual() if not q or q in group_title(g).lower()]
+        groups = [g for g in store.groups if not q or q in group_title(g).lower()
+                  or any(q in s.name.lower() for s in store.catalog.servers_of(g))]
         if groups:
             items.append(Label(T.target.groups))
         for g in groups:
@@ -67,24 +68,14 @@ class TargetDialog:
                               right=f":{g.port}" if g.port else "", right_tone=GREY,
                               dot=GREEN if ctrl.ports.group_up(g) else GREY, checked=g is current))
 
-        autos = [(g, srv) for g in store.groups.auto() if (srv := store.catalog.resolve(g))]
-        taken = {(srv.source, srv.id) for _, srv in autos}
+        taken = {(g.refs[0].sub_id, g.refs[0].server_id) for g in store.groups if len(g.refs) == 1}
         if q:
             extra = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)
                      if q in s.name.lower() and (s.source, s.id) not in taken]
         else:
             extra = fastest(ctrl, _FAST_TARGETS, lambda s: (s.source, s.id) in taken)
-        autos = [(g, srv) for g, srv in autos if not q or q in srv.name.lower()]
-        if autos or extra or not q:
+        if extra or not q:
             items.append(Label(T.target.server))
-        for g, srv in autos:
-            others = [rule_title(x) for x in store.rules.of(g) if x.id != r.id]
-            note = T.target.auto_note.format(port=g.port, apps=", ".join(others)) if others else \
-                T.target.auto_only.format(port=g.port)
-            if g is current and others:
-                note = T.target.auto_more.format(port=g.port, apps=", ".join(others))
-            items.append(Item(**server_entry(ctrl, srv, note), checked=g is current,
-                              action=lambda srv=srv: self._on_server(srv)))
         items += [Item(**server_entry(ctrl, srv, source_title(ctrl, srv.source)),
                        action=lambda srv=srv: self._on_server(srv)) for srv in extra]
         if not q:
@@ -98,11 +89,8 @@ class TargetDialog:
     # --- обработчики ---
 
     def _on_all_servers(self) -> None:
-        """Панель у «Все серверы…»; сервер автогруппы правила отмечен."""
-        store = self._win.ctrl.store
-        current = store.groups.get(self._rule.group_id) if self._rule.action == GROUP else None
-        working = store.catalog.resolve(current) if current and current.kind == AUTO_GROUP else None
-        self._panel.open({(working.source, working.id): {"checked": True}} if working else {}, self._on_server)
+        """Панель у «Все серверы…»."""
+        self._panel.open({}, self._on_server)
 
     def _on_group(self, group_id: str) -> None:
         self._layer.close()

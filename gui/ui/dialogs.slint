@@ -1,19 +1,11 @@
 // Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
-// Короткие диалоги (объединение автогрупп, сведения, архив настроек, подтверждение) — Modal: 320px (объединение —
-// 380px, архив — 460px, сведения — 620px), кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора
+// Короткие диалоги (сведения, архив настроек, подтверждение) — Modal: 320px (архив — 460px, сведения — 620px),
+// кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора
 // приложения (списки), у форм и архива (поле пути) — нет.
 import { Button, CheckBox, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
 import { ListRow, ItemList, Side } from "list.slint";
-
-// Автогруппа в окне объединения: флаг, сервер, «:порт · состояние · пинг».
-export struct MergeOption {
-    name: string,
-    detail: string,
-    flag: image,
-    has_flag: bool,
-}
 
 // Строка «Сведений»: подпись и значение.
 export struct InfoRow {
@@ -22,7 +14,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rule, target, merge, info, backup; "" — закрыт
+    in-out property <string> open;  // sub, rule, target, info, backup; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -49,12 +41,6 @@ export global Dialogs {
     // цель правила
     in-out property <string> target-query;
     in property <[ListRow]> target-items;
-    // объединение автогрупп: какую оставить (merge-pick), сводка — что куда уйдёт, какой порт освободится
-    in property <[MergeOption]> merge-options;
-    in property <int> merge-pick;
-    in property <string> merge-move;
-    in property <string> merge-stay;
-    in property <string> merge-port;
 
     in property <[InfoRow]> info-rows;
     // архив настроек: части, файл; backup-load — загрузка, backup-has-* — часть есть в архиве
@@ -90,7 +76,6 @@ export global Dialogs {
     callback confirmed();
     callback target-searched(string);
     callback target-picked(string);
-    callback merge-picked(int);
     callback info-copy(int);
     callback backup-browse();
 }
@@ -489,121 +474,6 @@ component Picker inherits Card {
     }
 }
 
-// Карточка-радиокнопка окна объединения.
-component MergeCard inherits Rectangle {
-    in property <MergeOption> option;
-    in property <bool> on;
-    callback clicked();
-    height: 54px;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: root.on ? Theme.accent : area.has-hover ? Theme.line : Theme.border;
-    background: root.on ? Theme.active : Theme.card;
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 10px;
-        // радиокнопка
-        Rectangle {
-            width: 16px;
-            Rectangle {
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                border-width: 2px;
-                border-color: root.on ? Theme.accent : Theme.grey;
-                Rectangle {
-                    width: 6px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: root.on ? Theme.accent : transparent;
-                }
-            }
-        }
-        if root.option.has_flag: Pic {
-            source: root.option.flag;
-            w: 20px;
-            h: 14px;
-        }
-        if !root.option.has_flag: Icon {
-            source: @image-url("icons/globe.svg");
-            size: 15px;
-            tint: Theme.grey;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.option.name;
-                font-size: Theme.body;
-                color: Theme.text;
-                overflow: elide;
-            }
-            Text {
-                text: root.option.detail;
-                font-size: Theme.small;
-                font-family: Theme.mono;
-                color: Theme.grey;
-                overflow: elide;
-            }
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-// «Объединить автогруппы»: какую оставить и что произойдёт. Enter — объединить.
-component MergeForm inherits Modal {
-    title: Dialogs.title;
-    ok-text: Dialogs.ok-text;
-    ok-kind: "primary";
-    card-width: 380px;
-    ok => { Dialogs.ok(); }
-    cancel => { Dialogs.cancel(); }
-    Text {
-        text: T.merge_dialog.text;
-        font-size: Theme.body;
-        color: Theme.muted;
-        wrap: word-wrap;
-    }
-    for o[i] in Dialogs.merge-options: MergeCard {
-        option: o;
-        on: i == Dialogs.merge-pick;
-        clicked => { Dialogs.merge-picked(i); }
-    }
-    Rectangle {
-        border-radius: 6px;
-        background: Theme.card;
-        VerticalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            padding-top: 8px;
-            padding-bottom: 8px;
-            spacing: 4px;
-            Text {
-                text: Dialogs.merge-move;
-                font-size: Theme.small;
-                color: Theme.muted;
-                overflow: elide;
-            }
-            Text {
-                text: Dialogs.merge-stay;
-                font-size: Theme.small;
-                color: Theme.muted;
-                overflow: elide;
-            }
-            Text {
-                text: Dialogs.merge-port;
-                font-size: Theme.small;
-                color: Theme.yellow;
-                overflow: elide;
-            }
-        }
-    }
-}
-
 // «Сведения»: подпись слева, значение справа (переносится), значок — копировать значение.
 component InfoForm inherits Modal {
     title: Dialogs.title;
@@ -776,17 +646,6 @@ export component DialogLayer inherits Rectangle {
         if Dialogs.open == "sub": SubscriptionForm { }
         if Dialogs.open == "rule": RuleForm { }
         if Dialogs.open == "target": TargetForm { }
-        if Dialogs.open == "merge": FocusScope {
-            init => { self.focus(); }
-            key-pressed(e) => {
-                if (e.text == Key.Return) {
-                    Dialogs.ok();
-                    return accept;
-                }
-                reject
-            }
-            MergeForm { }
-        }
         if Dialogs.open == "info": FocusScope {
             init => { self.focus(); }
             InfoForm { }

@@ -247,8 +247,8 @@ class ServersPage:
         return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
     def _target_group(self) -> Group | None:
-        """Цель клика по серверу: выбранная автогруппа или выбранная группа."""
-        return self._win.groups.autos.target() or self._win.ctrl.store.selected_group()
+        """Цель клика по серверу: выбранная группа."""
+        return self._win.ctrl.store.selected_group()
 
     def _find_state(self) -> None:
         """Серверы цели клика: один проход на все строки."""
@@ -266,8 +266,8 @@ class ServersPage:
         target = self._target_group()
         if target and target.locked:
             target = None
-        ref = target and not target.auto and store.catalog.ref_of(target, server)
-        pin_to = [g for g in store.groups.manual()
+        ref = target and store.catalog.ref_of(target, server)
+        pin_to = [g for g in store.groups
                   if not g.locked and all(r.server_id != server.id for r in g.pinned)]
         manual = server.source == MANUAL
         win.menu([
@@ -343,14 +343,12 @@ class ServersPage:
         self._head_menu(sub_id)
 
     def _on_connect(self, server_id: str) -> None:
-        """Клик по серверу: сервер выбранной автогруппы, иначе свободный слот выбранной группы;
-        заменённый свободный можно вернуть из тоста. Цели нет, а группы есть, или она заблокирована — подсказка."""
+        """Клик по серверу: свободный слот выбранной группы; заменённый свободный можно вернуть из тоста. Цели нет,
+        а группы есть, или она заблокирована — подсказка."""
         if not (server := self._servers.get(server_id)):
             return
         store = self._win.ctrl.store
-        if self._win.groups.autos.target():
-            self._win.groups.autos.connect(server)
-        elif not (g := store.selected_group()) and store.groups.manual():
+        if not (g := store.selected_group()) and store.groups:
             self._win.toast(T.section.no_target, YELLOW)
         elif g and g.locked:
             self._win.toast(T.section.locked.format(group=group_title(g)), YELLOW)

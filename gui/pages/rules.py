@@ -1,6 +1,6 @@
-"""Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, отдельный сервер — автогруппа,
+"""Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, сервер — группа только его,
 напрямую, блок); «Если прокси не работает» — общее для правил; маршрутизация через sing-box — переключатель, статус.
-Правила — разделами по цели (временные группы сверху), внутри — в порядке проверки; поиск; фильтр — правила одной группы.
+Правила — разделами по цели в порядке групп, внутри — в порядке проверки; поиск; фильтр — правила одной группы.
 Рамка над списком — другие перехватчики трафика (Tun.conflicts): как настроить их вместе с XrayHub."""
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from app.services.tun import PROXIFIER
 from app.state.models import GROUP, Group, Rule
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
-from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import app_hue, fmt_speed
@@ -62,13 +61,12 @@ def _target_head(ctrl: Controller, r: Rule) -> dict:
 
 def _rule_sections(ctrl: Controller, rules: list[Rule]) -> list[tuple[str, dict, list[Rule]]]:
     """Разделы по цели: (ключ, заголовок как кнопка «Через», правила в порядке проверки); пустых нет. Порядок:
-    временные группы, обычные, удалённая группа, «Напрямую», «Блокировать»."""
+    группы, удалённая группа, «Напрямую», «Блокировать»."""
     store = ctrl.store
     buckets: dict[str, list[Rule]] = {}
     for r in rules:
         buckets.setdefault(_target_key(store, r), []).append(r)
-    order = [f"g:{g.id}" for g in store.groups.manual()] + [f"g:{g.id}" for g in store.groups.auto()] + \
-        [_GONE, DIRECT, BLOCK]
+    order = [f"g:{g.id}" for g in store.groups] + [_GONE, DIRECT, BLOCK]
     return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
 
 
@@ -124,7 +122,7 @@ class RulesPage:
             model.show([self._rule_row(r, down) for r in part])
             shown.append({"key": key, "title": head["title"],
                           "detail": head["detail"], "detail_tone": head["detail_tone"], "dot_tone": head["dot_tone"],
-                          "auto": head["auto"], "flag": flag(head["cc"]), "count": str(len(part)),
+                          "count": str(len(part)),
                           "collapsed": key in self._collapsed, "rules": model})
         self._models = {s["key"]: s["rules"] for s in shown}
         self._rows.show(shown)
@@ -139,7 +137,7 @@ class RulesPage:
         return {"id": r.id, "letter": title[:1].upper(), "hue": app_hue(title), "title": title, "path": path,
                 "enabled": r.enabled and not _off_group(self._win.ctrl.store, r), "target": t["target"],
                 "detail": t["detail"], "detail_tone": t["detail_tone"],
-                "dot_tone": t["dot_tone"], "auto": t["auto"], "flag": flag(t["cc"]),
+                "dot_tone": t["dot_tone"],
                 "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
@@ -176,7 +174,7 @@ class RulesPage:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
-        self._win.ctrl.autos.move_to_server([rule_id], server)
+        self._win.ctrl.apps.move_to_server([rule_id], server)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.rules.route_direct(rule_id, action)

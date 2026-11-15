@@ -1,7 +1,6 @@
 """app/state/archive.py и app/actions/backup.py: архив настроек — запись, чтение, загрузка частей."""
 import json
 import zipfile
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +8,7 @@ import pytest
 from app.actions.backup import Backup
 from app.state import archive
 from app.state.catalog import MANUAL
-from app.state.models import AUTO_GROUP, GROUP, Group, Ref, Rule, Subscription
+from app.state.models import GROUP, Group, Ref, Rule, Subscription
 from app.state.store import Store
 from common.parser.models import Server
 
@@ -106,7 +105,7 @@ def test_relink_moves_working(tmp_path):
     """Ссылка без сервера с её id находит его по ключу; рабочий переходит вместе с ней."""
     store = _store(tmp_path)
     s1 = store.catalog.servers_in("a1")[0]
-    g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old", kind=AUTO_GROUP)
+    g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old")
     store.catalog.relink(g)
     assert (g.pinned[0].server_id, g.pinned[0].name, g.working) == (s1.id, "s1", s1.id)
 
@@ -126,22 +125,17 @@ def test_groups_with_missing_servers(tmp_path):
 
 
 def test_add_groups_to_current(tmp_path):
-    """Без замены: занятые id, имя и порт — новые, правила — после текущих, выбранная и «Все остальные» — свои;
-    автогруппа сервера, у которого она уже есть, не добавляется — правила переходят в существующую."""
+    """Без замены: занятые id, имя и порт — новые, правила — после текущих, выбранная и «Все остальные» — свои."""
     found = _roundtrip(_store(tmp_path), tmp_path)
-    found.groups.append(Group("s1", pinned=[replace(found.groups[0].pinned[0])], port=10808,
-                              kind="auto", id="t1"))
-    found.rules.append(Rule("auto", ["b.exe"], action=GROUP, group_id="t1"))
     local = _store(tmp_path, "b")
-    local.groups.append(Group("auto", pinned=[local.groups[0].pinned[0]], port=10809, kind="auto", id="t0"))
     local.rules.others.action, others = GROUP, local.rules.others
     local.selected = "g1"
     assert archive.put_groups(local, found, False, lambda: 30000) == 0
-    added = local.groups[2]
-    assert [g.id for g in local.groups] == ["g1", "t0", added.id] and added.id != "g1"
+    added = local.groups[1]
+    assert [g.id for g in local.groups] == ["g1", added.id] and added.id != "g1"
     assert (added.name, added.port) == ("G (2)", 30000)
-    assert [(r.name, r.group_id) for r in local.rules] == [("app", "g1"), ("app", added.id), ("auto", "t0")]
-    assert len({r.id for r in local.rules}) == 3 and local.rules.others is others and local.selected == "g1"
+    assert [(r.name, r.group_id) for r in local.rules] == [("app", "g1"), ("app", added.id)]
+    assert len({r.id for r in local.rules}) == 2 and local.rules.others is others and local.selected == "g1"
 
 
 def test_old_archive_tolerated(tmp_path):

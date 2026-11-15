@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.controller import Controller
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule
+from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
 from common.texts import T
@@ -26,7 +26,7 @@ def test_rule_speeds_by_selector():
 
 def test_rule_sections(tmp_path):
     c = Controller(Store(tmp_path))
-    g, auto = Group("g"), Group("a", kind=AUTO_GROUP)
+    g, auto = Group("g"), Group("a", auto_port=True)
     c.store.groups[:] = [auto, g]
     rules = [Rule(processes=["d.exe"]), Rule(processes=["a.exe"], action=GROUP, group_id=auto.id),
              Rule(processes=["g.exe"], action=GROUP, group_id=g.id, enabled=False),
@@ -34,7 +34,7 @@ def test_rule_sections(tmp_path):
     d, a, gr, gone, b = rules
 
     split = [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules)]
-    assert split == [(f"group:g:{g.id}", [gr.id]), (f"group:g:{auto.id}", [a.id]),        # временные — после обычных
+    assert split == [(f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),        # в порядке групп
                      ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
     assert _rule_sections(c, []) == []
 

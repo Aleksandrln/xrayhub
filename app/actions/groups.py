@@ -1,5 +1,5 @@
-"""Обычные группы: серверы, рабочий сервер, порт, выбор группы. Серверы и рабочий заблокированной группы
-(Group.locked) не меняются."""
+"""Группы: серверы, рабочий сервер, порт, выбор группы. Серверы и рабочий заблокированной группы (Group.locked)
+не меняются."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from common import loopback
 from common.parser.models import Server
 from common.texts import T
-from app.state.models import MANUAL_GROUP, Group, Ref
+from app.state.models import Group, Ref
 from app.state.store import Store
 from .changes import Changes
 
@@ -26,17 +26,11 @@ class FreeChange:
 
 
 def free_port(store: Store) -> int:
-    """Следующий за наибольшим портом групп (не меньше settings.first_port), не занятый другими программами.
-    Порт автогруппы назначается так же."""
+    """Следующий за наибольшим портом групп (не меньше settings.first_port), не занятый другими программами."""
     port = max([store.settings.first_port - 1] + [g.port for g in store.groups]) + 1
     while not loopback.port_free(port):
         port += 1
     return port
-
-
-def promote(store: Store, g: Group) -> None:
-    """Автогруппа становится обычной группой: имя — уникальное среди обычных, свободного слота нет."""
-    g.kind, g.name, g.free = MANUAL_GROUP, store.groups.unique_name(g.name), None
 
 
 def _port_error(store: Store, g: Group, port: int) -> str:
@@ -55,34 +49,35 @@ class Groups:
         self._changes = changes
 
     def _open(self, group_id: str) -> Group | None:
-        """Обычная группа, серверы которой можно менять: не заблокирована."""
+        """Группа, серверы которой можно менять: не заблокирована."""
         g = self._store.groups.get(group_id)
-        return g if g and not g.auto and not g.locked else None
+        return g if g and not g.locked else None
 
     def add(self, name: str) -> Group:
-        """Пустая обычная группа без порта; она становится выбранной."""
+        """Пустая группа без порта; она становится выбранной."""
         g = Group(self._store.groups.unique_name(name.strip() or T.groups.blank_name))
         self._store.groups.append(g)
         self._store.selected = g.id
         self._changes.groups()
         return g
 
-    def new(self, server: Server, name: str = "") -> Group:
-        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная; name "" — имя сервера."""
+    def new(self, server: Server, name: str = "", auto_port: bool = False) -> Group:
+        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная; name "" — имя сервера.
+        auto_port — под приложения: удалится без правил (Group.auto_port)."""
         g = Group(self._store.groups.unique_name(name.strip() or server.name), free=self._store.catalog.ref(server),
-                  working=server.id, port=self.free_port(), enabled=True)
+                  working=server.id, port=self.free_port(), enabled=True, auto_port=auto_port)
         self._store.groups.append(g)
         self._store.selected = g.id
         self._changes.groups()
         return g
 
     def connect(self, server: Server) -> FreeChange | None:
-        """Клик по серверу в общем списке: set_free для выбранной обычной группы. Обычных групп нет — новая
-        группа, есть, но ни одна не выбрана или выбранная заблокирована — ничего. FreeChange — замена прежнего
+        """Клик по серверу в общем списке: set_free для выбранной группы. Групп нет — новая группа, есть, но ни одна
+        не выбрана или выбранная заблокирована — ничего. FreeChange — замена прежнего
         свободного, её можно отменить (revert_free)."""
         g = self._store.selected_group()
         if not g:
-            if not self._store.groups.manual():
+            if not self._store.groups:
                 self.new(server)
             return None
         return self.set_free(g.id, server)
@@ -161,18 +156,15 @@ class Groups:
         self._changes.groups()
 
     def rename(self, group_id: str, name: str) -> str:
-        """Имя группы; автогруппа становится обычной. '' или текст ошибки: пустое имя и имя другой группы
-        не принимаются."""
+        """Имя группы. '' или текст ошибки: пустое имя и имя другой группы не принимаются."""
         g = self._store.groups.get(group_id)
         name = name.strip()
         if not g:
             return ""
         if not name:
             return T.groups.name_empty
-        if any(x.name == name for x in self._store.groups.manual() if x is not g):
+        if any(x.name == name for x in self._store.groups if x is not g):
             return T.groups.name_taken.format(name=name)
-        if g.auto:
-            promote(self._store, g)
         g.name = name
         self._changes.groups()
         return ""
@@ -181,21 +173,19 @@ class Groups:
         return free_port(self._store)
 
     def set_locked(self, group_id: str, on: bool) -> None:
-        """Замок карточки: серверы и рабочий сервер обычной группы не меняются."""
-        g = self._store.groups.get(group_id)
-        if g and not g.auto:
+        """Замок карточки: серверы и рабочий сервер группы не меняются."""
+        if g := self._store.groups.get(group_id):
             g.locked = on
             self._changes.groups()
 
     def select(self, group_id: str) -> None:
-        """Обычная группа, в которую клик по серверу ставит его свободным; '' — снять выбор."""
-        g = self._store.groups.get(group_id)
-        if not group_id or g and not g.auto:
+        """Группа, в которую клик по серверу ставит его свободным; '' — снять выбор."""
+        if not group_id or self._store.groups.get(group_id):
             self._store.selected = group_id
             self._changes.save()
 
     def swap(self, group_id: str, other_id: str) -> None:
-        """«Выше» и «Ниже» в меню группы: other — соседняя того же вида (GroupList.near)."""
+        """«Выше» и «Ниже» в меню группы: other — соседняя (GroupList.near)."""
         g, other = self._store.groups.get(group_id), self._store.groups.get(other_id)
         if g and other:
             self._store.groups.swap(g, other)
@@ -203,7 +193,7 @@ class Groups:
 
     def remove(self, group_id: str) -> None:
         """Приложения группы переходят в «Все остальные»: их правила удаляются; «Все остальные» через группу
-        получают Settings.on_port_down. Вместо выбранной выбирается первая оставшаяся обычная группа."""
+        получают Settings.on_port_down. Вместо выбранной выбирается первая оставшаяся группа."""
         s = self._store
         if g := s.groups.get(group_id):
             s.rules.delete({r.id for r in s.rules.of(g)})
@@ -211,7 +201,7 @@ class Groups:
                 others.action, others.group_id = s.settings.on_port_down, ""
             s.remove_group(group_id)
             if s.selected == group_id:
-                s.selected = next((x.id for x in s.groups.manual()), "")
+                s.selected = next((x.id for x in s.groups), "")
             self._changes.post_event("rules")
             self._changes.groups()
 
@@ -236,16 +226,14 @@ class Groups:
         return True
 
     def set_port(self, group_id: str, port: int) -> str:
-        """Порт группы из её карточки или строки автогруппы; включённая группа переходит на него. Новый порт
-        автогруппы делает её обычной группой. '' или текст ошибки."""
+        """Порт группы из её карточки; включённая группа переходит на него. Заданный порт снимает auto_port: группа
+        остаётся и без правил. '' или текст ошибки."""
         g = self._store.groups.get(group_id)
         if not g:
             return ""
         if err := _port_error(self._store, g, port or -1):
             return err
-        if g.auto:
-            promote(self._store, g)
-        g.port = port
+        g.port, g.auto_port = port, False
         self._changes.groups()
         return ""
 

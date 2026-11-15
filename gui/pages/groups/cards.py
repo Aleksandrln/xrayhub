@@ -1,4 +1,4 @@
-"""Карточки обычных групп: порт, закреплённые серверы и свободный, трафик, время работы, приложения; меню сервера
+"""Карточки групп: порт, закреплённые серверы и свободный, трафик, время работы, приложения; меню сервера
 карточки."""
 from __future__ import annotations
 
@@ -70,11 +70,11 @@ class Cards:
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
     def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
-        """«Копировать в группу ▸»: обычные группы, кроме g, затем серыми — с замком (значок замка), «Новая группа»,
+        """«Копировать в группу ▸»: группы, кроме g, затем серыми — с замком (значок замка), «Новая группа»,
         в конце серыми — где сервер уже есть."""
         ctrl = self._win.ctrl
         items = []
-        for x in ctrl.store.groups.manual():
+        for x in ctrl.store.groups:
             if x is g:
                 continue
             entry = group_entry(ctrl, x)
@@ -103,8 +103,6 @@ class Cards:
         self._win.ctrl.groups.add(T.groups.default_name)
 
     def _on_select(self, group_id: str) -> None:
-        """Выбранная группа одна: выбор автогруппы снимается."""
-        self._win.groups.autos.deselect()
         self._win.ctrl.groups.select(group_id)
         self._win.servers.refresh_groups()
         self._win.groups.refresh()
@@ -141,7 +139,7 @@ class Cards:
 
     def _on_change_free(self, group_id: str) -> None:
         """Выбор свободного сервера под кнопкой карточки (место панели — Dialogs.server-*)."""
-        if (g := self._win.ctrl.store.groups.get(group_id)) and not g.auto and not g.locked:
+        if (g := self._win.ctrl.store.groups.get(group_id)) and not g.locked:
             self._win.dialogs.free_server(g, lambda s: self._on_free(group_id, s))
 
     def _on_free(self, group_id: str, server: Server) -> None:
