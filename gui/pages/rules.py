@@ -67,7 +67,7 @@ def _rule_sections(ctrl: Controller, rules: list[Rule]) -> list[tuple[str, dict,
     buckets: dict[str, list[Rule]] = {}
     for r in rules:
         buckets.setdefault(_target_key(store, r), []).append(r)
-    order = [f"g:{g.id}" for g in store.groups.auto()] + [f"g:{g.id}" for g in store.groups.manual()] + \
+    order = [f"g:{g.id}" for g in store.groups.manual()] + [f"g:{g.id}" for g in store.groups.auto()] + \
         [_GONE, DIRECT, BLOCK]
     return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
 

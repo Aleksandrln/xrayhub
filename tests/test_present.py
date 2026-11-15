@@ -34,7 +34,7 @@ def test_rule_sections(tmp_path):
     d, a, gr, gone, b = rules
 
     split = [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules)]
-    assert split == [(f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),        # временные — сверху
+    assert split == [(f"group:g:{g.id}", [gr.id]), (f"group:g:{auto.id}", [a.id]),        # временные — после обычных
                      ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
     assert _rule_sections(c, []) == []
 
