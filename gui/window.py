@@ -183,11 +183,7 @@ class MainWindow:
         g = self.ctrl.store.groups.get(group_id)
         if not g:
             return
-        if g.auto:
-            self.groups.autos.select(g.id)
-        else:
-            self.groups.autos.deselect()
-            self.ctrl.groups.select(g.id)
+        self.ctrl.groups.select(g.id)
         self.groups.refresh()
         self.servers.refresh_groups()
         self._nav("subs")

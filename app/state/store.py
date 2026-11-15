@@ -16,7 +16,7 @@ from .models import Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
-_VERSION = 4
+_VERSION = 5
 
 
 def _app_dir() -> Path:
@@ -78,7 +78,7 @@ class Store:
         self.groups = GroupList()
         self.rules = RuleList()
         self.collapsed: set[str] = set()   # свёрнутые разделы списка: id подписки или «группировка:ключ»
-        self.selected = ""                 # id выбранной обычной группы: клик по серверу ставит его в неё
+        self.selected = ""                 # id выбранной группы: клик по серверу ставит его в неё
         self.view = View()
         self.apps: dict[str, str] = {}     # известные приложения: имя exe в нижнем регистре → путь, "" — неизвестен
         self._save_lock = threading.Lock()
@@ -120,18 +120,13 @@ class Store:
                 self.apps[name] = path
 
     def selected_group(self) -> Group | None:
-        """Выбранная обычная группа или None. Автогруппы не выбираются."""
-        g = self.groups.get(self.selected)
-        return g if g and not g.auto else None
+        """Выбранная группа или None."""
+        return self.groups.get(self.selected)
 
-    def auto_group(self, server: Server) -> Group | None:
-        """Автогруппа сервера: на сервер — не больше одной."""
-        return next(iter(self.auto_groups_of(server)), None)
-
-    def auto_groups_of(self, server: Server) -> list[Group]:
-        """Автогруппы сервера: больше одной бывает только посреди отмены, которая их сливает."""
-        return [g for g in self.groups.auto() if g.pinned
-                and (g.pinned[0].sub_id, g.pinned[0].server_id) == (server.source, server.id)]
+    def server_group(self, server: Server) -> Group | None:
+        """Первая группа, в которой только этот сервер: «Через» → сервер переводит приложение в неё."""
+        return next((g for g in self.groups if len(refs := g.refs) == 1
+                     and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)), None)
 
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""
@@ -140,14 +135,11 @@ class Store:
             self.catalog.relink(g)
 
     def remove_subscription(self, sub_id: str) -> None:
-        """Серверы подписки уходят из групп; автогруппы на них удаляются, правила остаются без группы."""
+        """Серверы подписки уходят из групп."""
         self.catalog.subscriptions = [s for s in self.catalog.subscriptions if s.id != sub_id]
         self.catalog.remove_servers(sub_id)
         self.collapsed.discard(sub_id)
-        for g in list(self.groups):
-            if g.auto and any(r.sub_id == sub_id for r in g.pinned):
-                self.remove_group(g.id)
-                continue
+        for g in self.groups:
             for r in [r for r in g.refs if r.sub_id == sub_id]:
                 g.drop(r)
 
@@ -155,8 +147,9 @@ class Store:
         self.groups.delete(group_id)
         self.collapsed.discard(f"group:{group_id}")
 
-    def drop_empty_autos(self) -> None:
-        """Автогруппа без приложений и «Все остальные» удаляется, её порт освобождается."""
-        for g in self.groups.auto():
-            if not self.rules.of(g):
+    def drop_unused(self) -> None:
+        """Группа с auto_port, на которую не ссылается ни одно правило (и «Все остальные»), удаляется, её порт
+        освобождается."""
+        for g in list(self.groups):
+            if g.auto_port and not self.rules.of(g):
                 self.remove_group(g.id)

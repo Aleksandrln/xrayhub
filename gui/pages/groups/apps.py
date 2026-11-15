@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.actions.autos import AutoChange
+from app.actions.apps import MoveChange
 from app.state.models import GROUP, OTHERS, Group, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
-from .shared import address, group_items, undo_auto
+from .shared import address, group_items, undo_move
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -54,28 +54,34 @@ class Apps:
         self._picked = None
 
     def _move_item(self, rule_ids: list[str], skip: str) -> Item:
-        """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая временная
-        группа…» (панель серверов)."""
+        """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая группа…»
+        (панель серверов)."""
         many = sum(g.id != skip for g in self._win.ctrl.store.groups) >= _SEARCH_FROM
         return Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
                     search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None)
 
     def _group_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
-        """Группы под query; «Новая временная группа…» поиском не скрывается."""
+        """Группы под query; «Новая группа…» поиском не скрывается."""
         return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query), "-",
-                Item(T.groups.new_auto, lambda: self._on_move_panel(rule_ids, skip), "plus")]
+                Item(T.groups.new_group, lambda: self._on_move_panel(rule_ids), "plus")]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), перенос, выбор нескольких."""
+        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор нескольких."""
+        r = self._win.ctrl.store.rules.get(rule_id)
+        on = bool(r and r.enabled)
         return [
             rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
-            rule_id != OTHERS and "-",
+            Item(T.groups.app_off if on else T.groups.app_on, lambda: self._on_rule_enable(rule_id, not on), "power"),
+            "-",
             self._move_item([rule_id], group_id),
             "-",
             Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
         ]
 
-    def _moved(self, change: AutoChange, target: Group | None) -> None:
+    def _on_rule_enable(self, rule_id: str, on: bool) -> None:
+        self._win.ctrl.rules.set_enabled(rule_id, on)
+
+    def _moved(self, change: MoveChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
         завершается."""
         store = self._win.ctrl.store
@@ -89,7 +95,7 @@ class Apps:
             text = T.groups.moved_gone.format(what=apps[0], target=name, source=gone[0])
         else:
             text = T.groups.moved.format(what=apps[0] if apps else "", target=name)
-        undo_auto(self._win, text, change)
+        undo_move(self._win, text, change)
         self._win.groups.refresh()
 
     # --- обработчики: перенос ---
@@ -112,20 +118,19 @@ class Apps:
     def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:
         return self._group_items(rule_ids, skip, query)
 
-    def _on_move_panel(self, rule_ids: list[str], group_id: str) -> None:
-        """«Новая временная группа…»: панель серверов; из автогруппы — сначала быстрые, иначе — по подпискам. Есть
-        временная группа выбранного сервера — приложения в неё."""
-        g = self._win.ctrl.store.groups.get(group_id)
-        self._win.dialogs.auto_server(g if g and g.auto else None, lambda s: self._on_move_server(rule_ids, s), False)
+    def _on_move_panel(self, rule_ids: list[str]) -> None:
+        """«Новая группа…»: панель серверов; есть группа только выбранного сервера — приложения в неё
+        (Apps.move_to_server)."""
+        self._win.dialogs.server(lambda s: self._on_move_server(rule_ids, s))
 
     def _on_move_server(self, rule_ids: list[str], server: Server) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.autos.move_to_server(rule_ids, server):
-            self._moved(change, ctrl.store.auto_group(server))
+        if change := ctrl.apps.move_to_server(rule_ids, server):
+            self._moved(change, ctrl.store.server_group(server))
 
     def _on_move(self, rule_ids: list[str], group_id: str) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.autos.move_apps(rule_ids, group_id):
+        if change := ctrl.apps.move_apps(rule_ids, group_id):
             self._moved(change, ctrl.store.groups.get(group_id))
 
     def _on_drop(self, rule_id: str, group_id: str) -> None:
@@ -137,20 +142,17 @@ class Apps:
             self._win.groups.refresh()  # строки не обновлялись, пока тянули
 
     def _on_drop_new(self, rule_id: str) -> None:
-        """Бросок на пустое место: выбор сервера, приложение — в его автогруппу (новую, если её нет)."""
+        """Бросок на пустое место: выбор сервера, приложение — в группу только этого сервера (новую, если её нет)."""
         self._win.groups.refresh()
         if self._win.ctrl.store.rules.get(rule_id):
-            self._win.dialogs.auto_server(None, lambda s: self._on_move_server([rule_id], s), False)
+            self._win.dialogs.server(lambda s: self._on_move_server([rule_id], s))
 
     # --- обработчики: режим выбора ---
 
     def _on_select_start(self, group_id: str, rule_id: str) -> None:
         """Все группы раскрыты, у приложений флажки; это приложение уже отмечено, его группа становится выбранной."""
         win = self._win
-        if (g := win.ctrl.store.groups.get(group_id)) and g.auto:
-            win.groups.autos.select(group_id)
-        elif g:
-            win.groups.autos.deselect()
+        if win.ctrl.store.groups.get(group_id):
             win.ctrl.groups.select(group_id)
         self._picked = {rule_id}
         win.servers.refresh_groups()
@@ -188,8 +190,8 @@ class Apps:
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""
         r = self._win.ctrl.store.rules.get(rule_id)
-        if r and (change := self._win.ctrl.autos.remove_app(rule_id)):
-            undo_auto(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
+        if r and (change := self._win.ctrl.apps.remove_app(rule_id)):
+            undo_move(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
 
     def _on_add_app(self, group_id: str) -> None:
         self.add(group_id)

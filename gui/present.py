@@ -40,7 +40,7 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
 
 
 def group_title(g: Group) -> str:
-    """Имя группы без эмодзи: у автогруппы это имя сервера."""
+    """Имя группы без эмодзи (у группы, созданной по серверу, это имя сервера)."""
     return split_flag(g.name)[1] or g.name
 
 
@@ -102,8 +102,7 @@ def action_name(action: str) -> str:
 
 def group_choice(g: Group) -> str:
     """Группа в списке действий правила."""
-    text = T.rule_dialog.auto_choice if g.auto else T.rule_dialog.group_choice
-    return text.format(group=group_title(g), port=g.port or T.groups.no_port)
+    return T.rule_dialog.group_choice.format(group=group_title(g), port=g.port or T.groups.no_port)
 
 
 def exe_name(path: str) -> str:
@@ -148,9 +147,9 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
 
 
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
-    """Куда правило отправляет трафик: target — группа, сервер автогруппы или действие; detail — сервер, пинг
-    и порт или почему порт не работает и что вместо него (запасное действие); cc — флаг сервера автогруппы."""
-    out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY, "auto": False, "cc": "",
+    """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему порт
+    не работает и что вместо него (запасное действие)."""
+    out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY,
            "dot_tone": RED if rule.action == BLOCK else GREY}
     if rule.action != GROUP:
         return out
@@ -160,15 +159,11 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
         return out | {"target": T.rules.group_gone, "detail": T.rules.fallback.format(action=fallback),
                       "detail_tone": RED}
     srv = ctrl.store.catalog.resolve(g)
-    cc, name = split_flag(srv.name) if srv else ("", "")
-    if g.auto:
-        out |= {"target": name or group_title(g), "auto": True, "cc": cc}
-    else:
-        out["target"] = group_title(g)
+    out["target"] = group_title(g)
     if ctrl.ports.group_up(g):
         ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
-        first = source_title(ctrl, srv.source) if g.auto and srv else name
-        detail = " · ".join(x for x in (first, ping, f":{g.port}") if x)
+        name = split_flag(srv.name)[1] if srv else ""
+        detail = " · ".join(x for x in (name, ping, f":{g.port}") if x)
         return out | {"detail": detail, "dot_tone": GREEN}
     status, tone = group_status(ctrl, g)
     return out | {"detail": T.rules.down_state.format(status=status, action=fallback), "detail_tone": YELLOW,

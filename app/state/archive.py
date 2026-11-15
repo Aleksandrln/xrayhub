@@ -184,16 +184,11 @@ def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Calla
     """Группы и правила архива — к текущим (put_groups); возвращает добавленные группы."""
     moved, added = {}, []  # id группы архива → id в этом состоянии
     for g in groups:
-        srv = store.catalog.find(g.pinned[0]) if g.auto and g.pinned else None
-        if srv and (twin := store.auto_group(srv)):
-            moved[g.id] = twin.id
-            continue
         old = g.id
         if store.groups.get(g.id):
             g.id = new_id()
         moved[old] = g.id
-        if not g.auto:
-            g.name = store.groups.unique_name(g.name)
+        g.name = store.groups.unique_name(g.name)
         if g.port and any(x.port == g.port for x in store.groups):
             g.port = new_port()
         store.groups.append(g)
@@ -212,8 +207,7 @@ def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Calla
 def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
     """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
     replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
-    обычной группы и порт (new_port) заменяются, автогруппа сервера, у которого она уже есть, не добавляется — её
-    правила переходят в существующую; правила — после текущих; выбранная — из архива, только если её нет.
+    и порт (new_port) заменяются; правила — после текущих; выбранная — из архива, только если её нет.
     Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
     (подписки, которые ещё загружаются, не считаются)."""
     cat = store.catalog

@@ -1,5 +1,5 @@
 """Панель серверов — боковой список (gui/side.py) у меню, диалога или кнопки: «Все серверы…», «Выбрать VPN»,
-выбор сервера автогруппы и свободного сервера группы."""
+выбор сервера и свободного сервера группы."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -10,7 +10,7 @@ from common.parser.models import Server
 from gui.kit.menu import Fold, Item, MenuItem
 from common.texts import T
 from gui.kit.theme import split_flag
-from gui.present import rule_title, source_title
+from gui.present import source_title
 from .rows import server_entry
 
 if TYPE_CHECKING:
@@ -26,15 +26,13 @@ class ServerPanel:
         self._folded: set[str] = set()                # свёрнутые подписки (до выхода из приложения)
         self._shut: set[str] = self._folded           # свёрнутые сейчас; в выборе сервера группы — своё
         self._marks: dict[tuple[str, str], dict] = {}  # (подписка, id сервера) → поля его пункта
-        self._group: Group | None = None              # выбор сервера этой группы: автогруппы или свободного
-        self._merge = False                           # плашка о слиянии с автогруппой сервера
+        self._group: Group | None = None              # выбор свободного сервера этой группы
 
     def open(self, marks: dict[tuple[str, str], dict], on_pick: Callable[[Server], None],
-             group: Group | None = None, merge: bool = False) -> None:
-        """marks — поля пунктов отдельных серверов (Item); group — выбор сервера этой группы: текущий отмечен и
-        первый в своей подписке, остальные подписки свёрнуты."""
-        self._marks, self._pick = marks, on_pick
-        self._group, self._merge = group, merge
+             group: Group | None = None) -> None:
+        """marks — поля пунктов отдельных серверов (Item); group — выбор свободного сервера этой группы: текущий
+        отмечен и первый в своей подписке, остальные подписки свёрнуты."""
+        self._marks, self._pick, self._group = marks, on_pick, group
         self._shut = self._folded
         if group:
             cur = self._current()
@@ -67,34 +65,15 @@ class ServerPanel:
         return items
 
     def _current(self) -> Server | None:
-        """Текущий сервер в выборе: у автогруппы — её сервер, у обычной группы — свободный."""
-        g, catalog = self._group, self._win.ctrl.store.catalog
-        if not g:
-            return None
-        if g.auto:
-            return catalog.resolve(g)
-        return catalog.found(g).get(g.free.server_id) if g.free else None
+        """Текущий сервер в выборе: свободный группы."""
+        g = self._group
+        return self._win.ctrl.store.catalog.found(g).get(g.free.server_id) if g and g.free else None
 
     def _server(self, srv: Server) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})
-        return Item(**fields | self._auto_marks(srv), action=lambda: self._on_pick(srv))
-
-    def _auto_marks(self, srv: Server) -> dict:
-        """Выбор сервера группы: текущий отмечен. Выбор сервера автогруппы: сервер другой автогруппы подписан её
-        портом и приложениями, merge — плашка о слиянии."""
-        store, g = self._win.ctrl.store, self._group
-        if not g:
-            return {}
-        if self._current() is srv:
-            return {"checked": True}
-        if not g.auto or not (other := store.auto_group(srv)):
-            return {}
-        marks = {"detail": T.target.auto_detail.format(
-            port=other.port, apps=", ".join(rule_title(r) for r in store.rules.of(other)))}
-        if self._merge:
-            marks["warn"] = T.target.merge.format(server=split_flag(srv.name)[1] or srv.name, port=other.port,
-                                                  current=g.port)
-        return marks
+        if self._group and self._current() is srv:
+            fields["checked"] = True
+        return Item(**fields, action=lambda: self._on_pick(srv))
 
     # --- обработчики ---
 

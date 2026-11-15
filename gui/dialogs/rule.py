@@ -1,4 +1,5 @@
-"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие."""
+"""Диалог правила: приложения (из запущенных или файл exe), домены, IP, порты, действие; «Новая группа…» — группа
+с выбранным сервером и свободным портом, создаётся включённой при сохранении."""
 from __future__ import annotations
 
 import re
@@ -10,11 +11,16 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.state.models import GROUP, Rule
+from common.parser.models import Server
 from app.state.rules import app_name
 from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
+from gui.kit.flags import flag
+from gui.kit.theme import split_flag
 from gui.present import action_name, group_choice, rule_target, rule_title
 from .picker import AppPicker
+
+_NEW = "new"  # действие «Новая группа…»
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -32,7 +38,9 @@ class RuleDialog:
         self._layer = layer
         self._picker = picker
         self._apps = False  # окно из «+» группы (open, apps)
-        win.bind(self._g, browse=self._on_browse, running=self._on_running, procs_edited=self._on_procs_edited)
+        self._server: Server | None = None  # сервер новой группы
+        win.bind(self._g, browse=self._on_browse, running=self._on_running, procs_edited=self._on_procs_edited,
+                 new_server_pick=self._on_new_server_pick)
 
     def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
              apps: bool = False) -> None:
@@ -42,8 +50,11 @@ class RuleDialog:
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
         g.domains, g.ip, g.ports = ", ".join(r.domains), ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
         groups = ctrl.store.groups
-        choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups]  # (action, group_id) пунктов
-        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups])
+        choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups] + [(_NEW, "")]  # (action, group_id)
+        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups]
+                                    + [T.rule_dialog.new_group])
+        g.action_new, g.new_group = len(choices) - 1, ""
+        self._show_server(None)
         current = (r.action, r.group_id if r.action == GROUP else "")
         g.action = choices.index(current) if current in choices else -1
         self._apps = apps
@@ -84,11 +95,26 @@ class RuleDialog:
         rule = replace(r, name=g.rule_name.strip(),
                        processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
                        domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
-        if err := self._win.ctrl.rules.check(rule):
+        ctrl = self._win.ctrl
+        if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)
             return
+        if action == _NEW:
+            if not self._server:
+                self._layer.error(T.rule_dialog.no_server)
+                return
+            rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, g.new_group, auto_port=True).id)
         self._layer.close()
         on_save(rule)
+
+    def _show_server(self, server: Server | None) -> None:
+        self._server = server
+        cc, name = split_flag(server.name) if server else ("", "")
+        self._g.new_server, self._g.new_flag, self._g.new_has_flag = name or (server.name if server else ""), \
+            flag(cc), bool(cc)
+
+    def _on_new_server_pick(self) -> None:
+        self._layer.server(self._show_server)
 
     def _on_browse(self) -> None:
         self._win.pick_exe(T.rule_dialog.title_new, self._on_picked_exe)

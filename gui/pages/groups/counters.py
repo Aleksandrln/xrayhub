@@ -17,14 +17,13 @@ if TYPE_CHECKING:
 
 
 def traffic_cells(speed: tuple[float, float] | None, volume: tuple[int, int]) -> list[str]:
-    """Ячейки TrafficBox по рядам — ↑, ↓, общая единица: скорость (None — группа не работает, ряд пустой) над
-    объёмом."""
+    """Ячейки TrafficBox по рядам — отправлено, получено, общая единица (стрелки — в разметке): скорость (None —
+    группа не работает, ряд пустой) над объёмом."""
     top = ["", "", ""]
     if speed:
         up, down, unit = fmt_pair(*speed)
-        top = [T.groups.up.format(value=up), T.groups.down.format(value=down), T.units.speed.format(size=unit)]
-    up, down, unit = fmt_pair(*volume)
-    return [*top, T.groups.up.format(value=up), T.groups.down.format(value=down), unit]
+        top = [up, down, T.units.speed.format(size=unit)]
+    return [*top, *fmt_pair(*volume)]
 
 
 class Counters:

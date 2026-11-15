@@ -3,11 +3,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.controller import Controller
-from app.state.models import AUTO_GROUP, GROUP, Group, Rule
+from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
+from common.texts import T
 from gui.pages.groups import counters
-from gui.pages.rules import _rule_sections
+from gui.pages.groups.shared import _chip
+from gui.pages.rules import _off_group, _rule_sections
 from gui.present import rule_speeds
 
 
@@ -24,23 +26,26 @@ def test_rule_speeds_by_selector():
 
 def test_rule_sections(tmp_path):
     c = Controller(Store(tmp_path))
-    g, auto = Group("g"), Group("a", kind=AUTO_GROUP)
+    g, auto = Group("g"), Group("a", auto_port=True)
     c.store.groups[:] = [auto, g]
     rules = [Rule(processes=["d.exe"]), Rule(processes=["a.exe"], action=GROUP, group_id=auto.id),
              Rule(processes=["g.exe"], action=GROUP, group_id=g.id, enabled=False),
              Rule(processes=["x.exe"], action=GROUP, group_id="gone"), Rule(processes=["b.exe"], action=BLOCK)]
     d, a, gr, gone, b = rules
 
-    def split(by):
-        return [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules, by)]
+    split = [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules)]
+    assert split == [(f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),        # в порядке групп
+                     ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
+    assert _rule_sections(c, []) == []
 
-    assert split("group") == [(f"group:g:{g.id}", [gr.id]), (f"group:g:{auto.id}", [a.id]),
-                              ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
-    assert split("kind") == [("kind:groups", [gr.id, gone.id]), ("kind:autos", [a.id]), ("kind:direct", [d.id]),
-                             ("kind:block", [b.id])]
-    assert split("state") == [("state:on", [d.id, a.id, gone.id, b.id]), ("state:off", [gr.id])]
-    assert split("none") == [("none", [r.id for r in rules])]
-    assert _rule_sections(c, [], "group") == []
+
+def test_off_group():
+    on, off = Group("on", enabled=True), Group("off", enabled=False)
+    store = SimpleNamespace(groups=SimpleNamespace(get={on.id: on, off.id: off}.get))
+    assert _off_group(store, Rule(action=GROUP, group_id=off.id)) is off
+    assert _off_group(store, Rule(action=GROUP, group_id=on.id)) is None
+    assert _off_group(store, Rule(action=GROUP, group_id="gone")) is None
+    assert _off_group(store, Rule(action=BLOCK, group_id=off.id)) is None
 
 
 
@@ -67,6 +72,12 @@ def test_counters_volume():
 def test_traffic_cells():
     """Ряд скорости пуст, пока группа не работает; единица — по большему числу ряда."""
     cells = counters.traffic_cells(None, (900, 2560))
-    assert cells[:3] == ["", "", ""] and cells[3].endswith("0.9") and cells[4].endswith("2.5")
+    assert cells[:5] == ["", "", "", "0.9", "2.5"]
     cells = counters.traffic_cells((0, 2 * 1024 ** 2), (0, 0))
-    assert cells[0].endswith("0.0") and cells[1].endswith("2.0") and cells[3].endswith("0")
+    assert cells[:2] == ["0.0", "2.0"] and cells[3:5] == ["0", "0"]
+
+
+def test_chip_off():
+    on, off = _chip(Rule(processes=["a.exe"]), False), _chip(Rule(processes=["a.exe", "b.exe"], enabled=False), False)
+    assert (on["off"], on["hint"]) == (False, "")
+    assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"

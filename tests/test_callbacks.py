@@ -12,7 +12,7 @@ _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "pick_exe": 1, "confirm": 2}
 # методы MainWindow.dialogs → индексы колбэков
-_DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "auto_server": (1,), "merge": (2,),
+_DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "server": (0,), "free_server": (1,),
             "rule": (0,), "target": (1, 2, 3), "backup": (1,)}
 
 

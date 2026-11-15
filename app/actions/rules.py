@@ -7,12 +7,14 @@ from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import app_name
 from app.state.store import Store
 from .changes import Changes
+from .groups import Groups
 
 
 class Rules:
-    def __init__(self, store: Store, changes: Changes) -> None:
+    def __init__(self, store: Store, changes: Changes, groups: Groups) -> None:
         self._store = store
         self._changes = changes
+        self._groups = groups
 
     def check(self, rule: Rule) -> str:
         """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные»."""
@@ -56,9 +58,17 @@ class Rules:
             self._changes.rules()
 
     def set_enabled(self, rule_id: str, on: bool) -> None:
-        if r := self._store.rules.get(rule_id):
-            r.enabled = on
-            self._changes.rules()
+        """Включение правила включает его выключенную группу; выключение последнего включённого правила группы
+        выключает её."""
+        if not (r := self._store.rules.get(rule_id)):
+            return
+        r.enabled = on
+        g = self._store.groups.get(r.group_id) if r.action == GROUP else None
+        if g and on and not g.enabled:
+            self._groups.power(g, True)
+        elif g and not on and g.enabled and not any(x.enabled for x in self._store.rules.of(g)):
+            g.enabled = False
+        self._changes.rules()
 
     def route_to_group(self, rule_id: str, group_id: str) -> None:
         if (r := self._store.rules.get(rule_id)) and self._store.groups.get(group_id):

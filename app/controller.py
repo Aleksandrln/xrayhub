@@ -1,7 +1,7 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
 Controller — оркестр: создаёт службы (ports, tun, routing, pings, conns, загрузка подписок) и команды GUI по областям
-(subs, groups, autos, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой службы свой пул
+(subs, groups, apps, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой службы свой пул
 потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние служб из
 своего потока.
 """
@@ -15,7 +15,7 @@ from typing import Protocol
 from common.threads import ThreadPool
 from engine import exes
 from engine.xray.probe import Pings
-from .actions.autos import Autos
+from .actions.apps import Apps
 from .actions.backup import Backup
 from .actions.changes import Changes
 from .actions.groups import Groups
@@ -61,8 +61,8 @@ class Controller:
         changes = Changes(store, self.post_event, self.sync, self._save_soon)
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
-        self.autos = Autos(store, changes, self.ports)
-        self.rules = Rules(store, changes)
+        self.apps = Apps(store, changes, self.ports)
+        self.rules = Rules(store, changes, self.groups)
         self.probe = Probe(store, changes, self.pings, self.ports)
         self.backup = Backup(store, changes, self.subs, self.update_settings)
 

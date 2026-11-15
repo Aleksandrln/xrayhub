@@ -1,6 +1,6 @@
 """Слой диалогов: открыт один диалог (`Dialogs.open`), кнопка «OK» и Esc идут в его обработчики; поверх —
 панель серверов, выбор запущенного приложения и подтверждение. Здесь же диалог подписки; правило, «Через»,
-объединение автогрупп, «Сведения» и архив настроек — в своих модулях."""
+«Сведения» и архив настроек — в своих модулях."""
 from __future__ import annotations
 
 import uuid
@@ -15,7 +15,6 @@ from common.parser.parse import subscription_url
 from common.texts import T
 from .backup import BackupDialog
 from .info import InfoDialog
-from .merge import MergeDialog
 from .picker import AppPicker
 from .rule import RuleDialog
 from .servers import ServerPanel
@@ -36,7 +35,6 @@ class Dialogs:
         self._picker = AppPicker(win)
         self._rule = RuleDialog(win, self, self._picker)
         self._target = TargetDialog(win, self, self._panel)
-        self._merge = MergeDialog(win, self)
         self._details = InfoDialog(win, self)
         self._backup = BackupDialog(win, self)
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
@@ -101,21 +99,17 @@ class Dialogs:
                  for r in group.refs if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick)
 
-    def auto_server(self, group: Group | None, on_pick: Callable[[Server], None], merge: bool) -> None:
-        """Выбор сервера автогруппы: серверы по подпискам, текущий отмечен, поиск — плоский список. Сервер другой
-        автогруппы подписан её портом и приложениями; merge — при наведении на него плашка о слиянии."""
-        self._panel.open({}, on_pick, group, merge)
+    def server(self, on_pick: Callable[[Server], None]) -> None:
+        """Выбор сервера: серверы по подпискам, поиск — плоский список."""
+        self._panel.open({}, on_pick)
 
     def free_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
-        """Выбор свободного сервера группы под кнопкой карточки, как у автогруппы; закреплённые неактивны."""
+        """Выбор свободного сервера группы под кнопкой карточки: текущий отмечен и первый в своей подписке,
+        остальные подписки свёрнуты; закреплённые неактивны."""
         found = self._win.ctrl.store.catalog.found(group)
         marks = {(srv.source, srv.id): {"hint": T.target.pinned, "disabled": True}
                  for r in group.pinned if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick, group)
-
-    def merge(self, target: Group, source: Group, on_merge: Callable[[Group, Group], None]) -> None:
-        """«Объединить автогруппы»: по умолчанию остаётся target; on_merge(оставшаяся, удаляемая)."""
-        self._merge.open(target, source, on_merge)
 
     def info(self, title: str, items: list[tuple[str, str]]) -> None:
         """«Сведения»: (подпись, значение), пустые не показываются; обновляет info_update."""
@@ -140,7 +134,7 @@ class Dialogs:
 
     def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
                on_action: Callable[[str, str], None]) -> None:
-        """Цель правила: группа (on_group(id правила, id группы)), отдельный сервер — его автогруппа
+        """Цель правила: группа (on_group(id правила, id группы)), сервер — группа только этого сервера
         (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
         self._target.open(rule, on_group, on_server, on_action)
 

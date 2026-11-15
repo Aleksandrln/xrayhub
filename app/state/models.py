@@ -17,10 +17,6 @@ DEFAULT_UA = "Happ/4.2.1"
 # Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
 CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
 
-# Group.kind
-MANUAL_GROUP = "manual"
-AUTO_GROUP = "auto"
-
 # Rule.action
 GROUP = "group"
 
@@ -99,8 +95,9 @@ class Ref(_Record):
 class Group(_Record):
     """Закреплённые серверы и один свободный, из них работает один (working — id сервера ссылки)
     на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled — порт включён.
-    Свободный и закреплённые не пересекаются. Автогруппа (kind AUTO_GROUP) — один закреплённый сервер,
-    без свободного; живёт, пока на неё ссылаются правила. locked — серверы и рабочий не меняются (замок карточки).
+    Свободный и закреплённые не пересекаются. auto_port — порт выдала программа под приложения: группа удаляется,
+    когда на неё не ссылается ни одно правило; порт, заданный пользователем, снимает. locked — серверы и рабочий
+    не меняются (замок карточки).
     resume — была включена до «Выключить все»: «Включить все» включает такие."""
     name: str
     pinned: list[Ref] = field(default_factory=list)
@@ -109,7 +106,7 @@ class Group(_Record):
     port: int = 0
     enabled: bool = False
     resume: bool = False
-    kind: str = MANUAL_GROUP
+    auto_port: bool = False
     locked: bool = False
     id: str = field(default_factory=new_id)
 
@@ -118,10 +115,6 @@ class Group(_Record):
         free = d.get("free")
         return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
                                       "free": Ref.from_dict(free) if free else None})
-
-    @property
-    def auto(self) -> bool:
-        return self.kind == AUTO_GROUP
 
     @property
     def refs(self) -> list[Ref]:
@@ -143,12 +136,10 @@ class Group(_Record):
 @dataclass
 class View(_Record):
     """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
-    sort — "", name, ping, source, с «-» — по убыванию (пусто — порядок подписки);
-    rules — разделы правил: none, group, kind, state."""
+    sort — "", name, ping, source, с «-» — по убыванию (пусто — порядок подписки)."""
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
-    rules: str = "none"
 
 
 @dataclass

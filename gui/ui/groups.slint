@@ -30,7 +30,8 @@ export struct AppChip {
     hue: int,
     checked: bool,  // отмечено в режиме выбора
     count: string,  // число exe правила, "" — один
-    hint: string,  // exe правила через запятую — подсказка чипа, "" — один
+    hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
+    off: bool,  // правило выключено (страница «Правила»): чип серый
 }
 
 export struct GroupCard {
@@ -56,7 +57,7 @@ export struct GroupCard {
     pinned_title: string,
     pinned: [SlotRow],
     free: SlotRow,
-    chips: [AppChip],  // приложения — как у AutoRow
+    chips: [AppChip],  // первые два приложения
     apps: [AppChip],
     more: string,
     rest: string,
@@ -66,53 +67,15 @@ export struct GroupCard {
     drop_port: string,
 }
 
-// Строка автогруппы: слева питание, время работы, состояние; справа сервер · подписка, адрес · пинг, приложения · трафик.
-export struct AutoRow {
-    id: string,
-    name: string,
-    flag: image,
-    has_flag: bool,  // нет страны — глобус
-    missing: bool,  // сервера нет в подписке
-    enabled: bool,
-    power_tone: string,
-    live: bool,
-    selected: bool,  // цель клика по списку серверов
-    status: string,
-    status_tone: string,
-    timer: string,
-    timer_tone: string,
-    source: string,
-    address: string,  // «127.0.0.1:10811»
-    listen: string,  // «127.0.0.1:» — перед полем правки порта
-    ping: string,
-    ping_tone: string,
-    chips: [AppChip],  // первые два приложения
-    apps: [AppChip],  // раскрыто: сеткой, не все, если есть rest
-    more: string,  // «ещё N», "" — приложений не больше двух
-    rest: string,  // «все N — в «Правилах»», "" — показаны все
-    expanded: bool,  // приложения сеткой: раскрыта или режим выбора
-    gone: string,  // имя автогруппы, если она опустеет без единственного приложения
-    traffic: string,
-    editing: string,  // port; "" — нет
-    draft: string,
-    error: string,
-    drop: string,  // плашка цели перетаскивания: «→ сервер», за ним drop_port — «:порт»
-    drop_port: string,
-}
-
 export global Groups {
     in property <[GroupCard]> cards;
-    in property <[AutoRow]> autos;
-    in property <int> n_auto;
-    in property <bool> autos_shown;  // блок «Временные» развёрнут
-    // id группы: список прокручивается к её карточке или строке, затем ""; reveal-y — её верх в окне,
+    // id группы: список прокручивается к её карточке, затем ""; reveal-y — её верх в окне,
     // после прокрутки — -100000px (иначе тот же верх в следующий раз не вызовет прокрутку)
     in-out property <string> reveal;
     in-out property <length> reveal-y: -100000px;
     in property <bool> empty;
     in property <bool> none-found;  // поиск не нашёл ни одной группы
     in-out property <string> search;
-    in property <string> auto_count;
     in property <string> state;
     in property <string> timer;
     in property <string> timer_tone;
@@ -137,16 +100,13 @@ export global Groups {
     callback save-edit(string, string, string);
     callback cancel-edit();
     callback edit-typed(string);
-    callback fold-autos();
     callback slot-pick(string, string);
     callback slot-pin(string, string);
     callback slot-menu(string, string);
     callback slot-ping(string, string);
     callback ping(string);  // пинг серверов группы
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
-    // выбор сервера автогруппы (место — Side.*), раскрытие (автогруппа — с выбором), меню приложения,
-    // «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
-    callback change-server(string);
+    // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
@@ -638,18 +598,19 @@ component AppIcon inherits Rectangle {
     in property <string> letter;
     in property <int> hue;
     in property <length> size: 16px;
+    in property <bool> dim;
     width: size;
     min-height: size;
     Rectangle {
         width: root.size;
         height: root.size;
         border-radius: root.size / 4;
-        background: Theme.app(root.hue);
+        background: root.dim ? Theme.badge : Theme.app(root.hue);
         Text {
             text: root.letter;
             font-size: root.size * 0.62;
             font-weight: 700;
-            color: Theme.text;
+            color: root.dim ? Theme.muted : Theme.text;
         }
     }
 }
@@ -775,11 +736,12 @@ component Chip inherits Rectangle {
         if !Groups.selecting: AppIcon {
             letter: root.app.letter;
             hue: root.app.hue;
+            dim: root.app.off;
         }
         Text {
             text: root.app.name;
             font-size: Theme.small;
-            color: Theme.text;
+            color: root.app.off ? Theme.muted : Theme.text;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -873,14 +835,19 @@ component TrafficCell inherits Text {
     horizontal-alignment: right;
 }
 
-// Скорость (пока группа работает) над объёмом: столбцы ↑, ↓ и единица ряда выровнены по правому краю.
-// cells — 6 строк по рядам; щелчок — сброс объёма (hint).
+component TrafficUnit inherits TrafficCell {
+    horizontal-alignment: left;
+}
+
+// Скорость (пока группа работает) над объёмом: стрелки — столбцами, числа — по правому краю, единицы — рядом
+// с числами по левому. cells — 6 строк по рядам (отправлено, получено, единица); щелчок — сброс объёма (hint).
 component TrafficBox inherits Rectangle {
     in property <[string]> cells;
     in property <length> font-size: Theme.tiny;
     in property <string> hint;
     callback clicked();
     property <color> tint: area.has-hover ? Theme.text : Theme.muted;
+    property <bool> speed: root.cells[0] != "";
     horizontal-stretch: 0;
     border-radius: 4px;
     background: area.has-hover ? Theme.hover : transparent;
@@ -889,16 +856,22 @@ component TrafficBox inherits Rectangle {
         padding-left: 4px;
         padding-right: 4px;
         GridLayout {
-            spacing-horizontal: 6px;
+            spacing-horizontal: 3px;
             Row {
+                TrafficCell { text: root.speed ? T.groups.up_mark : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[0]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: root.speed ? T.groups.down_mark : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[1]; font-size: root.font-size; color: root.tint; }
-                TrafficCell { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
             }
             Row {
+                TrafficCell { text: T.groups.up_mark; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[3]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: T.groups.down_mark; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[4]; font-size: root.font-size; color: root.tint; }
-                TrafficCell { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
             }
         }
     }
@@ -950,42 +923,6 @@ component TextButton inherits Rectangle {
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-    }
-}
-
-// Акцентная кнопка «Сменить сервер» у автогруппы, сервера которой нет в подписке.
-component ChangeButton inherits Rectangle {
-    in property <string> group;
-    width: 156px;
-    height: 28px;
-    border-radius: 6px;
-    background: area.has-hover ? Theme.accent.brighter(0.1) : Theme.accent;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
-        Icon {
-            source: @image-url("icons/swap.svg");
-            size: 13px;
-            tint: Theme.bg;
-        }
-        Text {
-            text: T.groups.change_server;
-            font-size: Theme.small;
-            font-weight: 600;
-            color: Theme.bg;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            Side.x = root.absolute-position.x;
-            Side.left = root.absolute-position.x + root.width;
-            Side.y = root.absolute-position.y + root.height + 4px;
-            Groups.change-server(root.group);
-        }
     }
 }
 
@@ -1089,8 +1026,7 @@ component RestButton inherits HorizontalLayout {
     Rectangle { horizontal-stretch: 1; }
 }
 
-// Карточка обычной группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели, как
-// у AutoLine.
+// Карточка группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели.
 component Card inherits Rectangle {
     in property <GroupCard> card;
     property <bool> reveal: Groups.reveal == root.card.id;
@@ -1378,9 +1314,9 @@ component Card inherits Rectangle {
     }
 }
 
-// «Новая временная группа»: место под группами, пока тянут приложение. Курсор ниже последней автогруппы —
-// Groups.drag-new (вид — по нему, как у AutoLine), панель серверов откроется у карточки.
-component NewAuto inherits Rectangle {
+// «Новая группа»: место под группами, пока тянут приложение. Курсор ниже последней карточки — Groups.drag-new,
+// панель серверов откроется у этого места.
+component NewDrop inherits Rectangle {
     in property <length> bottom;  // низ списка групп в окне
     property <bool> hit: Groups.drag-app != ""
         && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
@@ -1446,275 +1382,6 @@ component NewAuto inherits Rectangle {
                 horizontal-stretch: 0;
             }
         }
-    }
-}
-
-// Строка автогруппы: сервер, состояние, приложения. Рамка: работает — сплошная, выключена — пунктир, сервера нет
-// в подписке — красная, выбрана — акцентная, под перетаскиваемым приложением — акцентный пунктир 2px с плашкой
-// о последствиях. Щелчок по пустому месту выбирает и раскрывает, по выбранной — раскрывает и сворачивает (не в
-// режиме выбора).
-component AutoLine inherits Rectangle {
-    in property <AutoRow> it;
-    property <bool> reveal: Groups.reveal == root.it.id;
-    changed reveal => {
-        if self.reveal {
-            Groups.reveal-y = self.absolute-position.y;
-            Groups.reveal = "";
-        }
-    }
-    // Курсор над строкой другой автогруппы — она цель (Groups.drag-over). Вид строки зависит от drag-over, а не
-    // от hit: плашка цели меняет высоту строки, а с ней положение, от которого зависит hit.
-    property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.it.id
-        && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
-        && Groups.drag-y >= root.absolute-position.y && Groups.drag-y < root.absolute-position.y + root.height;
-    property <bool> over: Groups.drag-app != "" && Groups.drag-over == root.it.id;
-    changed hit => {
-        if self.hit {
-            Groups.drag-over = root.it.id;
-        } else if Groups.drag-over == root.it.id {
-            Groups.drag-over = "";
-        }
-    }
-    border-radius: 12px;
-    background: over ? Theme.drop : it.missing ? Theme.bad : it.live ? Theme.live : Theme.card;
-    border-width: !over && (it.selected || it.missing || it.live) ? 1px : 0;
-    border-color: it.selected ? Theme.accent : it.missing ? Theme.bad-border : Theme.live-border;
-    if !root.over && !root.it.selected && !root.it.missing && !root.it.live: Dashed { radius: 12px; }
-    if root.over: Dashed {
-        radius: 12px;
-        stroke: 2px;
-        tint: Theme.accent;
-    }
-    TouchArea {
-        clicked => {
-            if !Groups.selecting {
-                Groups.toggle(root.it.id);
-            }
-        }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !Groups.selecting) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Groups.menu(root.it.id);
-            }
-        }
-    }
-    HorizontalLayout {
-        padding-top: 10px;
-        padding-bottom: 10px;
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 6px;
-        // кнопка питания, под ней время работы и состояние
-        VerticalLayout {
-            width: 70px;
-            alignment: start;
-            spacing: 4px;
-            HorizontalLayout {
-                alignment: center;
-                PowerButton {
-                    size: 32px;
-                    tint: Theme.tone(root.it.power_tone);
-                    on: root.it.enabled;
-                    hint: T.hint.group_power;
-                    clicked => { Groups.switch(root.it.id, !root.it.enabled); }
-                }
-            }
-            Text {
-                text: root.it.timer;
-                font-size: Theme.tiny;
-                font-family: Theme.mono;
-                color: Theme.tone(root.it.timer_tone);
-                horizontal-alignment: center;
-            }
-            Text {
-                max-height: 3 * Theme.tiny * 1.3;
-                text: root.it.status;
-                font-size: Theme.tiny;
-                color: Theme.tone(root.it.status_tone);
-                horizontal-alignment: center;
-                wrap: word-wrap;
-                overflow: elide;
-            }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 6px;
-            HorizontalLayout {
-                ServerSelect {
-                    horizontal-stretch: 1;
-                    flag: root.it.flag;
-                    has-flag: root.it.has_flag;
-                    name: root.it.name;
-                    source: root.it.source;
-                    missing: root.it.missing;
-                    clicked => { Groups.change-server(root.it.id); }
-                }
-                if !Groups.selecting: IconButton {
-                    icon: @image-url("icons/more.svg");
-                    hint: T.hint.group_menu;
-                    clicked => { Groups.menu(root.it.id); }
-                }
-            }
-            // адрес, справа пинг
-            if !root.it.missing || root.it.editing != "": line := HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 6px;
-                spacing: 6px;
-                min-height: 18px;
-                if root.it.editing == "": Text {
-                    text: root.it.address;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: copy-area.has-hover ? Theme.text : Theme.grey;
-                    vertical-alignment: center;
-                    horizontal-stretch: 0;
-                    copy-area := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            Hint.text = "";
-                            Groups.copy(root.it.id);
-                        }
-                        changed has-hover => {
-                            if (self.has-hover) {
-                                Hint.text = T.hint.copy;
-                                Hint.x = self.absolute-position.x;
-                                Hint.y = self.absolute-position.y + self.height + 4px;
-                            } else if (Hint.text == T.hint.copy) {
-                                Hint.text = "";
-                            }
-                        }
-                    }
-                }
-                if root.it.editing != "": FieldEditor {
-                    horizontal-stretch: 0;
-                    group: root.it.id;
-                    area-origin: line.absolute-position;
-                    area-width: line.width;
-                    area-height: line.height;
-                    listen: root.it.listen;
-                    draft: root.it.draft;
-                    error: root.it.error;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.it.editing == "": Text {
-                    width: 48px;
-                    text: root.it.ping;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: Theme.tone(root.it.ping_tone);
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-            }
-            if root.it.error != "": HorizontalLayout {
-                Text {
-                    text: root.it.error;
-                    font-size: Theme.small;
-                    color: Theme.red;
-                    overflow: elide;
-                }
-            }
-            // приложения: свёрнуто — первые два и «ещё N», раскрыто — сеткой
-            if !root.it.expanded: HorizontalLayout {
-                spacing: 6px;
-                for a in root.it.chips: Chip {
-                    group: root.it.id;
-                    gone: root.it.gone;
-                    app: a;
-                }
-                if root.over: SlotChip { }
-                if root.it.more != "": TextButton {
-                    text: root.it.more;
-                    icon: @image-url("icons/caret.svg");
-                    clicked => { Groups.toggle(root.it.id); }
-                }
-                if !root.over: IconButton {
-                    icon: @image-url("icons/plus.svg");
-                    size: 14px;
-                    hint: T.hint.add_app;
-                    clicked => { Groups.add-app(root.it.id); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.it.missing: ChangeButton { group: root.it.id; }
-                if !root.it.missing: Text {
-                    width: 76px;
-                    text: root.it.traffic;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: Theme.muted;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-            }
-            if root.it.expanded: HorizontalLayout {
-                padding-right: 6px;
-                AppGrid {
-                    group: root.it.id;
-                    gone: root.it.gone;
-                    apps: root.it.apps;
-                }
-            }
-            if root.it.expanded && root.it.rest != "": RestButton {
-                group: root.it.id;
-                text: root.it.rest;
-            }
-            // плашка цели: что будет с приложением и источником
-            if root.over: HorizontalLayout {
-                padding-right: 6px;
-                DropPlate {
-                    drop: root.it.drop;
-                    port: root.it.drop_port;
-                }
-            }
-            if root.it.expanded && !Groups.selecting: HorizontalLayout {
-                padding-right: 6px;
-                TextButton {
-                    text: T.groups.collapse;
-                    icon: @image-url("icons/caret-up.svg");
-                    clicked => { Groups.toggle(root.it.id); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.it.missing: ChangeButton { group: root.it.id; }
-                if root.it.missing: Rectangle { width: 6px; }
-                SmallButton {
-                    width: 120px;
-                    height: 28px;
-                    icon: @image-url("icons/plus.svg");
-                    text: T.groups.add_app;
-                    hint: T.hint.add_app;
-                    clicked => { Groups.add-app(root.it.id); }
-                }
-            }
-        }
-    }
-}
-
-// Заголовок блока «Временные»: щелчок сворачивает и разворачивает.
-component AutosHead inherits Rectangle {
-    height: 28px;
-    border-radius: 6px;
-    background: area.has-hover ? Theme.hover : transparent;
-    HorizontalLayout {
-        padding-left: 4px;
-        spacing: 6px;
-        Icon {
-            source: Groups.autos_shown ? @image-url("icons/caret.svg") : @image-url("icons/caret-right.svg");
-            size: 12px;
-            tint: Theme.muted;
-        }
-        Text {
-            text: Groups.auto_count;
-            font-size: Theme.small;
-            font-weight: 600;
-            color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Groups.fold-autos(); }
     }
 }
 
@@ -1823,12 +1490,7 @@ export component GroupsPanel inherits Rectangle {
                 spacing: 10px;
                 alignment: start;
                 for card in Groups.cards: Card { card: card; }
-                if Groups.n_auto > 0: AutosHead { }
-                if Groups.n_auto > 0 && Groups.autos_shown: VerticalLayout {
-                    spacing: 8px;
-                    for row in Groups.autos: AutoLine { it: row; }
-                }
-                if Groups.drag-app != "": NewAuto { bottom: sv.absolute-position.y + sv.height; }
+                if Groups.drag-app != "": NewDrop { bottom: sv.absolute-position.y + sv.height; }
             }
             // перетаскивание у верхнего или нижнего края списка (40px) прокручивает его
             Timer {

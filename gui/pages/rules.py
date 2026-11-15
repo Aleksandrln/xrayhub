@@ -1,19 +1,18 @@
-"""Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, отдельный сервер — автогруппа,
+"""Страница «Правила»: приложения и «Все остальные» — куда идёт их трафик (группа, сервер — группа только его,
 напрямую, блок); «Если прокси не работает» — общее для правил; маршрутизация через sing-box — переключатель, статус.
-Правила — разделами по группировке (View.rules), внутри — в порядке проверки; поиск; фильтр — правила одной группы.
+Правила — разделами по цели в порядке групп, внутри — в порядке проверки; поиск; фильтр — правила одной группы.
 Рамка над списком — другие перехватчики трафика (Tun.conflicts): как настроить их вместе с XrayHub."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, Rule
+from app.state.models import GROUP, Group, Rule
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
-from gui.kit.flags import flag
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
-from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
+from gui.kit.theme import app_hue, fmt_speed
 from gui.kit.ui import Rows
 from gui.present import exe_name, group_title, rule_speeds, rule_target, rule_title, tun_status
 
@@ -48,8 +47,10 @@ def _target_key(store: Store, r: Rule) -> str:
     return f"g:{r.group_id}" if store.groups.get(r.group_id) else _GONE
 
 
-def _plain_head(title: str, dot: str = "") -> dict:
-    return {"title": title, "detail": "", "detail_tone": GREY, "dot_tone": dot, "auto": False, "cc": ""}
+def _off_group(store: Store, r: Rule) -> Group | None:
+    """Выключенная группа — цель правила: переключатель правила показан выключенным."""
+    g = store.groups.get(r.group_id) if r.action == GROUP else None
+    return g if g and not g.enabled else None
 
 
 def _target_head(ctrl: Controller, r: Rule) -> dict:
@@ -58,32 +59,15 @@ def _target_head(ctrl: Controller, r: Rule) -> dict:
     return {"title": t.pop("target")} | t
 
 
-def _rule_sections(ctrl: Controller, rules: list[Rule], by: str) -> list[tuple[str, dict | None, list[Rule]]]:
-    """Разделы группировки by: (ключ, заголовок, правила в порядке проверки); пустых нет. group — по цели: обычные
-    группы, временные, удалённая группа, «Напрямую», «Блокировать»; kind — по виду цели; state — включены
-    и выключены; иначе один раздел без заголовка (None). Заголовок — поля _plain_head."""
+def _rule_sections(ctrl: Controller, rules: list[Rule]) -> list[tuple[str, dict, list[Rule]]]:
+    """Разделы по цели: (ключ, заголовок как кнопка «Через», правила в порядке проверки); пустых нет. Порядок:
+    группы, удалённая группа, «Напрямую», «Блокировать»."""
     store = ctrl.store
-    if by == "group":
-        buckets: dict[str, list[Rule]] = {}
-        for r in rules:
-            buckets.setdefault(_target_key(store, r), []).append(r)
-        order = [f"g:{g.id}" for g in store.groups.manual()] + [f"g:{g.id}" for g in store.groups.auto()] + \
-            [_GONE, DIRECT, BLOCK]
-        return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
-    if by == "kind":
-        autos = {g.id for g in store.groups.auto()}
-        buckets = {}
-        for r in rules:
-            k = r.action if r.action != GROUP else "autos" if r.group_id in autos else "groups"
-            buckets.setdefault(k, []).append(r)
-        heads = {"groups": _plain_head(T.rules.kind_groups), "autos": _plain_head(T.rules.kind_autos),
-                 DIRECT: _plain_head(T.rules.direct, GREY), BLOCK: _plain_head(T.rules.block, RED)}
-        return [(f"kind:{k}", heads[k], buckets[k]) for k in heads if k in buckets]
-    if by == "state":
-        on, off = [r for r in rules if r.enabled], [r for r in rules if not r.enabled]
-        return [(f"state:{k}", _plain_head(title, dot), part) for k, title, dot, part in
-                (("on", T.rules.state_on, GREEN, on), ("off", T.rules.state_off, GREY, off)) if part]
-    return [("none", None, rules)] if rules else []
+    buckets: dict[str, list[Rule]] = {}
+    for r in rules:
+        buckets.setdefault(_target_key(store, r), []).append(r)
+    order = [f"g:{g.id}" for g in store.groups] + [_GONE, DIRECT, BLOCK]
+    return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
 
 
 class RulesPage:
@@ -99,10 +83,9 @@ class RulesPage:
         g.sections = self._rows
         g.conflict_lines = self._note
         g.conflict_open = True
-        g.grouping = win.ctrl.store.view.rules
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
                  toggle=self._on_toggle, route=self._on_route, delete=self._on_remove,
-                 clear_filter=self._on_clear_filter, grouping_changed=self._on_grouping, search_edited=self._on_search,
+                 clear_filter=self._on_clear_filter, search_edited=self._on_search,
                  fold=self._on_fold,
                  fallback_changed=self._on_fallback, conflict_fold=self._on_conflict_fold)
 
@@ -132,15 +115,14 @@ class RulesPage:
         g.others = self._rule_row(ctrl.store.rules.others, down)
         g.empty = "" if rules else T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
         shown, self._near = [], {}
-        for key, head, part in _rule_sections(ctrl, rules, ctrl.store.view.rules):
+        for key, head, part in _rule_sections(ctrl, rules):
             ids = [r.id for r in part]
             self._near |= {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
             model = self._models.get(key) or Rows()
             model.show([self._rule_row(r, down) for r in part])
-            head = head or _plain_head("")
-            shown.append({"key": key, "head": bool(head["title"]), "title": head["title"],
+            shown.append({"key": key, "title": head["title"],
                           "detail": head["detail"], "detail_tone": head["detail_tone"], "dot_tone": head["dot_tone"],
-                          "auto": head["auto"], "flag": flag(head["cc"]), "count": str(len(part)),
+                          "count": str(len(part)),
                           "collapsed": key in self._collapsed, "rules": model})
         self._models = {s["key"]: s["rules"] for s in shown}
         self._rows.show(shown)
@@ -153,19 +135,15 @@ class RulesPage:
         path = " · ".join(x for x in (procs or (not r.processes and T.rules.any),
                                       _short(r.domains + r.ip_cidr + r.ports)) if x)
         return {"id": r.id, "letter": title[:1].upper(), "hue": app_hue(title), "title": title, "path": path,
-                "enabled": r.enabled, "target": t["target"], "detail": t["detail"], "detail_tone": t["detail_tone"],
-                "dot_tone": t["dot_tone"], "auto": t["auto"], "flag": flag(t["cc"]),
+                "enabled": r.enabled and not _off_group(self._win.ctrl.store, r), "target": t["target"],
+                "detail": t["detail"], "detail_tone": t["detail_tone"],
+                "dot_tone": t["dot_tone"],
                 "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
 
     def _on_clear_filter(self) -> None:
         self.show_group("")
-
-    def _on_grouping(self, key: str) -> None:
-        self._win.ui.Rules.grouping = key
-        self._win.ctrl.set_view(rules=key)
-        self.refresh()
 
     def _on_search(self, _text: str) -> None:
         self.refresh()
@@ -196,7 +174,7 @@ class RulesPage:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
-        self._win.ctrl.autos.move_to_server([rule_id], server)
+        self._win.ctrl.apps.move_to_server([rule_id], server)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.rules.route_direct(rule_id, action)
