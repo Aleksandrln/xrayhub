@@ -112,6 +112,11 @@ class MenuHead:
 type MenuItem = Item | App | Fold | Label | tuple | str | None | bool
 
 
+def keeps_open(item: Item | App | Fold) -> bool:
+    """Щелчок по пункту не закрывает меню и боковой список: после действия список перестраивается."""
+    return isinstance(item, App | Fold) or item.keep
+
+
 def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App | Fold]]:
     """Строки ListRow и пункты по id строки; разделители не повторяются и не стоят в конце."""
     actions: dict[str, Item | App | Fold] = {}

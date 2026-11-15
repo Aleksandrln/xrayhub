@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 
 from app.state.models import Group
 from common.parser.models import Server
-from gui.kit.menu import Item
+from gui.kit.menu import Item, MenuHead
 from common.texts import T, plural
-from gui.present import apps_text, group_title
+from gui.present import apps_text, group_status, group_title
 from .edit import FieldEdit
-from .shared import copy_item, menu_head
+from .shared import address
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -31,13 +31,15 @@ class GroupMenu:
         kind = plural(servers, T.groups.servers_one, T.groups.servers_few, T.groups.servers_many).format(n=servers)
         up, down = store.groups.near(g)
         edit = not g.locked
+        status, tone = group_status(ctrl, g)
+        detail = " · ".join(x for x in (address(g), kind, apps_text(n) if n else "") if x)
         self._win.menu([
             edit and Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
-            not g.locked and len(store.catalog.servers_of(g)) > 1
+            edit and len(store.catalog.servers_of(g)) > 1
             and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             "-",
-            copy_item(self._win, g),
+            self._copy_item(g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._edit.on_edit(g.id, "port"),
                  "pencil", str(g.port or "")),
             "-",
@@ -45,12 +47,22 @@ class GroupMenu:
             down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),
             (up or down) and "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps", T.groups.apps_hint.format(n=n) if n else ""),
-        ], head=menu_head(ctrl, g, kind, apps_text(n) if n else "", on_delete=lambda: self._on_delete(g)))
+        ], head=MenuHead(group_title(g), status, tone, detail, lambda: self._on_delete(g), T.groups.menu_delete))
+
+    def _copy_item(self, g: Group) -> Item | None:
+        """«Копировать адрес ▸»: socks5 и http."""
+        if not g.port:
+            return None
+        addr, win = address(g), self._win
+        return Item(T.groups.menu_copy_addr, [
+            Item(T.groups.copy_socks.format(addr=addr), lambda: win.on_copy(f"socks5://{addr}"), mono=True),
+            Item(T.groups.copy_http.format(addr=addr), lambda: win.on_copy(f"http://{addr}"), mono=True),
+        ], "copy")
 
     # --- обработчики ---
 
     def _on_apps(self, g: Group) -> None:
-        self._apps.add(g.id)
+        self._apps.on_add(g.id)
 
     def _on_pin_panel(self, g: Group) -> None:
         self._win.dialogs.pin_server(g, lambda s: self._on_pin_server(g, s))

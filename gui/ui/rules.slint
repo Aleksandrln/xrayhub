@@ -7,7 +7,7 @@ import {
 } from "theme.slint";
 import { Menu } from "list.slint";
 
-// Цель правила на кнопке «Через»: группа (точка состояния) или автогруппа (флаг сервера и метка «временная»).
+// Строка правила; target, detail и точка dot_tone — цель на кнопке «Через» (present.rule_target).
 export struct RuleRow {
     id: string,
     letter: string,
@@ -219,7 +219,7 @@ component RuleLine inherits Rectangle {
     }
 }
 
-// Заголовок раздела: свернуть, цель (точка или флаг), под ней сервер · пинг · порт или состояние, число правил.
+// Заголовок раздела: свернуть, цель (с точкой состояния), под ней сервер · пинг · порт или состояние, число правил.
 component SectionHead inherits Rectangle {
     in property <RuleSection> s;
     height: 44px;

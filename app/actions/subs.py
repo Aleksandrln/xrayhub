@@ -3,18 +3,9 @@ from __future__ import annotations
 
 from app.services.loader import Loader
 from app.state.catalog import MANUAL
-from app.state.models import Subscription
+from app.state.models import Subscription, unique_name
 from app.state.store import Store
 from .changes import Changes
-
-
-def _unique_name(url: str, taken: set[str]) -> str:
-    """Домен из URL; занятое имя получает номер: «a.example.ru (2)»."""
-    name = url.split("/")[2] if "://" in url else url
-    base, i = name, 2
-    while name in taken:
-        name, i = f"{base} ({i})", i + 1
-    return name
 
 
 class Subscriptions:
@@ -24,10 +15,11 @@ class Subscriptions:
         self._loader = loader
 
     def add(self, sub: Subscription) -> None:
-        """Пустое имя заменяется доменом из URL."""
+        """Пустое имя заменяется доменом из URL; занятое получает номер: «a.example.ru (2)»."""
         cat = self._store.catalog
         if not sub.name:
-            sub.name = _unique_name(sub.url, {s.name for s in cat.subscriptions})
+            domain = sub.url.split("/")[2] if "://" in sub.url else sub.url
+            sub.name = unique_name(domain, {s.name for s in cat.subscriptions})
         cat.subscriptions.append(sub)
         cat.set_servers(sub.id, [])
         self._changes.save()

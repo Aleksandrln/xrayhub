@@ -84,7 +84,7 @@ class ServersPage:
         self._servers: dict[str, Server] = {}   # id сервера → сервер из показанных строк
         self._filter = ""
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
-        self._target: Group | None = None  # цель клика (_target_group): её серверы помечены, рабочий выделен
+        self._target: Group | None = None  # цель клика — выбранная группа: её серверы помечены, рабочий выделен
         self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
         self._members: tuple = ()  # состав групп, по которому построены разделы группировки по группам
         view, g = win.ctrl.store.view, win.ui.Servers
@@ -246,14 +246,9 @@ class ServersPage:
         store = self._win.ctrl.store
         return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
-    def _target_group(self) -> Group | None:
-        """Цель клика по серверу: выбранная группа."""
-        return self._win.ctrl.store.selected_group()
-
     def _find_state(self) -> None:
-        """Серверы цели клика: один проход на все строки."""
-        store = self._win.ctrl.store
-        self._target, self._marks = self._target_group(), {}
+        """Серверы цели клика (выбранной группы): один проход на все строки."""
+        self._target, self._marks = self._win.ctrl.store.selected_group(), {}
         if g := self._target:
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
@@ -263,7 +258,7 @@ class ServersPage:
         """Меню сервера: правая кнопка по строке и «⋯»."""
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
-        target = self._target_group()
+        target = store.selected_group()
         if target and target.locked:
             target = None
         ref = target and store.catalog.ref_of(target, server)

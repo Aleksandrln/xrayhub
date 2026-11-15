@@ -1,7 +1,7 @@
 """Список групп."""
 from __future__ import annotations
 
-from .models import Group
+from .models import Group, unique_name
 
 
 class GroupList(list[Group]):
@@ -21,9 +21,5 @@ class GroupList(list[Group]):
         self[i], self[j] = b, a
 
     def unique_name(self, name: str) -> str:
-        """Имя группы; занятое получает номер: «Группа (2)»."""
-        names = {g.name for g in self}
-        base, i = name, 2
-        while name in names:
-            name, i = f"{base} ({i})", i + 1
-        return name
+        """Имя группы; занятое получает номер (models.unique_name)."""
+        return unique_name(name, {g.name for g in self})

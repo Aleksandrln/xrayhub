@@ -6,8 +6,8 @@ from pathlib import Path
 
 from common import applog, texts, winapi
 from common.runtime import helper
-from engine.singbox import host
 from common.texts import T
+from engine.singbox import host
 
 # Посредник sing-box с правами администратора (helper.spawn) — до импорта GUI: ему не нужны slint и psutil.
 if _helper := helper.parse(sys.argv):

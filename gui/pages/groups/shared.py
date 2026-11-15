@@ -1,4 +1,5 @@
-"""Общее для карточек и меню групп: адрес порта, состояние, поля приложений, пункты меню, тосты с отменой."""
+"""Общее для карточек, меню групп и списка серверов: адрес порта, поля приложений, пункты групп в меню, тосты
+с отменой."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,10 +8,10 @@ from typing import TYPE_CHECKING
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
-from gui.kit.menu import Item, MenuHead, MenuItem
+from gui.kit.menu import Item, MenuItem
 from common.texts import T
-from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, app_hue, plain, split_flag
-from gui.present import apps_text, exe_name, group_status, group_title, rule_title
+from gui.kit.theme import GREEN, GREY, YELLOW, app_hue, plain, split_flag
+from gui.present import apps_text, exe_name, group_title, rule_title
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -24,13 +25,6 @@ def address(g: Group) -> str:
     return f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
 
 
-def base_row(g: Group, tone: str) -> dict:
-    """Поля карточки: имя, питание, порт."""
-    return {"id": g.id, "name": group_title(g), "live": tone == GREEN, "enabled": g.enabled,
-            "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
-            "port": str(g.port) if g.port else ""}
-
-
 def _chip(r: Rule, checked: bool) -> dict:
     """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила». У правила нескольких exe — их
     число (count) и список (hint, подсказка чипа). Выключенное правило — серое (off), в подсказке — что оно выключено."""
@@ -42,10 +36,10 @@ def _chip(r: Rule, checked: bool) -> dict:
             "hint": "\n".join(hint)}
 
 
-def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, target: str) -> dict:
+def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:
     """Поля приложений карточки: свёрнуто — первые два чипа и «ещё N», раскрыто — сеткой не больше _APPS_MAX,
     остальные — на странице «Правила» (rest), в режиме выбора — все. gone — имя группы с auto_port, которая
-    удалится, если унести её единственное приложение; drop — плашка цели перетаскивания: «→ target», за ним
+    удалится, если унести её единственное приложение; drop — плашка цели перетаскивания: «→ группа», за ним
     drop_port."""
     apps = [_chip(r, r.id in (picked or ())) for r in rules]
     cut = picked is None and len(apps) > _APPS_MAX
@@ -53,26 +47,7 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
             "rest": T.groups.apps_all.format(n=len(apps)) if cut else "", "expanded": expanded or picked is not None,
             "gone": group_title(g) if g.auto_port and len(apps) == 1 else "",
-            "drop": T.groups.drop_to.format(server=target), "drop_port": f":{g.port}" if g.port else ""}
-
-
-def menu_head(ctrl: Controller, g: Group, *parts: str, on_delete: Callable[[], None] | None = None) -> MenuHead:
-    """Шапка меню: имя, состояние как на карточке, адрес порта и parts; on_delete — корзина."""
-    status, tone = group_status(ctrl, g)
-    return MenuHead(group_title(g), status, tone, " · ".join(x for x in (address(g), *parts) if x), on_delete,
-                    T.groups.menu_delete)
-
-
-def copy_item(win: MainWindow, g: Group) -> Item | None:
-    """«Копировать адрес ▸»: socks5 и http."""
-    if not g.port:
-        return None
-    addr = address(g)
-    socks, http = f"socks5://{addr}", f"http://{addr}"
-    return Item(T.groups.menu_copy_addr, [
-        Item(T.groups.copy_socks.format(addr=addr), lambda: win.on_copy(socks), mono=True),
-        Item(T.groups.copy_http.format(addr=addr), lambda: win.on_copy(http), mono=True),
-    ], "copy")
+            "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}
 
 
 def group_entry(ctrl: Controller, g: Group) -> dict:

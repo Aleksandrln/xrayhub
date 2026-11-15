@@ -33,6 +33,15 @@ def free_port(store: Store) -> int:
     return port
 
 
+def server_group(store: Store, server: Server, name: str = "", auto_port: bool = False) -> Group:
+    """Новая группа в конце списка: сервер в свободном слоте, свободный порт, включена; name "" — имя сервера.
+    auto_port — под приложения: удалится без правил (Group.auto_port)."""
+    g = Group(store.groups.unique_name(name.strip() or server.name), free=store.catalog.ref(server),
+              working=server.id, port=free_port(store), enabled=True, auto_port=auto_port)
+    store.groups.append(g)
+    return g
+
+
 def _port_error(store: Store, g: Group, port: int) -> str:
     if not port:
         return ""
@@ -62,11 +71,8 @@ class Groups:
         return g
 
     def new(self, server: Server, name: str = "", auto_port: bool = False) -> Group:
-        """Группа с сервером в свободном слоте, со свободным портом, включённая и выбранная; name "" — имя сервера.
-        auto_port — под приложения: удалится без правил (Group.auto_port)."""
-        g = Group(self._store.groups.unique_name(name.strip() or server.name), free=self._store.catalog.ref(server),
-                  working=server.id, port=self.free_port(), enabled=True, auto_port=auto_port)
-        self._store.groups.append(g)
+        """Группа сервера (server_group), она становится выбранной."""
+        g = server_group(self._store, server, name, auto_port)
         self._store.selected = g.id
         self._changes.groups()
         return g
