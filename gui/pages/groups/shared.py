@@ -27,7 +27,8 @@ def address(g: Group) -> str:
 
 def _chip(r: Rule, checked: bool) -> dict:
     """Чип приложения; «Все остальные» — со звёздочкой, как на странице «Правила». У правила нескольких exe — их
-    число (count) и список (hint, подсказка чипа). Выключенное правило — серое (off), в подсказке — что оно выключено."""
+    число (count) и список (hint, подсказка чипа). Выключенное правило — серое (off), в подсказке — что оно
+    выключено."""
     title = rule_title(r)
     many = len(r.processes) > 1
     hint = [T.groups.app_disabled] * (not r.enabled) + [", ".join(exe_name(p) for p in r.processes)] * many

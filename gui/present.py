@@ -149,15 +149,14 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
     """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему порт
     не работает и что вместо него (запасное действие)."""
-    out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY,
-           "dot_tone": RED if rule.action == BLOCK else GREY}
+    out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY, "dot_tone": GREY}
     if rule.action != GROUP:
         return out
     fallback = action_name(ctrl.store.settings.on_port_down)
     g = ctrl.store.groups.get(rule.group_id)
     if not g:
         return out | {"target": T.rules.group_gone, "detail": T.rules.fallback.format(action=fallback),
-                      "detail_tone": RED}
+                      "detail_tone": RED, "dot_tone": RED}
     srv = ctrl.store.catalog.resolve(g)
     out["target"] = group_title(g)
     if ctrl.ports.group_up(g):
@@ -166,5 +165,5 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
         detail = " · ".join(x for x in (name, ping, f":{g.port}") if x)
         return out | {"detail": detail, "dot_tone": GREEN}
     status, tone = group_status(ctrl, g)
-    return out | {"detail": T.rules.down_state.format(status=status, action=fallback), "detail_tone": YELLOW,
-                  "dot_tone": GREY if tone == GREY else tone}
+    return out | {"detail": T.rules.down_state.format(status=status, action=fallback), "detail_tone": tone,
+                  "dot_tone": tone}

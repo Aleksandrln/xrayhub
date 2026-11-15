@@ -2,7 +2,7 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Anchor, Icon, IconButton, PageTitle, Pointer, TextLine, AppTile } from "theme.slint";
+import { Theme, Anchor, Icon, IconButton, PageTitle, Pointer, PromptLine, AppTile } from "theme.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {
@@ -282,8 +282,8 @@ export component ConnectionsPage inherits Rectangle {
             font-size: Theme.small;
             color: Theme.muted;
         }
-        TextLine {
-            placeholder-text: T.conns.search;
+        PromptLine {
+            placeholder: T.conns.search;
             text <=> Conns.search;
             edited(text) => { Conns.search-edited(text); }
         }

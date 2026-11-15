@@ -4,7 +4,7 @@
 // приложения (списки), у форм и архива (поле пути) — нет.
 import { Button, CheckBox, ComboBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Pic, TextLine, TextBox } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, TextLine, PromptLine, TextBox } from "theme.slint";
 import { ListRow, ItemList, Side } from "list.slint";
 
 // Строка «Сведений»: подпись и значение.
@@ -413,9 +413,9 @@ component RuleForm inherits Card {
         Field {
             label: T.rule_dialog.new_group_name;
             hint: T.rule_dialog.new_group_hint;
-            TextLine {
+            PromptLine {
                 text <=> Dialogs.new-group;
-                placeholder-text: Dialogs.new-server;
+                placeholder: Dialogs.new-server;
             }
         }
     }

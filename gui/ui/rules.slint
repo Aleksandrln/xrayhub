@@ -1,13 +1,13 @@
-// Страница «Правила»: разделы правил (группировка) карточками, строка — приложение и куда идёт его трафик (кнопка
-// «Через»); над списком — маршрутизация с «Если прокси не работает» в одной строке и «Все остальные».
+// Страница «Правила»: разделы правил по цели карточками, строка — приложение, цель — в заголовке раздела;
+// над списком — маршрутизация с «Если прокси не работает» в одной строке и «Все остальные».
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, TextLine, AppTile
+    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, PromptLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
-// Строка правила; target, detail и точка dot_tone — цель на кнопке «Через» (present.rule_target).
+// Строка правила; target, detail и точка dot_tone — цель (present.rule_target): кнопка «Через» у «Все остальные».
 export struct RuleRow {
     id: string,
     letter: string,
@@ -22,7 +22,7 @@ export struct RuleRow {
     traffic: string,
 }
 
-// Раздел: заголовок — цель (как кнопка «Через»); dot_tone "" — без точки.
+// Раздел: заголовок — цель его правил (present.rule_target).
 export struct RuleSection {
     key: string,
     title: string,
@@ -58,7 +58,6 @@ export global Rules {
     callback routing-changed(bool);
     callback open(string);
     callback menu(string);
-    callback delete(string);
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
@@ -70,18 +69,16 @@ export global Rules {
 
 global RuleColumns {
     out property <length> switch: 36px;
-    out property <length> route: 260px;
+    out property <length> route: 260px;  // кнопка «Через» у «Все остальные»
     out property <length> traffic: 96px;
-    out property <length> tools: 84px;  // «Изменить», «Удалить», «···»: три IconButton
+    out property <length> tools: 84px;  // «Через», «Изменить», «···»: три IconButton
     out property <length> row: 52px;
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
 
-// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние); brief — без неё (она в заголовке
-// раздела цели, «Все остальные» — с ней).
+// Кнопка «Через» у «Все остальные»: цель и строка под ней (сервер · пинг · порт или состояние).
 component RouteButton inherits Rectangle {
     in property <RuleRow> r;
-    in property <bool> brief;
     callback clicked();
     height: 40px;
     border-radius: 8px;
@@ -102,7 +99,7 @@ component RouteButton inherits Rectangle {
                 color: Theme.text;
                 overflow: elide;
             }
-            if root.r.detail != "" && !root.brief: Text {
+            if root.r.detail != "": Text {
                 text: root.r.detail;
                 font-size: Theme.small;
                 color: Theme.tone(root.r.detail_tone);
@@ -176,15 +173,6 @@ component RuleLine inherits Rectangle {
                 overflow: elide;
             }
         }
-        VerticalLayout {
-            width: RuleColumns.route;
-            alignment: center;
-            RouteButton {
-                r: root.r;
-                brief: true;
-                clicked => { Rules.route(root.r.id); }
-            }
-        }
         Text {
             width: RuleColumns.traffic;
             text: root.r.traffic;
@@ -197,15 +185,15 @@ component RuleLine inherits Rectangle {
         HorizontalLayout {
             width: RuleColumns.tools;
             IconButton {
+                icon: @image-url("icons/go.svg");
+                hint: T.hint.rule_route;
+                anchor: false;
+                clicked => { Rules.route(root.r.id); }
+            }
+            IconButton {
                 icon: @image-url("icons/pencil.svg");
                 hint: T.hint.rule_edit;
                 clicked => { Rules.open(root.r.id); }
-            }
-            IconButton {
-                icon: @image-url("icons/trash.svg");
-                hint: T.hint.rule_delete;
-                danger: true;
-                clicked => { Rules.delete(root.r.id); }
             }
             IconButton {
                 icon: @image-url("icons/more.svg");
@@ -235,7 +223,7 @@ component SectionHead inherits Rectangle {
             source: root.s.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
             tint: Theme.grey;
         }
-        if root.s.dot_tone != "": Dot { tint: Theme.tone(root.s.dot_tone); }
+        Dot { tint: Theme.tone(root.s.dot_tone); }
         Text {
             text: root.s.title;
             font-size: Theme.title;
@@ -382,7 +370,6 @@ component DefaultLine inherits Rectangle {
         padding-left: 13px;
         padding-right: 9px;
         spacing: 12px;
-        Rectangle { width: RuleColumns.switch; }
         AppTile {
             letter: "*";
             dim: true;
@@ -412,7 +399,6 @@ component DefaultLine inherits Rectangle {
                 clicked => { Rules.route(Rules.others.id); }
             }
         }
-        Rectangle { width: RuleColumns.traffic + RuleColumns.tools + 12px; }
     }
 }
 
@@ -476,9 +462,9 @@ export component RulesPage inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
             padding-right: RuleColumns.scroll;
-            TextLine {
+            PromptLine {
                 horizontal-stretch: 1;
-                placeholder-text: T.rules.search;
+                placeholder: T.rules.search;
                 text <=> Rules.search;
                 edited(text) => { Rules.search-edited(text); }
             }

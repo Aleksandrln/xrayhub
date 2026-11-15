@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, TextLine,
+    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, PromptLine,
 } from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
@@ -1105,6 +1105,8 @@ component Card inherits Rectangle {
                         if root.card.editing != "name": HorizontalLayout {
                             horizontal-stretch: 0;
                             Text {
+                                // при нехватке места раньше сжимается плашка состояния
+                                min-width: min(self.preferred-width, 160px);
                                 text: root.card.name;
                                 font-size: Theme.title;
                                 font-weight: 700;
@@ -1450,8 +1452,8 @@ export component GroupsPanel inherits Rectangle {
                         clicked => { Groups.add(); }
                     }
                 }
-                TextLine {
-                    placeholder-text: T.groups.search;
+                PromptLine {
+                    placeholder: T.groups.search;
                     text <=> Groups.search;
                     edited(text) => { Groups.search-edited(text); }
                 }

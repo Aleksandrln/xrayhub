@@ -76,7 +76,7 @@ class RulesPage:
         g.conflict_lines = self._note
         g.conflict_open = True
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route, delete=self._on_remove,
+                 toggle=self._on_toggle, route=self._on_route,
                  clear_filter=self._on_clear_filter, search_edited=self._on_search, fold=self._on_fold,
                  fallback_changed=self._on_fallback, conflict_fold=self._on_conflict_fold)
 
@@ -111,7 +111,7 @@ class RulesPage:
             self._near |= {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
             model = self._models.get(key) or Rows()
             model.show([self._rule_row(r, down) for r in part])
-            head = rule_target(ctrl, part[0])  # заголовок раздела — как кнопка «Через» его правил
+            head = rule_target(ctrl, part[0])  # заголовок раздела — цель его правил
             shown.append({"key": key, "title": head["target"], "detail": head["detail"],
                           "detail_tone": head["detail_tone"], "dot_tone": head["dot_tone"], "count": str(len(part)),
                           "collapsed": key in self._collapsed, "rules": model})
@@ -176,10 +176,6 @@ class RulesPage:
 
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)
-
-    def _on_remove(self, rule_id: str) -> None:
-        if rule := self._win.ctrl.store.rules.get(rule_id):
-            self._on_delete(rule)
 
     def _on_delete(self, rule: Rule) -> None:
         self._win.confirm(T.rules.delete_title, T.rules.delete_ask.format(name=rule_title(rule)),
