@@ -10,7 +10,7 @@ from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
 from common.texts import T
-from gui.kit.theme import GREEN, GREY, RED, split_flag
+from gui.kit.theme import GREEN, GREY, split_flag
 from gui.present import action_name, group_title, rule_title, source_title
 from .rows import fastest, server_entry
 from .servers import ServerPanel
@@ -83,7 +83,7 @@ class TargetDialog:
         return items + [
             "-",
             Item(action_name(DIRECT), lambda: self._on_action(DIRECT), dot=GREY, checked=r.action == DIRECT),
-            Item(action_name(BLOCK), lambda: self._on_action(BLOCK), dot=RED, checked=r.action == BLOCK),
+            Item(action_name(BLOCK), lambda: self._on_action(BLOCK), dot=GREY, checked=r.action == BLOCK),
         ]
 
     # --- обработчики ---

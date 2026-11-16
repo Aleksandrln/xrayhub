@@ -2,7 +2,7 @@
 // (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Pic, Dot, TextLine } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, Dot, PromptLine } from "theme.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
@@ -346,9 +346,9 @@ export component ItemList inherits VerticalLayout {
     callback picked(ListRow, length);
     callback searched(string);
     spacing: 6px;
-    if root.search: TextLine {
+    if root.search: PromptLine {
         height: 32px;
-        placeholder-text: root.placeholder;
+        placeholder: root.placeholder;
         text <=> root.query;
         init => { self.focus(); }
         edited(text) => { root.searched(text); }

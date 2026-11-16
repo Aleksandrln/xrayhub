@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки».
 import { Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, PageTitle, Segmented, TextLine, IconButton } from "theme.slint";
+import { Theme, Hint, Icon, PageTitle, Segmented, TextLine, IconButton } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -73,14 +73,36 @@ export global Prefs {
     callback backup-load();
 }
 
+// note — справка: значок у подписи, текст — подсказкой при наведении.
 component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> hint;
+    in property <string> note;
     spacing: 4px;
-    Text {
-        text: root.label;
-        font-size: Theme.body;
-        color: Theme.text;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        Text {
+            text: root.label;
+            font-size: Theme.body;
+            color: Theme.text;
+        }
+        if root.note != "": mark := Icon {
+            source: @image-url("icons/info.svg");
+            size: 14px;
+            tint: Theme.grey;
+            TouchArea {
+                changed has-hover => {
+                    if (self.has-hover) {
+                        Hint.text = root.note;
+                        Hint.x = mark.absolute-position.x;
+                        Hint.y = mark.absolute-position.y + mark.height + 4px;
+                    } else if (Hint.text == root.note) {
+                        Hint.text = "";
+                    }
+                }
+            }
+        }
     }
     @children
     if root.hint != "": Text {
@@ -185,14 +207,9 @@ export component SettingsPage inherits Rectangle {
                     Field {
                         label: T.settings.first_port;
                         hint: T.settings.first_port_hint;
+                        note: T.settings.ports_note;
                         TextLine { text <=> Prefs.first-port; }
                     }
-                }
-                Text {
-                    text: T.settings.ports_note;
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    wrap: word-wrap;
                 }
                 Field {
                     label: T.settings.probe_url;

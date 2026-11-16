@@ -10,9 +10,7 @@ export global Theme {
     out property <color> active: #0d2847;  // выбранная строка: Radix blue 3
     out property <color> live: #152131;  // карточка работающей группы
     out property <color> live-border: #2b4d6b;
-    out property <color> bad: #211717;  // строка автогруппы, сервера которой нет в подписке
-    out property <color> bad-border: #6b3330;
-    out property <color> drop: #10283b;  // автогруппа под перетаскиваемым приложением
+    out property <color> drop: #10283b;  // группа под перетаскиваемым приложением
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
     out property <color> line: #5a6169;  // пунктир: Radix slate 8
@@ -489,6 +487,33 @@ export component TextLine inherits LineEdit {
         else if (a == "redo") { self.redo(); }
         else { return reject; }
         accept
+    }
+}
+
+// Поле с подсказкой в пустом поле: placeholder-text у LineEdit яркий, как введённый текст, цвет не задаётся.
+export component PromptLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    forward-focus: input;
+    min-height: input.min-height;
+    preferred-height: input.preferred-height;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    input := TextLine {
+        width: 100%;
+        height: 100%;
+        edited(text) => { root.edited(text); }
+    }
+    if root.text == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.placeholder;
+        font-size: Theme.body;
+        color: Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
     }
 }
 

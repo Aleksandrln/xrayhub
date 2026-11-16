@@ -32,8 +32,9 @@ class Apps:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
         self._picked: set[str] | None = None  # режим выбора: id отмеченных правил; None — режим выключен
-        win.bind(win.ui.Groups, app_menu=self._on_app_menu, add_app=self._on_add_app, drop=self._on_drop, drop_new=self._on_drop_new, pick_app=self._on_pick_app,
-                 select_cancel=self._on_select_cancel, select_move=self._on_select_move)
+        win.bind(win.ui.Groups, app_menu=self._on_app_menu, add_app=self.on_add, drop=self._on_drop,
+                 drop_new=self._on_drop_new, pick_app=self._on_pick_app, select_cancel=self._on_select_cancel,
+                 select_move=self._on_select_move)
 
     def picked(self, groups: list[Group]) -> set[str] | None:
         """Отмеченные в режиме выбора: правила, ушедшие из групп, снимаются, без групп режим выключается."""
@@ -42,16 +43,11 @@ class Apps:
             self._picked = {r.id for g in groups for r in store.rules.of(g)} & self._picked if groups else None
         return self._picked
 
-    def add(self, group_id: str) -> None:
+    def on_add(self, group_id: str) -> None:
         """«+» и «Добавить приложения…»: окно нового правила с действием «эта группа»."""
         if self._win.ctrl.store.groups.get(group_id):
             self._win.close_menu()
-            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True,
-                                  apps=True)
-
-    def stop(self) -> None:
-        """Режим выбора выключен; перерисовку делает вызывающий."""
-        self._picked = None
+            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True, apps=True)
 
     def _move_item(self, rule_ids: list[str], skip: str) -> Item:
         """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая группа…»
@@ -66,7 +62,8 @@ class Apps:
                 Item(T.groups.new_group, lambda: self._on_move_panel(rule_ids), "plus")]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор нескольких."""
+        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор
+        нескольких."""
         r = self._win.ctrl.store.rules.get(rule_id)
         on = bool(r and r.enabled)
         return [
@@ -192,6 +189,3 @@ class Apps:
         r = self._win.ctrl.store.rules.get(rule_id)
         if r and (change := self._win.ctrl.apps.remove_app(rule_id)):
             undo_move(self._win, T.groups.app_removed.format(app=rule_title(r)), change)
-
-    def _on_add_app(self, group_id: str) -> None:
-        self.add(group_id)

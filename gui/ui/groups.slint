@@ -1,10 +1,9 @@
-// Панель «Группы»: плашка «включить/выключить все», один список — карточки обычных групп (закреплённые серверы
-// и свободный, приложения), затем сворачиваемый блок «Временные» (строки автогрупп: выбор сервера, состояние и адрес,
-// приложения). Приложения перетаскиваются между любыми группами, режим выбора — во всех.
+// Панель «Группы»: плашка «включить/выключить все», поиск и список карточек групп (свободный и закреплённые
+// серверы, приложения). Приложения перетаскиваются между группами, режим выбора — во всех.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, TextLine,
+    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, PromptLine,
 } from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
@@ -110,8 +109,8 @@ export global Groups {
     callback toggle(string);
     callback app-menu(string, string);
     callback add-app(string);
-    callback all-apps(string);
-    callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)  // страница «Правила» с правилами группы
+    callback all-apps(string);  // страница «Правила» с правилами группы
+    callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)
     // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
     // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
     // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
@@ -1106,6 +1105,8 @@ component Card inherits Rectangle {
                         if root.card.editing != "name": HorizontalLayout {
                             horizontal-stretch: 0;
                             Text {
+                                // при нехватке места раньше сжимается плашка состояния
+                                min-width: min(self.preferred-width, 160px);
                                 text: root.card.name;
                                 font-size: Theme.title;
                                 font-weight: 700;
@@ -1451,8 +1452,8 @@ export component GroupsPanel inherits Rectangle {
                         clicked => { Groups.add(); }
                     }
                 }
-                TextLine {
-                    placeholder-text: T.groups.search;
+                PromptLine {
+                    placeholder: T.groups.search;
                     text <=> Groups.search;
                     edited(text) => { Groups.search-edited(text); }
                 }

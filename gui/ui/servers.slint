@@ -1,7 +1,7 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, TextLine, Dashed } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, PromptLine, Dashed } from "theme.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -24,7 +24,6 @@ export struct ServerRow {
     live: bool,  // рабочий сервер выбранной группы
     mark: string,  // метка выбранной группы
     mark_kind: string,  // pinned, free, ""
-    json: bool,
 }
 
 export global Servers {
@@ -48,7 +47,6 @@ export global Servers {
     callback head-menu(string);
     callback connect(string);
     callback ping(string);
-    callback copy(string);
     callback menu(string);
 }
 
@@ -58,7 +56,7 @@ global Columns {
     out property <length> source: 160px;
     out property <length> mark: 170px;
     out property <length> ping: 64px;
-    out property <length> buttons: 120px;
+    out property <length> buttons: 60px;
     out property <length> row: 40px;
 }
 
@@ -215,23 +213,9 @@ component ServerLine inherits Rectangle {
             width: Columns.buttons;
             alignment: end;
             IconButton {
-                icon: @image-url("icons/go.svg");
-                hint: T.section.to_free;
-                clicked => { Servers.connect(root.item.key); }
-            }
-            IconButton {
                 icon: @image-url("icons/ping.svg");
                 hint: T.section.check_ping;
                 clicked => { Servers.ping(root.item.key); }
-            }
-            // у xray-JSON ссылки нет: на месте копирования пусто
-            Rectangle {
-                width: 28px;
-                if !root.item.json: IconButton {
-                    icon: @image-url("icons/copy.svg");
-                    hint: T.section.copy_link;
-                    clicked => { Servers.copy(root.item.key); }
-                }
             }
             IconButton {
                 icon: @image-url("icons/more.svg");
@@ -319,8 +303,8 @@ export component ServersPage inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        TextLine {
-            placeholder-text: T.subs.search;
+        PromptLine {
+            placeholder: T.subs.search;
             text <=> Servers.search;
             edited(text) => { Servers.search-edited(text); }
         }

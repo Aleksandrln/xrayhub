@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from .kit.menu import App, Fold, Item, ItemList, MenuItem
+from .kit.menu import Fold, ItemList, MenuItem, keeps_open
 from common.texts import T
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class SideList:
     def _on_picked(self, key: str) -> None:
         if not (item := self._list.item(key)) or not callable(item.action):
             return
-        if not (isinstance(item, App | Fold) or isinstance(item, Item) and item.keep):
+        if not keeps_open(item):
             self.close()
             item.action()
             return

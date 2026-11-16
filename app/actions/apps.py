@@ -10,7 +10,7 @@ from app.services.ports import Ports
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.store import Store
 from .changes import Changes
-from .groups import free_port
+from .groups import free_port, server_group
 
 
 @dataclass(frozen=True)
@@ -62,9 +62,7 @@ class Apps:
         прежних групп остаются на месте."""
         g = self._store.server_group(server)
         if not g and any(self._store.rules.get(i) for i in rule_ids):
-            g = Group(self._store.groups.unique_name(server.name), free=self._store.catalog.ref(server),
-                      working=server.id, port=free_port(self._store), enabled=True, auto_port=True)
-            self._store.groups.append(g)
+            g = server_group(self._store, server, auto_port=True)
         return self.move_apps(rule_ids, g.id) if g else None
 
     def _rules_change(self, rules: list[Rule]) -> MoveChange:

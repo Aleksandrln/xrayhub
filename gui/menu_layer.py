@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from .kit.menu import TITLE_H, App, Fold, Item, ItemList, MenuHead, MenuItem
+from .kit.menu import TITLE_H, Item, ItemList, MenuHead, MenuItem, keeps_open
 
 if TYPE_CHECKING:
     from .window import MainWindow
@@ -72,7 +72,7 @@ class MenuLayer:
             self._win.side.open(item.search or item.action)
             return
         item.action()
-        if isinstance(item, App | Fold) or isinstance(item, Item) and item.keep:
+        if keeps_open(item):
             self._list.refresh()
 
     def _on_head_deleted(self) -> None:

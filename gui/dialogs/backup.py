@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
     from .layer import Dialogs
 
+
 def _default_path() -> str:
     docs = Path.home() / "Documents"
     return str((docs if docs.is_dir() else Path.home()) / f"xrayhub-{date.today():%Y-%m-%d}.zip")

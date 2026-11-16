@@ -27,6 +27,14 @@ def new_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
+def unique_name(name: str, taken: set[str]) -> str:
+    """Занятое имя получает номер: «Группа (2)»."""
+    base, i = name, 2
+    while name in taken:
+        name, i = f"{base} ({i})", i + 1
+    return name
+
+
 @dataclass
 class _Record:
     @classmethod

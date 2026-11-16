@@ -69,7 +69,7 @@ def _row(**fields: object) -> dict:
     """Строка модели ServerRow: все поля структуры, заданы — fields."""
     return {"kind": "row", "key": "", "flag": flag(""), "has_flag": False, "title": "", "count": "", "meta": "",
             "collapsed": False, "sub": False, "name": "", "proto": "", "source": "", "ping": "",
-            "ping_tone": MUTED, "live": False, "mark": "", "mark_kind": "", "json": False, **fields}
+            "ping_tone": MUTED, "live": False, "mark": "", "mark_kind": "", **fields}
 
 
 class ServersPage:
@@ -84,7 +84,7 @@ class ServersPage:
         self._servers: dict[str, Server] = {}   # id сервера → сервер из показанных строк
         self._filter = ""
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
-        self._target: Group | None = None  # цель клика (_target_group): её серверы помечены, рабочий выделен
+        self._target: Group | None = None  # цель клика — выбранная группа: её серверы помечены, рабочий выделен
         self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
         self._members: tuple = ()  # состав групп, по которому построены разделы группировки по группам
         view, g = win.ctrl.store.view, win.ui.Servers
@@ -94,7 +94,7 @@ class ServersPage:
                  sort_by=self._on_sort, add_sub=self._on_add_subscription,
                  refresh_all=self._on_refresh_all, ping_all=self._on_ping_all, toggle=self._on_toggle,
                  head_ping=self._on_head_ping, head_refresh=self._on_head_refresh, head_menu=self._on_head_menu,
-                 connect=self._on_connect, ping=self._on_ping, copy=self._on_copy, menu=self._on_server_menu)
+                 connect=self._on_connect, ping=self._on_ping, menu=self._on_server_menu)
         self._search_timer = slint.Timer()
         self._meta_timer = slint.Timer()
         self._meta_timer.start(slint.TimerMode.Repeated, _META_TICK, self._on_tick)
@@ -228,7 +228,7 @@ class ServersPage:
         live = bool(kind) and self._target.working == s.id
         return _row(key=s.id, flag=flag(cc), name=name or s.name, proto=" / ".join(p for p in _parts(s) if p != "—"),
                     source=source_title(self._win.ctrl, s.source), ping=ping, ping_tone=ping_tone, live=live,
-                    mark=mark, mark_kind=kind, json=s.is_json)
+                    mark=mark, mark_kind=kind)
 
     def update_ping(self, server_id: str) -> None:
         ping, ping_tone = ping_text(self._win.ctrl.pings.ms.get(server_id, False))
@@ -246,14 +246,9 @@ class ServersPage:
         store = self._win.ctrl.store
         return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
-    def _target_group(self) -> Group | None:
-        """Цель клика по серверу: выбранная группа."""
-        return self._win.ctrl.store.selected_group()
-
     def _find_state(self) -> None:
-        """Серверы цели клика: один проход на все строки."""
-        store = self._win.ctrl.store
-        self._target, self._marks = self._target_group(), {}
+        """Серверы цели клика (выбранной группы): один проход на все строки."""
+        self._target, self._marks = self._win.ctrl.store.selected_group(), {}
         if g := self._target:
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
@@ -263,7 +258,7 @@ class ServersPage:
         """Меню сервера: правая кнопка по строке и «⋯»."""
         ctrl, win = self._win.ctrl, self._win
         store = ctrl.store
-        target = self._target_group()
+        target = store.selected_group()
         if target and target.locked:
             target = None
         ref = target and store.catalog.ref_of(target, server)
@@ -358,10 +353,6 @@ class ServersPage:
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
             self._win.ctrl.probe.ping([server])
-
-    def _on_copy(self, server_id: str) -> None:
-        if server := self._servers.get(server_id):
-            self._win.on_copy(server.raw)
 
     def _on_server_menu(self, server_id: str) -> None:
         if server := self._servers.get(server_id):

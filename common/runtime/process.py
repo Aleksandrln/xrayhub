@@ -21,11 +21,17 @@ class Process:
         self._exe = exe
         self._p: subprocess.Popen | None = None
 
+    def _path(self) -> str:
+        """Путь к файлу; пустой — FileNotFoundError (запуск пустого пути даёт PermissionError без причины)."""
+        if not self._exe.path:
+            raise FileNotFoundError(self._exe.path)
+        return self._exe.path
+
     def start(self, args: list[str], stdin: bytes | None = None) -> None:
         """Запустить процесс, предыдущий завершается."""
         self.stop()
         self._p = subprocess.Popen(
-            [self._exe.path, *args], stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+            [self._path(), *args], stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             cwd=self._exe.cwd, env=self._exe.env, creationflags=winapi.CREATE_NO_WINDOW,
         )
@@ -38,7 +44,7 @@ class Process:
     def run(self, args: list[str], stdin: bytes | None = None, timeout: float = 10) -> Result:
         """Разовая команда, независимая от процесса `start`. Таймаут — TimeoutError (команда убивается)."""
         try:
-            r = subprocess.run([self._exe.path, *args], input=stdin, capture_output=True, cwd=self._exe.cwd,
+            r = subprocess.run([self._path(), *args], input=stdin, capture_output=True, cwd=self._exe.cwd,
                                env=self._exe.env, timeout=timeout, creationflags=winapi.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired as e:
             raise TimeoutError(T.process.timeout.format(sec=timeout)) from e

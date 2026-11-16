@@ -20,15 +20,15 @@ _VERSION = 5
 
 
 def _app_dir() -> Path:
-    if sys.platform == "win32":
-        if getattr(sys, 'frozen', False):
-            # Запущено из PyInstaller
-            base_dir = Path(sys.executable).parent
-        else:
-            base_dir = Path(os.getcwd())
+    """Каталог состояния: Windows — рядом с exe сборки (PyInstaller) или в текущем каталоге, иначе —
+    $XDG_CONFIG_HOME."""
+    if sys.platform != "win32":
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    elif getattr(sys, "frozen", False):
+        base = Path(sys.executable).parent
     else:
-        base_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base_dir / "xray_config"
+        base = Path.cwd()
+    return base / "xray_config"
 
 
 class _State(NamedTuple):

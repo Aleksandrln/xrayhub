@@ -551,18 +551,27 @@ export component MainWindow inherits Window {
 
     // подсказка кнопки — поверх меню и диалогов
     if Hint.text != "": Rectangle {
-        x: min(Hint.x, root.width - self.width - 4px);
+        x: max(4px, min(Hint.x, root.width - self.width - 4px));
         y: Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
-        width: hint-text.preferred-width + 16px;
-        height: 24px;
+        width: min(hint-line.preferred-width + 16px, root.width - 8px);
+        height: hint-text.preferred-height + 8px;
         border-radius: 4px;
         background: Theme.badge;
         border-width: 1px;
         border-color: Theme.border;
+        // текст из нескольких строк; строка шире окна переносится
         hint-text := Text {
+            width: parent.width - 16px;
             text: Hint.text;
             font-size: Theme.small;
             color: Theme.text;
+            wrap: word-wrap;
+        }
+        // замер ширины текста без переноса
+        hint-line := Text {
+            visible: false;
+            text: Hint.text;
+            font-size: Theme.small;
         }
     }
 }
