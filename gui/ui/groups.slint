@@ -36,12 +36,15 @@ export struct AppChip {
     off: bool,  // правило выключено (страница «Правила»): чип серый
 }
 
-// Правило нескольких exe в раскрытой группе (RuleFrame): head — правило целиком (перетаскивание и меню за
-// подложку блока), apps — чипы его exe.
-export struct AppRule {
-    head: AppChip,
-    apps: [AppChip],
-    note: string,  // подсказка справа от блока, пока курсор над ним: куда идёт трафик выключенного правила; "" — нет
+// Приложение раскрытой группы в общем потоке (AppPiece). У правила нескольких exe — по элементу на exe на кусках
+// общей подложки: правило переносится на следующую строку посреди, как текст.
+export struct AppSeg {
+    app: AppChip,
+    head: AppChip,  // правило целиком: перетаскивание и меню — за подложку и ручку
+    framed: bool,  // exe правила нескольких: на подложке
+    first: bool,  // первый exe правила: ручка, скругление слева
+    last: bool,  // последний: скругление справа, промежуток до следующего
+    note: string,  // у last: подсказка справа, пока курсор над правилом — куда идёт трафик выключенного; "" — нет
 }
 
 export struct GroupCard {
@@ -69,8 +72,7 @@ export struct GroupCard {
     pinned: [SlotRow],
     free: SlotRow,
     chips: [AppChip],  // первые два приложения
-    rules: [AppRule],  // раскрыто: правила нескольких exe блоками
-    apps: [AppChip],  // раскрыто: остальные правила сеткой
+    flow: [AppSeg],  // раскрыто: правила нескольких exe, за ними остальные
     more: string,
     rest: string,
     expanded: bool,
@@ -145,7 +147,8 @@ export global Groups {
     callback drop(string, string, string);
     callback drop-new(string, string);
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
-    in-out property <string> hover-app;  // правило чипа под курсором: блок правила показывает note
+    in-out property <string> hover-app;  // правило чипа под курсором: правило показывает note
+    in-out property <string> hover-frame;  // правило, над подложкой которого курсор: подсвечены все её куски
     // Режим выбора: группы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
     in property <bool> selecting;
     in property <int> picked;
@@ -1060,97 +1063,78 @@ component DropPlate inherits Rectangle {
     }
 }
 
-// Чипы exe блока правила: без контура, по ширине имени, не влезающие — на следующей строке.
-component AppFlow inherits FlexboxLayout {
+// Элемент потока раскрытой группы (AppSeg): чип, у exe правила нескольких — без контура на куске подложки. Пока
+// курсор над правилом — note справа от его последнего куска (у края окна — поверх). Пока тянут правило — подложки
+// нет (на месте чипов пунктир), пока открыто его меню — подложка подсвечена.
+component AppPiece inherits HorizontalLayout {
     in property <string> group;
     in property <string> gone;
-    in property <[AppChip]> apps;
-    flex-wrap: wrap;
-    alignment: start;
-    spacing-horizontal: 6px;
-    spacing-vertical: 2px;
-    for a in root.apps: Chip {
-        fit: true;
-        bare: true;
-        group: root.group;
-        gone: root.gone;
-        app: a;
+    in property <AppSeg> seg;
+    property <bool> hole: Groups.drag-app == root.seg.head.key && Groups.drag-exe == "";
+    property <bool> on: Menu.shown && Groups.menu-app == root.seg.head.key;
+    property <bool> lit: root.seg.framed && Groups.hover-frame == root.seg.head.key;
+    property <bool> over: grip.has-hover;
+    changed over => {
+        if self.over {
+            Groups.hover-frame = root.seg.head.key;
+        } else if Groups.hover-frame == root.seg.head.key {
+            Groups.hover-frame = "";
+        }
     }
-}
-
-// Правило нескольких exe в раскрытой группе: чипы exe без контура (перетаскивание — один exe) на общей подложке,
-// слева — ручка. Подложка и ручка — правило целиком: перетаскивание, щелчок — его меню. Ширина — по чипам, не
-// влезающие — на следующей строке. Пока курсор над блоком — note подсказкой справа от него (у края окна — поверх
-// блока). Пока тянут правило — пунктир, пока открыто его меню — акцентный контур.
-component RuleFrame inherits Rectangle {
-    in property <string> group;
-    in property <string> gone;
-    in property <AppRule> rule;
-    in property <length> room;  // ширина строки карточки
-    property <bool> hole: Groups.drag-app == root.rule.head.key && Groups.drag-exe == "";
-    property <bool> on: Menu.shown && Groups.menu-app == root.rule.head.key;
-    property <bool> noted: root.rule.note != "" && Groups.hover-app == root.rule.head.key && Groups.drag-app == ""
-        && !Menu.shown;
+    property <bool> noted: root.seg.last && root.seg.note != "" && Groups.hover-app == root.seg.head.key
+        && Groups.drag-app == "" && !Menu.shown;
     changed noted => {
         if self.noted {
-            Hint.text = root.rule.note;
-            Hint.x = root.absolute-position.x + root.width + 6px;
-            Hint.y = root.absolute-position.y + 2px;
-        } else if Hint.text == root.rule.note {
+            Hint.text = root.seg.note;
+            Hint.x = back.absolute-position.x + back.width + 6px;
+            Hint.y = back.absolute-position.y + 2px;
+        } else if Hint.text == root.seg.note {
             Hint.text = "";
         }
     }
-    // ширина — чипы в одну строку, не шире room: у вложенного FlexboxLayout своя слишком узкая, а высоту
-    // FlexboxLayout карточки считает по preferred-width
-    preferred-width: min(line.preferred-width + 14px, root.room);
-    min-width: 0;
-    border-radius: 7px;
-    border-width: root.on && !root.hole ? 1px : 0;
-    border-color: Theme.accent;
-    background: root.hole ? transparent : root.on ? Theme.active : grip.has-hover ? Theme.badge : Theme.hover;
-    Rectangle {
-        width: 0;
-        height: 0;
-        visible: false;
-        line := HorizontalLayout {  // ширина чипа в AppFlow — имя + 34px (отступы, значок)
-            spacing: 40px;
-            padding-right: 34px;
-            for a in root.rule.apps: Text {
-                text: a.name;
-                font-size: Theme.small;
-            }
-        }
-    }
-    if root.hole: Dashed { radius: 7px; }
-    grip := AppGrip {
-        group: root.group;
-        gone: root.gone;
-        app: root.rule.head;
-    }
-    HorizontalLayout {
-        opacity: root.hole ? 0 : 1;
-        padding: 2px;
-        // ручка: три точки
-        VerticalLayout {
-            width: 10px;
-            alignment: center;
-            spacing: 2px;
-            for i in 3: Rectangle {
-                height: 2px;
-                Rectangle {
-                    width: 2px;
-                    height: 2px;
-                    border-radius: 1px;
-                    background: grip.has-hover || root.on ? Theme.text : Theme.grey;
-                }
-            }
-        }
-        AppFlow {
+    back := Rectangle {
+        border-top-left-radius: root.seg.first ? 7px : 0;
+        border-bottom-left-radius: self.border-top-left-radius;
+        border-top-right-radius: root.seg.last ? 7px : 0;
+        border-bottom-right-radius: self.border-top-right-radius;
+        background: !root.seg.framed || root.hole ? transparent : root.on ? Theme.active
+            : root.lit ? Theme.badge : Theme.hover;
+        grip := AppGrip {
+            enabled: root.seg.framed;
             group: root.group;
             gone: root.gone;
-            apps: root.rule.apps;
+            app: root.seg.head;
+        }
+        HorizontalLayout {
+            padding-top: 2px;
+            padding-bottom: 2px;
+            padding-right: root.seg.framed && root.seg.last ? 2px : 0;
+            // ручка: три точки
+            if root.seg.framed && root.seg.first: VerticalLayout {
+                width: 10px;
+                alignment: center;
+                spacing: 2px;
+                opacity: root.hole ? 0 : 1;
+                for i in 3: Rectangle {
+                    height: 2px;
+                    Rectangle {
+                        width: 2px;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: root.lit || root.on ? Theme.text : Theme.grey;
+                    }
+                }
+            }
+            Chip {
+                fit: true;
+                bare: root.seg.framed;
+                group: root.group;
+                gone: root.gone;
+                app: root.seg.app;
+            }
         }
     }
+    if root.seg.last: Rectangle { width: 6px; }
 }
 
 // «все N — в «Правилах»»: у раскрытой группы показаны не все приложения.
@@ -1441,22 +1425,15 @@ component Card inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
-            // правила нескольких exe блоками, за ними остальные — в строку, не влезающие — на следующей
-            if root.card.expanded && root.card.rules.length + root.card.apps.length > 0: FlexboxLayout {
+            // правила нескольких exe, за ними остальные — в строку, не влезающие — на следующей
+            if root.card.expanded && root.card.flow.length > 0: FlexboxLayout {
                 flex-wrap: wrap;
                 alignment: start;
-                spacing: 6px;
-                for r in root.card.rules: RuleFrame {
-                    room: root.width - 28px;
+                spacing-vertical: 4px;
+                for a in root.card.flow: AppPiece {
                     group: root.card.id;
                     gone: root.card.gone;
-                    rule: r;
-                }
-                for a in root.card.apps: Chip {
-                    fit: true;
-                    group: root.card.id;
-                    gone: root.card.gone;
-                    app: a;
+                    seg: a;
                 }
             }
             if root.card.expanded && root.card.rest != "": RestButton {

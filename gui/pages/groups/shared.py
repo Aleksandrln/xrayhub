@@ -35,7 +35,7 @@ def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
     правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
     в подсказке — куда идёт его трафик (fate, present.off_fate; "" — без неё). Свёрнутая группа — такие чипы,
-    раскрытая — они же заголовками блоков."""
+    в раскрытой — правило целиком у кусков подложки его exe."""
     off = [T.groups.app_disabled.format(fate=fate)] * bool(fate and not r.enabled)
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
@@ -44,16 +44,16 @@ def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
 
 
 def _exe_chips(r: Rule, checked: bool) -> list[dict]:
-    """Чипы exe в блоке правила, без подсказки (выключенность — в заголовке блока): exe — перетаскивается только
-    он, stay — сколько exe останется в правиле."""
+    """Чипы exe правила в раскрытой группе, без подсказки (куда идёт трафик выключенного — note подложки): exe —
+    перетаскивается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
     return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, fate: str = "") -> dict:
-    """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — правила нескольких exe
-    блоками (rules: заголовок блока — чип правила без подсказки, note — куда идёт трафик
-    выключенного, под ним — чип на каждый exe), за ними остальные сеткой (apps). Раскрыто не больше _APPS_MAX
+    """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — один поток (flow): правила
+    нескольких exe — чип на каждый exe на кусках общей подложки (head — чип правила без подсказки, first/last —
+    края подложки, у last note — куда идёт трафик выключенного), за ними остальные. Раскрыто не больше _APPS_MAX
     чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора — все. fate — куда
     идёт трафик выключенных правил (present.off_fate); у выключенной группы выключены все — не показывается. gone —
     имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
@@ -70,12 +70,19 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             break
         shown.append(r)
         n += size
+    flow = []
+    for r in shown:
+        if len(r.processes) < 2:
+            flow.append({"app": heads[r.id], "head": heads[r.id], "framed": False, "first": True, "last": True,
+                         "note": ""})
+            continue
+        head = heads[r.id] | {"hint": ""}
+        note = T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""
+        apps = _exe_chips(r, checked[r.id])
+        flow += [{"app": a, "head": head, "framed": True, "first": i == 0, "last": i == len(apps) - 1, "note": note}
+                 for i, a in enumerate(apps)]
     return {"chips": list(heads.values())[:2],
-            "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "",
-            "rules": [{"head": heads[r.id] | {"hint": ""}, "apps": _exe_chips(r, checked[r.id]),
-                       "note": T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""}
-                      for r in shown if len(r.processes) > 1],
-            "apps": [heads[r.id] for r in shown if len(r.processes) < 2],
+            "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "", "flow": flow,
             "rest": T.groups.apps_all.format(n=total) if cut else "", "expanded": expanded or picked is not None,
             "gone": group_title(g) if g.auto_port and len(rules) == 1 else "",
             "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}

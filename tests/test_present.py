@@ -100,25 +100,25 @@ def test_chips():
 
 
 def test_apps_row():
-    """Свёрнуто — чип на правило; раскрыто — правила нескольких exe блоками, за ними остальные; предел — по
-    правилам целиком."""
+    """Свёрнуто — чип на правило; раскрыто — один поток: exe правил нескольких exe на кусках подложки, за ними
+    остальные; предел — по правилам целиком."""
     one, many, two = Rule(processes=["d.exe"]), Rule(processes=["a.exe", "b.exe", "c.exe"]), Rule(processes=["e.exe"])
     row = apps_row(Group("g"), [one, many, two], None, False)
     assert [c["name"] for c in row["chips"]] == ["d.exe", "a.exe"] and row["more"] == T.groups.more.format(n=1)
-    [frame] = row["rules"]
-    assert frame["head"]["count"] == "3" and [c["exe"] for c in frame["apps"]] == ["a.exe", "b.exe", "c.exe"]
-    assert [c["name"] for c in row["apps"]] == ["d.exe", "e.exe"] and row["rest"] == ""
+    flow = row["flow"]
+    assert [(s["app"]["name"], s["framed"], s["first"], s["last"]) for s in flow] == [
+        ("a.exe", True, True, False), ("b.exe", True, False, False), ("c.exe", True, False, True),
+        ("d.exe", False, True, True), ("e.exe", False, True, True)]
+    assert flow[0]["head"]["count"] == "3" and flow[0]["head"]["key"] == many.id and row["rest"] == ""
     big = Rule(processes=[f"{i}.exe" for i in range(11)])
     row = apps_row(Group("g"), [one, big, two], None, True)
-    assert [f["head"]["key"] for f in row["rules"]] == [big.id]
-    assert [c["name"] for c in row["apps"]] == ["d.exe"]
+    assert [s["app"]["name"] for s in row["flow"]] == [*big.processes, "d.exe"]
     assert row["rest"] == T.groups.apps_all.format(n=13)
     big.enabled = False
-    frames = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["rules"][0]
-              for on in (True, False)]
-    assert [f["note"] for f in frames] == [T.groups.rule_off.format(fate="fate"), ""]  # в выключенной группе — нет
-    assert frames[0]["head"]["hint"] == ""
-    assert len(apps_row(Group("g"), [one, big, two], set(), True)["apps"]) == 2  # режим выбора — все
+    rows = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["flow"] for on in (True, False)]
+    assert rows[0][-1]["note"] == T.groups.rule_off.format(fate="fate") and rows[1][-1]["note"] == ""  # выключенная
+    assert rows[0][0]["head"]["hint"] == ""
+    assert len(apps_row(Group("g"), [one, big, two], set(), True)["flow"]) == 13  # режим выбора — все
 
 
 def test_off_fate():
