@@ -40,6 +40,7 @@ export struct AppChip {
 export struct AppRule {
     head: AppChip,
     apps: [AppChip],
+    note: string,  // справа в заголовке: «выключено» — правило выключено во включённой группе; "" — нет
 }
 
 export struct GroupCard {
@@ -1126,7 +1127,15 @@ component RuleFrame inherits Rectangle {
                         }
                     }
                 }
-                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.rule.note;
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
             }
             grip := AppGrip {
                 group: root.group;
@@ -1442,11 +1451,9 @@ component Card inherits Rectangle {
                 clicked => { Groups.toggle(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
-            SmallButton {
-                width: 120px;
-                height: 28px;
+            IconButton {
                 icon: @image-url("icons/plus.svg");
-                text: T.groups.add_app;
+                size: 14px;
                 hint: T.hint.add_app;
                 clicked => { Groups.add-app(root.card.id); }
             }

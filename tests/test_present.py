@@ -93,13 +93,14 @@ def test_chips():
     a, b = _exe_chips(many, False)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
     assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
-    assert a["stay"] == T.groups.drop_stay.format(n=1)
+    assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
+    assert _rule_chip(many, False, live=False)["hint"] == "a.exe, b.exe"  # выключенная группа — без подсказки
     named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
     assert (named["name"], named["count"]) == ("Moba", "2")
 
 
 def test_apps_row():
-    """Свёрнуто — чип на правило; раскрыто — правила нескольких exe рамками, за ними остальные; предел — по
+    """Свёрнуто — чип на правило; раскрыто — правила нескольких exe блоками, за ними остальные; предел — по
     правилам целиком."""
     one, many, two = Rule(processes=["d.exe"]), Rule(processes=["a.exe", "b.exe", "c.exe"]), Rule(processes=["e.exe"])
     row = apps_row(Group("g"), [one, many, two], None, False)
@@ -111,4 +112,8 @@ def test_apps_row():
     row = apps_row(Group("g"), [one, big, two], None, True)
     assert [f["head"]["key"] for f in row["rules"]] == [big.id] and [c["name"] for c in row["apps"]] == ["d.exe"]
     assert row["rest"] == T.groups.apps_all.format(n=13)
+    big.enabled = False
+    frames = [apps_row(Group("g", enabled=on), [big], None, True)["rules"][0] for on in (True, False)]
+    assert [f["note"] for f in frames] == [T.groups.rule_off, ""] and frames[0]["head"]["hint"] == ""
     assert len(apps_row(Group("g"), [one, big, two], set(), True)["apps"]) == 2  # режим выбора — все
+
