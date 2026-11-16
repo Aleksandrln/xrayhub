@@ -52,11 +52,12 @@ export global Anchor {
     in-out property <length> y;
 }
 
-// Подсказка кнопки-значка: одна на окно, рисуется поверх страниц.
+// Подсказка кнопки-значка: одна на окно, рисуется поверх страниц. above — над y (y — верх элемента), иначе под y.
 export global Hint {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
+    in-out property <bool> above;
 }
 
 export struct Choice {
