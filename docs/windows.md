@@ -31,5 +31,5 @@
 
 - `deploy/build_msi.bat` → `deploy/dist/XrayHub-<версия>.msi`, описание пакета — `deploy/config/xrayhub.wxs` (WiX v7, `wix build`; пути и версия — переменные препроцессора `App`, `Root`, `Version`).
 - Установка per-user в `%LocalAppData%\Programs\XrayHub`: состояние (`Store._app_dir`) и `core/` рядом с exe требуют каталога, доступного на запись; в Program Files без переноса состояния в `%APPDATA%` не работает.
-- `xray_config/` и `core/` исключены из `Files`: в MSI их нет, установщик их не удаляет. Новый файл в сборке попадает в MSI сам; новый каталог с данными пользователя рядом с exe — добавить в `Exclude`.
+- В MSI — только `XrayHub.exe` и `_internal\` (`Files`): новые файлы сборки попадают туда сами, `xray_config/`, `core/` и прочее рядом с exe в `dist/` — нет, установщик их и не удаляет. Новый файл или каталог PyInstaller в корне onedir (рядом с exe) — добавить в `Files`.
 - `UpgradeCode` постоянен: по нему `MajorUpgrade` удаляет прежнюю версию. Версия для обновления должна расти в первых трёх числах.

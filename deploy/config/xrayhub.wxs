@@ -15,11 +15,10 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- Только то, что создаёт PyInstaller: xray_config\, core\ и прочее рядом с exe в dist\ в MSI не попадают. -->
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
-      <Files Include="$(App)\**">
-        <Exclude Files="$(App)\xray_config\**" />
-        <Exclude Files="$(App)\core\**" />
-      </Files>
+      <Files Include="$(App)\XrayHub.exe" />
+      <Files Include="$(App)\_internal\**" Directory="INSTALLFOLDER" Subdirectory="_internal" />
     </ComponentGroup>
 
     <StandardDirectory Id="ProgramMenuFolder">
