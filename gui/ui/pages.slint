@@ -314,29 +314,43 @@ export component AboutPage inherits Rectangle {
                 AboutLine { text: T.about.license; }
                 AboutLine { text: T.about.warranty; }
                 AboutLine { text: T.about.cores; }
-                AboutLine { text: T.about.source + " " + About.source; }
                 HorizontalLayout {
                     alignment: start;
                     padding-top: 4px;
-                    spacing: 8px;
                     Button {
                         text: T.about.open_license;
                         clicked => { About.open-license(); }
                     }
-                    Button {
-                        text: T.about.open_source;
-                        clicked => { About.open-source(); }
-                    }
                 }
             }
         }
-        Rectangle {
-            background: Theme.card;
-            border-radius: 8px;
-            HorizontalLayout {
-                padding: 16px;
-                alignment: start;
-                AboutSlint { }
+    }
+    // Правый нижний угол: AboutSlint, под ним ссылка на репозиторий и кнопка.
+    VerticalLayout {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 16px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: end;
+            AboutSlint { width: 150px; }
+        }
+        link := Text {
+            text: About.source;
+            font-size: Theme.small;
+            color: link-area.has-hover ? Theme.text : Theme.accent;
+            horizontal-alignment: right;
+            link-area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { About.open-source(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: T.about.open_source;
+                clicked => { About.open-source(); }
             }
         }
     }
