@@ -8,7 +8,7 @@
 - `docs/engine.md` — `engine/`, `common/runtime/`, `app/services/`, `assets/xray.toml`: xray, sing-box, проба задержки.
 - `docs/state.md` — `app/state/`, `app/actions/`, формат state.json: группы, группы под приложения, правила, архив настроек.
 - `docs/gui.md` — `gui/`, `locales/`, `common/texts.py`: Slint, перерисовка, меню и диалоги, тексты и языки, оформление.
-- `docs/windows.md` — `common/winapi.py`, `common/wintray.py`, `common/processes.py`, `common/applog.py`, `gui/tray.py`, сборка exe, файл лога.
+- `docs/windows.md` — `common/winapi.py`, `common/wintray.py`, `common/processes.py`, `common/applog.py`, `gui/tray.py`, `deploy/`: сборка exe и MSI, версия, файл лога.
 - `docs/testing.md` — перед проверкой в песочнице: второй xray, sing-box, GUI в Xvfb.
 
 ## Команды

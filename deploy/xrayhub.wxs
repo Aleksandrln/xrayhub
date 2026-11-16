@@ -1,0 +1,39 @@
+<!-- MSI для одного пользователя: %LocalAppData%\Programs\XrayHub, без прав администратора. Собирает build_msi.bat.
+     Каталог программы доступен на запись: рядом с exe — состояние xray_config\ и ядра core\ (их MSI не трогает:
+     при обновлении и удалении они остаются). UpgradeCode не менять: по нему новая версия заменяет старую. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="XrayHub" Manufacturer="XrayHub" Version="$(Version)" Scope="perUser"
+           UpgradeCode="381E076D-5AEF-4FFD-9B6A-9A64E00D1C21">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of XrayHub is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="XrayHub.ico" SourceFile="$(Root)\assets\xrayhub.ico" />
+    <Property Id="ARPPRODUCTICON" Value="XrayHub.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="XrayHub" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(App)\**">
+        <Exclude Files="$(App)\xray_config\**" />
+        <Exclude Files="$(App)\core\**" />
+      </Files>
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="StartMenuShortcut" Name="XrayHub" Target="[INSTALLFOLDER]XrayHub.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="StartMenuShortcut" Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

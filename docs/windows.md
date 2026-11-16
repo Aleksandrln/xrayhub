@@ -25,3 +25,11 @@
 - `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
 - Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).
+- Версия — `deploy/version.txt`, `X.Y.Z`: спецификация пишет её в ресурс версии exe (`_version_info`, только Windows), `build_msi.bat` — в `Version` пакета.
+
+## MSI
+
+- `deploy/build_msi.bat` → `deploy/dist/XrayHub-<версия>.msi`, описание пакета — `deploy/xrayhub.wxs` (WiX v7, `wix build`; пути и версия — переменные препроцессора `App`, `Root`, `Version`).
+- Установка per-user в `%LocalAppData%\Programs\XrayHub`: состояние (`Store._app_dir`) и `core/` рядом с exe требуют каталога, доступного на запись; в Program Files без переноса состояния в `%APPDATA%` не работает.
+- `xray_config/` и `core/` исключены из `Files`: в MSI их нет, установщик их не удаляет. Новый файл в сборке попадает в MSI сам; новый каталог с данными пользователя рядом с exe — добавить в `Exclude`.
+- `UpgradeCode` постоянен: по нему `MajorUpgrade` удаляет прежнюю версию. Версия для обновления должна расти в первых трёх числах.

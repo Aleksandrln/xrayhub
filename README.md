@@ -24,7 +24,20 @@ pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 
-Файлы сборки — в `deploy/`, `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`.
+Файлы сборки — в `deploy/`, `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`. Версия программы — `deploy\version.txt` (`X.Y.Z`): ресурс версии exe и версия MSI.
+
+### Установщик MSI
+
+`deploy\build_msi.bat` собирает exe (`run_build.bat`) и из `deploy\dist\XrayHub\` — `deploy\dist\XrayHub-<версия>.msi` ([WiX Toolset](https://docs.firegiant.com/wix/) v7: `Files` берёт весь каталог onedir, список файлов вручную не ведётся). Нужны .NET SDK 8+ и WiX:
+
+```
+dotnet tool install --global wix --version 7.0.1
+wix eula accept wix7
+```
+
+WiX v7 не собирает без принятия EULA [Open Source Maintenance Fee](https://docs.firegiant.com/wix/osmf/).
+
+Установка — для текущего пользователя, без прав администратора: `%LocalAppData%\Programs\XrayHub\`, ярлык в меню «Пуск». Каталог программы доступен на запись, поэтому состояние (`xray_config\`) и ядра (`core\`) остаются рядом с exe, как в portable-сборке; MSI их не ставит и не удаляет: при обновлении и удалении они сохраняются. Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\xrayhub.wxs` — его не менять); перед выпуском увеличить версию в `version.txt`, MSI сравнивает первые три числа. Другой каталог — `msiexec /i XrayHub-<версия>.msi INSTALLFOLDER=<путь>`.
 
 Лог — `xrayhub.log` в каталоге состояния (путь — первой строкой на странице «Лог»): всё, что на странице «Лог», необработанные исключения и причина аварийного завершения (паника Slint, стеки потоков Python), в сборке и под `pythonw` — ещё stdout/stderr. Время строки — в начале: на странице до секунд, в файле с датой и миллисекундами; вывод xray — с префиксом `[xray]`, без своего времени. Нормальный выход — последняя строка «выход». Больше 1 МБ при запуске — переименовывается в `xrayhub.old.log`.
 
@@ -322,7 +335,7 @@ xray                                                                  │
 
 ## Формат state.json
 
-Версия формата — `version` (сейчас 5). При загрузке не проверяется: старые форматы не поддерживаются. Незнакомые поля записей отбрасываются (`from_dict` датаклассов `app/state/models.py`), отсутствующие получают значения по умолчанию.
+Версия формата — `version` (сейчас 1). При загрузке не проверяется: старые форматы не поддерживаются. Незнакомые поля записей отбрасываются (`from_dict` датаклассов `app/state/models.py`), отсутствующие получают значения по умолчанию.
 
 ```
 subscriptions[]: name, url, user_agent, hwid, updated (время последней загрузки), id
