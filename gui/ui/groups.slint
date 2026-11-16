@@ -40,7 +40,7 @@ export struct AppChip {
 export struct AppRule {
     head: AppChip,
     apps: [AppChip],
-    note: string,  // справа в заголовке: «выключено» — правило выключено во включённой группе; "" — нет
+    note: string,  // справа в заголовке, пока курсор над блоком: правило выключено во включённой группе; "" — нет
 }
 
 export struct GroupCard {
@@ -143,6 +143,7 @@ export global Groups {
     callback drop(string, string, string);
     callback drop-new(string, string);
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
+    in-out property <string> hover-app;  // правило чипа под курсором: блок правила показывает note
     // Режим выбора: группы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
     in property <bool> selecting;
     in property <int> picked;
@@ -643,6 +644,11 @@ component AppGrip inherits TouchArea {
     mouse-cursor: Groups.selecting ? MouseCursor.pointer
         : root.dragged ? MouseCursor.grabbing : MouseCursor.grab;
     changed has-hover => {
+        if self.has-hover {
+            Groups.hover-app = root.app.key;
+        } else if Groups.hover-app == root.app.key {
+            Groups.hover-app = "";
+        }
         if self.has-hover && root.app.hint != "" && Groups.drag-app == "" && !Menu.shown {
             Hint.text = root.app.hint;
             Hint.x = self.absolute-position.x;
@@ -1128,7 +1134,7 @@ component RuleFrame inherits Rectangle {
                     }
                 }
                 Text {
-                    text: root.rule.note;
+                    text: Groups.hover-app == root.rule.head.key && Groups.drag-app == "" ? root.rule.note : "";
                     font-size: Theme.small;
                     color: Theme.muted;
                     horizontal-alignment: right;
