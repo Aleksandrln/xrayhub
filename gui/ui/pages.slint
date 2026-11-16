@@ -325,28 +325,31 @@ export component AboutPage inherits Rectangle {
             }
         }
     }
-    // Правый нижний угол, одной строкой: ссылка на репозиторий, кнопка, AboutSlint.
+    // Правый нижний угол, одной строкой: ссылка на репозиторий, кнопка, AboutSlint; ссылка и кнопка — по низу.
     HorizontalLayout {
         x: root.width - self.width - 16px;
         y: root.height - self.height - 16px;
         width: self.preferred-width;
         height: self.preferred-height;
         spacing: 12px;
-        Text {
-            text: About.source;
-            font-size: Theme.small;
-            color: link-area.has-hover ? Theme.text : Theme.accent;
-            vertical-alignment: center;
-            link-area := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { About.open-source(); }
-            }
-        }
         VerticalLayout {
-            alignment: center;
-            Button {
-                text: T.about.open_source;
-                clicked => { About.open-source(); }
+            alignment: end;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: About.source;
+                    font-size: Theme.small;
+                    color: link-area.has-hover ? Theme.text : Theme.accent;
+                    vertical-alignment: center;
+                    link-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { About.open-source(); }
+                    }
+                }
+                Button {
+                    text: T.about.open_source;
+                    clicked => { About.open-source(); }
+                }
             }
         }
         AboutSlint { width: 150px; }
