@@ -1,6 +1,6 @@
 @echo off
 rem Установщик: сборка exe (run_build.bat), затем WiX -> dist\XrayHub-<версия>-<культура>.msi.
-rem build_msi.bat [ru-RU|en-US] — язык мастера, по умолчанию ru-RU. Версия - config\version.txt.
+rem run_build_msi.bat [ru-RU|en-US] — язык мастера, по умолчанию ru-RU. Версия - config\version.txt.
 rem Нужны .NET SDK 8+, WiX и его расширение UI (README, «Установщик MSI»):
 rem   dotnet tool install --global wix --version 7.0.1
 rem   wix extension add -g WixToolset.UI.wixext/7.0.1

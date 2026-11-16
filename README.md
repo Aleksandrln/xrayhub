@@ -28,7 +28,7 @@ pyinstaller --noconfirm deploy/config/xrayhub.spec     # из корня реп�
 
 ### Установщик MSI
 
-`deploy\build_msi.bat [ru-RU|en-US]` собирает exe (`run_build.bat`) и из `deploy\dist\XrayHub\` — `deploy\dist\XrayHub-<версия>-<культура>.msi` ([WiX Toolset](https://docs.firegiant.com/wix/) v7: `Files` берёт весь каталог onedir, список файлов вручную не ведётся). Культура — язык мастера установки, по умолчанию `ru-RU`. Нужны .NET SDK 8+, WiX и его расширение UI (версия — как у `wix`):
+`deploy\run_build_msi.bat [ru-RU|en-US]` собирает exe (`run_build.bat`) и из `deploy\dist\XrayHub\` — `deploy\dist\XrayHub-<версия>-<культура>.msi` ([WiX Toolset](https://docs.firegiant.com/wix/) v7: `Files` берёт весь каталог onedir, список файлов вручную не ведётся). Культура — язык мастера установки, по умолчанию `ru-RU`. Нужны .NET SDK 8+, WiX и его расширение UI (версия — как у `wix`):
 
 ```
 dotnet tool install --global wix --version 7.0.1

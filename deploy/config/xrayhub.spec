@@ -5,7 +5,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(SPECPATH))
 with open(os.path.join(SPECPATH, "version.txt"), encoding="utf-8") as f:
-    VERSION = f.read().strip()   # X.Y.Z, она же версия MSI (build_msi.bat)
+    VERSION = f.read().strip()   # X.Y.Z, она же версия MSI (run_build_msi.bat)
 
 
 def _version_info():

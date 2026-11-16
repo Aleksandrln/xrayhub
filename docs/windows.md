@@ -25,11 +25,11 @@
 - `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
 - Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).
-- Версия — `deploy/config/version.txt`, `X.Y.Z`: спецификация пишет её в ресурс версии exe (`_version_info`, только Windows), `build_msi.bat` — в `Version` пакета.
+- Версия — `deploy/config/version.txt`, `X.Y.Z`: спецификация пишет её в ресурс версии exe (`_version_info`, только Windows), `run_build_msi.bat` — в `Version` пакета.
 
 ## MSI
 
-- `deploy/build_msi.bat [культура]` → `deploy/dist/XrayHub-<версия>-<культура>.msi`, описание пакета — `deploy/config/xrayhub.wxs` (WiX v7, `wix build` с `WixToolset.UI.wixext`; пути, версия, культура — переменные препроцессора `App`, `Root`, `Version`, `Culture`). Строки пакета — `deploy/config/<культура>.wxl`, остальной текст мастера — из расширения. Новая культура — свой `.wxl` и ветка строк в `uninstall.bat`.
+- `deploy/run_build_msi.bat [культура]` → `deploy/dist/XrayHub-<версия>-<культура>.msi`, описание пакета — `deploy/config/xrayhub.wxs` (WiX v7, `wix build` с `WixToolset.UI.wixext`; пути, версия, культура — переменные препроцессора `App`, `Root`, `Version`, `Culture`). Строки пакета — `deploy/config/<культура>.wxl`, остальной текст мастера — из расширения. Новая культура — свой `.wxl` и ветка строк в `uninstall.bat`.
 - Установка per-user, по умолчанию в `%LocalAppData%\Programs\XrayHub`: состояние (`Store._app_dir`) и `core/` рядом с exe требуют каталога, доступного на запись. В Program Files без переноса состояния в `%APPDATA%` не работает, прав администратора у per-user MSI нет.
 - Мастер — `WixUI_InstallDir` без страницы лицензии; при обновлении (`WIX_UPGRADE_DETECTED`) — и без выбора каталога. Переходы переопределены `Publish` с `Order="99"`: из нескольких `NewDialog` срабатывает последний.
 - `HKCU\Software\XrayHub` (компонент ярлыков, удаляется с программой): `InstallDir` — по нему `RegistrySearch` возвращает `INSTALLFOLDER` при обновлении; `ProductCode`, `Culture` — для `uninstall.bat`.
