@@ -1,9 +1,9 @@
-# Сборка exe: из корня репозитория pyinstaller deploy/xrayhub.spec → dist/XrayHub/ (см. README, «Сборка exe»).
+# Сборка exe: из корня репозитория pyinstaller deploy/config/xrayhub.spec → dist/XrayHub/ (см. README, «Сборка exe»).
 # Ресурсы лежат в _internal/ по тем же относительным путям, что в репозитории: код находит их через __file__.
 import os
 import sys
 
-ROOT = os.path.dirname(SPECPATH)
+ROOT = os.path.dirname(os.path.dirname(SPECPATH))
 with open(os.path.join(SPECPATH, "version.txt"), encoding="utf-8") as f:
     VERSION = f.read().strip()   # X.Y.Z, она же версия MSI (build_msi.bat)
 

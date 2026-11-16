@@ -14,7 +14,7 @@ if exist "%CFG%\" (
     )
     move "%CFG%" "%KEEP%" >nul || goto fail
 )
-pyinstaller --noconfirm xrayhub.spec
+pyinstaller --noconfirm config\xrayhub.spec
 set "ERR=%errorlevel%"
 if exist "%KEEP%\" (
     if not exist "dist\XrayHub\" mkdir "dist\XrayHub"
