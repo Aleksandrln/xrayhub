@@ -38,6 +38,7 @@ class GroupsPanel:
         self._win = win
         self._counters = Counters()
         self._open = ""  # id раскрытой группы: приложения сеткой
+        self._unfolded: set[str] = set()  # id развёрнутых правил нескольких exe: чип на каждый exe
         self._edit = FieldEdit(win)
         self._cards = Cards(win, self._edit)
         self._apps = Apps(win)
@@ -45,7 +46,7 @@ class GroupsPanel:
         self._group_query = ""  # поиск групп, casefold
         g = win.ui.Groups
         win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
-                 toggle=self._on_toggle, all_apps=self._on_all_apps,
+                 toggle=self._on_toggle, fold=self._on_fold, all_apps=self._on_all_apps,
                  search_edited=self._on_search, reset_volume=self._on_reset_volume)
         self._search_timer = slint.Timer()
         self._timer = slint.Timer()
@@ -67,7 +68,8 @@ class GroupsPanel:
         # Пока тянут приложение, строки не обновляются: новая модель чипов пересоздала бы чип под курсором вместе
         # с его нажатием.
         if not ui.drag_app:
-            self._cards.show(shown, self._counters, picked, self._open)
+            self._unfolded &= {r.id for r in ctrl.store.rules}
+            self._cards.show(shown, self._counters, picked, self._open, self._unfolded)
         self._show_power()
 
     def clear_search(self) -> None:
@@ -134,6 +136,11 @@ class GroupsPanel:
         if not self._win.ctrl.store.groups.get(group_id):
             return
         self._open = "" if self._open == group_id else group_id
+        self.refresh()
+
+    def _on_fold(self, rule_id: str) -> None:
+        """Число exe у чипа правила разворачивает его, «свернуть» у первого exe — сворачивает."""
+        self._unfolded ^= {rule_id}
         self.refresh()
 
     def reveal(self, group_id: str) -> None:

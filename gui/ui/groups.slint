@@ -21,14 +21,17 @@ export struct SlotRow {
     working: bool,
 }
 
-// Приложение группы (правило): key — id правила, значок — буква на цветном квадрате (Theme.app).
+// Приложение группы: key — id правила (у развёрнутого правила нескольких exe — у всех его чипов), значок — буква
+// на цветном квадрате (Theme.app). Меню, перенос и выбор — всего правила.
 export struct AppChip {
     key: string,
+    rule: string,  // имя правила: чип за курсором при перетаскивании
     name: string,
     letter: string,
     hue: int,
     checked: bool,  // отмечено в режиме выбора
-    count: string,  // число exe правила, "" — один
+    count: string,  // свёрнутое правило нескольких exe: их число, щелчок — развернуть; "" — нет
+    open: bool,  // первый exe развёрнутого правила: кнопка «свернуть»
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено (страница «Правила»): чип серый
 }
@@ -107,6 +110,8 @@ export global Groups {
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback toggle(string);
+    callback fold(string);  // развернуть или свернуть чипы правила нескольких exe
+    in-out property <string> hover-app;  // правило под курсором: подсвечены все его чипы
     callback app-menu(string, string);
     callback add-app(string);
     callback all-apps(string);  // страница «Правила» с правилами группы
@@ -673,7 +678,7 @@ component AppGrip inherits TouchArea {
             root.moving = true;
             Hint.text = "";
             Groups.drag-from = root.group;
-            Groups.drag-name = root.app.name;
+            Groups.drag-name = root.app.rule;
             Groups.drag-letter = root.app.letter;
             Groups.drag-hue = root.app.hue;
             Groups.drag-gone = root.gone;
@@ -708,23 +713,72 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у правила
-// нескольких exe — их число справа, список — подсказкой. Пока его тянут — пунктирная дырка, пока открыто его меню —
-// подсвечено.
+// Кнопка чипа правила нескольких exe: число exe (развернуть) или «свернуть». Поверх AppGrip: щелчок не открывает
+// меню.
+component FoldBadge inherits Rectangle {
+    in property <AppChip> app;
+    out property <bool> hovered: area.has-hover;
+    property <string> hint: root.app.open ? T.hint.fold_apps : T.hint.unfold_apps;
+    width: 20px;
+    height: 16px;
+    border-radius: 4px;
+    background: area.has-hover ? Theme.border : Theme.badge;
+    if !root.app.open: Text {
+        text: root.app.count;
+        font-size: Theme.tiny;
+        font-weight: 600;
+        color: area.has-hover ? Theme.text : Theme.muted;
+    }
+    if root.app.open: Icon {
+        source: @image-url("icons/caret-up.svg");
+        size: 10px;
+        tint: area.has-hover ? Theme.text : Theme.muted;
+    }
+    area := TouchArea {
+        enabled: Groups.drag-app == "" && !Groups.selecting;
+        mouse-cursor: pointer;
+        clicked => {
+            Hint.text = "";
+            Groups.fold(root.app.key);
+        }
+        changed has-hover => {
+            if self.has-hover {
+                Hint.text = root.hint;
+                Hint.x = root.absolute-position.x;
+                Hint.y = root.absolute-position.y + root.height + 8px;
+            } else if Hint.text == root.hint {
+                Hint.text = "";
+            }
+        }
+    }
+}
+
+// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у свёрнутого
+// правила нескольких exe — их число справа (развернуть), у первого exe развёрнутого — «свернуть». Под курсором
+// подсвечены все чипы его правила; пока его тянут — пунктирная дырка, пока открыто его меню — подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
     property <bool> hole: Groups.drag-app == root.app.key;
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
-    preferred-width: root.app.count != "" ? 124px : 100px;
+    property <bool> badge: root.app.count != "" || root.app.open;
+    property <bool> hovered: grip.has-hover || (root.badge && fold.hovered);
+    changed hovered => {
+        if self.hovered {
+            Groups.hover-app = root.app.key;
+        } else if Groups.hover-app == root.app.key {
+            Groups.hover-app = "";
+        }
+    }
+    preferred-width: root.badge ? 126px : 100px;
     min-width: 40px;
-    max-width: root.app.count != "" ? 144px : 120px;
+    max-width: root.badge ? 146px : 120px;
     horizontal-stretch: 1;
     height: 24px;
     border-radius: 6px;
     border-width: root.hole ? 0 : 1px;
-    border-color: root.on ? Theme.accent : grip.has-hover ? Theme.line : Theme.border;
+    border-color: root.on ? Theme.accent : Groups.hover-app == root.app.key ? Theme.live-border : Theme.border;
     background: root.hole ? transparent : root.on ? Theme.active : Theme.card;
     if root.hole: Dashed { radius: 6px; }
     if !root.hole: HorizontalLayout {
@@ -744,25 +798,16 @@ component Chip inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if root.app.count != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 18px;
-                height: 16px;
-                border-radius: 4px;
-                background: Theme.badge;
-                Text {
-                    text: root.app.count;
-                    font-size: Theme.tiny;
-                    font-weight: 600;
-                    color: Theme.muted;
-                }
-            }
-        }
+        if root.badge: Rectangle { width: 20px; }  // место FoldBadge
     }
     grip := AppGrip {
         group: root.group;
         gone: root.gone;
+        app: root.app;
+    }
+    fold := FoldBadge {
+        x: root.width - 8px - self.width;
+        visible: root.badge && !root.hole;
         app: root.app;
     }
 }

@@ -8,7 +8,7 @@ from app.state.store import Store
 from engine.routing.plan import BLOCK
 from common.texts import T
 from gui.pages.groups import counters
-from gui.pages.groups.shared import _chip
+from gui.pages.groups.shared import _chips
 from gui.pages.rules import _off_group, _rule_sections
 from gui.present import rule_speeds
 
@@ -83,7 +83,15 @@ def test_traffic_cells():
     assert cells[:2] == ["0.0", "2.0"] and cells[3:5] == ["0", "0"]
 
 
-def test_chip_off():
-    on, off = _chip(Rule(processes=["a.exe"]), False), _chip(Rule(processes=["a.exe", "b.exe"], enabled=False), False)
-    assert (on["off"], on["hint"]) == (False, "")
+def test_chips():
+    [on] = _chips(Rule(processes=["a.exe"]), False, False)
+    assert (on["off"], on["hint"], on["count"], on["open"]) == (False, "", "", False)
+    many = Rule(processes=["a.exe", "b.exe"], enabled=False)
+    [off] = _chips(many, False, False)
     assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"
+    assert (off["name"], off["count"]) == ("a.exe", "2")
+    a, b = _chips(many, False, True)
+    assert (a["name"], a["open"], b["name"], b["open"]) == ("a.exe", True, "b.exe", False)
+    assert a["key"] == b["key"] == many.id and a["rule"] == "a.exe, b.exe"
+    [named] = _chips(Rule(name="Moba", processes=["a.exe", "b.exe"]), False, False)
+    assert (named["name"], named["count"]) == ("Moba", "2")
