@@ -8,9 +8,9 @@ from app.state.store import Store
 from engine.routing.plan import BLOCK
 from common.texts import T
 from gui.pages.groups import counters
-from gui.pages.groups.shared import _chip
+from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import _off_group, _rule_sections
-from gui.present import rule_speeds
+from gui.present import off_fate, rule_speeds
 
 
 def test_rule_speeds_by_selector():
@@ -83,7 +83,57 @@ def test_traffic_cells():
     assert cells[:2] == ["0.0", "2.0"] and cells[3:5] == ["0", "0"]
 
 
-def test_chip_off():
-    on, off = _chip(Rule(processes=["a.exe"]), False), _chip(Rule(processes=["a.exe", "b.exe"], enabled=False), False)
-    assert (on["off"], on["hint"]) == (False, "")
-    assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"
+def test_chips():
+    on = _rule_chip(Rule(processes=["a.exe"]), False)
+    assert (on["off"], on["hint"], on["count"], on["exe"]) == (False, "", "", "")
+    many = Rule(processes=["a.exe", "b.exe"], enabled=False)
+    off = _rule_chip(many, False, "fate")
+    assert off["off"] and off["hint"] == f"{T.groups.app_disabled.format(fate='fate')}\na.exe, b.exe"
+    assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
+    a, b = _exe_chips(many, False)
+    assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
+    assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
+    assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
+    assert _rule_chip(many, False)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
+    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
+    assert (named["name"], named["count"]) == ("Moba", "2")
+
+
+def test_apps_row():
+    """Свёрнуто — чип на правило; раскрыто — один поток: exe правил нескольких exe на кусках подложки, за ними
+    остальные; предел — по правилам целиком."""
+    one, many, two = Rule(processes=["d.exe"]), Rule(processes=["a.exe", "b.exe", "c.exe"]), Rule(processes=["e.exe"])
+    row = apps_row(Group("g"), [one, many, two], None, False)
+    assert [c["name"] for c in row["chips"]] == ["d.exe", "a.exe"] and row["more"] == T.groups.more.format(n=1)
+    flow = row["flow"]
+    assert [(s["app"]["name"], s["framed"], s["first"], s["last"]) for s in flow] == [
+        ("a.exe", True, True, False), ("b.exe", True, False, False), ("c.exe", True, False, True),
+        ("d.exe", False, True, True), ("e.exe", False, True, True)]
+    assert flow[0]["head"]["count"] == "3" and flow[0]["head"]["key"] == many.id and row["rest"] == ""
+    big = Rule(processes=[f"{i}.exe" for i in range(11)])
+    row = apps_row(Group("g"), [one, big, two], None, True)
+    assert [s["app"]["name"] for s in row["flow"]] == [*big.processes, "d.exe"]
+    assert row["rest"] == T.groups.apps_all.format(n=13)
+    big.enabled = False
+    rows = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["flow"] for on in (True, False)]
+    assert rows[0][-1]["note"] == T.groups.rule_off.format(fate="fate") and rows[1][-1]["note"] == ""  # выключенная
+    assert rows[0][0]["head"]["hint"] == ""
+    assert len(apps_row(Group("g"), [one, big, two], set(), True)["flow"]) == 13  # режим выбора — все
+
+
+def test_off_fate():
+    """Трафик выключенного правила — как у «Все остальные»: их работающая группа, иначе действие или on_port_down."""
+    store = Store()
+    g = Group("США", port=1, enabled=True)
+    store.groups[:] = [g]
+    up = {True}
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: x is g and True in up))
+    store.rules.others.action = BLOCK
+    assert off_fate(ctrl) == T.groups.off_block
+    store.rules.others.action, store.rules.others.group_id = GROUP, g.id
+    assert off_fate(ctrl) == T.groups.off_group.format(group="США")
+    up.clear()
+    store.settings.on_port_down = BLOCK
+    assert off_fate(ctrl) == T.groups.off_block
+    store.settings.on_port_down = "direct"
+    assert off_fate(ctrl) == T.groups.off_direct

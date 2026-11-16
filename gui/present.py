@@ -146,6 +146,18 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
     return out
 
 
+def off_fate(ctrl: Controller) -> str:
+    """Куда идёт трафик выключенного правила (выключенной группы): как у «Все остальные» — их группа, если она
+    работает, иначе их действие или on_port_down (Routing._target)."""
+    s = ctrl.store
+    o = s.rules.others
+    g = s.groups.get(o.group_id) if o.action == GROUP else None
+    if g and ctrl.ports.group_up(g):
+        return T.groups.off_group.format(group=group_title(g))
+    return T.groups.off_block if (o.action if o.action != GROUP else s.settings.on_port_down) == BLOCK \
+        else T.groups.off_direct
+
+
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
     """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему порт
     не работает и что вместо него (запасное действие)."""

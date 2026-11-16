@@ -17,10 +17,12 @@ from .groups import free_port, server_group
 class MoveChange:
     """Перенос приложений или удаление правила приложения: прежнее состояние для «Вернуть». groups — (место в
     списке групп, копия) групп с auto_port, которые могут опустеть и удалиться, targets — (id правила, action,
-    group_id) приложений, removed — (место, правило) удалённых правил."""
+    group_id) приложений, removed — (место, правило) удалённых правил; перенос одного exe правила — detached:
+    (id исходного правила, его прежние exe, id отделённого)."""
     groups: tuple[tuple[int, Group], ...]
     targets: tuple[tuple[str, str, str], ...]
     removed: tuple[tuple[int, Rule], ...] = ()
+    detached: tuple[str, tuple[str, ...], str] | None = None
 
 
 class Apps:
@@ -56,14 +58,33 @@ class Apps:
         self._changes.rules()
         return change
 
-    def move_to_server(self, rule_ids: list[str], server: Server) -> MoveChange | None:
+    def move_exe(self, rule_id: str, exe: str, group_id: str) -> MoveChange | None:
+        """Перенос одного exe правила нескольких (чип раскрытой группы): оно уходит из правила в своё, с теми же
+        условиями и включением (RuleList.detach); exe "" или правило одного exe — перенос правила."""
+        rules = self._store.rules
+        r = rules.get(rule_id)
+        if not r or not exe or len(r.processes) < 2:
+            return self.move_apps([rule_id], group_id)
+        if exe not in r.processes or (r.action, r.group_id) == (GROUP, group_id) \
+                or not self._store.groups.get(group_id):
+            return None
+        was = tuple(r.processes)
+        part = rules.detach(rule_id, exe)
+        change = replace(self._rules_change([part]), detached=(rule_id, was, part.id))
+        part.action, part.group_id = GROUP, group_id
+        self._changes.rules()
+        return change
+
+    def move_to_server(self, rule_ids: list[str], server: Server, exe: str = "") -> MoveChange | None:
         """«Через» → сервер, «Новая группа…»: приложения — в группу только этого сервера (Store.server_group); её
         нет — новая с сервером в свободном слоте, свободным портом и auto_port, включённая. Остальные приложения
-        прежних групп остаются на месте."""
+        прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe)."""
         g = self._store.server_group(server)
         if not g and any(self._store.rules.get(i) for i in rule_ids):
             g = server_group(self._store, server, auto_port=True)
-        return self.move_apps(rule_ids, g.id) if g else None
+        if not g:
+            return None
+        return self.move_exe(rule_ids[0], exe, g.id) if exe else self.move_apps(rule_ids, g.id)
 
     def _rules_change(self, rules: list[Rule]) -> MoveChange:
         """Цели правил и копии групп с auto_port, из которых они уходят: опустевшие удалятся."""
@@ -76,6 +97,11 @@ class Apps:
         """«Вернуть»: приложения и удалённые правила — на прежние места; удалённая группа возвращается с прежним
         портом, если он свободен, иначе с новым. Возвращает (группа, прежний порт) тех, чей порт сменился."""
         s = self._store
+        if change.detached:
+            rule_id, was, part_id = change.detached
+            if r := s.rules.get(rule_id):
+                r.processes = list(was)
+            s.rules.delete({part_id})
         for rule_id, action, group_id in change.targets:
             if r := s.rules.get(rule_id):
                 r.action, r.group_id = action, group_id

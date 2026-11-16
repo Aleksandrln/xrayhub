@@ -124,5 +124,17 @@ class RuleList(list[Rule]):
         self[i:i + 1] = parts
         return parts
 
+    def detach(self, rule_id: str, process: str) -> Rule | None:
+        """Приложение правила нескольких — в своё правило сразу перед исходным (порядок проверки тот же), прочие
+        поля копируются, имя — нет; None — правила или приложения нет, или оно одно."""
+        r = self.get(rule_id)
+        if r not in self or len(r.processes) < 2 or process not in r.processes:
+            return None
+        part = replace(r, id=Rule().id, name="", processes=[process], domains=list(r.domains),
+                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
+        r.processes = [p for p in r.processes if p != process]
+        self.insert(self.index(r), part)
+        return part
+
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]

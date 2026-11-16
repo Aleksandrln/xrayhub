@@ -552,7 +552,8 @@ export component MainWindow inherits Window {
     // подсказка кнопки — поверх меню и диалогов
     if Hint.text != "": Rectangle {
         x: max(4px, min(Hint.x, root.width - self.width - 4px));
-        y: Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
+        y: Hint.above ? max(4px, Hint.y - self.height - 4px)
+            : Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
         width: min(hint-line.preferred-width + 16px, root.width - 8px);
         height: hint-text.preferred-height + 8px;
         border-radius: 4px;

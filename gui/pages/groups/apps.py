@@ -120,9 +120,9 @@ class Apps:
         (Apps.move_to_server)."""
         self._win.dialogs.server(lambda s: self._on_move_server(rule_ids, s))
 
-    def _on_move_server(self, rule_ids: list[str], server: Server) -> None:
+    def _on_move_server(self, rule_ids: list[str], server: Server, exe: str = "") -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.apps.move_to_server(rule_ids, server):
+        if change := ctrl.apps.move_to_server(rule_ids, server, exe):
             self._moved(change, ctrl.store.server_group(server))
 
     def _on_move(self, rule_ids: list[str], group_id: str) -> None:
@@ -130,19 +130,22 @@ class Apps:
         if change := ctrl.apps.move_apps(rule_ids, group_id):
             self._moved(change, ctrl.store.groups.get(group_id))
 
-    def _on_drop(self, rule_id: str, group_id: str) -> None:
-        """Бросок чипа: вне группы и на свою — ничего."""
-        r = self._win.ctrl.store.rules.get(rule_id)
-        if group_id and r and r.group_id != group_id:
-            self._on_move([rule_id], group_id)
+    def _on_drop(self, rule_id: str, exe: str, group_id: str) -> None:
+        """Бросок чипа: вне группы и на свою — ничего; exe — чип exe раскрытой группы: переносится только он
+        (Apps.move_exe)."""
+        ctrl = self._win.ctrl
+        r = ctrl.store.rules.get(rule_id)
+        change = ctrl.apps.move_exe(rule_id, exe, group_id) if group_id and r and r.group_id != group_id else None
+        if change:
+            self._moved(change, ctrl.store.groups.get(group_id))
         else:
             self._win.groups.refresh()  # строки не обновлялись, пока тянули
 
-    def _on_drop_new(self, rule_id: str) -> None:
+    def _on_drop_new(self, rule_id: str, exe: str) -> None:
         """Бросок на пустое место: выбор сервера, приложение — в группу только этого сервера (новую, если её нет)."""
         self._win.groups.refresh()
         if self._win.ctrl.store.rules.get(rule_id):
-            self._win.dialogs.server(lambda s: self._on_move_server([rule_id], s))
+            self._win.dialogs.server(lambda s: self._on_move_server([rule_id], s, exe))
 
     # --- обработчики: режим выбора ---
 
