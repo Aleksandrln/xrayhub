@@ -92,7 +92,8 @@ def test_chips():
     assert (off["name"], off["count"]) == ("a.exe", "2")
     a, b = _chips(many, False, True)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
-    assert a["key"] == b["key"] == many.id and a["rule"] == "a.exe, b.exe"
+    assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"], off["exe"]) == ("a.exe", "b.exe", "")
+    assert a["stay"] == T.groups.drop_stay.format(n=1) and off["stay"] == ""
     [named] = _chips(Rule(name="Moba", processes=["a.exe", "b.exe"]), False, False)
     assert (named["name"], named["count"]) == ("Moba", "2")
 

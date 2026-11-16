@@ -138,6 +138,7 @@ port_taken = "Порт {old} занят — «{name}» вернулась на :
 drop_here = "+ сюда"
 drop_to = "→ {server}"
 drop_gone = "опустеет и удалится"
+drop_stay = "в правиле останется: {n}"
 drop_new = "Новая группа"
 drop_new_hint = "отпустите — выбор сервера"
 picked = "Выбрано: {n}"

@@ -27,21 +27,23 @@ def address(g: Group) -> str:
 
 def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
     off = [T.groups.app_disabled] * (not r.enabled)
-    return {"key": r.id, "rule": rule_title(r), "name": name, "letter": "*" if r.id == OTHERS else name[:1].upper(),
-            "hue": app_hue(name), "checked": checked, "count": "", "off": not r.enabled,
+    return {"key": r.id, "name": name, "letter": "*" if r.id == OTHERS else name[:1].upper(),
+            "hue": app_hue(name), "checked": checked, "count": "", "exe": "", "stay": "", "off": not r.enabled,
             "hint": "\n".join(off + hint)}
 
 
 def _chips(r: Rule, checked: bool, unfolded: bool) -> list[dict]:
     """Чипы правила; «Все остальные» — со звёздочкой, как на странице «Правила». Правило нескольких exe свёрнуто —
     один чип: имя правила (без имени — первый exe), число exe (count) и их список в подсказке; развёрнуто — чип
-    на каждый exe. Выключенное правило — серое (off), в подсказке — что оно выключено."""
+    на каждый exe (exe — тянется только он, stay — сколько останется в правиле). Выключенное правило — серое (off), в подсказке — что оно выключено."""
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
         return [_chip(r, rule_title(r), [], checked)]
     if not unfolded:
         return [_chip(r, r.name or exes[0], [", ".join(exes)], checked) | {"count": str(len(exes))}]
-    return [_chip(r, exe, [r.name] * bool(r.name), checked) for exe in exes]
+    stay = T.groups.drop_stay.format(n=len(exes) - 1)
+    return [_chip(r, exe, [r.name] * bool(r.name), checked) | {"exe": p, "stay": stay}
+            for p, exe in zip(r.processes, exes)]
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:

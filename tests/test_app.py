@@ -846,3 +846,22 @@ def test_refresh_all_once(tmp_path, monkeypatch):
     fn, sub = started[0]
     fn(sub)
     assert c.subs.refresh_all() and len(started) == 2
+
+
+def test_move_exe(tmp_path, monkeypatch):
+    """Один exe правила нескольких — в своё правило в цели, с условиями исходного, на его месте; «Вернуть» —
+    обратно в правило в прежнем порядке."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(a)
+    c.rules.save(Rule("moba", ["a.exe", "b.exe", "c.exe"], domains=["x.com"], enabled=False))
+    (moba,) = c.store.rules
+    change = c.apps.move_exe(moba.id, "b.exe", g.id)
+    part, rest = c.store.rules
+    assert rest is moba and moba.processes == ["a.exe", "c.exe"] and (moba.action, moba.group_id) == (DIRECT, "")
+    assert (part.name, part.processes, part.domains, part.enabled) == ("", ["b.exe"], ["x.com"], False)
+    assert (part.action, part.group_id) == (GROUP, g.id) and part.domains is not moba.domains
+    c.apps.revert(change)
+    assert c.store.rules == [moba] and moba.processes == ["a.exe", "b.exe", "c.exe"]
+    assert c.apps.move_exe(moba.id, "nope.exe", g.id) is None
+    c.apps.move_exe(moba.id, "", g.id)                                   # без exe — правило целиком
+    assert c.store.rules.of(g) == [moba] and c.apps.move_exe(moba.id, "a.exe", g.id) is None  # уже в цели

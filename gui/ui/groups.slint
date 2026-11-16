@@ -25,12 +25,13 @@ export struct SlotRow {
 // буква на цветном квадрате (Theme.app). Меню, перенос и выбор — всего правила.
 export struct AppChip {
     key: string,
-    rule: string,  // имя правила: чип за курсором при перетаскивании
     name: string,
     letter: string,
     hue: int,
     checked: bool,  // отмечено в режиме выбора
     count: string,  // свёрнутое правило нескольких exe: их число, щелчок — раскрыть группу; "" — нет
+    exe: string,  // чип exe правила нескольких (раскрытая группа): перетаскивается только он; "" — правило целиком
+    stay: string,  // у такого чипа: сколько exe останется в правиле (плашка цели)
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено (страница «Правила»): чип серый
 }
@@ -109,16 +110,20 @@ export global Groups {
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback toggle(string);
-    in-out property <string> hover-app;  // правило под курсором: подсвечены все его чипы
+    in-out property <string> hover-app;  // правило под курсором: подсвечены все его чипы, чип под курсором — ярче
     callback app-menu(string, string);
     callback add-app(string);
     callback all-apps(string);  // страница «Правила» с правилами группы
     callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)
-    // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-from — группа-источник,
-    // drag-name/letter/hue — чип за курсором, drag-gone — имя источника, если он опустеет (плашка цели);
+    // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-exe — его exe, если тянут
+    // только его (AppChip.exe), drag-from — группа-источник, drag-name/letter/hue/count — чип за курсором,
+    // drag-gone — имя источника, если он опустеет, drag-stay — сколько exe останется в правиле (плашка цели);
     // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
-    // группами. Бросок — drop(правило, группа или ""), на пустое место — drop-new(правило).
+    // группами. Бросок — drop(правило, exe, группа или ""), на пустое место — drop-new(правило, exe).
     in-out property <string> drag-app;
+    in-out property <string> drag-exe;
+    in-out property <string> drag-count;
+    in-out property <string> drag-stay;
     in-out property <string> drag-from;
     in-out property <string> drag-name;
     in-out property <string> drag-letter;
@@ -128,8 +133,8 @@ export global Groups {
     in-out property <length> drag-y;
     in-out property <string> drag-over;
     in-out property <bool> drag-new;
-    callback drop(string, string);
-    callback drop-new(string);
+    callback drop(string, string, string);
+    callback drop-new(string, string);
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
     // Режим выбора: группы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
     in property <bool> selecting;
@@ -619,16 +624,17 @@ component AppIcon inherits Rectangle {
 
 // Нажатие на приложение группы: щелчок — меню приложения (в режиме выбора — отметка), сдвиг на 6px с зажатой
 // кнопкой — перетаскивание на другую группу (Groups.drag-*), отпускание — Groups.drop. gone — имя группы, если она
-// опустеет без этого приложения.
+// опустеет без этого приложения; dragged — тянут этот чип.
 component AppGrip inherits TouchArea {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
+    out property <bool> dragged: Groups.drag-app == root.app.key && Groups.drag-exe == root.app.exe;
     property <length> press-x;
     property <length> press-y;
     property <bool> moving;  // нажатие ушло дальше 6px: это не щелчок
     mouse-cursor: Groups.selecting ? MouseCursor.pointer
-        : Groups.drag-app == root.app.key ? MouseCursor.grabbing : MouseCursor.grab;
+        : root.dragged ? MouseCursor.grabbing : MouseCursor.grab;
     changed has-hover => {
         if self.has-hover && root.app.hint != "" && Groups.drag-app == "" && !Menu.shown {
             Hint.text = root.app.hint;
@@ -652,12 +658,12 @@ component AppGrip inherits TouchArea {
             root.press-y = self.mouse-y;
             root.moving = false;
         } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-            if Groups.drag-app == root.app.key {
+            if root.dragged {
                 Groups.drag-app = "";
                 if Groups.drag-over == "" && Groups.drag-new {
-                    Groups.drop-new(root.app.key);
+                    Groups.drop-new(root.app.key, root.app.exe);
                 } else {
-                    Groups.drop(root.app.key, Groups.drag-over);
+                    Groups.drop(root.app.key, root.app.exe, Groups.drag-over);
                 }
             } else if root.moving {
                 // перетаскивание отменено Esc
@@ -676,15 +682,18 @@ component AppGrip inherits TouchArea {
             root.moving = true;
             Hint.text = "";
             Groups.drag-from = root.group;
-            Groups.drag-name = root.app.rule;
+            Groups.drag-name = root.app.name;
             Groups.drag-letter = root.app.letter;
             Groups.drag-hue = root.app.hue;
-            Groups.drag-gone = root.gone;
+            Groups.drag-count = root.app.count;
+            Groups.drag-stay = root.app.stay;
+            Groups.drag-gone = root.app.exe == "" ? root.gone : "";  // без одного exe правило остаётся
+            Groups.drag-exe = root.app.exe;
             Groups.drag-over = "";
             Groups.drag-new = false;
             Groups.drag-app = root.app.key;
         }
-        if Groups.drag-app == root.app.key {
+        if root.dragged {
             Groups.drag-x = self.absolute-position.x + self.mouse-x;
             Groups.drag-y = self.absolute-position.y + self.mouse-y;
         }
@@ -747,13 +756,13 @@ component CountBadge inherits Rectangle {
 }
 
 // Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у свёрнутого
-// правила нескольких exe — их число справа (CountBadge). Под курсором подсвечены все чипы его правила; пока его
-// тянут — пунктирная дырка, пока открыто его меню — подсвечено.
+// правила нескольких exe — их число справа (CountBadge). Под курсором чип подсвечен, прочие чипы его правила —
+// слабее; пока его тянут (с правилом — все чипы правила) — пунктирная дырка, пока открыто его меню — подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
-    property <bool> hole: Groups.drag-app == root.app.key;
+    property <bool> hole: Groups.drag-app == root.app.key && (Groups.drag-exe == "" || grip.dragged);
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
     property <bool> badge: root.app.count != "";
     property <bool> hovered: grip.has-hover || (root.badge && fold.hovered);
@@ -771,7 +780,8 @@ component Chip inherits Rectangle {
     height: 24px;
     border-radius: 6px;
     border-width: root.hole ? 0 : 1px;
-    border-color: root.on ? Theme.accent : Groups.hover-app == root.app.key ? Theme.live-border : Theme.border;
+    border-color: root.on ? Theme.accent : root.hovered ? Theme.live-border
+        : Groups.hover-app == root.app.key ? Theme.live-border.transparentize(0.55) : Theme.border;
     background: root.hole ? transparent : root.on ? Theme.active : Theme.card;
     if root.hole: Dashed { radius: 6px; }
     if !root.hole: HorizontalLayout {
@@ -1010,6 +1020,12 @@ component DropPlate inherits Rectangle {
                     horizontal-stretch: 0;
                 }
                 Rectangle { horizontal-stretch: 1; }
+            }
+            if Groups.drag-stay != "": Text {
+                text: Groups.drag-stay;
+                font-size: Theme.small;
+                color: Theme.muted;
+                overflow: elide;
             }
             if Groups.drag-gone != "": HorizontalLayout {
                 spacing: 4px;
@@ -1405,6 +1421,15 @@ component NewDrop inherits Rectangle {
                 overflow: elide;
             }
         }
+        if root.over && Groups.drag-stay != "": HorizontalLayout {
+            alignment: center;
+            Text {
+                text: Groups.drag-stay;
+                font-size: Theme.small;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
         if root.over && Groups.drag-gone != "": HorizontalLayout {
             spacing: 4px;
             alignment: center;
@@ -1648,6 +1673,21 @@ export component GroupsPanel inherits Rectangle {
                 color: Theme.text;
                 vertical-alignment: center;
                 overflow: elide;
+            }
+            if Groups.drag-count != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 20px;
+                    height: 16px;
+                    border-radius: 4px;
+                    background: Theme.badge;
+                    Text {
+                        text: Groups.drag-count;
+                        font-size: Theme.tiny;
+                        font-weight: 600;
+                        color: Theme.muted;
+                    }
+                }
             }
         }
     }
