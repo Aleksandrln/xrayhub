@@ -1093,12 +1093,16 @@ component AppPiece inherits HorizontalLayout {
         }
     }
     back := Rectangle {
-        border-top-left-radius: root.seg.first ? 7px : 0;
-        border-bottom-left-radius: self.border-top-left-radius;
-        border-top-right-radius: root.seg.last ? 7px : 0;
-        border-bottom-right-radius: self.border-top-right-radius;
-        background: !root.seg.framed || root.hole ? transparent : root.on ? Theme.active
-            : root.lit ? Theme.badge : Theme.hover;
+        clip: true;
+        // контур правила: у кусков посреди правила выходит за край и обрезается — на переносе строки открыт
+        if root.seg.framed && !root.hole: Rectangle {
+            x: root.seg.first ? 0 : -8px;
+            width: parent.width + (root.seg.first ? 0 : 8px) + (root.seg.last ? 0 : 8px);
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: root.on ? Theme.accent : root.lit ? Theme.grey : Theme.line;
+            background: root.on ? Theme.active : root.lit ? Theme.badge : Theme.hover;
+        }
         grip := AppGrip {
             enabled: root.seg.framed;
             group: root.group;
@@ -1108,6 +1112,7 @@ component AppPiece inherits HorizontalLayout {
         HorizontalLayout {
             padding-top: 2px;
             padding-bottom: 2px;
+            padding-left: root.seg.framed && root.seg.first ? 1px : 0;
             padding-right: root.seg.framed && root.seg.last ? 2px : 0;
             // ручка: три точки
             if root.seg.framed && root.seg.first: VerticalLayout {
