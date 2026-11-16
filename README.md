@@ -37,7 +37,12 @@ wix eula accept wix7
 
 WiX v7 не собирает без принятия EULA [Open Source Maintenance Fee](https://docs.firegiant.com/wix/osmf/).
 
-«No NuGet sources are defined or enabled» (свежий .NET SDK без источников) — `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`, если nuget.org есть, но выключен, — `dotnet nuget enable source nuget.org`. `wix` из `%USERPROFILE%\.dotnet\tools` виден в PATH с нового окна терминала.
+«No NuGet sources are defined or enabled» (свежий .NET SDK без источников) — `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`, если nuget.org есть, но выключен, — `dotnet nuget enable source nuget.org`. `wix` ставится в `%USERPROFILE%\.dotnet\tools`, установщик .NET добавляет этот каталог в PATH пользователя; уже открытый терминал (и терминал IDE до перезапуска IDE) его не видит. PATH в текущем окне:
+
+```
+$env:Path += ";$env:USERPROFILE\.dotnet\tools"          # PowerShell
+set "PATH=%PATH%;%USERPROFILE%\.dotnet\tools"           # cmd
+```
 
 Установка — для текущего пользователя, без прав администратора: `%LocalAppData%\Programs\XrayHub\`, ярлык в меню «Пуск». Каталог программы доступен на запись, поэтому состояние (`xray_config\`) и ядра (`core\`) остаются рядом с exe, как в portable-сборке; MSI их не ставит и не удаляет: при обновлении и удалении они сохраняются. Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять); перед выпуском увеличить версию в `version.txt`, MSI сравнивает первые три числа. Другой каталог — `msiexec /i XrayHub-<версия>.msi INSTALLFOLDER=<путь>`.
 
