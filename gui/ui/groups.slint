@@ -21,8 +21,8 @@ export struct SlotRow {
     working: bool,
 }
 
-// Приложение группы: key — id правила (у правила нескольких exe в раскрытой группе — у всех его чипов), значок —
-// буква на цветном квадрате (Theme.app). Меню, перенос и выбор — всего правила.
+// Приложение группы: key — id правила (у правила нескольких exe в раскрытой группе — и у чипов его exe), значок —
+// буква на цветном квадрате (Theme.app). Меню, перенос через меню и выбор — всего правила.
 export struct AppChip {
     key: string,
     name: string,
@@ -34,6 +34,12 @@ export struct AppChip {
     stay: string,  // у такого чипа: сколько exe останется в правиле (плашка цели)
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено (страница «Правила»): чип серый
+}
+
+// Правило нескольких exe в раскрытой группе (RuleFrame): head — чип правила, apps — чипы его exe.
+export struct AppRule {
+    head: AppChip,
+    apps: [AppChip],
 }
 
 export struct GroupCard {
@@ -60,7 +66,8 @@ export struct GroupCard {
     pinned: [SlotRow],
     free: SlotRow,
     chips: [AppChip],  // первые два приложения
-    apps: [AppChip],
+    rules: [AppRule],  // раскрыто: правила нескольких exe рамками
+    apps: [AppChip],  // раскрыто: остальные правила сеткой
     more: string,
     rest: string,
     expanded: bool,
@@ -110,7 +117,6 @@ export global Groups {
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback toggle(string);
-    in-out property <string> hover-app;  // правило под курсором: подсвечены все его чипы, чип под курсором — ярче
     callback app-menu(string, string);
     callback add-app(string);
     callback all-apps(string);  // страница «Правила» с правилами группы
@@ -756,8 +762,8 @@ component CountBadge inherits Rectangle {
 }
 
 // Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у свёрнутого
-// правила нескольких exe — их число справа (CountBadge). Под курсором чип подсвечен, прочие чипы его правила —
-// слабее; пока его тянут (с правилом — все чипы правила) — пунктирная дырка, пока открыто его меню — подсвечено.
+// правила нескольких exe — их число справа (CountBadge). Пока его тянут (с правилом — и чипы его exe) — пунктирная
+// дырка, пока открыто его меню — подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
@@ -766,13 +772,6 @@ component Chip inherits Rectangle {
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
     property <bool> badge: root.app.count != "";
     property <bool> hovered: grip.has-hover || (root.badge && fold.hovered);
-    changed hovered => {
-        if self.hovered {
-            Groups.hover-app = root.app.key;
-        } else if Groups.hover-app == root.app.key {
-            Groups.hover-app = "";
-        }
-    }
     preferred-width: root.badge ? 126px : 100px;
     min-width: 40px;
     max-width: root.badge ? 146px : 120px;
@@ -780,8 +779,7 @@ component Chip inherits Rectangle {
     height: 24px;
     border-radius: 6px;
     border-width: root.hole ? 0 : 1px;
-    border-color: root.on ? Theme.accent : root.hovered ? Theme.live-border
-        : Groups.hover-app == root.app.key ? Theme.live-border.transparentize(0.55) : Theme.border;
+    border-color: root.on ? Theme.accent : root.hovered ? Theme.live-border : Theme.border;
     background: root.hole ? transparent : root.on ? Theme.active : Theme.card;
     if root.hole: Dashed { radius: 6px; }
     if !root.hole: HorizontalLayout {
@@ -1067,6 +1065,77 @@ component AppGrid inherits Rectangle {
     }
 }
 
+// Правило нескольких exe в раскрытой группе: рамка, заголовок — правило (имя, число exe; перетаскивание — правило
+// целиком, щелчок — его меню), внутри — чипы exe (перетаскивание — один exe). Пока тянут правило — пунктир.
+component RuleFrame inherits Rectangle {
+    in property <string> group;
+    in property <string> gone;
+    in property <AppRule> rule;
+    property <bool> hole: Groups.drag-app == root.rule.head.key && Groups.drag-exe == "";
+    property <bool> on: Menu.shown && Groups.menu-app == root.rule.head.key;
+    border-radius: 8px;
+    border-width: root.hole ? 0 : 1px;
+    border-color: root.on ? Theme.accent : grip.has-hover ? Theme.live-border : Theme.border;
+    if root.hole: Dashed { radius: 8px; }
+    VerticalLayout {
+        opacity: root.hole ? 0 : 1;
+        padding: 6px;
+        padding-top: 4px;
+        spacing: 4px;
+        Rectangle {
+            height: 22px;
+            border-radius: 4px;
+            background: grip.has-hover || root.on ? Theme.active : transparent;
+            HorizontalLayout {
+                padding-left: 2px;
+                padding-right: 4px;
+                spacing: 6px;
+                if Groups.selecting: CheckMark { checked: root.rule.head.checked; }
+                if !Groups.selecting: AppIcon {
+                    letter: root.rule.head.letter;
+                    hue: root.rule.head.hue;
+                    dim: root.rule.head.off;
+                }
+                Text {
+                    text: root.rule.head.name;
+                    font-size: Theme.small;
+                    font-weight: 600;
+                    color: root.rule.head.off ? Theme.muted : Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 20px;
+                        height: 16px;
+                        border-radius: 4px;
+                        background: Theme.badge;
+                        Text {
+                            text: root.rule.head.count;
+                            font-size: Theme.tiny;
+                            font-weight: 600;
+                            color: Theme.muted;
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            grip := AppGrip {
+                group: root.group;
+                gone: root.gone;
+                app: root.rule.head;
+            }
+        }
+        AppGrid {
+            group: root.group;
+            gone: root.gone;
+            apps: root.rule.apps;
+        }
+    }
+}
+
 // «все N — в «Правилах»»: у раскрытой группы показаны не все приложения.
 component RestButton inherits HorizontalLayout {
     in property <string> group;
@@ -1337,6 +1406,14 @@ component Card inherits Rectangle {
                 clicked => { Groups.add-app(root.card.id); }
             }
             Rectangle { horizontal-stretch: 1; }
+        }
+        if root.card.expanded && root.card.rules.length > 0: VerticalLayout {
+            spacing: 6px;
+            for r in root.card.rules: RuleFrame {
+                group: root.card.id;
+                gone: root.card.gone;
+                rule: r;
+            }
         }
         if root.card.expanded && root.card.apps.length > 0: AppGrid {
             group: root.card.id;

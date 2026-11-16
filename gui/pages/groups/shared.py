@@ -32,31 +32,45 @@ def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
             "hint": "\n".join(off + hint)}
 
 
-def _chips(r: Rule, checked: bool, unfolded: bool) -> list[dict]:
-    """Чипы правила; «Все остальные» — со звёздочкой, как на странице «Правила». Правило нескольких exe свёрнуто —
-    один чип: имя правила (без имени — первый exe), число exe (count) и их список в подсказке; развёрнуто — чип
-    на каждый exe (exe — тянется только он, stay — сколько останется в правиле). Выключенное правило — серое (off), в подсказке — что оно выключено."""
+def _rule_chip(r: Rule, checked: bool) -> dict:
+    """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
+    правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
+    в подсказке — что оно выключено. Свёрнутая группа — такие чипы, раскрытая — они же заголовками рамок."""
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
-        return [_chip(r, rule_title(r), [], checked)]
-    if not unfolded:
-        return [_chip(r, r.name or exes[0], [", ".join(exes)], checked) | {"count": str(len(exes))}]
-    stay = T.groups.drop_stay.format(n=len(exes) - 1)
-    return [_chip(r, exe, [r.name] * bool(r.name), checked) | {"exe": p, "stay": stay}
-            for p, exe in zip(r.processes, exes)]
+        return _chip(r, rule_title(r), [], checked)
+    return _chip(r, r.name or exes[0], [", ".join(exes)], checked) | {"count": str(len(exes))}
+
+
+def _exe_chips(r: Rule, checked: bool) -> list[dict]:
+    """Чипы exe в рамке правила: exe — перетаскивается только он, stay — сколько exe останется в правиле."""
+    stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
+    return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:
-    """Поля приложений карточки: свёрнуто — первые два чипа (правила нескольких exe свёрнуты) и «ещё N», раскрыто —
-    чип на каждый exe сеткой, не больше _APPS_MAX, остальные — на странице «Правила» (rest), в режиме выбора — все.
-    gone — имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
+    """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — правила нескольких exe
+    рамками (rules: заголовок — чип правила, внутри — чип на каждый exe), за ними остальные сеткой (apps). Раскрыто
+    не больше _APPS_MAX чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора —
+    все. gone — имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
-    folded = [c for r in rules for c in _chips(r, r.id in (picked or ()), False)]
-    apps = [c for r in rules for c in _chips(r, r.id in (picked or ()), True)]
-    cut = picked is None and len(apps) > _APPS_MAX
-    return {"chips": folded[:2], "apps": apps[:_APPS_MAX] if cut else apps,
-            "more": T.groups.more.format(n=len(folded) - 2) if len(folded) > 2 else "",
-            "rest": T.groups.apps_all.format(n=len(apps)) if cut else "", "expanded": expanded or picked is not None,
+    checked = {r.id: r.id in (picked or ()) for r in rules}
+    heads = {r.id: _rule_chip(r, checked[r.id]) for r in rules}
+    total = sum(max(1, len(r.processes)) for r in rules)
+    cut = picked is None and total > _APPS_MAX
+    shown, n = [], 0
+    for r in sorted(rules, key=lambda r: len(r.processes) < 2):
+        size = max(1, len(r.processes))
+        if cut and shown and n + size > _APPS_MAX:
+            break
+        shown.append(r)
+        n += size
+    return {"chips": list(heads.values())[:2],
+            "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "",
+            "rules": [{"head": heads[r.id] | {"hint": T.groups.app_disabled * (not r.enabled)},  # exe — в рамке
+                       "apps": _exe_chips(r, checked[r.id])} for r in shown if len(r.processes) > 1],
+            "apps": [heads[r.id] for r in shown if len(r.processes) < 2],
+            "rest": T.groups.apps_all.format(n=total) if cut else "", "expanded": expanded or picked is not None,
             "gone": group_title(g) if g.auto_port and len(rules) == 1 else "",
             "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}
 

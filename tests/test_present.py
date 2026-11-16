@@ -8,7 +8,7 @@ from app.state.store import Store
 from engine.routing.plan import BLOCK
 from common.texts import T
 from gui.pages.groups import counters
-from gui.pages.groups.shared import _chips, apps_row
+from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import _off_group, _rule_sections
 from gui.present import rule_speeds
 
@@ -84,23 +84,31 @@ def test_traffic_cells():
 
 
 def test_chips():
-    [on] = _chips(Rule(processes=["a.exe"]), False, False)
-    assert (on["off"], on["hint"], on["count"]) == (False, "", "")
+    on = _rule_chip(Rule(processes=["a.exe"]), False)
+    assert (on["off"], on["hint"], on["count"], on["exe"]) == (False, "", "", "")
     many = Rule(processes=["a.exe", "b.exe"], enabled=False)
-    [off] = _chips(many, False, False)
+    off = _rule_chip(many, False)
     assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"
-    assert (off["name"], off["count"]) == ("a.exe", "2")
-    a, b = _chips(many, False, True)
+    assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
+    a, b = _exe_chips(many, False)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
-    assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"], off["exe"]) == ("a.exe", "b.exe", "")
-    assert a["stay"] == T.groups.drop_stay.format(n=1) and off["stay"] == ""
-    [named] = _chips(Rule(name="Moba", processes=["a.exe", "b.exe"]), False, False)
+    assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
+    assert a["stay"] == T.groups.drop_stay.format(n=1)
+    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
     assert (named["name"], named["count"]) == ("Moba", "2")
 
 
-def test_apps_row_folds_with_card():
-    """Свёрнутая группа — правила нескольких exe одним чипом, раскрытая — чип на каждый exe."""
-    rules = [Rule(processes=["a.exe", "b.exe", "c.exe"]), Rule(processes=["d.exe"]), Rule(processes=["e.exe"])]
-    row = apps_row(Group("g"), rules, None, False)
-    assert [c["name"] for c in row["chips"]] == ["a.exe", "d.exe"] and row["more"] == T.groups.more.format(n=1)
-    assert [c["name"] for c in row["apps"]] == ["a.exe", "b.exe", "c.exe", "d.exe", "e.exe"]
+def test_apps_row():
+    """Свёрнуто — чип на правило; раскрыто — правила нескольких exe рамками, за ними остальные; предел — по
+    правилам целиком."""
+    one, many, two = Rule(processes=["d.exe"]), Rule(processes=["a.exe", "b.exe", "c.exe"]), Rule(processes=["e.exe"])
+    row = apps_row(Group("g"), [one, many, two], None, False)
+    assert [c["name"] for c in row["chips"]] == ["d.exe", "a.exe"] and row["more"] == T.groups.more.format(n=1)
+    [frame] = row["rules"]
+    assert frame["head"]["count"] == "3" and [c["exe"] for c in frame["apps"]] == ["a.exe", "b.exe", "c.exe"]
+    assert [c["name"] for c in row["apps"]] == ["d.exe", "e.exe"] and row["rest"] == ""
+    big = Rule(processes=[f"{i}.exe" for i in range(11)])
+    row = apps_row(Group("g"), [one, big, two], None, True)
+    assert [f["head"]["key"] for f in row["rules"]] == [big.id] and [c["name"] for c in row["apps"]] == ["d.exe"]
+    assert row["rest"] == T.groups.apps_all.format(n=13)
+    assert len(apps_row(Group("g"), [one, big, two], set(), True)["apps"]) == 2  # режим выбора — все
