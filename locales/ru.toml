@@ -445,11 +445,13 @@ clear = "Очистить"
 
 [about]
 title = "О программе"
-copyright = "Copyright (C) 2026 XrayHub contributors"
+copyright = "Copyright (C) 2026 AleksandLn"
 license = "Свободная программа: GNU General Public License версии 3 или (по вашему выбору) любой более поздней."
 warranty = "Распространяется без каких-либо гарантий."
 cores = "Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) — отдельные программы, исходники — bin\\THIRD-PARTY.txt."
+source = "Исходный код:"
 open_license = "Текст лицензии"
+open_source = "Открыть исходный код"
 
 [settings]
 title = "Настройки"

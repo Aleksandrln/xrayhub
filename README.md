@@ -398,7 +398,7 @@ groups.json:         groups[], rules[], others, selected — как в state.jso
 
 ## Лицензия
 
-XrayHub — свободная программа под [GNU GPL v3 или более поздней версии](LICENSE) (GPL-3.0-or-later), Copyright (C) 2026 XrayHub contributors. Её можно распространять и изменять на условиях GPL, без каких-либо гарантий; распространяющий сборку обязан дать к ней исходный код.
+XrayHub — свободная программа под [GNU GPL v3 или более поздней версии](LICENSE) (GPL-3.0-or-later), Copyright (C) 2026 AleksandLn, исходный код — https://github.com/Aleksandrln/xrayhub. Её можно распространять и изменять на условиях GPL, без каких-либо гарантий; распространяющий сборку обязан дать к ней исходный код.
 
 - [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии. Для второй виджет `AboutSlint` на странице «О программе» обязателен — не убирать.
 - Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) в сборке — отдельные программы без изменений: их лицензии и ссылки на исходники — в `bin\`, `bin\THIRD-PARTY.txt`.

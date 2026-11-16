@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from engine import exes
+from gui.pages import about
 
 _DEPLOY = Path(__file__).parent.parent / "deploy"
 
@@ -83,5 +84,6 @@ def test_license_rtf(culture):
     """Вступление из .wxl, абзацы GPL — одной строкой, заголовки жирным, только ASCII."""
     text = license_rtf.rtf(license_rtf.notice(culture), (_DEPLOY.parent / "LICENSE").read_text("utf-8"))
     assert text.isascii() and text.startswith("{\\rtf1") and text.rstrip().endswith("}")
-    assert "XrayHub contributors" in text and "bin\\\\THIRD-PARTY.txt" in text
+    assert "AleksandLn" in text and "bin\\\\THIRD-PARTY.txt" in text
+    assert about._SOURCE_URL in license_rtf.notice(culture)  # ссылка мастера = ссылка «О программе»
     assert "\\b 0. Definitions.\\par" in text and "\\b0 The GNU General Public License is a free, copyleft" in text

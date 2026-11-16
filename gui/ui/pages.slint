@@ -277,7 +277,9 @@ export component SettingsPage inherits Rectangle {
 
 export global About {
     in property <string> version;
+    in property <string> source;  // URL репозитория
     callback open-license();
+    callback open-source();
 }
 
 component AboutLine inherits Text {
@@ -312,12 +314,18 @@ export component AboutPage inherits Rectangle {
                 AboutLine { text: T.about.license; }
                 AboutLine { text: T.about.warranty; }
                 AboutLine { text: T.about.cores; }
+                AboutLine { text: T.about.source + " " + About.source; }
                 HorizontalLayout {
                     alignment: start;
                     padding-top: 4px;
+                    spacing: 8px;
                     Button {
                         text: T.about.open_license;
                         clicked => { About.open-license(); }
+                    }
+                    Button {
+                        text: T.about.open_source;
+                        clicked => { About.open-source(); }
                     }
                 }
             }

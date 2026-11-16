@@ -156,7 +156,7 @@ def run_as_admin(exe: str, args: list[str]) -> bool:
 
 
 def open_file(path: str) -> None:
-    """Открыть файл программой по умолчанию; вне Windows — ничего. OSError — не открылся."""
+    """Открыть файл или URL программой по умолчанию; вне Windows — ничего. OSError — не открылся."""
     if IS_WINDOWS:
         os.startfile(path)
 
