@@ -32,12 +32,10 @@ class Cards:
                  slot_menu=self._on_slot_menu, slot_ping=self._on_slot_ping, ping=self._on_group_ping,
                  change_free=self._on_change_free, lock=self._on_lock)
 
-    def show(self, groups: list[Group], counters: Counters, picked: set[str] | None, open_id: str,
-             unfolded: set[str]) -> None:
-        """counters — время работы и объём трафика групп; picked — режим выбора; open_id — раскрытая группа;
-        unfolded — развёрнутые правила нескольких exe."""
+    def show(self, groups: list[Group], counters: Counters, picked: set[str] | None, open_id: str) -> None:
+        """counters — время работы и объём трафика групп; picked — режим выбора; open_id — раскрытая группа."""
         rules = self._win.ctrl.store.rules
-        self._rows.show([self._card(g, counters) | apps_row(g, rules.of(g), picked, g.id == open_id, unfolded)
+        self._rows.show([self._card(g, counters) | apps_row(g, rules.of(g), picked, g.id == open_id)
                          for g in groups])
 
     def _card(self, g: Group, counters: Counters) -> dict:

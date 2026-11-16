@@ -28,33 +28,32 @@ def address(g: Group) -> str:
 def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
     off = [T.groups.app_disabled] * (not r.enabled)
     return {"key": r.id, "rule": rule_title(r), "name": name, "letter": "*" if r.id == OTHERS else name[:1].upper(),
-            "hue": app_hue(name), "checked": checked, "count": "", "open": False, "off": not r.enabled,
+            "hue": app_hue(name), "checked": checked, "count": "", "off": not r.enabled,
             "hint": "\n".join(off + hint)}
 
 
 def _chips(r: Rule, checked: bool, unfolded: bool) -> list[dict]:
     """Чипы правила; «Все остальные» — со звёздочкой, как на странице «Правила». Правило нескольких exe свёрнуто —
     один чип: имя правила (без имени — первый exe), число exe (count) и их список в подсказке; развёрнуто — чип
-    на каждый exe, у первого — кнопка «свернуть» (open). Выключенное правило — серое (off), в подсказке — что оно
-    выключено."""
+    на каждый exe. Выключенное правило — серое (off), в подсказке — что оно выключено."""
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
         return [_chip(r, rule_title(r), [], checked)]
     if not unfolded:
         return [_chip(r, r.name or exes[0], [", ".join(exes)], checked) | {"count": str(len(exes))}]
-    named = [r.name] * bool(r.name)
-    return [_chip(r, exe, named, checked) | {"open": i == 0} for i, exe in enumerate(exes)]
+    return [_chip(r, exe, [r.name] * bool(r.name), checked) for exe in exes]
 
 
-def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, unfolded: set[str]) -> dict:
-    """Поля приложений карточки: свёрнуто — первые два чипа и «ещё N», раскрыто — сеткой не больше _APPS_MAX чипов,
-    остальные — на странице «Правила» (rest), в режиме выбора — все. unfolded — развёрнутые правила нескольких exe.
+def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:
+    """Поля приложений карточки: свёрнуто — первые два чипа (правила нескольких exe свёрнуты) и «ещё N», раскрыто —
+    чип на каждый exe сеткой, не больше _APPS_MAX, остальные — на странице «Правила» (rest), в режиме выбора — все.
     gone — имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
-    apps = [c for r in rules for c in _chips(r, r.id in (picked or ()), r.id in unfolded)]
+    folded = [c for r in rules for c in _chips(r, r.id in (picked or ()), False)]
+    apps = [c for r in rules for c in _chips(r, r.id in (picked or ()), True)]
     cut = picked is None and len(apps) > _APPS_MAX
-    return {"chips": apps[:2], "apps": apps[:_APPS_MAX] if cut else apps,
-            "more": T.groups.more.format(n=len(apps) - 2) if len(apps) > 2 else "",
+    return {"chips": folded[:2], "apps": apps[:_APPS_MAX] if cut else apps,
+            "more": T.groups.more.format(n=len(folded) - 2) if len(folded) > 2 else "",
             "rest": T.groups.apps_all.format(n=len(apps)) if cut else "", "expanded": expanded or picked is not None,
             "gone": group_title(g) if g.auto_port and len(rules) == 1 else "",
             "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}

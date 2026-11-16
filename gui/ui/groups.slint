@@ -21,8 +21,8 @@ export struct SlotRow {
     working: bool,
 }
 
-// Приложение группы: key — id правила (у развёрнутого правила нескольких exe — у всех его чипов), значок — буква
-// на цветном квадрате (Theme.app). Меню, перенос и выбор — всего правила.
+// Приложение группы: key — id правила (у правила нескольких exe в раскрытой группе — у всех его чипов), значок —
+// буква на цветном квадрате (Theme.app). Меню, перенос и выбор — всего правила.
 export struct AppChip {
     key: string,
     rule: string,  // имя правила: чип за курсором при перетаскивании
@@ -30,8 +30,7 @@ export struct AppChip {
     letter: string,
     hue: int,
     checked: bool,  // отмечено в режиме выбора
-    count: string,  // свёрнутое правило нескольких exe: их число, щелчок — развернуть; "" — нет
-    open: bool,  // первый exe развёрнутого правила: кнопка «свернуть»
+    count: string,  // свёрнутое правило нескольких exe: их число, щелчок — раскрыть группу; "" — нет
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено (страница «Правила»): чип серый
 }
@@ -110,7 +109,6 @@ export global Groups {
     callback change-free(string);  // выбор свободного сервера (место — Side.*)
     // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
     callback toggle(string);
-    callback fold(string);  // развернуть или свернуть чипы правила нескольких exe
     in-out property <string> hover-app;  // правило под курсором: подсвечены все его чипы
     callback app-menu(string, string);
     callback add-app(string);
@@ -713,40 +711,35 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Кнопка чипа правила нескольких exe: число exe (развернуть) или «свернуть». Поверх AppGrip: щелчок не открывает
+// Число exe у чипа свёрнутого правила: щелчок раскрывает группу, как «ещё N». Поверх AppGrip: щелчок не открывает
 // меню.
-component FoldBadge inherits Rectangle {
-    in property <AppChip> app;
+component CountBadge inherits Rectangle {
+    in property <string> group;
+    in property <string> count;
     out property <bool> hovered: area.has-hover;
-    property <string> hint: root.app.open ? T.hint.fold_apps : T.hint.unfold_apps;
     width: 20px;
     height: 16px;
     border-radius: 4px;
     background: area.has-hover ? Theme.border : Theme.badge;
-    if !root.app.open: Text {
-        text: root.app.count;
+    Text {
+        text: root.count;
         font-size: Theme.tiny;
         font-weight: 600;
         color: area.has-hover ? Theme.text : Theme.muted;
-    }
-    if root.app.open: Icon {
-        source: @image-url("icons/caret-up.svg");
-        size: 10px;
-        tint: area.has-hover ? Theme.text : Theme.muted;
     }
     area := TouchArea {
         enabled: Groups.drag-app == "" && !Groups.selecting;
         mouse-cursor: pointer;
         clicked => {
             Hint.text = "";
-            Groups.fold(root.app.key);
+            Groups.toggle(root.group);
         }
         changed has-hover => {
             if self.has-hover {
-                Hint.text = root.hint;
+                Hint.text = T.hint.unfold_apps;
                 Hint.x = root.absolute-position.x;
                 Hint.y = root.absolute-position.y + root.height + 8px;
-            } else if Hint.text == root.hint {
+            } else if Hint.text == T.hint.unfold_apps {
                 Hint.text = "";
             }
         }
@@ -754,15 +747,15 @@ component FoldBadge inherits Rectangle {
 }
 
 // Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у свёрнутого
-// правила нескольких exe — их число справа (развернуть), у первого exe развёрнутого — «свернуть». Под курсором
-// подсвечены все чипы его правила; пока его тянут — пунктирная дырка, пока открыто его меню — подсвечено.
+// правила нескольких exe — их число справа (CountBadge). Под курсором подсвечены все чипы его правила; пока его
+// тянут — пунктирная дырка, пока открыто его меню — подсвечено.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
     property <bool> hole: Groups.drag-app == root.app.key;
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
-    property <bool> badge: root.app.count != "" || root.app.open;
+    property <bool> badge: root.app.count != "";
     property <bool> hovered: grip.has-hover || (root.badge && fold.hovered);
     changed hovered => {
         if self.hovered {
@@ -798,17 +791,18 @@ component Chip inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if root.badge: Rectangle { width: 20px; }  // место FoldBadge
+        if root.badge: Rectangle { width: 20px; }  // место CountBadge
     }
     grip := AppGrip {
         group: root.group;
         gone: root.gone;
         app: root.app;
     }
-    fold := FoldBadge {
+    fold := CountBadge {
         x: root.width - 8px - self.width;
         visible: root.badge && !root.hole;
-        app: root.app;
+        group: root.group;
+        count: root.app.count;
     }
 }
 
