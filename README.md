@@ -37,6 +37,8 @@ wix eula accept wix7
 
 WiX v7 не собирает без принятия EULA [Open Source Maintenance Fee](https://docs.firegiant.com/wix/osmf/).
 
+«No NuGet sources are defined or enabled» (свежий .NET SDK без источников) — `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`, если nuget.org есть, но выключен, — `dotnet nuget enable source nuget.org`. `wix` из `%USERPROFILE%\.dotnet\tools` виден в PATH с нового окна терминала.
+
 Установка — для текущего пользователя, без прав администратора: `%LocalAppData%\Programs\XrayHub\`, ярлык в меню «Пуск». Каталог программы доступен на запись, поэтому состояние (`xray_config\`) и ядра (`core\`) остаются рядом с exe, как в portable-сборке; MSI их не ставит и не удаляет: при обновлении и удалении они сохраняются. Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять); перед выпуском увеличить версию в `version.txt`, MSI сравнивает первые три числа. Другой каталог — `msiexec /i XrayHub-<версия>.msi INSTALLFOLDER=<путь>`.
 
 Лог — `xrayhub.log` в каталоге состояния (путь — первой строкой на странице «Лог»): всё, что на странице «Лог», необработанные исключения и причина аварийного завершения (паника Slint, стеки потоков Python), в сборке и под `pythonw` — ещё stdout/stderr. Время строки — в начале: на странице до секунд, в файле с датой и миллисекундами; вывод xray — с префиксом `[xray]`, без своего времени. Нормальный выход — последняя строка «выход». Больше 1 МБ при запуске — переименовывается в `xrayhub.old.log`.
