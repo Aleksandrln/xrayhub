@@ -24,7 +24,7 @@ pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/config/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 
-Скрипты сборки — в `deploy\`, конфиги (`xrayhub.spec`, `xrayhub.wxs`, `version.txt`, `cores.toml`) — в `deploy\config\`; `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра — в `bin\xray\` и `bin\sing-box\`: `deploy\fetch_cores.py` (его вызывает `run_build.bat`) скачивает архивы версий из `deploy\config\cores.toml` с GitHub Releases, сверяет SHA-256 и берёт из них только нужные файлы; архивы кэшируются в `deploy\build\cores\`. Новая версия ядра — `version` и `sha256` в `cores.toml`. Лицензии ядер и ссылки на исходники — `bin\THIRD-PARTY.txt`, тексты лицензий — рядом с exe ядер (полный текст GPL — `deploy\config\licenses\`: в архиве sing-box его нет). Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`. Версия программы — `deploy\config\version.txt` (`X.Y.Z`): ресурс версии exe и версия MSI.
+Скрипты сборки — в `deploy\`, конфиги (`xrayhub.spec`, `xrayhub.wxs`, `version.txt`, `cores.toml`) — в `deploy\config\`; `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра — в `bin\xray\` и `bin\sing-box\`: `deploy\fetch_cores.py` (его вызывает `run_build.bat`) скачивает архивы версий из `deploy\config\cores.toml` с GitHub Releases, сверяет SHA-256 и берёт из них только нужные файлы; архивы кэшируются в `deploy\build\cores\`. Новая версия ядра — `version` и `sha256` в `cores.toml`. Лицензии ядер и ссылки на исходники — `bin\THIRD-PARTY.txt`, тексты лицензий — рядом с exe ядер (полный текст GPL — копия `LICENSE`: в архиве sing-box его нет). `LICENSE` кладётся рядом с `XrayHub.exe` как `LICENSE.txt`. Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`. Версия программы — `deploy\config\version.txt` (`X.Y.Z`): ресурс версии exe и версия MSI.
 
 ### Установщик MSI
 
@@ -45,9 +45,9 @@ $env:Path += ";$env:USERPROFILE\.dotnet\tools"          # PowerShell
 set "PATH=%PATH%;%USERPROFILE%\.dotnet\tools"           # cmd
 ```
 
-Установка — для текущего пользователя, без прав администратора. Мастер: приветствие, каталог (по умолчанию `%LocalAppData%\Programs\XrayHub\`), установка, «Запустить XrayHub». В меню «Пуск» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Каталог программы должен быть доступен на запись (не Program Files): состояние (`xray_config\`) и свои ядра пользователя (`core\`) лежат рядом с exe, как в portable-сборке. MSI их не ставит и не удаляет, при обновлении они сохраняются. Ядра из сборки (`bin\`) MSI ставит, обновляет и удаляет вместе с программой.
+Установка — для текущего пользователя, без прав администратора. Мастер: приветствие, лицензия (вступление на языке мастера — `LicenseNotice` в `.wxl`, затем `LICENSE`; RTF собирает `deploy\license_rtf.py`), каталог (по умолчанию `%LocalAppData%\Programs\XrayHub\`), установка, «Запустить XrayHub». В меню «Пуск» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Каталог программы должен быть доступен на запись (не Program Files): состояние (`xray_config\`) и свои ядра пользователя (`core\`) лежат рядом с exe, как в portable-сборке. MSI их не ставит и не удаляет, при обновлении они сохраняются. Ядра из сборки (`bin\`) MSI ставит, обновляет и удаляет вместе с программой.
 
-Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять) в тот же каталог, без выбора каталога. Каталог берётся из `HKCU\Software\XrayHub`. Перед выпуском увеличить версию в `version.txt`: MSI сравнивает первые три числа, та же версия тоже переустанавливается поверх. Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
+Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять) в тот же каталог, без лицензии и выбора каталога. Каталог берётся из `HKCU\Software\XrayHub`. Перед выпуском увеличить версию в `version.txt`: MSI сравнивает первые три числа, та же версия тоже переустанавливается поверх. Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
 
 Удаление:
 - «Удалить XrayHub» в «Пуске» (`uninstall.bat` в каталоге программы) закрывает XrayHub и удаляет программу через `msiexec /x`. По вопросу он удаляет и `xray_config\`, `core\`, а затем каталог, если тот пуст.
@@ -201,7 +201,7 @@ xray, sing-box ─────────────────────�
 
 ### GUI
 
-Разметка — `ui/*.slint`, логика — Python. Python заполняет глобалы разметки (`Servers`, `Groups`, `Rules`, `Conns`, `Log`, `Prefs`, `Dialogs`, `Status`, `Menu`, `Side`) данными и назначает их колбэкам свои обработчики. `kit/` — основа, от остального `gui` не зависит; `pages/` — логика страниц; в корне `gui/` — окно и общее для страниц.
+Разметка — `ui/*.slint`, логика — Python. Python заполняет глобалы разметки (`Servers`, `Groups`, `Rules`, `Conns`, `Log`, `Prefs`, `About`, `Dialogs`, `Status`, `Menu`, `Side`) данными и назначает их колбэкам свои обработчики. `kit/` — основа, от остального `gui` не зависит; `pages/` — логика страниц; в корне `gui/` — окно и общее для страниц.
 
 | Модуль | Назначение |
 |---|---|
@@ -225,7 +225,7 @@ xray, sing-box ─────────────────────�
 | `pages/groups/edit.py`, `pages/groups/shared.py` | правка порта и имени в карточке; общее для карточек, меню и списка серверов (адрес порта, поля приложений карточки, пункты групп в меню, тосты с «Вернуть») |
 | `pages/rules.py` | `RulesPage`: правила разделами по цели, их цели и скорость, поиск, маршрутизация и «Если прокси не работает», «Все остальные», фильтр по группе |
 | `pages/connections.py` | `ConnectionsPage`: соединения sing-box из Clash API разделами по приложениям |
-| `pages/settings.py`, `pages/log.py` | страницы «Настройки» и «Лог» |
+| `pages/settings.py`, `pages/log.py`, `pages/about.py` | страницы «Настройки», «Лог», «О программе» |
 | `ui/app.slint` | главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, слой диалогов |
 | `ui/theme.slint` | палитра (`Theme`, тон → цвет), общие элементы: значок, кнопка-значок, переключатель, выбор варианта, кнопка питания, плашка состояния; глобал подсказки |
 | `ui/list.slint` | список пунктов (`ItemList`: поиск, строки `ListRow`, плашка) и глобал меню — общие у меню, панели серверов, «Через» и выбора приложения |
@@ -395,6 +395,14 @@ groups.json:         groups[], rules[], others, selected — как в state.jso
 - Шифрованные ссылки `happ://crypt…` не поддерживаются (`happ://add/<url>` поддерживается). Для подписки нужен User-Agent, на который панель отдаёт ссылки или xray-JSON.
 - Секции `dns`, `observatory`, `burstObservatory` и `routing.domainStrategy` из xray-JSON подписки не переносятся: они глобальные для ядра.
 - Авторизации на локальных портах нет.
+
+## Лицензия
+
+XrayHub — свободная программа под [GNU GPL v3 или более поздней версии](LICENSE) (GPL-3.0-or-later), Copyright (C) 2026 XrayHub contributors. Её можно распространять и изменять на условиях GPL, без каких-либо гарантий; распространяющий сборку обязан дать к ней исходный код.
+
+- [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии. Для второй виджет `AboutSlint` на странице «О программе» обязателен — не убирать.
+- Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) в сборке — отдельные программы без изменений: их лицензии и ссылки на исходники — в `bin\`, `bin\THIRD-PARTY.txt`.
+- psutil — BSD-3-Clause, загрузчик PyInstaller — GPL с исключением для собранных программ.
 
 ## Тесты
 

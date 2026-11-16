@@ -1,5 +1,6 @@
 <!-- MSI для одного пользователя, без прав администратора. Собирает run_build_msi.bat.
-     Мастер: приветствие → каталог (по умолчанию %LocalAppData%\Programs\XrayHub) → установка → «Запустить XrayHub».
+     Мастер: приветствие → лицензия → каталог (по умолчанию %LocalAppData%\Programs\XrayHub) → установка →
+     «Запустить XrayHub».
      Каталог программы должен быть доступен на запись: рядом с exe — состояние xray_config\ и ядра core\ (их MSI не
      трогает: при обновлении и удалении остаются, удаляет по выбору uninstall.bat).
      UpgradeCode не менять: по нему новая версия заменяет старую. -->
@@ -29,6 +30,7 @@
       <Files Include="$(App)\XrayHub.exe" />
       <Files Include="$(App)\_internal\**" Directory="INSTALLFOLDER" Subdirectory="_internal" />
       <Files Include="$(App)\bin\**" Directory="INSTALLFOLDER" Subdirectory="bin" />
+      <Files Include="$(App)\LICENSE.txt" />
       <Files Include="$(Root)\deploy\uninstall.bat" />
     </ComponentGroup>
 
@@ -59,15 +61,15 @@
     <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]XrayHub.exe&quot;"
                   Return="asyncNoWait" />
 
-    <!-- WixUI_InstallDir без страницы лицензии; при обновлении — и без выбора каталога. Order больше, чем у
+    <!-- Страница лицензии: RTF из LICENSE (license_rtf.py). -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(License)" />
+
+    <!-- WixUI_InstallDir; при обновлении — без лицензии (уже принята) и выбора каталога. Order больше, чем у
          переходов набора: из нескольких NewDialog срабатывает последний. -->
     <UI>
       <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="99"
-               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="99"
                Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
-      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99"
                Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp" Order="1"

@@ -31,6 +31,7 @@ a = Analysis(
         ("locales/*.toml", "locales"),
         ("gui/ui/*.slint", "gui/ui"),
         ("gui/ui/icons/*.svg", "gui/ui/icons"),
+        ("deploy/config/version.txt", "deploy/config"),   # версия в «О программе»
     ]],
     excludes=["tkinter", "unittest", "pydoc", "pytest"],
 )

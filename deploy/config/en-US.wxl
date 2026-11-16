@@ -3,4 +3,6 @@
   <String Id="Downgrade" Value="A newer version of XrayHub is already installed." />
   <String Id="LaunchApp" Value="Launch XrayHub" />
   <String Id="UninstallShortcut" Value="Uninstall XrayHub" />
+  <!-- Top of the wizard license page (license_rtf.py): paragraphs separated by a blank line. -->
+  <String Id="LicenseNotice" Value="XrayHub. Copyright (C) 2026 XrayHub contributors.&#10;&#10;XrayHub is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License version 3 or (at your option) any later version. It comes WITHOUT ANY WARRANTY.&#10;&#10;xray (MPL-2.0) and sing-box (GPL-3.0-or-later) are installed unmodified into bin\: they are separate programs under their own licenses; versions and source code links are in bin\THIRD-PARTY.txt." />
 </WixLocalization>

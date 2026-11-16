@@ -17,7 +17,9 @@ if exist "%CFG%\" (
 pyinstaller --noconfirm config\xrayhub.spec
 set "ERR=%errorlevel%"
 rem Ядра (config\cores.toml) — в dist\XrayHub\bin; архивы — из кэша build\cores, нет — с GitHub.
+rem LICENSE.txt рядом с exe: GPL требует текст лицензии вместе с программой; его открывает «О программе».
 if "%ERR%"=="0" python fetch_cores.py dist\XrayHub\bin || set "ERR=1"
+if "%ERR%"=="0" copy /y ..\LICENSE dist\XrayHub\LICENSE.txt >nul || set "ERR=1"
 if exist "%KEEP%\" (
     if not exist "dist\XrayHub\" mkdir "dist\XrayHub"
     move "%KEEP%" "%CFG%" >nul || set "ERR=1"

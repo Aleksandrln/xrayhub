@@ -20,6 +20,7 @@ from common.texts import T
 from .kit.theme import GREEN, RED, plain
 from .menu_layer import MenuLayer
 from .side import SideList
+from .pages.about import AboutPage
 from .pages.connections import ConnectionsPage
 from .pages.groups.panel import GroupsPanel
 from .pages.log import LogPage
@@ -64,6 +65,7 @@ class MainWindow:
         self._conns = ConnectionsPage(self)
         self._log = LogPage(self)
         SettingsPage(self)
+        AboutPage(self)
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.servers.rebuild()

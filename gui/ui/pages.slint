@@ -1,5 +1,5 @@
-// Страницы «Лог», «Настройки».
-import { Button, ComboBox, ListView, Switch } from "std-widgets.slint";
+// Страницы «Лог», «Настройки», «О программе».
+import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Hint, Icon, PageTitle, Segmented, TextLine, IconButton } from "theme.slint";
 
@@ -270,6 +270,65 @@ export component SettingsPage inherits Rectangle {
                 text: T.settings.save;
                 primary: true;
                 clicked => { Prefs.save(); }
+            }
+        }
+    }
+}
+
+export global About {
+    in property <string> version;
+    callback open-license();
+}
+
+component AboutLine inherits Text {
+    font-size: Theme.body;
+    color: Theme.text;
+    overflow: elide;
+}
+
+// AboutSlint — условие Royalty-free лицензии Slint (виджет в «О программе»); под GPL не обязателен.
+export component AboutPage inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        x: 16px;
+        y: 16px;
+        width: root.width - 32px;
+        height: self.preferred-height;
+        spacing: 12px;
+        PageTitle { text: T.about.title; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text {
+                    text: "XrayHub " + About.version;
+                    font-size: Theme.title;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                AboutLine { text: T.about.copyright; color: Theme.muted; }
+                AboutLine { text: T.about.license; }
+                AboutLine { text: T.about.warranty; }
+                AboutLine { text: T.about.cores; }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    Button {
+                        text: T.about.open_license;
+                        clicked => { About.open-license(); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            HorizontalLayout {
+                padding: 16px;
+                alignment: start;
+                AboutSlint { }
             }
         }
     }

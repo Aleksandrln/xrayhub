@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 _HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parent
 _CONFIG = _HERE / "config"
 _CACHE = _HERE / "build" / "cores"
 
@@ -61,9 +62,9 @@ def fetch(cores: dict[str, dict], dest: Path, cache: Path = _CACHE) -> None:
         out = dest / name
         shutil.rmtree(out, ignore_errors=True)
         _extract(_archive(name, core, cache), core["files"], out)
-        licenses = core.get("licenses", [])
-        for lic in licenses:
-            shutil.copyfile(_CONFIG / "licenses" / lic, out / lic)
+        licenses = core.get("licenses", {})
+        for lic, src in licenses.items():
+            shutil.copyfile(_ROOT / src, out / lic)
         texts = [f"{name}\\{f}" for f in [*(f for f in core["files"] if f.startswith("LICENSE")), *licenses]]
         notice.append(f"{name} {core['version']}\n"
                       f"  License: {core['license']} ({', '.join(texts)})\n"

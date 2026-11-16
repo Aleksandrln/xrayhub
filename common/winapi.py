@@ -155,6 +155,12 @@ def run_as_admin(exe: str, args: list[str]) -> bool:
     return _shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 0) > 32  # SW_HIDE
 
 
+def open_file(path: str) -> None:
+    """Открыть файл программой по умолчанию; вне Windows — ничего. OSError — не открылся."""
+    if IS_WINDOWS:
+        os.startfile(path)
+
+
 def _exe_description(path: str) -> str:
     size = _version.GetFileVersionInfoSizeW(path, None)
     data = ctypes.create_string_buffer(size)

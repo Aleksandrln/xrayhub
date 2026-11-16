@@ -21,8 +21,9 @@ where wix >nul 2>nul || (
 for /f "usebackq delims=" %%v in ("config\version.txt") do set "VER=%%v"
 call run_build.bat || goto quit
 set "MSI=dist\XrayHub-%VER%-%CULTURE%.msi"
+python license_rtf.py %CULTURE% dist\License-%CULTURE%.rtf || goto fail
 wix build -arch x64 -ext WixToolset.UI.wixext -culture %CULTURE% -loc "config\%CULTURE%.wxl" ^
-    -d "Version=%VER%" -d "Culture=%CULTURE%" -d "App=%~dp0dist\XrayHub" -d "Root=%~dp0.." ^
+    -d "Version=%VER%" -d "Culture=%CULTURE%" -d "App=%~dp0dist\XrayHub" -d "Root=%~dp0.." -d "License=%~dp0dist\License-%CULTURE%.rtf" ^
     -o "%MSI%" config\xrayhub.wxs || goto fail
 echo %~dp0%MSI%
 popd
