@@ -36,7 +36,8 @@ export struct AppChip {
     off: bool,  // правило выключено (страница «Правила»): чип серый
 }
 
-// Правило нескольких exe в раскрытой группе (RuleFrame): head — чип правила, apps — чипы его exe.
+// Правило нескольких exe в раскрытой группе (RuleFrame): head — правило целиком (перетаскивание и меню за
+// подложку блока), apps — чипы его exe.
 export struct AppRule {
     head: AppChip,
     apps: [AppChip],
@@ -772,7 +773,7 @@ component CountBadge inherits Rectangle {
 // Приложение группы: ширина не от имени (fit — от имени, до 200px), длинное обрезается; в режиме выбора вместо
 // значка — флажок; у свёрнутого правила нескольких exe — их число справа (CountBadge). Пока его тянут (с правилом —
 // и чипы его exe) — пунктирная дырка, пока открыто его меню — подсвечено. bare — без контура и фона (exe в блоке
-// правила), фон — при наведении.
+// правила: открытое меню подсвечивает блок), фон — при наведении.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
@@ -789,10 +790,10 @@ component Chip inherits Rectangle {
     horizontal-stretch: root.fit ? 0 : 1;
     height: 24px;
     border-radius: 6px;
-    border-width: root.hole || (root.bare && !root.on) ? 0 : 1px;
+    border-width: root.hole || root.bare ? 0 : 1px;
     border-color: root.on ? Theme.accent : root.hovered ? Theme.live-border : Theme.border;
-    background: root.hole ? transparent : root.on ? Theme.active : !root.bare ? Theme.card
-        : root.hovered ? Theme.badge : transparent;
+    background: root.hole ? transparent : root.bare ? (root.hovered ? Theme.badge : transparent)
+        : root.on ? Theme.active : Theme.card;
     if root.hole: Dashed { radius: 6px; }
     content := HorizontalLayout {
         visible: !root.hole;
@@ -1059,34 +1060,33 @@ component DropPlate inherits Rectangle {
     }
 }
 
-// Приложения раскрытой группы: чипы по ширине имени, не влезающие — на следующей строке; bare — без контура,
-// строки плотнее.
+// Чипы exe блока правила: без контура, по ширине имени, не влезающие — на следующей строке.
 component AppFlow inherits FlexboxLayout {
     in property <string> group;
     in property <string> gone;
     in property <[AppChip]> apps;
-    in property <bool> bare;
     flex-wrap: wrap;
     alignment: start;
     spacing-horizontal: 6px;
-    spacing-vertical: root.bare ? 2px : 6px;
+    spacing-vertical: 2px;
     for a in root.apps: Chip {
         fit: true;
-        bare: root.bare;
+        bare: true;
         group: root.group;
         gone: root.gone;
         app: a;
     }
 }
 
-// Правило нескольких exe в раскрытой группе: подложка без контура, заголовок — правило (имя, число exe;
-// перетаскивание — правило целиком, щелчок — его меню), под ним — чипы exe без контура (перетаскивание — один exe).
-// Ширина — по содержимому. Пока курсор над блоком — note подсказкой справа от него (у края окна — поверх блока).
-// Пока тянут правило — пунктир, пока открыто его меню — акцентный контур.
+// Правило нескольких exe в раскрытой группе: чипы exe без контура (перетаскивание — один exe) на общей подложке,
+// слева — ручка. Подложка и ручка — правило целиком: перетаскивание, щелчок — его меню. Ширина — по чипам, не
+// влезающие — на следующей строке. Пока курсор над блоком — note подсказкой справа от него (у края окна — поверх
+// блока). Пока тянут правило — пунктир, пока открыто его меню — акцентный контур.
 component RuleFrame inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppRule> rule;
+    in property <length> room;  // ширина строки карточки
     property <bool> hole: Groups.drag-app == root.rule.head.key && Groups.drag-exe == "";
     property <bool> on: Menu.shown && Groups.menu-app == root.rule.head.key;
     property <bool> noted: root.rule.note != "" && Groups.hover-app == root.rule.head.key && Groups.drag-app == ""
@@ -1100,15 +1100,14 @@ component RuleFrame inherits Rectangle {
             Hint.text = "";
         }
     }
-    in property <length> room;  // ширина строки карточки
-    // ширина — чипы exe в одну строку, не шире room: у вложенного FlexboxLayout своя слишком узкая, а высоту
+    // ширина — чипы в одну строку, не шире room: у вложенного FlexboxLayout своя слишком узкая, а высоту
     // FlexboxLayout карточки считает по preferred-width
-    preferred-width: min(line.preferred-width + 12px, root.room);
+    preferred-width: min(line.preferred-width + 14px, root.room);
     min-width: 0;
-    border-radius: 8px;
+    border-radius: 7px;
     border-width: root.on && !root.hole ? 1px : 0;
     border-color: Theme.accent;
-    background: root.hole ? transparent : Theme.hover;
+    background: root.hole ? transparent : root.on ? Theme.active : grip.has-hover ? Theme.badge : Theme.hover;
     Rectangle {
         width: 0;
         height: 0;
@@ -1122,63 +1121,34 @@ component RuleFrame inherits Rectangle {
             }
         }
     }
-    if root.hole: Dashed { radius: 8px; }
-    VerticalLayout {
+    if root.hole: Dashed { radius: 7px; }
+    grip := AppGrip {
+        group: root.group;
+        gone: root.gone;
+        app: root.rule.head;
+    }
+    HorizontalLayout {
         opacity: root.hole ? 0 : 1;
-        padding: 6px;
-        padding-top: 4px;
-        spacing: 4px;
-        Rectangle {
-            height: 22px;
-            border-radius: 4px;
-            background: root.on ? Theme.active : grip.has-hover ? Theme.badge : transparent;
-            HorizontalLayout {
-                padding-left: 4px;
-                padding-right: 4px;
-                spacing: 6px;
-                if Groups.selecting: CheckMark { checked: root.rule.head.checked; }
-                if !Groups.selecting: AppIcon {
-                    letter: root.rule.head.letter;
-                    hue: root.rule.head.hue;
-                    dim: root.rule.head.off;
+        padding: 2px;
+        // ручка: три точки
+        VerticalLayout {
+            width: 10px;
+            alignment: center;
+            spacing: 2px;
+            for i in 3: Rectangle {
+                height: 2px;
+                Rectangle {
+                    width: 2px;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: grip.has-hover || root.on ? Theme.text : Theme.grey;
                 }
-                Text {
-                    text: root.rule.head.name;
-                    font-size: Theme.small;
-                    font-weight: 600;
-                    color: root.rule.head.off ? Theme.muted : Theme.text;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 0;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 20px;
-                        height: 16px;
-                        border-radius: 4px;
-                        background: Theme.badge;
-                        Text {
-                            text: root.rule.head.count;
-                            font-size: Theme.tiny;
-                            font-weight: 600;
-                            color: Theme.muted;
-                        }
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            grip := AppGrip {
-                group: root.group;
-                gone: root.gone;
-                app: root.rule.head;
             }
         }
         AppFlow {
             group: root.group;
             gone: root.gone;
             apps: root.rule.apps;
-            bare: true;
         }
     }
 }
@@ -1471,7 +1441,8 @@ component Card inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
-            if root.card.expanded && root.card.rules.length > 0: FlexboxLayout {
+            // правила нескольких exe блоками, за ними остальные — в строку, не влезающие — на следующей
+            if root.card.expanded && root.card.rules.length + root.card.apps.length > 0: FlexboxLayout {
                 flex-wrap: wrap;
                 alignment: start;
                 spacing: 6px;
@@ -1481,11 +1452,12 @@ component Card inherits Rectangle {
                     gone: root.card.gone;
                     rule: r;
                 }
-            }
-            if root.card.expanded && root.card.apps.length > 0: AppFlow {
-                group: root.card.id;
-                gone: root.card.gone;
-                apps: root.card.apps;
+                for a in root.card.apps: Chip {
+                    fit: true;
+                    group: root.card.id;
+                    gone: root.card.gone;
+                    app: a;
+                }
             }
             if root.card.expanded && root.card.rest != "": RestButton {
                 group: root.card.id;
