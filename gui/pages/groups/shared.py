@@ -43,14 +43,14 @@ def _rule_chip(r: Rule, checked: bool) -> dict:
 
 
 def _exe_chips(r: Rule, checked: bool) -> list[dict]:
-    """Чипы exe в рамке правила: exe — перетаскивается только он, stay — сколько exe останется в правиле."""
+    """Чипы exe в блоке правила: exe — перетаскивается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
     return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:
     """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — правила нескольких exe
-    рамками (rules: заголовок — чип правила, внутри — чип на каждый exe), за ними остальные сеткой (apps). Раскрыто
+    блоками (rules: заголовок — чип правила, под ним — чип на каждый exe), за ними остальные сеткой (apps). Раскрыто
     не больше _APPS_MAX чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора —
     все. gone — имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
@@ -67,7 +67,7 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
         n += size
     return {"chips": list(heads.values())[:2],
             "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "",
-            "rules": [{"head": heads[r.id] | {"hint": T.groups.app_disabled * (not r.enabled)},  # exe — в рамке
+            "rules": [{"head": heads[r.id] | {"hint": T.groups.app_disabled * (not r.enabled)},  # exe — в блоке
                        "apps": _exe_chips(r, checked[r.id])} for r in shown if len(r.processes) > 1],
             "apps": [heads[r.id] for r in shown if len(r.processes) < 2],
             "rest": T.groups.apps_all.format(n=total) if cut else "", "expanded": expanded or picked is not None,
