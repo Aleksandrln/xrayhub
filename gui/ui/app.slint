@@ -6,10 +6,10 @@ import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
 import { Conns, ConnectionsPage } from "conns.slint";
-import { Log, LogPage, Prefs, SettingsPage } from "pages.slint";
+import { About, AboutPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
 import { Dialogs, DialogLayer } from "dialogs.slint";
 
-export { T, Servers, Groups, Rules, Conns, Log, Prefs, Dialogs, Menu, Side }
+export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side }
 
 export global Status {
     in property <string> core;
@@ -245,7 +245,6 @@ export component MainWindow inherits Window {
                     padding: 6px;
                     padding-top: 16px;
                     spacing: 6px;
-                    alignment: start;
                     Text {
                         text: T.nav.logo;
                         font-size: Theme.page;
@@ -279,6 +278,12 @@ export component MainWindow inherits Window {
                         text: T.nav.settings;
                         icon: @image-url("icons/settings.svg");
                     }
+                    Rectangle { vertical-stretch: 1; }
+                    NavItem {
+                        key: "about";
+                        text: T.nav.about;
+                        icon: @image-url("icons/info.svg");
+                    }
                 }
             }
             // Страницы живут всё время (поиск, прокрутка, поля не сбрасываются), видна одна.
@@ -295,6 +300,7 @@ export component MainWindow inherits Window {
                 ConnectionsPage { visible: Status.page == "conns"; }
                 log := LogPage { visible: Status.page == "log"; }
                 SettingsPage { visible: Status.page == "settings"; }
+                AboutPage { visible: Status.page == "about"; }
             }
         }
         StatusBar { }

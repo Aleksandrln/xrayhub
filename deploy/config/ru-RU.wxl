@@ -1,0 +1,8 @@
+<!-- Строки xrayhub.wxs; остальной текст мастера — из WixToolset.UI.wixext для той же культуры. -->
+<WixLocalization Culture="ru-RU" Codepage="1251" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Downgrade" Value="Уже установлена более новая версия XrayHub." />
+  <String Id="LaunchApp" Value="Запустить XrayHub" />
+  <String Id="UninstallShortcut" Value="Удалить XrayHub" />
+  <!-- Начало страницы лицензии мастера (license_rtf.py): абзацы через пустую строку. -->
+  <String Id="LicenseNotice" Value="XrayHub. Copyright (C) 2026 Aleksandrln. Исходный код: https://github.com/Aleksandrln/xrayhub&#10;&#10;XrayHub — свободная программа: её можно распространять и изменять на условиях GNU General Public License версии 3 или (по вашему выбору) любой более поздней версии. Программа распространяется БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ.&#10;&#10;В каталог bin\ без изменений ставятся xray (MPL-2.0) и sing-box (GPL-3.0-or-later): это отдельные программы со своими лицензиями, версии и ссылки на исходный код — в bin\THIRD-PARTY.txt.&#10;&#10;Ниже — официальный текст лицензии (на английском)." />
+</WixLocalization>

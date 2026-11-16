@@ -17,9 +17,10 @@ def exe_name(name: str) -> str:
 
 
 def find_exe(name: str, near: str = "") -> str:
-    """name без .exe: рядом с near (путь к другому exe), рядом с run.pyw, в core\\, в PATH."""
+    """name без .exe: рядом с near (путь к другому exe), рядом с run.pyw, в core\\ (свои ядра пользователя),
+    в bin\\<name>\\ (ядра из сборки, deploy/fetch_cores.py), в PATH."""
     exe = exe_name(name)
-    dirs = ([Path(near).parent] if near else []) + [_DIR, _DIR / "core"]
+    dirs = ([Path(near).parent] if near else []) + [_DIR, _DIR / "core", _DIR / "bin" / name]
     for d in dirs:
         if (d / exe).is_file():
             return str(d / exe)

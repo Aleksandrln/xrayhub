@@ -35,6 +35,7 @@ rules = "Rules"
 conns = "Connections"
 log = "Log"
 settings = "Settings"
+about = "About"
 
 [subs]
 title = "Servers"
@@ -439,6 +440,16 @@ empty = "Nothing found"
 title = "Log"
 copy = "Copy all"
 clear = "Clear"
+
+[about]
+title = "About"
+copyright = "Copyright (C) 2026 Aleksandrln"
+license = "Free software: GNU General Public License version 3 or (at your option) any later version."
+warranty = "It comes without any warranty."
+cores = "The xray (MPL-2.0) and sing-box (GPL-3.0-or-later) cores are separate programs, sources: bin\\THIRD-PARTY.txt."
+source = "Source code:"
+open_license = "License text"
+open_source = "Open source code"
 
 [settings]
 title = "Settings"
