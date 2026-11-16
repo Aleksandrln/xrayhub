@@ -12,7 +12,7 @@ from gui.kit.menu import Item, MenuItem
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
-from gui.present import group_status, group_title, source_title
+from gui.present import group_status, group_title, off_fate, source_title
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
 from .shared import apps_row, group_entry, undo_free
@@ -34,12 +34,14 @@ class Cards:
 
     def show(self, groups: list[Group], counters: Counters, picked: set[str] | None, open_id: str) -> None:
         """counters — время работы и объём трафика групп; picked — режим выбора; open_id — раскрытая группа."""
-        rules = self._win.ctrl.store.rules
-        self._rows.show([self._card(g, counters) | apps_row(g, rules.of(g), picked, g.id == open_id)
-                         for g in groups])
+        ctrl = self._win.ctrl
+        fate = off_fate(ctrl)
+        self._rows.show([self._card(g, counters, fate)
+                         | apps_row(g, ctrl.store.rules.of(g), picked, g.id == open_id, fate) for g in groups])
 
-    def _card(self, g: Group, counters: Counters) -> dict:
-        """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса."""
+    def _card(self, g: Group, counters: Counters, fate: str) -> dict:
+        """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса; fate — у выключенной
+        группы: куда идёт трафик её приложений (present.off_fate)."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
         live = tone == GREEN
@@ -51,7 +53,7 @@ class Cards:
             "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
             "port": str(g.port) if g.port else "",
             "dim": not g.port, "selected": store.selected_group() is g, "locked": g.locked,
-            "status": status, "status_tone": tone,
+            "status": status, "status_tone": tone, "fate": "" if g.enabled else fate,
             "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
             "timer_tone": ACCENT if live else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),

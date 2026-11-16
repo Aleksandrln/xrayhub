@@ -10,7 +10,7 @@ from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import _off_group, _rule_sections
-from gui.present import rule_speeds
+from gui.present import off_fate, rule_speeds
 
 
 def test_rule_speeds_by_selector():
@@ -87,14 +87,14 @@ def test_chips():
     on = _rule_chip(Rule(processes=["a.exe"]), False)
     assert (on["off"], on["hint"], on["count"], on["exe"]) == (False, "", "", "")
     many = Rule(processes=["a.exe", "b.exe"], enabled=False)
-    off = _rule_chip(many, False)
-    assert off["off"] and off["hint"] == f"{T.groups.app_disabled}\na.exe, b.exe"
+    off = _rule_chip(many, False, "fate")
+    assert off["off"] and off["hint"] == f"{T.groups.app_disabled.format(fate='fate')}\na.exe, b.exe"
     assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
     a, b = _exe_chips(many, False)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
     assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
     assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
-    assert _rule_chip(many, False, live=False)["hint"] == "a.exe, b.exe"  # выключенная группа — без подсказки
+    assert _rule_chip(many, False)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
     named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
     assert (named["name"], named["count"]) == ("Moba", "2")
 
@@ -110,10 +110,30 @@ def test_apps_row():
     assert [c["name"] for c in row["apps"]] == ["d.exe", "e.exe"] and row["rest"] == ""
     big = Rule(processes=[f"{i}.exe" for i in range(11)])
     row = apps_row(Group("g"), [one, big, two], None, True)
-    assert [f["head"]["key"] for f in row["rules"]] == [big.id] and [c["name"] for c in row["apps"]] == ["d.exe"]
+    assert [f["head"]["key"] for f in row["rules"]] == [big.id]
+    assert [c["name"] for c in row["apps"]] == ["d.exe"]
     assert row["rest"] == T.groups.apps_all.format(n=13)
     big.enabled = False
-    frames = [apps_row(Group("g", enabled=on), [big], None, True)["rules"][0] for on in (True, False)]
-    assert [f["note"] for f in frames] == [T.groups.rule_off, ""] and frames[0]["head"]["hint"] == ""
+    frames = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["rules"][0]
+              for on in (True, False)]
+    assert [f["note"] for f in frames] == [T.groups.rule_off.format(fate="fate"), ""]  # в выключенной группе — нет
+    assert frames[0]["head"]["hint"] == ""
     assert len(apps_row(Group("g"), [one, big, two], set(), True)["apps"]) == 2  # режим выбора — все
 
+
+def test_off_fate():
+    """Трафик выключенного правила — как у «Все остальные»: их работающая группа, иначе действие или on_port_down."""
+    store = Store()
+    g = Group("США", port=1, enabled=True)
+    store.groups[:] = [g]
+    up = {True}
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: x is g and True in up))
+    store.rules.others.action = BLOCK
+    assert off_fate(ctrl) == T.groups.off_block
+    store.rules.others.action, store.rules.others.group_id = GROUP, g.id
+    assert off_fate(ctrl) == T.groups.off_group.format(group="США")
+    up.clear()
+    store.settings.on_port_down = BLOCK
+    assert off_fate(ctrl) == T.groups.off_block
+    store.settings.on_port_down = "direct"
+    assert off_fate(ctrl) == T.groups.off_direct

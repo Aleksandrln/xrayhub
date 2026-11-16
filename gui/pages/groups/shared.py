@@ -31,37 +31,36 @@ def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
             "hint": "\n".join(hint)}
 
 
-def _off_note(r: Rule, live: bool) -> list[str]:
-    """Подсказка выключенного правила — только во включённой группе (live): у выключенной выключены все."""
-    return [T.groups.app_disabled] * (live and not r.enabled)
-
-
-def _rule_chip(r: Rule, checked: bool, live: bool = True) -> dict:
+def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
     правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
-    подсказка — _off_note. Свёрнутая группа — такие чипы, раскрытая — они же заголовками блоков."""
+    в подсказке — куда идёт его трафик (fate, present.off_fate; "" — без неё). Свёрнутая группа — такие чипы,
+    раскрытая — они же заголовками блоков."""
+    off = [T.groups.app_disabled.format(fate=fate)] * bool(fate and not r.enabled)
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
-        return _chip(r, rule_title(r), _off_note(r, live), checked)
-    return _chip(r, r.name or exes[0], [*_off_note(r, live), ", ".join(exes)], checked) | {"count": str(len(exes))}
+        return _chip(r, rule_title(r), off, checked)
+    return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked) | {"count": str(len(exes))}
 
 
 def _exe_chips(r: Rule, checked: bool) -> list[dict]:
-    """Чипы exe в блоке правила, без подсказки «выключено» (она — в заголовке блока): exe — перетаскивается только он, stay — сколько
-    exe останется в правиле."""
+    """Чипы exe в блоке правила, без подсказки (выключенность — в заголовке блока): exe — перетаскивается только
+    он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
     return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
-def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool) -> dict:
+def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, fate: str = "") -> dict:
     """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — правила нескольких exe
-    блоками (rules: заголовок — чип правила без подсказки, справа — note вместо неё, под ним — чип на каждый exe),
-    за ними остальные сеткой (apps). Раскрыто
-    не больше _APPS_MAX чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора —
-    все. gone — имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
+    блоками (rules: заголовок блока — чип правила без подсказки, note — куда идёт трафик
+    выключенного, под ним — чип на каждый exe), за ними остальные сеткой (apps). Раскрыто не больше _APPS_MAX
+    чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора — все. fate — куда
+    идёт трафик выключенных правил (present.off_fate); у выключенной группы выключены все — не показывается. gone —
+    имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
+    fate = fate if g.enabled else ""
     checked = {r.id: r.id in (picked or ()) for r in rules}
-    heads = {r.id: _rule_chip(r, checked[r.id], g.enabled) for r in rules}
+    heads = {r.id: _rule_chip(r, checked[r.id], fate) for r in rules}
     total = sum(max(1, len(r.processes)) for r in rules)
     cut = picked is None and total > _APPS_MAX
     shown, n = [], 0
@@ -73,8 +72,8 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
         n += size
     return {"chips": list(heads.values())[:2],
             "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "",
-            "rules": [{"head": heads[r.id] | {"hint": ""}, "apps": _exe_chips(r, checked[r.id]),  # exe — в блоке
-                       "note": T.groups.rule_off if _off_note(r, g.enabled) else ""}
+            "rules": [{"head": heads[r.id] | {"hint": ""}, "apps": _exe_chips(r, checked[r.id]),
+                       "note": T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""}
                       for r in shown if len(r.processes) > 1],
             "apps": [heads[r.id] for r in shown if len(r.processes) < 2],
             "rest": T.groups.apps_all.format(n=total) if cut else "", "expanded": expanded or picked is not None,

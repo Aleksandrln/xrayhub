@@ -40,7 +40,7 @@ export struct AppChip {
 export struct AppRule {
     head: AppChip,
     apps: [AppChip],
-    note: string,  // справа в заголовке, пока курсор над блоком: правило выключено во включённой группе; "" — нет
+    note: string,  // подсказка справа от блока, пока курсор над ним: куда идёт трафик выключенного правила; "" — нет
 }
 
 export struct GroupCard {
@@ -54,6 +54,7 @@ export struct GroupCard {
     power_tone: string,
     status: string,
     status_tone: string,
+    fate: string,  // выключенная группа: куда идёт трафик её приложений, пока курсор над карточкой
     timer: string,
     timer_tone: string,
     listen: string,  // «127.0.0.1:»
@@ -768,22 +769,24 @@ component CountBadge inherits Rectangle {
     }
 }
 
-// Приложение группы: ширина не от имени, длинное обрезается; в режиме выбора вместо значка — флажок; у свёрнутого
-// правила нескольких exe — их число справа (CountBadge). Пока его тянут (с правилом — и чипы его exe) — пунктирная
-// дырка, пока открыто его меню — подсвечено. bare — без контура и фона (exe в блоке правила), фон — при наведении.
+// Приложение группы: ширина не от имени (fit — от имени, до 200px), длинное обрезается; в режиме выбора вместо
+// значка — флажок; у свёрнутого правила нескольких exe — их число справа (CountBadge). Пока его тянут (с правилом —
+// и чипы его exe) — пунктирная дырка, пока открыто его меню — подсвечено. bare — без контура и фона (exe в блоке
+// правила), фон — при наведении.
 component Chip inherits Rectangle {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
     in property <bool> bare;
+    in property <bool> fit;
     property <bool> hole: Groups.drag-app == root.app.key && (Groups.drag-exe == "" || grip.dragged);
     property <bool> on: Menu.shown && Groups.menu-app == root.app.key;
     property <bool> badge: root.app.count != "";
     property <bool> hovered: grip.has-hover || (root.badge && fold.hovered);
-    preferred-width: root.badge ? 126px : 100px;
+    preferred-width: root.fit ? content.preferred-width : root.badge ? 126px : 100px;
     min-width: 40px;
-    max-width: root.badge ? 146px : 120px;
-    horizontal-stretch: 1;
+    max-width: root.fit ? 200px : root.badge ? 146px : 120px;
+    horizontal-stretch: root.fit ? 0 : 1;
     height: 24px;
     border-radius: 6px;
     border-width: root.hole || (root.bare && !root.on) ? 0 : 1px;
@@ -791,7 +794,8 @@ component Chip inherits Rectangle {
     background: root.hole ? transparent : root.on ? Theme.active : !root.bare ? Theme.card
         : root.hovered ? Theme.badge : transparent;
     if root.hole: Dashed { radius: 6px; }
-    if !root.hole: HorizontalLayout {
+    content := HorizontalLayout {
+        visible: !root.hole;
         padding-left: 4px;
         padding-right: 8px;
         spacing: 6px;
@@ -1055,29 +1059,29 @@ component DropPlate inherits Rectangle {
     }
 }
 
-// Приложения раскрытой группы сеткой: столбцов — сколько влезет чипов от 120px; bare — чипы без контура.
-component AppGrid inherits Rectangle {
+// Приложения раскрытой группы: чипы по ширине имени, не влезающие — на следующей строке; bare — без контура,
+// строки плотнее.
+component AppFlow inherits FlexboxLayout {
     in property <string> group;
     in property <string> gone;
     in property <[AppChip]> apps;
     in property <bool> bare;
-    property <int> cols: Math.max(2, Math.floor((root.width + 6px) / 126px));
-    property <length> cell: (root.width - (root.cols - 1) * 6px) / root.cols;
-    height: Math.max(0px, Math.ceil(root.apps.length / root.cols) * 30px - 6px);
-    for a[i] in root.apps: Chip {
-        x: Math.mod(i, root.cols) * (root.cell + 6px);
-        y: Math.floor(i / root.cols) * 30px;
-        width: root.cell;
-        max-width: root.cell;
+    flex-wrap: wrap;
+    alignment: start;
+    spacing-horizontal: 6px;
+    spacing-vertical: root.bare ? 2px : 6px;
+    for a in root.apps: Chip {
+        fit: true;
+        bare: root.bare;
         group: root.group;
         gone: root.gone;
         app: a;
-        bare: root.bare;
     }
 }
 
 // Правило нескольких exe в раскрытой группе: подложка без контура, заголовок — правило (имя, число exe;
 // перетаскивание — правило целиком, щелчок — его меню), под ним — чипы exe без контура (перетаскивание — один exe).
+// Ширина — по содержимому. Пока курсор над блоком — note подсказкой справа от него (у края окна — поверх блока).
 // Пока тянут правило — пунктир, пока открыто его меню — акцентный контур.
 component RuleFrame inherits Rectangle {
     in property <string> group;
@@ -1085,10 +1089,39 @@ component RuleFrame inherits Rectangle {
     in property <AppRule> rule;
     property <bool> hole: Groups.drag-app == root.rule.head.key && Groups.drag-exe == "";
     property <bool> on: Menu.shown && Groups.menu-app == root.rule.head.key;
+    property <bool> noted: root.rule.note != "" && Groups.hover-app == root.rule.head.key && Groups.drag-app == ""
+        && !Menu.shown;
+    changed noted => {
+        if self.noted {
+            Hint.text = root.rule.note;
+            Hint.x = root.absolute-position.x + root.width + 6px;
+            Hint.y = root.absolute-position.y + 2px;
+        } else if Hint.text == root.rule.note {
+            Hint.text = "";
+        }
+    }
+    in property <length> room;  // ширина строки карточки
+    // ширина — чипы exe в одну строку, не шире room: у вложенного FlexboxLayout своя слишком узкая, а высоту
+    // FlexboxLayout карточки считает по preferred-width
+    preferred-width: min(line.preferred-width + 12px, root.room);
+    min-width: 0;
     border-radius: 8px;
     border-width: root.on && !root.hole ? 1px : 0;
     border-color: Theme.accent;
     background: root.hole ? transparent : Theme.hover;
+    Rectangle {
+        width: 0;
+        height: 0;
+        visible: false;
+        line := HorizontalLayout {  // ширина чипа в AppFlow — имя + 34px (отступы, значок)
+            spacing: 40px;
+            padding-right: 34px;
+            for a in root.rule.apps: Text {
+                text: a.name;
+                font-size: Theme.small;
+            }
+        }
+    }
     if root.hole: Dashed { radius: 8px; }
     VerticalLayout {
         opacity: root.hole ? 0 : 1;
@@ -1133,15 +1166,7 @@ component RuleFrame inherits Rectangle {
                         }
                     }
                 }
-                Text {
-                    text: Groups.hover-app == root.rule.head.key && Groups.drag-app == "" ? root.rule.note : "";
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                }
+                Rectangle { horizontal-stretch: 1; }
             }
             grip := AppGrip {
                 group: root.group;
@@ -1149,7 +1174,7 @@ component RuleFrame inherits Rectangle {
                 app: root.rule.head;
             }
         }
-        AppGrid {
+        AppFlow {
             group: root.group;
             gone: root.gone;
             apps: root.rule.apps;
@@ -1201,7 +1226,7 @@ component Card inherits Rectangle {
         stroke: 2px;
         tint: Theme.accent;
     }
-    TouchArea {
+    area := TouchArea {
         clicked => { Groups.select(root.card.id); }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
@@ -1209,259 +1234,274 @@ component Card inherits Rectangle {
                 Groups.menu(root.card.id);
             }
         }
-    }
-    VerticalLayout {
-        padding: 14px;
-        spacing: 12px;
         VerticalLayout {
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 12px;
-                // кнопка питания, под ней время работы
-                VerticalLayout {
-                    width: 60px;
-                    alignment: center;
-                    spacing: 7px;
-                    HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    // кнопка питания, под ней время работы
+                    VerticalLayout {
+                        width: 60px;
                         alignment: center;
-                        PowerButton {
-                            size: 44px;
-                            tint: Theme.tone(root.card.power_tone);
-                            on: root.card.enabled;
-                            hint: T.hint.group_power;
-                            clicked => { Groups.switch(root.card.id, !root.card.enabled); }
-                        }
-                    }
-                    Text {
-                        text: root.card.timer;
-                        font-size: Theme.tiny;
-                        font-family: Theme.mono;
-                        color: Theme.tone(root.card.timer_tone);
-                        horizontal-alignment: center;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 6px;
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        height: 28px;
-                        spacing: 8px;
-                        // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
-                        if root.card.editing != "name": HorizontalLayout {
-                            horizontal-stretch: 0;
-                            Text {
-                                // при нехватке места раньше сжимается плашка состояния
-                                min-width: min(self.preferred-width, 160px);
-                                text: root.card.name;
-                                font-size: Theme.title;
-                                font-weight: 700;
-                                color: root.card.dim ? Theme.muted : Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            IconButton {
-                                icon: @image-url("icons/pencil.svg");
-                                size: 14px;
-                                hint: T.groups.rename;
-                                clicked => { Groups.edit(root.card.id, "name"); }
-                            }
-                        }
-                        if root.card.editing == "name": FieldEditor {
-                            horizontal-stretch: 0;
-                            group: root.card.id;
-                            field: "name";
-                            area-origin: self.absolute-position;
-                            area-width: self.width;
-                            area-height: self.height;
-                            draft: root.card.draft;
-                            error: root.card.error;
-                        }
-                        if root.card.editing != "name": Pill {
-                            text: root.card.status;
-                            tone: root.card.status_tone;
-                            horizontal-stretch: 0;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        if root.card.chips.length == 0 && !root.card.expanded: IconButton {
-                            icon: @image-url("icons/plus.svg");
-                            hint: T.hint.add_app;
-                            clicked => { Groups.add-app(root.card.id); }
-                        }
-                        IconButton {
-                            icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
-                            tint: root.card.locked ? Theme.accent : Theme.muted;
-                            hint: root.card.locked ? T.hint.unlock : T.hint.lock;
-                            clicked => { Groups.lock(root.card.id, !root.card.locked); }
-                        }
-                        IconButton {
-                            icon: @image-url("icons/more.svg");
-                            hint: T.hint.group_menu;
-                            clicked => { Groups.menu(root.card.id); }
-                        }
-                    }
-                    // адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени) и скорость
-                    addr := Rectangle {
-                        height: 28px;
+                        spacing: 7px;
                         HorizontalLayout {
-                            x: root.card.editing != "port" && root.card.has_port ? -8px : 0;
-                            width: parent.width - self.x;
-                            spacing: 4px;
-                            if root.card.editing == "port": FieldEditor {
+                            alignment: center;
+                            PowerButton {
+                                size: 44px;
+                                tint: Theme.tone(root.card.power_tone);
+                                on: root.card.enabled;
+                                hint: T.hint.group_power;
+                                clicked => { Groups.switch(root.card.id, !root.card.enabled); }
+                            }
+                        }
+                        Text {
+                            text: root.card.timer;
+                            font-size: Theme.tiny;
+                            font-family: Theme.mono;
+                            color: Theme.tone(root.card.timer_tone);
+                            horizontal-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            height: 28px;
+                            spacing: 8px;
+                            // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
+                            if root.card.editing != "name": HorizontalLayout {
+                                horizontal-stretch: 0;
+                                Text {
+                                    // при нехватке места раньше сжимается плашка состояния
+                                    min-width: min(self.preferred-width, 160px);
+                                    text: root.card.name;
+                                    font-size: Theme.title;
+                                    font-weight: 700;
+                                    color: root.card.dim ? Theme.muted : Theme.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                IconButton {
+                                    icon: @image-url("icons/pencil.svg");
+                                    size: 14px;
+                                    hint: T.groups.rename;
+                                    clicked => { Groups.edit(root.card.id, "name"); }
+                                }
+                            }
+                            if root.card.editing == "name": FieldEditor {
                                 horizontal-stretch: 0;
                                 group: root.card.id;
-                                area-origin: addr.absolute-position;
-                                area-width: addr.width;
-                                area-height: addr.height;
-                                listen: root.card.listen;
+                                field: "name";
+                                area-origin: self.absolute-position;
+                                area-width: self.width;
+                                area-height: self.height;
                                 draft: root.card.draft;
                                 error: root.card.error;
                             }
-                            if root.card.editing != "port" && root.card.has_port: AddressButton {
-                                group: root.card.id;
-                                listen: root.card.listen;
-                                port: root.card.port;
-                            }
-                            if root.card.editing != "port" && root.card.has_port: IconButton {
-                                icon: @image-url("icons/pencil.svg");
-                                size: 14px;
-                                hint: T.hint.edit_port;
-                                clicked => { Groups.edit(root.card.id, "port"); }
-                            }
-                            if root.card.editing != "port" && root.card.has_port: IconButton {
-                                icon: @image-url("icons/copy.svg");
-                                size: 14px;
-                                hint: T.hint.copy;
-                                clicked => { Groups.copy(root.card.id); }
-                            }
-                            if root.card.editing != "port" && !root.card.has_port: Text {
-                                text: T.groups.no_port;
-                                font-size: Theme.small;
-                                color: Theme.grey;
-                                vertical-alignment: center;
-                            }
-                            if root.card.editing != "port" && !root.card.has_port: Rectangle { width: 6px; }
-                            if root.card.editing != "port" && !root.card.has_port: VerticalLayout {
-                                alignment: center;
-                                SmallButton {
-                                    width: 120px;
-                                    icon: @image-url("icons/pencil.svg");
-                                    text: T.groups.set_port;
-                                    hint: T.hint.set_port;
-                                    clicked => { Groups.edit(root.card.id, "port"); }
-                                }
+                            if root.card.editing != "name": Pill {
+                                text: root.card.status;
+                                tone: root.card.status_tone;
+                                horizontal-stretch: 0;
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            // скорость, под ней объём
-                            if root.card.traffic.length > 0: TrafficBox {
-                                cells: root.card.traffic;
-                                hint: T.hint.reset_volume;
-                                clicked => { Groups.reset-volume(root.card.id); }
+                            if root.card.chips.length == 0 && !root.card.expanded: IconButton {
+                                icon: @image-url("icons/plus.svg");
+                                hint: T.hint.add_app;
+                                clicked => { Groups.add-app(root.card.id); }
+                            }
+                            IconButton {
+                                icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
+                                tint: root.card.locked ? Theme.accent : Theme.muted;
+                                hint: root.card.locked ? T.hint.unlock : T.hint.lock;
+                                clicked => { Groups.lock(root.card.id, !root.card.locked); }
+                            }
+                            IconButton {
+                                icon: @image-url("icons/more.svg");
+                                hint: T.hint.group_menu;
+                                clicked => { Groups.menu(root.card.id); }
+                            }
+                        }
+                        // адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени)
+                        // и скорость
+                        addr := Rectangle {
+                            height: 28px;
+                            HorizontalLayout {
+                                x: root.card.editing != "port" && root.card.has_port ? -8px : 0;
+                                width: parent.width - self.x;
+                                spacing: 4px;
+                                if root.card.editing == "port": FieldEditor {
+                                    horizontal-stretch: 0;
+                                    group: root.card.id;
+                                    area-origin: addr.absolute-position;
+                                    area-width: addr.width;
+                                    area-height: addr.height;
+                                    listen: root.card.listen;
+                                    draft: root.card.draft;
+                                    error: root.card.error;
+                                }
+                                if root.card.editing != "port" && root.card.has_port: AddressButton {
+                                    group: root.card.id;
+                                    listen: root.card.listen;
+                                    port: root.card.port;
+                                }
+                                if root.card.editing != "port" && root.card.has_port: IconButton {
+                                    icon: @image-url("icons/pencil.svg");
+                                    size: 14px;
+                                    hint: T.hint.edit_port;
+                                    clicked => { Groups.edit(root.card.id, "port"); }
+                                }
+                                if root.card.editing != "port" && root.card.has_port: IconButton {
+                                    icon: @image-url("icons/copy.svg");
+                                    size: 14px;
+                                    hint: T.hint.copy;
+                                    clicked => { Groups.copy(root.card.id); }
+                                }
+                                if root.card.editing != "port" && !root.card.has_port: Text {
+                                    text: T.groups.no_port;
+                                    font-size: Theme.small;
+                                    color: Theme.grey;
+                                    vertical-alignment: center;
+                                }
+                                if root.card.editing != "port" && !root.card.has_port: Rectangle { width: 6px; }
+                                if root.card.editing != "port" && !root.card.has_port: VerticalLayout {
+                                    alignment: center;
+                                    SmallButton {
+                                        width: 120px;
+                                        icon: @image-url("icons/pencil.svg");
+                                        text: T.groups.set_port;
+                                        hint: T.hint.set_port;
+                                        clicked => { Groups.edit(root.card.id, "port"); }
+                                    }
+                                }
+                                // выключенная группа: куда идёт трафик её приложений, пока курсор над карточкой
+                                Text {
+                                    text: area.has-hover && root.card.editing == "" ? root.card.fate : "";
+                                    preferred-width: 0;
+                                    min-width: 0;
+                                    horizontal-stretch: 1;
+                                    font-size: Theme.small;
+                                    color: Theme.muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                // скорость, под ней объём
+                                if root.card.traffic.length > 0: TrafficBox {
+                                    cells: root.card.traffic;
+                                    hint: T.hint.reset_volume;
+                                    clicked => { Groups.reset-volume(root.card.id); }
+                                }
                             }
                         }
                     }
                 }
-            }
-            if root.card.error != "": HorizontalLayout {
-                padding-left: 72px;
-                Text {
-                    text: root.card.error;
-                    font-size: Theme.small;
-                    color: Theme.red;
-                    overflow: elide;
+                if root.card.error != "": HorizontalLayout {
+                    padding-left: 72px;
+                    Text {
+                        text: root.card.error;
+                        font-size: Theme.small;
+                        color: Theme.red;
+                        overflow: elide;
+                    }
                 }
             }
-        }
-        // свободный слот, затем закреплённые
-        Rectangle {
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.border;
-            background: Theme.hover;
-            clip: true;
-            VerticalLayout {
-                padding: 1px;
-                ListHead {
-                    icon: @image-url("icons/slot.svg");
-                    text: T.groups.free;
-                    group: root.card.id;
-                }
-                SlotLine {
-                    group: root.card.id;
-                    s: root.card.free;
-                    free: true;
-                    last: true;
-                    locked: root.card.locked;
-                }
-                if root.card.pinned.length > 0: ListHead {
-                    icon: @image-url("icons/pin-filled.svg");
-                    text: root.card.pinned_title;
-                    top-line: true;
-                }
-                for s[i] in root.card.pinned: SlotLine {
-                    group: root.card.id;
-                    s: s;
-                    last: i == root.card.pinned.length - 1;
-                    locked: root.card.locked;
+            // свободный слот, затем закреплённые
+            Rectangle {
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.hover;
+                clip: true;
+                VerticalLayout {
+                    padding: 1px;
+                    ListHead {
+                        icon: @image-url("icons/slot.svg");
+                        text: T.groups.free;
+                        group: root.card.id;
+                    }
+                    SlotLine {
+                        group: root.card.id;
+                        s: root.card.free;
+                        free: true;
+                        last: true;
+                        locked: root.card.locked;
+                    }
+                    if root.card.pinned.length > 0: ListHead {
+                        icon: @image-url("icons/pin-filled.svg");
+                        text: root.card.pinned_title;
+                        top-line: true;
+                    }
+                    for s[i] in root.card.pinned: SlotLine {
+                        group: root.card.id;
+                        s: s;
+                        last: i == root.card.pinned.length - 1;
+                        locked: root.card.locked;
+                    }
                 }
             }
-        }
-        // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений строки нет, «+» — в заголовке), раскрыто —
-        // сеткой
-        if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
-            spacing: 6px;
-            for a in root.card.chips: Chip {
+            // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений строки нет, «+» — в заголовке),
+            // раскрыто — блоки правил нескольких exe, за ними остальные; ширина — по имени, не влезающие — ниже
+            if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
+                spacing: 6px;
+                for a in root.card.chips: Chip {
+                    group: root.card.id;
+                    gone: root.card.gone;
+                    app: a;
+                }
+                if root.over: SlotChip { }
+                if root.card.more != "": TextButton {
+                    text: root.card.more;
+                    icon: @image-url("icons/caret.svg");
+                    clicked => { Groups.toggle(root.card.id); }
+                }
+                if root.card.chips.length > 0 && !root.over: IconButton {
+                    icon: @image-url("icons/plus.svg");
+                    size: 14px;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.card.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.card.expanded && root.card.rules.length > 0: FlexboxLayout {
+                flex-wrap: wrap;
+                alignment: start;
+                spacing: 6px;
+                for r in root.card.rules: RuleFrame {
+                    room: root.width - 28px;
+                    group: root.card.id;
+                    gone: root.card.gone;
+                    rule: r;
+                }
+            }
+            if root.card.expanded && root.card.apps.length > 0: AppFlow {
                 group: root.card.id;
                 gone: root.card.gone;
-                app: a;
+                apps: root.card.apps;
             }
-            if root.over: SlotChip { }
-            if root.card.more != "": TextButton {
-                text: root.card.more;
-                icon: @image-url("icons/caret.svg");
-                clicked => { Groups.toggle(root.card.id); }
-            }
-            if root.card.chips.length > 0 && !root.over: IconButton {
-                icon: @image-url("icons/plus.svg");
-                size: 14px;
-                hint: T.hint.add_app;
-                clicked => { Groups.add-app(root.card.id); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        if root.card.expanded && root.card.rules.length > 0: VerticalLayout {
-            spacing: 6px;
-            for r in root.card.rules: RuleFrame {
+            if root.card.expanded && root.card.rest != "": RestButton {
                 group: root.card.id;
-                gone: root.card.gone;
-                rule: r;
+                text: root.card.rest;
             }
-        }
-        if root.card.expanded && root.card.apps.length > 0: AppGrid {
-            group: root.card.id;
-            gone: root.card.gone;
-            apps: root.card.apps;
-        }
-        if root.card.expanded && root.card.rest != "": RestButton {
-            group: root.card.id;
-            text: root.card.rest;
-        }
-        if root.over: DropPlate {
-            drop: root.card.drop;
-            port: root.card.drop_port;
-        }
-        if root.card.expanded && !Groups.selecting: HorizontalLayout {
-            TextButton {
-                text: T.groups.collapse;
-                icon: @image-url("icons/caret-up.svg");
-                clicked => { Groups.toggle(root.card.id); }
+            if root.over: DropPlate {
+                drop: root.card.drop;
+                port: root.card.drop_port;
             }
-            Rectangle { horizontal-stretch: 1; }
-            IconButton {
-                icon: @image-url("icons/plus.svg");
-                size: 14px;
-                hint: T.hint.add_app;
-                clicked => { Groups.add-app(root.card.id); }
+            if root.card.expanded && !Groups.selecting: HorizontalLayout {
+                TextButton {
+                    text: T.groups.collapse;
+                    icon: @image-url("icons/caret-up.svg");
+                    clicked => { Groups.toggle(root.card.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    icon: @image-url("icons/plus.svg");
+                    size: 14px;
+                    hint: T.hint.add_app;
+                    clicked => { Groups.add-app(root.card.id); }
+                }
             }
         }
     }
