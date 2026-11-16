@@ -1,10 +1,13 @@
-<!-- MSI для одного пользователя: %LocalAppData%\Programs\XrayHub, без прав администратора. Собирает build_msi.bat.
-     Каталог программы доступен на запись: рядом с exe — состояние xray_config\ и ядра core\ (их MSI не трогает:
-     при обновлении и удалении они остаются). UpgradeCode не менять: по нему новая версия заменяет старую. -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<!-- MSI для одного пользователя, без прав администратора. Собирает build_msi.bat.
+     Мастер: приветствие → каталог (по умолчанию %LocalAppData%\Programs\XrayHub) → установка → «Запустить XrayHub».
+     Каталог программы должен быть доступен на запись: рядом с exe — состояние xray_config\ и ядра core\ (их MSI не
+     трогает: при обновлении и удалении остаются, удаляет по выбору uninstall.bat).
+     UpgradeCode не менять: по нему новая версия заменяет старую. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="XrayHub" Manufacturer="XrayHub" Version="$(Version)" Scope="perUser"
            UpgradeCode="381E076D-5AEF-4FFD-9B6A-9A64E00D1C21">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of XrayHub is already installed." />
+    <!-- Та же версия тоже заменяет установленную: иначе пересборка ставится второй копией. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="!(loc.Downgrade)" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="XrayHub.ico" SourceFile="$(Root)\assets\xrayhub.ico" />
     <Property Id="ARPPRODUCTICON" Value="XrayHub.ico" />
@@ -15,24 +18,59 @@
       </Directory>
     </StandardDirectory>
 
-    <!-- Только то, что создаёт PyInstaller: xray_config\, core\ и прочее рядом с exe в dist\ в MSI не попадают. -->
+    <!-- Каталог прежней установки: обновление ставится туда же, к её xray_config\ и core\. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="SavedInstallDir" Root="HKCU" Key="Software\XrayHub" Name="InstallDir" Type="raw" />
+    </Property>
+
+    <!-- Только то, что создаёт PyInstaller, и uninstall.bat: xray_config\, core\ и прочее рядом с exe в dist\ в MSI
+         не попадают. -->
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(App)\XrayHub.exe" />
       <Files Include="$(App)\_internal\**" Directory="INSTALLFOLDER" Subdirectory="_internal" />
+      <Files Include="$(Root)\deploy\uninstall.bat" />
     </ComponentGroup>
 
+    <!-- HKCU\Software\XrayHub: каталог (для обновления), код продукта и язык — для uninstall.bat. -->
     <StandardDirectory Id="ProgramMenuFolder">
-      <Component Id="StartMenuShortcut">
-        <Shortcut Id="StartMenuShortcut" Name="XrayHub" Target="[INSTALLFOLDER]XrayHub.exe"
-                  WorkingDirectory="INSTALLFOLDER" />
-        <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="StartMenuShortcut" Type="integer" Value="1"
-                       KeyPath="yes" />
-      </Component>
+      <Directory Id="AppMenuFolder" Name="XrayHub">
+        <Component Id="StartMenu">
+          <Shortcut Id="AppShortcut" Name="XrayHub" Target="[INSTALLFOLDER]XrayHub.exe"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="UninstallShortcut" Name="!(loc.UninstallShortcut)" Target="[INSTALLFOLDER]uninstall.bat"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]"
+                         KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="ProductCode" Type="string" Value="[ProductCode]" />
+          <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="Culture" Type="string" Value="$(Culture)" />
+        </Component>
+      </Directory>
     </StandardDirectory>
 
     <Feature Id="Main">
       <ComponentGroupRef Id="AppFiles" />
-      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="StartMenu" />
     </Feature>
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]XrayHub.exe&quot;"
+                  Return="asyncNoWait" />
+
+    <!-- WixUI_InstallDir без страницы лицензии; при обновлении — и без выбора каталога. Order больше, чем у
+         переходов набора: из нескольких NewDialog срабатывает последний. -->
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="99"
+               Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="99"
+               Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="99"
+               Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
   </Package>
 </Wix>

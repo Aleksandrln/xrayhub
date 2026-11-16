@@ -28,10 +28,11 @@ pyinstaller --noconfirm deploy/config/xrayhub.spec     # из корня реп�
 
 ### Установщик MSI
 
-`deploy\build_msi.bat` собирает exe (`run_build.bat`) и из `deploy\dist\XrayHub\` — `deploy\dist\XrayHub-<версия>.msi` ([WiX Toolset](https://docs.firegiant.com/wix/) v7: `Files` берёт весь каталог onedir, список файлов вручную не ведётся). Нужны .NET SDK 8+ и WiX:
+`deploy\build_msi.bat [ru-RU|en-US]` собирает exe (`run_build.bat`) и из `deploy\dist\XrayHub\` — `deploy\dist\XrayHub-<версия>-<культура>.msi` ([WiX Toolset](https://docs.firegiant.com/wix/) v7: `Files` берёт весь каталог onedir, список файлов вручную не ведётся). Культура — язык мастера установки, по умолчанию `ru-RU`. Нужны .NET SDK 8+, WiX и его расширение UI (версия — как у `wix`):
 
 ```
 dotnet tool install --global wix --version 7.0.1
+wix extension add -g WixToolset.UI.wixext/7.0.1
 wix eula accept wix7
 ```
 
@@ -44,7 +45,13 @@ $env:Path += ";$env:USERPROFILE\.dotnet\tools"          # PowerShell
 set "PATH=%PATH%;%USERPROFILE%\.dotnet\tools"           # cmd
 ```
 
-Установка — для текущего пользователя, без прав администратора: `%LocalAppData%\Programs\XrayHub\`, ярлык в меню «Пуск». Каталог программы доступен на запись, поэтому состояние (`xray_config\`) и ядра (`core\`) остаются рядом с exe, как в portable-сборке; MSI их не ставит и не удаляет: при обновлении и удалении они сохраняются. Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять); перед выпуском увеличить версию в `version.txt`, MSI сравнивает первые три числа. Другой каталог — `msiexec /i XrayHub-<версия>.msi INSTALLFOLDER=<путь>`.
+Установка — для текущего пользователя, без прав администратора. Мастер: приветствие, каталог (по умолчанию `%LocalAppData%\Programs\XrayHub\`), установка, «Запустить XrayHub». В меню «Пуск» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Каталог программы должен быть доступен на запись (не Program Files): состояние (`xray_config\`) и ядра (`core\`) лежат рядом с exe, как в portable-сборке. MSI их не ставит и не удаляет, при обновлении они сохраняются.
+
+Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять) в тот же каталог, без выбора каталога. Каталог берётся из `HKCU\Software\XrayHub`. Перед выпуском увеличить версию в `version.txt`: MSI сравнивает первые три числа, та же версия тоже переустанавливается поверх. Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
+
+Удаление:
+- «Удалить XrayHub» в «Пуске» (`uninstall.bat` в каталоге программы) закрывает XrayHub и удаляет программу через `msiexec /x`. По вопросу он удаляет и `xray_config\`, `core\`, а затем каталог, если тот пуст.
+- «Параметры → Приложения» удаляет только установленные файлы, `xray_config\` и `core\` остаются.
 
 Лог — `xrayhub.log` в каталоге состояния (путь — первой строкой на странице «Лог»): всё, что на странице «Лог», необработанные исключения и причина аварийного завершения (паника Slint, стеки потоков Python), в сборке и под `pythonw` — ещё stdout/stderr. Время строки — в начале: на странице до секунд, в файле с датой и миллисекундами; вывод xray — с префиксом `[xray]`, без своего времени. Нормальный выход — последняя строка «выход». Больше 1 МБ при запуске — переименовывается в `xrayhub.old.log`.
 

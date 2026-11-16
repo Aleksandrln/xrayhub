@@ -1,0 +1,6 @@
+<!-- Strings of xrayhub.wxs; the rest of the wizard text comes from WixToolset.UI.wixext for the same culture. -->
+<WixLocalization Culture="en-US" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Downgrade" Value="A newer version of XrayHub is already installed." />
+  <String Id="LaunchApp" Value="Launch XrayHub" />
+  <String Id="UninstallShortcut" Value="Uninstall XrayHub" />
+</WixLocalization>

@@ -29,7 +29,10 @@
 
 ## MSI
 
-- `deploy/build_msi.bat` → `deploy/dist/XrayHub-<версия>.msi`, описание пакета — `deploy/config/xrayhub.wxs` (WiX v7, `wix build`; пути и версия — переменные препроцессора `App`, `Root`, `Version`).
-- Установка per-user в `%LocalAppData%\Programs\XrayHub`: состояние (`Store._app_dir`) и `core/` рядом с exe требуют каталога, доступного на запись; в Program Files без переноса состояния в `%APPDATA%` не работает.
-- В MSI — только `XrayHub.exe` и `_internal\` (`Files`): новые файлы сборки попадают туда сами, `xray_config/`, `core/` и прочее рядом с exe в `dist/` — нет, установщик их и не удаляет. Новый файл или каталог PyInstaller в корне onedir (рядом с exe) — добавить в `Files`.
-- `UpgradeCode` постоянен: по нему `MajorUpgrade` удаляет прежнюю версию. Версия для обновления должна расти в первых трёх числах.
+- `deploy/build_msi.bat [культура]` → `deploy/dist/XrayHub-<версия>-<культура>.msi`, описание пакета — `deploy/config/xrayhub.wxs` (WiX v7, `wix build` с `WixToolset.UI.wixext`; пути, версия, культура — переменные препроцессора `App`, `Root`, `Version`, `Culture`). Строки пакета — `deploy/config/<культура>.wxl`, остальной текст мастера — из расширения. Новая культура — свой `.wxl` и ветка строк в `uninstall.bat`.
+- Установка per-user, по умолчанию в `%LocalAppData%\Programs\XrayHub`: состояние (`Store._app_dir`) и `core/` рядом с exe требуют каталога, доступного на запись. В Program Files без переноса состояния в `%APPDATA%` не работает, прав администратора у per-user MSI нет.
+- Мастер — `WixUI_InstallDir` без страницы лицензии; при обновлении (`WIX_UPGRADE_DETECTED`) — и без выбора каталога. Переходы переопределены `Publish` с `Order="99"`: из нескольких `NewDialog` срабатывает последний.
+- `HKCU\Software\XrayHub` (компонент ярлыков, удаляется с программой): `InstallDir` — по нему `RegistrySearch` возвращает `INSTALLFOLDER` при обновлении; `ProductCode`, `Culture` — для `uninstall.bat`.
+- В MSI — только `XrayHub.exe`, `_internal\` (`Files`) и `deploy/uninstall.bat`. Новые файлы сборки попадают туда сами, `xray_config/`, `core/` и прочее рядом с exe в `dist/` — нет, установщик их и не удаляет. Новый файл или каталог PyInstaller в корне onedir (рядом с exe) — добавить в `Files`.
+- `uninstall.bat` перезапускается копией из `%TEMP%` (msiexec удаляет и его), `taskkill /f` закрывает XrayHub перед `msiexec /x`. Данные удаляются только при коде выхода 0 или 3010, причём только `xray_config\` и `core\`; сам каталог — только если он пуст, ведь его мог выбрать пользователь.
+- `UpgradeCode` постоянен: по нему `MajorUpgrade` удаляет прежнюю версию. Версия для обновления должна расти в первых трёх числах. `AllowSameVersionUpgrades`: пересборка той же версии заменяет установленную, а не ставится второй копией.

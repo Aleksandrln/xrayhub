@@ -1,0 +1,6 @@
+<!-- Строки xrayhub.wxs; остальной текст мастера — из WixToolset.UI.wixext для той же культуры. -->
+<WixLocalization Culture="ru-RU" Codepage="1251" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Downgrade" Value="Уже установлена более новая версия XrayHub." />
+  <String Id="LaunchApp" Value="Запустить XrayHub" />
+  <String Id="UninstallShortcut" Value="Удалить XrayHub" />
+</WixLocalization>
