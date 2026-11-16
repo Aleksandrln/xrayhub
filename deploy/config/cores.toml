@@ -1,0 +1,21 @@
+# Ядра в сборке: fetch_cores.py (из run_build.bat) скачивает архив, сверяет sha256 и кладёт files в
+# dist\XrayHub\bin\<имя>\. Каталоги без версии в имени: путь, сохранённый в настройках, переживает обновление.
+# Новая версия — version и sha256 архива (у xray — файл <архив>.dgst в релизе, строка SHA2-256).
+# licenses — файлы из deploy/config/licenses/: текст лицензии, которого нет в архиве.
+
+[xray]
+version = "26.11.9"
+url = "https://github.com/XTLS/Xray-core/releases/download/v{version}/Xray-windows-64.zip"
+sha256 = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
+license = "MPL-2.0"
+source = "https://github.com/XTLS/Xray-core/tree/v{version}"
+files = ["xray.exe", "geoip.dat", "geosite.dat", "LICENSE"]
+
+[sing-box]
+version = "1.14.2"
+url = "https://github.com/SagerNet/sing-box/releases/download/v{version}/sing-box-{version}-windows-amd64.zip"
+sha256 = "c2d8bfff918755808781dfdeeb8581b6c91eb3a243d9a7b55483cfc0c0684d32"
+license = "GPL-3.0-or-later"
+source = "https://github.com/SagerNet/sing-box/tree/v{version}"
+files = ["sing-box.exe", "libcronet.dll", "LICENSE"]
+licenses = ["GPL-3.0.txt"]

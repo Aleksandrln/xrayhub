@@ -16,6 +16,8 @@ if exist "%CFG%\" (
 )
 pyinstaller --noconfirm config\xrayhub.spec
 set "ERR=%errorlevel%"
+rem Ядра (config\cores.toml) — в dist\XrayHub\bin; архивы — из кэша build\cores, нет — с GitHub.
+if "%ERR%"=="0" python fetch_cores.py dist\XrayHub\bin || set "ERR=1"
 if exist "%KEEP%\" (
     if not exist "dist\XrayHub\" mkdir "dist\XrayHub"
     move "%KEEP%" "%CFG%" >nul || set "ERR=1"

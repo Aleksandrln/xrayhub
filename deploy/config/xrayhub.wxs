@@ -23,11 +23,12 @@
       <RegistrySearch Id="SavedInstallDir" Root="HKCU" Key="Software\XrayHub" Name="InstallDir" Type="raw" />
     </Property>
 
-    <!-- Только то, что создаёт PyInstaller, и uninstall.bat: xray_config\, core\ и прочее рядом с exe в dist\ в MSI
-         не попадают. -->
+    <!-- Только то, что создаёт PyInstaller, ядра bin\ (fetch_cores.py) и uninstall.bat: xray_config\, core\ и прочее
+         рядом с exe в dist\ в MSI не попадают. -->
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(App)\XrayHub.exe" />
       <Files Include="$(App)\_internal\**" Directory="INSTALLFOLDER" Subdirectory="_internal" />
+      <Files Include="$(App)\bin\**" Directory="INSTALLFOLDER" Subdirectory="bin" />
       <Files Include="$(Root)\deploy\uninstall.bat" />
     </ComponentGroup>
 

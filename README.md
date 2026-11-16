@@ -13,7 +13,7 @@ python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
 ```
 
-Ядро: `xray.exe` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`). Всё содержимое архива распаковывается в `core\` рядом с `run.pyw` (или `XrayHub.exe`). Путь можно поменять в настройках. `geoip.dat` и `geosite.dat` должны лежать рядом с `xray.exe`.
+Ядро: `xray.exe` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`). Всё содержимое архива распаковывается в `core\` рядом с `run.pyw` (или `XrayHub.exe`). Путь можно поменять в настройках. `geoip.dat` и `geosite.dat` должны лежать рядом с `xray.exe`. В сборке и MSI xray и sing-box уже есть (`bin\`, см. «Сборка exe»). Ядро ищется сначала в `core\`, затем в `bin\`; найденный путь запоминается в настройках, другое ядро выбирается там.
 
 ### Сборка exe
 
@@ -24,7 +24,7 @@ pip install -r requirements-build.txt
 pyinstaller --noconfirm deploy/config/xrayhub.spec     # из корня репозитория → dist\XrayHub\
 ```
 
-Скрипты сборки — в `deploy\`, конфиги (`xrayhub.spec`, `xrayhub.wxs`, `version.txt`) — в `deploy\config\`; `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра в сборку не входят: `core\` кладётся рядом с `XrayHub.exe`. Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`. Версия программы — `deploy\config\version.txt` (`X.Y.Z`): ресурс версии exe и версия MSI.
+Скрипты сборки — в `deploy\`, конфиги (`xrayhub.spec`, `xrayhub.wxs`, `version.txt`, `cores.toml`) — в `deploy\config\`; `build\` и `dist\` создаются в текущем каталоге. `deploy\run_build.bat` собирает из любого каталога в `deploy\dist\XrayHub\` и сохраняет состояние `xray_config\` этой сборки: `--noconfirm` удаляет каталог сборки целиком. Собирается только под ту ОС, на которой запущен PyInstaller. Ядра — в `bin\xray\` и `bin\sing-box\`: `deploy\fetch_cores.py` (его вызывает `run_build.bat`) скачивает архивы версий из `deploy\config\cores.toml` с GitHub Releases, сверяет SHA-256 и берёт из них только нужные файлы; архивы кэшируются в `deploy\build\cores\`. Новая версия ядра — `version` и `sha256` в `cores.toml`. Лицензии ядер и ссылки на исходники — `bin\THIRD-PARTY.txt`, тексты лицензий — рядом с exe ядер (полный текст GPL — `deploy\config\licenses\`: в архиве sing-box его нет). Состояние — `xray_config\` рядом с `XrayHub.exe`. Посредник sing-box в сборке — `XrayHub.exe --tun-helper`. Версия программы — `deploy\config\version.txt` (`X.Y.Z`): ресурс версии exe и версия MSI.
 
 ### Установщик MSI
 
@@ -45,7 +45,7 @@ $env:Path += ";$env:USERPROFILE\.dotnet\tools"          # PowerShell
 set "PATH=%PATH%;%USERPROFILE%\.dotnet\tools"           # cmd
 ```
 
-Установка — для текущего пользователя, без прав администратора. Мастер: приветствие, каталог (по умолчанию `%LocalAppData%\Programs\XrayHub\`), установка, «Запустить XrayHub». В меню «Пуск» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Каталог программы должен быть доступен на запись (не Program Files): состояние (`xray_config\`) и ядра (`core\`) лежат рядом с exe, как в portable-сборке. MSI их не ставит и не удаляет, при обновлении они сохраняются.
+Установка — для текущего пользователя, без прав администратора. Мастер: приветствие, каталог (по умолчанию `%LocalAppData%\Programs\XrayHub\`), установка, «Запустить XrayHub». В меню «Пуск» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Каталог программы должен быть доступен на запись (не Program Files): состояние (`xray_config\`) и свои ядра пользователя (`core\`) лежат рядом с exe, как в portable-сборке. MSI их не ставит и не удаляет, при обновлении они сохраняются. Ядра из сборки (`bin\`) MSI ставит, обновляет и удаляет вместе с программой.
 
 Новая версия ставится поверх старой (`MajorUpgrade` по `UpgradeCode` в `deploy\config\xrayhub.wxs` — его не менять) в тот же каталог, без выбора каталога. Каталог берётся из `HKCU\Software\XrayHub`. Перед выпуском увеличить версию в `version.txt`: MSI сравнивает первые три числа, та же версия тоже переустанавливается поверх. Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
 
@@ -106,7 +106,7 @@ xray, sing-box ─────────────────────�
 
 Как это устроено внутри — «Архитектура → Маршрутизация по приложениям».
 
-**Установка.** Нужен sing-box **1.14.2** (Windows amd64): [sing-box-1.14.2-windows-amd64.zip](https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-windows-amd64.zip) из [релизов SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases). `sing-box.exe` кладётся рядом с `xray.exe` (`core\`), там его находит приложение; путь меняется в «Настройках». Автоматически бинарник не скачивается. Синтаксис конфига — 1.14 (rule actions, DNS-серверы формата 1.12); более старые версии конфиг не примут.
+**Установка.** Нужен sing-box **1.14.2** (Windows amd64): [sing-box-1.14.2-windows-amd64.zip](https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-windows-amd64.zip) из [релизов SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases). В сборке и MSI он уже есть (`bin\sing-box\`). При запуске из исходников `sing-box.exe` кладётся рядом с `xray.exe` (`core\`), там его находит приложение; путь меняется в «Настройках». Синтаксис конфига — 1.14 (rule actions, DNS-серверы формата 1.12); более старые версии конфиг не примут.
 
 **Права.** TUN создаётся только с правами администратора, но XrayHub работает без них. Права через UAC запрашиваются только для sing-box: при первом запуске маршрутизации в сеансе (включение переключателем или старт приложения с включённой маршрутизацией) запускается посредник — `run.pyw --tun-helper` без окна, — а он уже держит процесс sing-box. Дальнейшие перезапуски sing-box UAC не спрашивают. Если запрос отклонён, маршрутизация выключается, причина — в строке маршрутизации; повторный запрос — при включении переключателем. Если XrayHub запущен от администратора, посредник не нужен.
 
