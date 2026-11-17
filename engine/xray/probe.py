@@ -5,6 +5,7 @@ import socket
 import ssl
 import time
 from concurrent.futures import wait
+from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -26,6 +27,46 @@ def _status(sock: socket.socket) -> int:
         buf += chunk
     parts = buf.split(b" ", 2)
     return int(parts[1]) if len(parts) > 1 and parts[0].startswith(b"HTTP/") and parts[1].isdigit() else 0
+
+
+@dataclass(frozen=True)
+class UrlCheck:
+    """Итог запроса: ms — время до статуса ответа, None — нет ответа 2xx/3xx; code — HTTP-код, 0 — ответа нет;
+    error — ошибка сети или TLS."""
+    ms: int | None
+    code: int
+    error: str = ""
+
+
+def check_url(url: str, port: int = 0, timeout: float = 6.0) -> UrlCheck:
+    """GET url напрямую (port 0) или через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed). Свой клиент
+    на сокетах (см. common.loopback): системный прокси и NO_PROXY не учитываются."""
+    u = urlsplit(url)
+    host = u.hostname or ""
+    tls = u.scheme == "https"
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    t0 = time.perf_counter()
+    try:
+        raw = loopback.connect(port, timeout) if port else \
+            socket.create_connection((host, u.port or (443 if tls else 80)), timeout)
+        with raw:
+            raw.settimeout(timeout)
+            sock: socket.socket = raw
+            if tls:
+                if port:
+                    target = f"{host}:{u.port or 443}"
+                    raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                    if (code := _status(raw)) != 200:
+                        return UrlCheck(None, code)
+                sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+            request = f"GET http://{u.netloc}{path} HTTP/1.1\r\n" if port and not tls else f"GET {path} HTTP/1.1\r\n"
+            request += f"Host: {u.netloc}\r\nUser-Agent: XrayHub\r\nConnection: close\r\n\r\n"
+            sock.sendall(request.encode())
+            code = _status(sock)
+            elapsed = time.perf_counter() - t0
+    except (OSError, ValueError) as e:
+        return UrlCheck(None, 0, str(e) or type(e).__name__)
+    return UrlCheck(round(elapsed * 1000) if 200 <= code < 400 else None, code)
 
 
 class Pings(ThreadPool):
@@ -52,35 +93,17 @@ class Pings(ThreadPool):
 
     @staticmethod
     def _delay_ms(port: int, url: str = xray_config.DEFAULT_PROBE_URL, timeout: float = 6.0) -> int | None:
-        """Время HTTP-запроса через 127.0.0.1:port в режиме HTTP-прокси (inbound mixed).
-        Свой клиент на сокетах (см. common.loopback).
-        None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
-        u = urlsplit(url)
-        host = u.hostname or ""
-        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
-        t0 = time.perf_counter()
-        try:
-            with loopback.connect(port, timeout) as raw:
-                raw.settimeout(timeout)
-                sock: socket.socket = raw
-                if u.scheme == "https":
-                    target = f"{host}:{u.port or 443}"
-                    raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
-                    if _status(raw) != 200:
-                        return None
-                    sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-                    request = f"GET {path} HTTP/1.1\r\n"
-                else:
-                    request = f"GET http://{u.netloc}{path} HTTP/1.1\r\n"
-                request += f"Host: {u.netloc}\r\nUser-Agent: XrayHub\r\nConnection: close\r\n\r\n"
-                sock.sendall(request.encode())
-                code = _status(sock)
-                elapsed = time.perf_counter() - t0
-                if not 200 <= code < 400:
-                    return None
-        except (OSError, ValueError):
-            return None
-        return round(elapsed * 1000)
+        """Время запроса через порт; None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
+        return check_url(url, port, timeout).ms
+
+    def check_urls(self, url: str, ports: list[int]) -> list[UrlCheck]:
+        """Запрос к url напрямую (порт 0 в ports) и через порты — одновременно, в пуле ping-port; ждёт все."""
+        results = [UrlCheck(None, 0)] * len(ports)
+
+        def run(i: int, port: int) -> None:
+            results[i] = check_url(url, port)
+        wait([self._requests.submit(run, i, port) for i, port in enumerate(ports)])
+        return results
 
     def _check_port(self, server_id: str, port: int, url: str) -> None:
         self._set(server_id, self._delay_ms(port, url))

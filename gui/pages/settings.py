@@ -8,10 +8,22 @@ import slint
 
 from common import texts, winapi
 from common.texts import T
-from gui.kit.theme import GREEN, RED
+from engine.xray.probe import UrlCheck
+from gui.kit.theme import GREEN, GREY, RED
+from gui.kit.ui import Rows
+from gui.present import group_title
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
+
+
+_CHECK_GROUPS = 2  # «Проверить» URL пробы: через сколько работающих групп
+
+
+def _check_line(label: str, r: UrlCheck) -> dict:
+    result = T.settings.check_ok.format(ms=T.units.ms.format(n=r.ms), code=r.code) if r.ms is not None \
+        else T.settings.check_code.format(code=r.code) if r.code else T.settings.check_error.format(error=r.error)
+    return {"text": T.settings.check_line.format(label=label, result=result), "tone": GREEN if r.ms is not None else RED}
 
 
 def _port_number(text: str) -> int:
@@ -27,11 +39,13 @@ class SettingsPage:
         self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
         self._lang_names = slint.ListModel(["", *texts.LANGS.values()])
         win.ui.Prefs.languages = self._lang_names
+        self._checks = Rows()
+        win.ui.Prefs.check_lines = self._checks
         self._show_system_lang()
         self._show()
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox,
                  save=self._on_save, apply_language=self._on_apply_language, backup_save=self._on_backup_save,
-                 backup_load=self._on_backup_load)
+                 backup_load=self._on_backup_load, check_url=self._on_check_url)
 
     def _show_system_lang(self) -> None:
         self._lang_names[0] = T.settings.language_system.format(name=texts.LANGS[texts.resolve("")])
@@ -90,6 +104,23 @@ class SettingsPage:
         self._win.ctrl.set_language(self._langs[p.language])
         p.saved_language = p.language
         self._apply_language()
+
+    def _on_check_url(self) -> None:
+        """URL из поля (пусто — из настроек) напрямую и через первые _CHECK_GROUPS работающих групп, в пуле окна."""
+        ctrl = self._win.ctrl
+        url = self._win.ui.Prefs.probe_url.strip() or ctrl.store.settings.probe_url
+        groups = [g for g in ctrl.store.groups if ctrl.ports.group_up(g)][:_CHECK_GROUPS]
+        labels = [T.settings.check_direct, *(T.settings.check_group.format(group=group_title(g), port=g.port)
+                                             for g in groups)]
+        self._checks.show([{"text": T.settings.check_running, "tone": GREY}])
+        self._win.background(lambda: ctrl.probe.check_url(url, [g.port for g in groups]),
+                             lambda results: self._on_url_checked(labels, results))
+
+    def _on_url_checked(self, labels: list[str], results: list[UrlCheck]) -> None:
+        lines = [_check_line(label, r) for label, r in zip(labels, results)]
+        if len(labels) == 1:
+            lines.append({"text": T.settings.check_no_groups, "tone": GREY})
+        self._checks.show(lines)
 
     def _on_backup_save(self) -> None:
         self._win.dialogs.backup(False, self._on_restored)
