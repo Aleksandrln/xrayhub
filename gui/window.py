@@ -199,6 +199,7 @@ class MainWindow:
     def show(self) -> None:
         self.ui.show()
         self.visible = True
+        self._about.play(self.page() == "about")
         self.later(self.groups.refresh)  # скрытым окном таймер панели групп её не обновлял
         slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
 
@@ -210,6 +211,7 @@ class MainWindow:
             if self._quitting or not (self.tray and self.ctrl.store.settings.close_to_tray):
                 break
             self.visible = False
+            self._about.play(False)
 
     def _quit(self) -> None:
         self._quitting = True
