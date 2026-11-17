@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
+from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T
 from gui.kit.theme import GREEN, GREY, YELLOW, app_hue, plain, split_flag
@@ -88,7 +89,7 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}
 
 
-def group_entry(ctrl: Controller, g: Group) -> dict:
+def _group_entry(ctrl: Controller, g: Group) -> dict:
     """Поля пункта группы: точка состояния, имя, «рабочий сервер · :порт · N приложений»."""
     srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
@@ -100,8 +101,30 @@ def group_entry(ctrl: Controller, g: Group) -> dict:
 def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], query: str = "") -> list[MenuItem]:
     """Группы, кроме skip, подходящие под query."""
     q = query.strip().lower()
-    return [Item(**group_entry(ctrl, g), action=lambda g=g: on_pick(g))
+    return [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g))
             for g in ctrl.store.groups if g.id != skip and q in group_title(g).lower()]
+
+
+def pin_items(ctrl: Controller, server: Server, on_pin: Callable[[Group], None], on_new: Callable[[], None],
+              skip: Group | None = None) -> list[MenuItem]:
+    """Закрепить сервер в группе (стрелка строки сервера, «Копировать в группу ›» карточки): группы, кроме skip, —
+    включённые, затем выключенные (закрепление не включает); «Новая группа»; в конце серыми — заблокированные
+    (значок замка) и те, где сервер уже есть (закреплён или свободный)."""
+    items = []
+    for g in ctrl.store.groups:
+        if g is skip:
+            continue
+        entry = _group_entry(ctrl, g)
+        if ctrl.store.catalog.ref_of(g, server):
+            rank, entry = 3, entry | {"hint": T.groups.copy_has}
+        elif g.locked:
+            rank, entry = 2, entry | {"dot": "", "icon": "lock"}
+        else:
+            rank = 0 if g.enabled else 1
+        items.append((rank, Item(**entry, action=lambda g=g: on_pin(g), disabled=rank > 1)))
+    items.sort(key=lambda r: r[0])
+    return [*(item for rank, item in items if rank < 2), "-", Item(T.section.new_group, on_new, "plus"), "-",
+            *(item for rank, item in items if rank > 1)]
 
 
 def _on_undo_free(win: MainWindow, change: FreeChange) -> None:

@@ -8,14 +8,13 @@ from typing import TYPE_CHECKING
 from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
-from gui.kit.menu import Item, MenuItem
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
 from gui.present import group_status, group_title, off_fate, source_title
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
-from .shared import apps_row, group_entry, undo_free
+from .shared import apps_row, pin_items, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -74,28 +73,6 @@ class Cards:
                 "flag": flag(cc), "has_flag": bool(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 
-    def _copy_items(self, g: Group, server: Server) -> list[MenuItem]:
-        """«Копировать в группу ▸»: группы, кроме g, затем серыми — с замком (значок замка), «Новая группа»,
-        в конце серыми — где сервер уже есть."""
-        ctrl = self._win.ctrl
-        items = []
-        for x in ctrl.store.groups:
-            if x is g:
-                continue
-            entry = group_entry(ctrl, x)
-            if ctrl.store.catalog.ref_of(x, server):
-                rank, hint = 2, T.groups.copy_has
-            elif x.locked:
-                rank, hint, entry = 1, "", entry | {"dot": "", "icon": "lock"}
-            else:
-                rank, hint = 0, ""
-            items.append((rank, Item(**entry, action=lambda x=x: self._on_copy_to(x, server), hint=hint,
-                                     disabled=rank > 0)))
-        items.sort(key=lambda r: r[0])
-        new_group = Item(T.section.new_group, lambda: self._on_copy_new(server), "plus")
-        return [*(item for rank, item in items if rank < 2), "-", new_group, "-",
-                *(item for rank, item in items if rank == 2)]
-
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
         ref = next((r for r in g.refs if r.server_id == server_id), None) if g else None
@@ -136,7 +113,8 @@ class Cards:
         self._win.menu([
             edit and g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
             edit and (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
-            srv and (T.groups.menu_copy_to, self._copy_items(g, srv)),
+            srv and (T.groups.menu_copy_to, pin_items(self._win.ctrl, srv, lambda x: self._on_copy_to(x, srv),
+                                                      lambda: self._on_copy_new(srv), skip=g)),
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
             edit and "-",
             edit and (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),

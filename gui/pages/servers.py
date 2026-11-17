@@ -14,12 +14,11 @@ from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
-from gui.kit.menu import Item
 from common.texts import T
-from gui.kit.theme import GREEN, GREY, MUTED, YELLOW, ping_text, plain, split_flag
+from gui.kit.theme import MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import SEARCH_PAUSE, Rows
 from gui.present import ago, group_title, source_title
-from .groups.shared import undo_free
+from .groups.shared import pin_items, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -94,7 +93,8 @@ class ServersPage:
                  sort_by=self._on_sort, add_sub=self._on_add_subscription,
                  refresh_all=self._on_refresh_all, ping_all=self._on_ping_all, toggle=self._on_toggle,
                  head_ping=self._on_head_ping, head_refresh=self._on_head_refresh, head_menu=self._on_head_menu,
-                 connect=self._on_connect, ping=self._on_ping, menu=self._on_server_menu)
+                 connect=self._on_connect, to_group=self._on_to_group, ping=self._on_ping,
+                 menu=self._on_server_menu)
         self._search_timer = slint.Timer()
         self._meta_timer = slint.Timer()
         self._meta_timer.start(slint.TimerMode.Repeated, _META_TICK, self._on_tick)
@@ -256,23 +256,9 @@ class ServersPage:
 
     def _server_menu(self, server: Server) -> None:
         """Меню сервера: правая кнопка по строке и «⋯»."""
-        ctrl, win = self._win.ctrl, self._win
-        store = ctrl.store
-        target = store.selected_group()
-        if target and target.locked:
-            target = None
-        ref = target and store.catalog.ref_of(target, server)
-        pin_to = [g for g in store.groups
-                  if not g.locked and all(r.server_id != server.id for r in g.pinned)]
+        win = self._win
         manual = server.source == MANUAL
         win.menu([
-            target and Item(T.section.connect.format(group=group_title(target)), lambda: self._on_connect(server.id),
-                            dot=GREEN if ctrl.ports.group_up(target) else GREY),
-            (T.section.pin_to, [*((group_title(g), lambda g=g: self._on_pin_to(g, server)) for g in pin_to), "-",
-                                (T.section.new_group, lambda: self._on_new_group(server))]),
-            ref and (T.section.remove_from.format(group=group_title(target)),
-                     lambda: self._on_remove_from(target, server)),
-            "-",
             (T.section.check_ping, lambda: self._on_ping(server.id)),
             not server.is_json and (T.section.copy_link, lambda: win.on_copy(server.raw)),
             manual and "-",
@@ -350,6 +336,11 @@ class ServersPage:
         elif change := self._win.ctrl.groups.connect(server):
             undo_free(self._win, change)
 
+    def _on_to_group(self, server_id: str) -> None:
+        if server := self._servers.get(server_id):
+            self._win.menu(pin_items(self._win.ctrl, server, lambda g: self._on_pin_to(g, server),
+                                     lambda: self._on_new_group(server)))
+
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
             self._win.ctrl.probe.ping([server])
@@ -364,9 +355,6 @@ class ServersPage:
     def _on_new_group(self, server: Server) -> None:
         """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""
         self._win.ctrl.groups.new(server)
-
-    def _on_remove_from(self, g: Group, server: Server) -> None:
-        self._win.ctrl.groups.remove_server(g.id, server.id)
 
     def _on_delete_server(self, server: Server) -> None:
         self._win.ctrl.subs.remove_manual_server(server.id)
