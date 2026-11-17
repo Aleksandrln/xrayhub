@@ -1,4 +1,4 @@
-# Сборка exe: из корня репозитория pyinstaller deploy/config/xrayhub.spec → dist/XrayHub/ (см. README, «Сборка exe»).
+# Сборка exe: из корня репозитория pyinstaller deploy/config/xrayhub.spec → dist/XrayHub/ (см. docs/windows.md, «Сборка exe»).
 # Ресурсы лежат в _internal/ по тем же относительным путям, что в репозитории: код находит их через __file__.
 import os
 import sys

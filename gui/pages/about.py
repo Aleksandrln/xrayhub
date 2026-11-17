@@ -1,18 +1,26 @@
-"""Страница «О программе»: версия, лицензия GPL, ядра, AboutSlint."""
+"""Страница «О программе»: версия, лицензия GPL, ядра, AboutSlint, мини-вселенная (universe.py)."""
 from __future__ import annotations
 
 import sys
+import time
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import slint
+
 from common import winapi
+from gui.kit.ui import Rows
+from .universe import RADIUS, Universe
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _ROOT = Path(__file__).resolve().parents[2]  # корень репозитория, в сборке — _internal\
-# Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README, «Лицензия».
+# Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README («Лицензия»).
 _SOURCE_URL = "https://github.com/Aleksandrln/xrayhub"
+_FRAME = timedelta(milliseconds=33)
+_MAX_DT = 0.05  # с: после паузы (окно не отрисовывалось) мир не прыгает
 
 
 def _app_version() -> str:
@@ -33,7 +41,35 @@ class AboutPage:
     def __init__(self, win: "MainWindow") -> None:
         win.ui.About.version = _app_version()
         win.ui.About.source = _SOURCE_URL
-        win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source)
+        self._universe = Universe()
+        self._bodies = Rows()
+        win.ui.About.radius = RADIUS
+        win.ui.About.stars = slint.ListModel(self._universe.stars())
+        win.ui.About.bodies = self._bodies
+        self._timer = slint.Timer()
+        self._last = 0.0
+        win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
+                 spawn=self._on_spawn)
+
+    def play(self, on: bool) -> None:
+        """Мир движется, только пока страница открыта."""
+        if on and not self._timer.running:
+            self._last = time.monotonic()
+            self._bodies.show(self._universe.frame())
+            self._timer.start(slint.TimerMode.Repeated, _FRAME, self._on_frame)
+        elif not on:
+            self._timer.stop()
+
+    def _on_spawn(self, x: float, y: float) -> None:
+        self._universe.spawn(x, y)
+
+    def _on_frame(self) -> None:
+        now = time.monotonic()
+        dt, self._last = min(now - self._last, _MAX_DT), now
+        if winapi.minimized():
+            return
+        self._universe.step(dt)
+        self._bodies.show(self._universe.frame())
 
     def _on_open_license(self) -> None:
         winapi.open_file(str(_license()))

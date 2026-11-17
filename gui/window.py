@@ -65,7 +65,7 @@ class MainWindow:
         self._conns = ConnectionsPage(self)
         self._log = LogPage(self)
         SettingsPage(self)
-        AboutPage(self)
+        self._about = AboutPage(self)
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.servers.rebuild()
@@ -172,6 +172,7 @@ class MainWindow:
 
     def _nav(self, key: str) -> None:
         self.ui.Status.page = key
+        self._about.play(key == "about")
         if key == "conns":
             self._conns.poll()
 
@@ -198,6 +199,7 @@ class MainWindow:
     def show(self) -> None:
         self.ui.show()
         self.visible = True
+        self._about.play(self.page() == "about")
         self.later(self.groups.refresh)  # скрытым окном таймер панели групп её не обновлял
         slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
 
@@ -209,6 +211,7 @@ class MainWindow:
             if self._quitting or not (self.tray and self.ctrl.store.settings.close_to_tray):
                 break
             self.visible = False
+            self._about.play(False)
 
     def _quit(self) -> None:
         self._quitting = True
