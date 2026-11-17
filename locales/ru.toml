@@ -449,6 +449,7 @@ warranty = "Распространяется без каких-либо гара
 cores = "Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) — отдельные программы, исходники — bin\\THIRD-PARTY.txt."
 open_license = "Текст лицензии"
 open_source = "Открыть исходный код"
+open_dir = "Открыть рабочую директорию"
 
 [settings]
 title = "Настройки"
