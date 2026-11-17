@@ -38,7 +38,7 @@ class MenuLayer:
         self._on_more: Callable[[], None] | None = None
         win.bind(m, picked=self._on_picked, head_deleted=self._on_head_deleted, head_more_clicked=self._on_head_more)
 
-    def show(self, items: list[MenuItem], title: str, head: MenuHead | None) -> None:
+    def show(self, items: list[MenuItem], title: str, head: MenuHead | None, beside: bool) -> None:
         if not (height := self._list.show(items)):
             return
         m = self._win.ui.Menu
@@ -52,7 +52,10 @@ class MenuLayer:
         m.head_tags = slint.ListModel(tags)
         m.head_more = f"+{more}" if more else ""
         m.head_more_hint = head.more_hint if head and more else ""
-        m.height = height + _PAD_H + (_HEAD_H if head else TITLE_H if title else 0)
+        top = _HEAD_H if head else TITLE_H if title else 0
+        m.height = height + _PAD_H + top
+        m.beside = beside
+        m.first_mid = _PAD_H // 2 + top + self._list.first / 2
         self._win.ui.open_menu()
 
     def close(self) -> None:

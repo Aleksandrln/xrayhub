@@ -20,7 +20,7 @@ TITLE_H = 26  # заголовок меню (MenuTitle)
 _BLANK = {"kind": "item", "id": "", "text": "", "detail": "", "has_icon": False, "has_flag": False, "dot": "",
           "hint": "", "right": "", "right_tone": "", "checked": False, "submenu": False,
           "danger": False, "mono": False, "disabled": False, "folded": False, "warn": "", "keep": False, "dim": False,
-          "letter": "", "hue": 0, "running": False}
+          "selected": False, "letter": "", "hue": 0, "running": False}
 
 
 def _icon(name: str) -> slint.Image:
@@ -40,7 +40,7 @@ class Item:
     моноширинный текст, disabled — серый, не нажимается, dim — приглушённый текст, warn — плашка под списком, пока
     пункт под курсором. keep — щелчок не закрывает меню (списки перестраиваются). Строка группы или сервера: flag —
     код страны (флаг вместо значка), dot — тон точки состояния, detail — вторая строка, right — текст справа тоном
-    right_tone (пинг)."""
+    right_tone (пинг), selected — контур акцентным цветом (выбранная группа)."""
     text: str
     action: Callable[[], None] | list
     icon: str = ""
@@ -59,6 +59,7 @@ class Item:
     warn: str = ""
     dim: bool = False
     keep: bool = False
+    selected: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,8 @@ def _build_rows(items: list[MenuItem]) -> tuple[list[dict], dict[str, Item | App
                                  "right_tone": item.right_tone, "checked": item.checked,
                                  "submenu": item.panel or isinstance(item.action, list),
                                  "danger": item.danger, "mono": item.mono,
-                                 "disabled": item.disabled, "warn": item.warn, "keep": item.keep, "dim": item.dim})
+                                 "disabled": item.disabled, "warn": item.warn, "keep": item.keep, "dim": item.dim,
+                                 "selected": item.selected})
     while rows and rows[-1]["kind"] == "sep":
         rows.pop()
     return rows, actions
@@ -174,6 +176,7 @@ class ItemList:
         self._items: list[MenuItem] | Callable[[str], list[MenuItem]] = []
         self._actions: dict[str, Item | App | Fold] = {}  # id строки → пункт
         self._rows = Rows()
+        self.first = 0  # высота первой строки
         setattr(target, prefix + "items", self._rows)
 
     def show(self, items: list[MenuItem] | Callable[[str], list[MenuItem]]) -> int:
@@ -188,6 +191,7 @@ class ItemList:
         items = self._items(getattr(self._target, self._prefix + "query")) if callable(self._items) else self._items
         rows, self._actions = _build_rows(items)
         self._rows.show(rows)
+        self.first = _height(rows[0]) if rows else 0
         if not rows:
             return 0
         return (sum(map(_height, rows)) + (_SEARCH_H if callable(self._items) else 0)

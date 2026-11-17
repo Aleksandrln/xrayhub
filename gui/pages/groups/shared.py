@@ -106,25 +106,30 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
 
 
 def pin_items(ctrl: Controller, server: Server, on_pin: Callable[[Group], None], on_new: Callable[[], None],
-              skip: Group | None = None) -> list[MenuItem]:
-    """Закрепить сервер в группе (стрелка строки сервера, «Копировать в группу ›» карточки): группы, кроме skip, —
-    включённые, затем выключенные (закрепление не включает); «Новая группа»; в конце серыми — заблокированные
-    (значок замка) и те, где сервер уже есть (закреплён или свободный)."""
+              skip: Group | None = None, free: bool = False) -> list[MenuItem]:
+    """Сервер в группу (стрелка строки сервера — в свободный слот, free; «Копировать в группу ›» карточки —
+    в закреплённые): группы, кроме skip, — первой выбранная (с контуром, как её карточка), затем включённые,
+    выключенные (закрепление не включает); «Новая группа»; в конце — заблокированные со значком замка (с free
+    доступны: в свободный слот сервер встаёт, но рабочий у них не меняется, Groups.to_free; без free серые), затем
+    серыми те, где сервер уже есть (закреплён или свободный). Выбранная первой и такой — серой или с замком."""
     items = []
     for g in ctrl.store.groups:
         if g is skip:
             continue
-        entry = _group_entry(ctrl, g)
+        entry = _group_entry(ctrl, g) | {"selected": g.id == ctrl.store.selected}
         if ctrl.store.catalog.ref_of(g, server):
             rank, entry = 3, entry | {"hint": T.groups.copy_has}
-        elif g.locked:
-            rank, entry = 2, entry | {"dot": "", "icon": "lock"}
         else:
-            rank = 0 if g.enabled else 1
-        items.append((rank, Item(**entry, action=lambda g=g: on_pin(g), disabled=rank > 1)))
-    items.sort(key=lambda r: r[0])
-    return [*(item for rank, item in items if rank < 2), "-", Item(T.section.new_group, on_new, "plus"), "-",
-            *(item for rank, item in items if rank > 1)]
+            rank = 2 if g.locked else 0 if g.enabled else 1
+            if g.locked:
+                entry |= {"dot": "", "icon": "lock"}
+        disabled = rank == 3 or rank == 2 and not free
+        items.append((rank, Item(**entry, action=lambda g=g: on_pin(g), disabled=disabled)))
+    items.sort(key=lambda r: (not r[1].selected, r[0]))
+    first = [item for _, item in items[:1] if item.selected]
+    rest = items[len(first):]
+    return [*first, "-", *(item for rank, item in rest if rank < 2), "-", Item(T.section.new_group, on_new, "plus"),
+            "-", *(item for rank, item in rest if rank > 1)]
 
 
 def _on_undo_free(win: MainWindow, change: FreeChange) -> None:

@@ -338,8 +338,8 @@ class ServersPage:
 
     def _on_to_group(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
-            self._win.menu(pin_items(self._win.ctrl, server, lambda g: self._on_pin_to(g, server),
-                                     lambda: self._on_new_group(server)))
+            self._win.menu(pin_items(self._win.ctrl, server, lambda g: self._on_to_free(g, server),
+                                     lambda: self._on_new_group(server), free=True), beside=True)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
@@ -349,8 +349,10 @@ class ServersPage:
         if server := self._servers.get(server_id):
             self._server_menu(server)
 
-    def _on_pin_to(self, g: Group, server: Server) -> None:
-        self._win.ctrl.groups.add_pinned(g.id, server)
+    def _on_to_free(self, g: Group, server: Server) -> None:
+        """В свободный слот группы; заменённый свободный можно вернуть из тоста."""
+        if change := self._win.ctrl.groups.to_free(g.id, server):
+            undo_free(self._win, change)
 
     def _on_new_group(self, server: Server) -> None:
         """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""

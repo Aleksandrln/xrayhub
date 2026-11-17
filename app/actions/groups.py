@@ -1,5 +1,5 @@
 """Группы: серверы, рабочий сервер, порт, выбор группы. Серверы и рабочий заблокированной группы (Group.locked)
-не меняются."""
+не меняются; исключение — свободный слот из меню стрелки строки сервера (Groups.to_free), рабочий и тогда тот же."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -94,6 +94,26 @@ class Groups:
         становится выбранной, в остальных случаях порт включается."""
         if not (g := self._open(group_id)):
             return None
+        self._store.selected = g.id
+        return self._put_free(g, server)
+
+    def to_free(self, group_id: str, server: Server) -> FreeChange | None:
+        """Стрелка строки сервера: сервер — в свободный слот группы, как set_free, но выбор групп не меняется; сервер
+        уже в группе — ничего. Заблокированная: рабочий не переключается — рабочий свободный сначала закрепляется,
+        у группы без рабочего он — новый; «Вернуть» нет."""
+        g = self._store.groups.get(group_id)
+        if not g or self._store.catalog.ref_of(g, server):
+            return None
+        if not g.locked:
+            return self._put_free(g, server)
+        if g.free and g.working == g.free.server_id:
+            g.pinned.append(g.free)
+        g.free = self._store.catalog.ref(server)
+        g.working = g.working or server.id
+        self._changes.groups()
+        return None
+
+    def _put_free(self, g: Group, server: Server) -> FreeChange | None:
         change, keep = None, False
         if ref := self._store.catalog.ref_of(g, server):
             g.working = ref.server_id
@@ -104,7 +124,6 @@ class Groups:
             keep = any(r.server_id == g.working for r in g.pinned)
             if not keep:
                 g.working = server.id
-        self._store.selected = g.id
         if not keep:
             g.enabled = bool(g.port)
         self._changes.groups()

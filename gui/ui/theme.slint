@@ -2,7 +2,7 @@
 import { LineEdit, TextEdit } from "std-widgets.slint";
 
 export global Theme {
-    // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы, 8 пунктир
+    // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы, 7 рамка меню, 8 пунктир
     out property <color> bg: #111113;
     out property <color> panel: #18191b;
     out property <color> card: #212225;
@@ -13,6 +13,7 @@ export global Theme {
     out property <color> drop: #10283b;  // группа под перетаскиваемым приложением
     out property <color> badge: #2e3135;
     out property <color> border: #363a3f;
+    out property <color> edge: #43484e;  // рамка меню и бокового списка: на фоне badge видна, в отличие от border
     out property <color> line: #5a6169;  // пунктир: Radix slate 8
     // Контраст текста на card, hover и active не ниже 4.5:1 (WCAG AA): у muted ~6.9, у grey ~4.7, у red ~5.9.
     out property <color> text: #edeef0;
@@ -46,10 +47,13 @@ export global Theme {
     }
 }
 
-// Точка, под которой открывается меню: левый нижний угол нажатой кнопки или место правого клика.
+// Точка, под которой открывается меню: левый нижний угол нажатой кнопки или место правого клика. right и mid —
+// правый край и середина по высоте нажатой IconButton: меню сбоку от неё (Menu.beside).
 export global Anchor {
     in-out property <length> x;
     in-out property <length> y;
+    in-out property <length> right;
+    in-out property <length> mid;
 }
 
 // Подсказка кнопки-значка: одна на окно, рисуется поверх страниц. above — над y (y — верх элемента), иначе под y.
@@ -131,6 +135,8 @@ export component IconButton inherits Rectangle {
                 if root.anchor {
                     Anchor.x = face.absolute-position.x;
                     Anchor.y = face.absolute-position.y + face.height;
+                    Anchor.right = face.absolute-position.x + face.width;
+                    Anchor.mid = face.absolute-position.y + face.height / 2;
                 }
                 Hint.text = "";
                 root.clicked();
@@ -602,4 +608,43 @@ export component PageTitle inherits Text {
     font-weight: 700;
     color: Theme.text;
     vertical-alignment: center;
+}
+
+// Тонкая полоса прокрутки поверх правого края списка (ListView с vertical-scrollbar-policy: always-off): у std она
+// широкая на тёмном фоне меню и видна уже при переполнении на пиксель. Ползунок тянется, колесо над полосой
+// прокручивает список. Не нужна — не видна и щелчков не забирает.
+export component ScrollThumb inherits Rectangle {
+    in property <length> content-height;
+    in property <length> visible-height;
+    in-out property <length> content-y;
+    property <length> range: max(0px, root.content-height - root.visible-height);
+    property <length> thumb-h: max(24px, root.height * root.visible-height / max(root.content-height, 1px));
+    width: 10px;
+    visible: root.range > 1px;
+    thumb := Rectangle {
+        x: parent.width - self.width - 2px;
+        y: (root.height - self.height) * (-root.content-y) / max(root.range, 1px);
+        width: area.has-hover || area.pressed ? 6px : 4px;
+        height: root.thumb-h;
+        border-radius: self.width / 2;
+        background: area.pressed ? Theme.muted : area.has-hover ? Theme.grey : Theme.line;
+    }
+    area := TouchArea {
+        property <length> start;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.start = -root.content-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.content-y = -clamp(self.start + (self.mouse-y - self.pressed-y) * root.range
+                    / max(root.height - root.thumb-h, 1px), 0px, root.range);
+            }
+        }
+        scroll-event(e) => {
+            root.content-y = -clamp(-root.content-y - e.delta-y, 0px, root.range);
+            accept
+        }
+    }
 }

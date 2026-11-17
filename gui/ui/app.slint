@@ -137,7 +137,7 @@ component MenuPane inherits FocusScope {
         background: Theme.badge;
         border-radius: 6px;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: Theme.edge;
         drop-shadow-blur: 12px;
         drop-shadow-color: #00000080;
         // щелчок мимо пунктов и прокрутка без списка (или на его краю) меню не закрывают
@@ -167,9 +167,14 @@ export component MainWindow inherits Window {
         200px, Menu.head-tags.length > 0 || Menu.head-more != "" ? 480px : 320px);
     // выше — прокрутка; вложенный список с поиском — длинные списки
     property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
-    property <length> menu-x: max(0px, min(Anchor.x, root.width - root.menu-width - 4px));
+    // beside: справа от кнопки, не помещается — слева от неё; первый пункт напротив кнопки, насколько позволяет окно
+    property <length> menu-x: !Menu.beside ? max(0px, min(Anchor.x, root.width - root.menu-width - 4px))
+        : Anchor.right + 4px + root.menu-width <= root.width - 4px ? Anchor.right + 4px
+        : max(0px, Anchor.x - root.menu-width - 4px);
     // под точкой Anchor, не помещается — над кнопкой, нигде не помещается — у нижнего края окна
-    property <length> menu-y: Anchor.y + root.menu-height <= root.height ? Anchor.y
+    property <length> menu-y: Menu.beside
+        ? max(4px, min(Anchor.mid - Menu.first-mid, root.height - root.menu-height - 4px))
+        : Anchor.y + root.menu-height <= root.height ? Anchor.y
         : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
         : max(0px, root.height - root.menu-height - 4px);
     // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а боковой
