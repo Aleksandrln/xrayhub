@@ -71,6 +71,19 @@ def test_delay_port_closed():
     assert probe.Pings._delay_ms(port, "http://example.com/", timeout=1) is None
 
 
+def test_check_url_direct(proxy):
+    """Без порта — запрос к самому хосту URL: путь без схемы; код и ошибка — в итоге."""
+    p = proxy(b"HTTP/1.1 404 Not Found\r\n\r\n")
+    r = probe.check_url(f"http://127.0.0.1:{p.port}/x?a=1", timeout=2)
+    assert (r.ms, r.code, r.error) == (None, 404, "")
+    assert p.request.startswith(b"GET /x?a=1 HTTP/1.1\r\nHost: 127.0.0.1:")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    r = probe.check_url(f"http://127.0.0.1:{port}/", timeout=1)
+    assert r.ms is None and r.code == 0 and r.error
+
+
 def _server(name: str, ok: bool = True) -> Server:
     ob = {"protocol": "freedom", "settings": {}} if ok else None
     return Server(name, "vless", "h", 1, raw=name, outbound=ob)

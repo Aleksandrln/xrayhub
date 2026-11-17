@@ -5,7 +5,7 @@ from typing import Callable
 
 from common.parser.models import Server
 from common.texts import T
-from engine.xray.probe import Pings
+from engine.xray.probe import Pings, UrlCheck
 from app.services.ports import Ports
 from app.state.models import Group
 from app.state.store import Store
@@ -25,6 +25,10 @@ class Probe:
         Не блокирует; done(checked) — в потоке пула после всех (Pings.check)."""
         s = self._store.settings
         self._pings.check(servers, s.xray_path, s.probe_url, done, self._ports.serving())
+
+    def check_url(self, url: str, ports: list[int]) -> list[UrlCheck]:
+        """«Проверить» у URL пробы в настройках: напрямую, затем через каждый порт; ждёт итог — не из потока GUI."""
+        return self._pings.check_urls(url, [0, *ports])
 
     def ping_all(self, servers: list[Server]) -> bool:
         """«Пинг все»; False — прежний ещё идёт, новый не запущен."""
