@@ -323,14 +323,6 @@ export component AboutPage inherits Rectangle {
                 AboutLine { text: T.about.license; }
                 AboutLine { text: T.about.warranty; }
                 AboutLine { text: T.about.cores; }
-                HorizontalLayout {
-                    alignment: start;
-                    padding-top: 4px;
-                    Button {
-                        text: T.about.open_license;
-                        clicked => { About.open-license(); }
-                    }
-                }
             }
         }
     }
@@ -369,6 +361,13 @@ export component AboutPage inherits Rectangle {
                             (self.mouse-y - sky.height / 2) / (sky.scale * sky.tilt));
             }
         }
+    }
+    // Левый нижний угол неба, по низу строки справа.
+    Button {
+        x: 28px;
+        y: root.height - self.height - 28px;
+        text: T.about.open_license;
+        clicked => { About.open-license(); }
     }
     // Правый нижний угол неба, одной строкой: ссылка на репозиторий, кнопка, AboutSlint; ссылка и кнопка — по низу.
     HorizontalLayout {
