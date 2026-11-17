@@ -288,6 +288,7 @@ export global About {
     in property <float> radius;  // край диска мира, universe.RADIUS
     callback open-license();
     callback open-source();
+    callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
     callback spawn(float, float);  // точка мира
 }
 
@@ -310,19 +311,32 @@ export component AboutPage inherits Rectangle {
         Rectangle {
             background: Theme.card;
             border-radius: 8px;
-            VerticalLayout {
+            // строки слева, кнопка рабочего каталога — в правом нижнем углу
+            HorizontalLayout {
                 padding: 16px;
-                spacing: 8px;
-                Text {
-                    text: "XrayHub " + About.version;
-                    font-size: Theme.title;
-                    font-weight: 700;
-                    color: Theme.text;
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 8px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "XrayHub " + About.version;
+                        font-size: Theme.title;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    AboutLine { text: T.about.copyright; color: Theme.muted; }
+                    AboutLine { text: T.about.license; }
+                    AboutLine { text: T.about.warranty; }
+                    AboutLine { text: T.about.cores; }
                 }
-                AboutLine { text: T.about.copyright; color: Theme.muted; }
-                AboutLine { text: T.about.license; }
-                AboutLine { text: T.about.warranty; }
-                AboutLine { text: T.about.cores; }
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 0;
+                    Button {
+                        text: T.about.open_dir;
+                        clicked => { About.open-dir(); }
+                    }
+                }
             }
         }
     }

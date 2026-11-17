@@ -1,4 +1,4 @@
-"""Страница «О программе»: версия, лицензия GPL, ядра, AboutSlint, мини-вселенная (universe.py)."""
+"""Страница «О программе»: версия, лицензия GPL, ядра, рабочий каталог, AboutSlint, мини-вселенная (universe.py)."""
 from __future__ import annotations
 
 import sys
@@ -48,8 +48,9 @@ class AboutPage:
         win.ui.About.bodies = self._bodies
         self._timer = slint.Timer()
         self._last = 0.0
+        self._dir = win.ctrl.store.path.parent
         win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
-                 spawn=self._on_spawn)
+                 open_dir=self._on_open_dir, spawn=self._on_spawn)
 
     def play(self, on: bool) -> None:
         """Мир движется, только пока страница открыта."""
@@ -76,3 +77,7 @@ class AboutPage:
 
     def _on_open_source(self) -> None:
         winapi.open_file(_SOURCE_URL)
+
+    def _on_open_dir(self) -> None:
+        """Каталог состояния (Store.path) в проводнике."""
+        winapi.open_file(str(self._dir))

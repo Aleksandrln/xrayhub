@@ -447,6 +447,7 @@ warranty = "It comes without any warranty."
 cores = "The xray (MPL-2.0) and sing-box (GPL-3.0-or-later) cores are separate programs, sources: bin\\THIRD-PARTY.txt."
 open_license = "License text"
 open_source = "Open source code"
+open_dir = "Open working directory"
 
 [settings]
 title = "Settings"
