@@ -66,13 +66,16 @@ class Store:
     def __init__(self, root: Path | None = None) -> None:
         """root — каталог состояния; создаётся здесь. Не создать (нет прав) — сообщит save."""
         root = root or _app_dir()
+        # Windows — log\ рядом с каталогом состояния (у exe), иначе — в нём: его родитель там общий ~/.config.
+        logs = root.parent / "log" if sys.platform == "win32" else root
         try:
             root.mkdir(parents=True, exist_ok=True)
+            logs.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
         self.path = root / "state.json"
         self.singbox_config = root / "sing-box" / "config.json"  # пишет Tun; рядом cache.db и rules/ (sing-box)
-        self.log = root / "xrayhub.log"  # пишет applog
+        self.log = logs / "xrayhub.log"  # пишет applog
         self.settings = Settings()
         self.catalog = Catalog()
         self.groups = GroupList()

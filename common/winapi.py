@@ -161,6 +161,12 @@ def open_file(path: str) -> None:
         os.startfile(path)
 
 
+def show_file(path: str) -> None:
+    """Проводник с выделенным файлом; вне Windows — ничего."""
+    if IS_WINDOWS:
+        subprocess.Popen(f'explorer /select,"{path}"')
+
+
 def _exe_description(path: str) -> str:
     size = _version.GetFileVersionInfoSizeW(path, None)
     data = ctypes.create_string_buffer(size)

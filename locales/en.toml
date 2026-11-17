@@ -438,6 +438,7 @@ empty = "Nothing found"
 title = "Log"
 copy = "Copy all"
 clear = "Clear"
+show_file = "Show log file"
 
 [about]
 title = "About"
