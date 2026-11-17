@@ -19,8 +19,11 @@
 - `common/applog.py`, файл `Store.log` (`xrayhub.log` в каталоге состояния, каталог создаёт `Store`); `applog.start` — в `run.pyw` до запуска потоков. Туда идут строки страницы «Лог» (`LogPage.append`), исключения `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` и стеки потоков Python при аварийном завершении (`faulthandler`).
 - Без консоли (pythonw, exe) stdout/stderr — в тот же файл: дескрипторы CRT (`os.dup2`) и стандартные дескрипторы Win32 (`winapi.redirect_std`). Нативный код (паника Rust в Slint) пишет в дескриптор Win32, а не CRT; аварийное завершение после паники faulthandler не ловит — в логе остаётся её текст.
 
+- Время строки — в начале: на странице до секунд, в файле с датой и миллисекундами; вывод xray — с префиксом `[xray]`, без своего времени. Нормальный выход — последняя строка «выход». Файл больше 1 МБ при запуске переименовывается в `xrayhub.old.log`.
+
 ## Сборка exe
 
+- PyInstaller в режиме onedir (`XrayHub\` с `XrayHub.exe` и `_internal\`): onefile при каждом запуске распаковывается во временный каталог, в том числе посредник sing-box под UAC, и чаще ловит ложные срабатывания антивирусов. Собирается только под ОС, на которой запущен PyInstaller.
 - Из корня: `pyinstaller --noconfirm deploy/config/xrayhub.spec` (bat — в `deploy/`, конфиги — в `deploy/config/`, версия — `requirements-build.txt`; `build/`, `dist/` — в корне).
 - `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
 - Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
@@ -29,6 +32,8 @@
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).
 - Версия — `deploy/config/version.txt`, `X.Y.Z`: спецификация пишет её в ресурс версии exe (`_version_info`, только Windows) и кладёт файл в `datas` (её показывает «О программе»), `run_build_msi.bat` — в `Version` пакета.
 - `LICENSE` (GPL-3.0-or-later) — рядом с exe как `LICENSE.txt` (`run_build.bat`): GPL требует текст лицензии вместе с программой, его открывает «О программе».
+
+- Значок приложения — `assets/xrayhub.svg`; из него сделаны `xrayhub.png` (256×256, окно) и `xrayhub.ico` (16–256 px: exe, трей). Изменили SVG — пересоздать оба файла.
 
 ## MSI
 
@@ -39,3 +44,31 @@
 - В MSI — только `XrayHub.exe`, `_internal\`, `bin\`, `LICENSE.txt` (`Files`) и `deploy/uninstall.bat`; `bin\` MSI обновляет и удаляет вместе с программой. Новые файлы сборки попадают туда сами, `xray_config/`, `core/` и прочее рядом с exe в `dist/` — нет, установщик их и не удаляет. Новый файл или каталог PyInstaller в корне onedir (рядом с exe) — добавить в `Files`.
 - `uninstall.bat` перезапускается копией из `%TEMP%` (msiexec удаляет и его), `taskkill /f` закрывает XrayHub перед `msiexec /x`. Данные удаляются только при коде выхода 0 или 3010, причём только `xray_config\` и `core\`; сам каталог — только если он пуст, ведь его мог выбрать пользователь.
 - `UpgradeCode` постоянен: по нему `MajorUpgrade` удаляет прежнюю версию. Версия для обновления должна расти в первых трёх числах. `AllowSameVersionUpgrades`: пересборка той же версии заменяет установленную, а не ставится второй копией.
+
+### Окружение WiX
+
+Нужны .NET SDK 8+, WiX и его расширение UI той же версии:
+
+```
+dotnet tool install --global wix --version 7.0.1
+wix extension add -g WixToolset.UI.wixext/7.0.1
+wix eula accept wix7
+```
+
+- WiX v7 не собирает без принятия EULA [Open Source Maintenance Fee](https://docs.firegiant.com/wix/osmf/).
+- «No NuGet sources are defined or enabled» (свежий .NET SDK без источников) — `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`; nuget.org есть, но выключен, — `dotnet nuget enable source nuget.org`.
+- `wix` ставится в `%USERPROFILE%\.dotnet\tools`; уже открытый терминал (и терминал IDE до перезапуска IDE) этот каталог в PATH не видит: PowerShell — `$env:Path += ";$env:USERPROFILE\.dotnet\tools"`, cmd — `set "PATH=%PATH%;%USERPROFILE%\.dotnet\tools"`.
+
+### Установка и удаление
+
+- Мастер: приветствие, лицензия, каталог, установка, «Запустить XrayHub». В «Пуске» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
+- Новая версия ставится поверх старой в тот же каталог, без лицензии и выбора каталога. `xray_config\` и `core\` при обновлении сохраняются.
+- «Удалить XrayHub» в «Пуске» (`uninstall.bat`) по вопросу удаляет и `xray_config\`, `core\`; «Параметры → Приложения» удаляет только установленные файлы.
+
+## Выпуск
+
+MSI и сборка в git не коммитятся (`dist/` в `.gitignore`) — их выкладывают в GitHub Releases:
+
+1. Увеличить версию в `deploy/config/version.txt`, закоммитить в `master`.
+2. На Windows: `deploy\run_build_msi.bat ru-RU` и `deploy\run_build_msi.bat en-US` → `deploy\dist\XrayHub-<версия>-<культура>.msi`.
+3. Тег `v<версия>` на этом коммите, релиз с ним на GitHub (Releases → Draft a new release), файлы `.msi` — в Assets релиза. Исходный код релиза GitHub прикладывает сам: для GPL этого достаточно, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _ROOT = Path(__file__).resolve().parents[2]  # корень репозитория, в сборке — _internal\
-# Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README, «Лицензия».
+# Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README («Лицензия»).
 _SOURCE_URL = "https://github.com/Aleksandrln/xrayhub"
 _FRAME = timedelta(milliseconds=33)
 _MAX_DT = 0.05  # с: после паузы (окно не отрисовывалось) мир не прыгает

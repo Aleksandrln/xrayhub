@@ -1,5 +1,7 @@
 # GUI на Slint
 
+Версия пакета `slint` закреплена в `requirements.txt`: Python-привязки Slint в бете, API между версиями меняется.
+
 ## Потоки и события
 
 - События из фоновых потоков идут в GUI только через `Controller.events` (queue). Опрос — `MainWindow._on_poll` (таймер Slint, 100 мс): событие `kind` уходит в обработчик из `MainWindow._events`, исключение в нём не останавливает опрос.
