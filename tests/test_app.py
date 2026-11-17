@@ -525,6 +525,24 @@ def test_locked(tmp_path, monkeypatch):
     assert g.working == y.id
 
 
+def test_to_free(tmp_path, monkeypatch):
+    """Стрелка строки сервера: в свободный слот, выбор не меняется; у заблокированной рабочий тот же."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g, h = c.groups.new(x), c.groups.add("h")
+    change = c.groups.to_free(g.id, y)                                # как клик: свободный и рабочий — y
+    assert (g.free.server_id, g.working, c.store.selected_group()) == (y.id, y.id, h)
+    assert (change.old_name, change.new_name) == ("x", "y")
+    assert c.groups.to_free(g.id, y) is None and g.free.server_id == y.id   # уже в группе — ничего
+    c.groups.set_locked(g.id, True)
+    assert c.groups.to_free(g.id, z) is None                          # рабочий свободный y закрепляется
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], z.id, y.id)
+    c.groups.to_free(g.id, a)                                         # рабочий закреплённый — прежний свободный уходит
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], a.id, y.id)
+    c.groups.set_locked(h.id, True)
+    c.groups.to_free(h.id, x)                                         # у группы без рабочего — рабочий
+    assert (h.free.server_id, h.working) == (x.id, x.id)
+
+
 def test_ports(tmp_path, monkeypatch):
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)

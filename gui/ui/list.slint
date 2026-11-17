@@ -2,13 +2,13 @@
 // (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Pic, Dot, PromptLine } from "theme.slint";
+import { Theme, Icon, IconButton, Pic, Dot, PromptLine, ScrollThumb } from "theme.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
 // Пункт: значок, флаг или точка состояния (тон dot) слева, вторая строка (detail), справа hint и right тоном
 // right_tone; submenu — стрелка: рядом откроется боковой список; keep — щелчок не закрывает меню и список; dim —
-// приглушённый текст. Процесс: значок exe (icon) или буква letter на квадрате Theme.app(hue), running — зелёная
+// приглушённый текст; selected — контур акцентным цветом (выбранная группа, как её карточка). Процесс: значок exe (icon) или буква letter на квадрате Theme.app(hue), running — зелёная
 // точка на значке.
 export struct ListRow {
     kind: string,
@@ -32,6 +32,7 @@ export struct ListRow {
     warn: string,  // плашка под списком, пока строка под курсором
     keep: bool,
     dim: bool,
+    selected: bool,
     letter: string,
     hue: int,
     running: bool,
@@ -41,6 +42,8 @@ export struct ListRow {
 // head-more — нажимаемая метка «+N» за ними ("" — нет), head-more-hint — её подсказка; head-delete — подсказка корзины,
 // "" — без корзины). height — высота содержимого, её считает Python по пунктам.
 // shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
+// beside — меню справа от нажатой IconButton (Anchor.right), первый пункт напротив неё: first-mid — середина первого
+// пункта от верха меню, её считает Python.
 export global Menu {
     in-out property <string> title;
     in-out property <string> head-name;
@@ -55,6 +58,8 @@ export global Menu {
     in-out property <length> height;
     in-out property <bool> shown;
     in-out property <string> active;
+    in-out property <bool> beside;
+    in-out property <length> first-mid;
     callback picked(string);
     callback head-deleted();
     callback head-more-clicked();
@@ -107,6 +112,8 @@ component ListItem inherits Rectangle {
         : e.kind == "fold" ? (area.has-hover ? Theme.border : Theme.badge)
         : e.checked && e.kind != "app" ? Theme.active
         : root.live && (area.has-hover || root.active) ? root.hover : transparent;
+    border-width: e.selected ? 1px : 0;
+    border-color: Theme.accent;
     if e.kind == "sep": Rectangle {
         height: 1px;
         background: Theme.border;
@@ -364,7 +371,8 @@ export component ItemList inherits VerticalLayout {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        ListView {
+        lv := ListView {
+            vertical-scrollbar-policy: always-off;
             for e in root.items: ListItem {
                 e: e;
                 hover: root.hover;
@@ -383,6 +391,13 @@ export component ItemList inherits VerticalLayout {
                     }
                 }
             }
+        }
+        ScrollThumb {
+            x: parent.width - self.width;
+            height: parent.height;
+            content-height: lv.content-height;
+            visible-height: lv.visible-height;
+            content-y <=> lv.content-y;
         }
     }
     if root.warn != "": Rectangle {
@@ -429,7 +444,7 @@ export component SidePanel inherits FocusScope {
         background: Theme.badge;
         border-radius: 6px;
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: Theme.edge;
         drop-shadow-blur: 12px;
         drop-shadow-color: #00000080;
         // щелчок мимо пунктов не закрывает список, прокрутка не уходит к окну под ним
