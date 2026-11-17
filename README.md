@@ -60,7 +60,7 @@ pythonw run.pyw --minimized  # сразу в трей
 ```
 pip install -r requirements-build.txt
 deploy\run_build.bat              # exe → deploy\dist\XrayHub\
-deploy\run_build_msi.bat ru-RU    # MSI → deploy\dist\XrayHub-<версия>-ru-RU.msi
+deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\XrayHub-<версия>-<культура>.msi
 ```
 
 Окружение WiX, установщик и выпуск — [docs/windows.md](docs/windows.md).

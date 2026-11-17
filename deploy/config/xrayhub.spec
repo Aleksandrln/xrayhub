@@ -23,6 +23,31 @@ def _version_info():
     )
 
 
+_VC_RUNTIME = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+_MSVCP_MIN = (14, 40)   # с 14.40 (VS 17.10) std::mutex несовместим со старым msvcp140: падение при первой блокировке
+
+
+def _check_vc_runtime(binaries):
+    """VC++ runtime (нужен slint.pyd и python) берётся из системы машины сборки; в _internal он загружается раньше
+    системного. Без него exe на Windows без VC++ Redistributable молча закрывается сразу после запуска."""
+    if sys.platform != "win32":
+        return
+    import pefile
+    found = {os.path.basename(dest).lower(): src for dest, src, _ in binaries}
+    missing = [n for n in _VC_RUNTIME if n not in found]
+    if missing:
+        sys.exit(f"Нет {', '.join(missing)}: установите Microsoft Visual C++ Redistributable x64 "
+                 "(https://aka.ms/vc14/vc_redist.x64.exe) и соберите снова.")
+    pe = pefile.PE(found["msvcp140.dll"], fast_load=True)
+    pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+    ms = pe.VS_FIXEDFILEINFO[0].FileVersionMS
+    have = (ms >> 16, ms & 0xFFFF)
+    if have < _MSVCP_MIN:
+        sys.exit(f"msvcp140.dll {have[0]}.{have[1]} ({found['msvcp140.dll']}) старше "
+                 f"{_MSVCP_MIN[0]}.{_MSVCP_MIN[1]}: обновите Microsoft Visual C++ Redistributable x64 "
+                 "(https://aka.ms/vc14/vc_redist.x64.exe) и соберите снова.")
+
+
 a = Analysis(
     [os.path.join(ROOT, "run.pyw")],
     pathex=[ROOT],
@@ -35,6 +60,7 @@ a = Analysis(
     ]],
     excludes=["tkinter", "unittest", "pydoc", "pytest"],
 )
+_check_vc_runtime(a.binaries)
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
