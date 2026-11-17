@@ -66,6 +66,8 @@ class AboutPage:
     def _on_frame(self) -> None:
         now = time.monotonic()
         dt, self._last = min(now - self._last, _MAX_DT), now
+        if winapi.minimized():
+            return
         self._universe.step(dt)
         self._bodies.show(self._universe.frame())
 

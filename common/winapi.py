@@ -271,6 +271,12 @@ def _own_windows() -> list[int]:
     return found
 
 
+def minimized() -> bool:
+    """Окна процесса (запомненные style_windows) свёрнуты или скрыты; не Windows или окон ещё нет — False."""
+    return IS_WINDOWS and bool(_app_windows) and all(
+        _u32.IsIconic(h) or not _u32.IsWindowVisible(h) for h in _app_windows)
+
+
 def style_windows(front: bool = False) -> None:
     """Тёмный заголовок у окон процесса; front — показать скрытое, развернуть свёрнутое и вывести на передний план.
     Вызывать после показа окна: до него окна нет. Окно, скрытое чужой программой (Tray It!), Slint считает
