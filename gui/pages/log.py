@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from common import applog
+from common import applog, winapi
 from gui.kit.ui import Rows
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ class LogPage:
         self._win = win
         self._lines = Rows()
         win.ui.Log.lines = self._lines
-        win.bind(win.ui.Log, clear=self._on_clear, copy=self._on_copy)
+        win.bind(win.ui.Log, clear=self._on_clear, copy=self._on_copy, show_file=self._on_show_file)
 
     def append(self, text: str) -> None:
         """На странице — со временем до секунд, в файле лога (common.applog) — с датой и миллисекундами."""
@@ -40,3 +40,7 @@ class LogPage:
 
     def _on_copy(self) -> None:
         self._win.on_copy("\n".join(self._lines.items))
+
+    def _on_show_file(self) -> None:
+        """Файл лога (Store.log) выделен в проводнике: в нём весь сеанс, на странице — последние _LOG_LIMIT строк."""
+        winapi.show_file(str(self._win.ctrl.store.log))

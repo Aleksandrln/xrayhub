@@ -7,6 +7,7 @@ export global Log {
     in property <[string]> lines;
     callback clear();
     callback copy();
+    callback show-file();  // файл лога в проводнике
 }
 
 export component LogPage inherits Rectangle {
@@ -23,6 +24,10 @@ export component LogPage inherits Rectangle {
             PageTitle {
                 text: T.log.title;
                 horizontal-stretch: 1;
+            }
+            Button {
+                text: T.log.show_file;
+                clicked => { Log.show-file(); }
             }
             Button {
                 text: T.log.copy;

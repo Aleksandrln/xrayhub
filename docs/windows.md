@@ -16,7 +16,7 @@
 
 ## Лог
 
-- `common/applog.py`, файл `Store.log` (`xrayhub.log` в каталоге состояния, каталог создаёт `Store`); `applog.start` — в `run.pyw` до запуска потоков. Туда идут строки страницы «Лог» (`LogPage.append`), исключения `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` и стеки потоков Python при аварийном завершении (`faulthandler`).
+- `common/applog.py`, файл `Store.log` (`log\xrayhub.log` рядом с каталогом состояния, то есть у exe; вне Windows — в каталоге состояния; каталог создаёт `Store`); `applog.start` — в `run.pyw` до запуска потоков. Туда идут строки страницы «Лог» (`LogPage.append`), исключения `sys.excepthook`, `threading.excepthook`, `sys.unraisablehook` и стеки потоков Python при аварийном завершении (`faulthandler`).
 - Без консоли (pythonw, exe) stdout/stderr — в тот же файл: дескрипторы CRT (`os.dup2`) и стандартные дескрипторы Win32 (`winapi.redirect_std`). Нативный код (паника Rust в Slint) пишет в дескриптор Win32, а не CRT; аварийное завершение после паники faulthandler не ловит — в логе остаётся её текст.
 
 - Время строки — в начале: на странице до секунд, в файле с датой и миллисекундами; вывод xray — с префиксом `[xray]`, без своего времени. Нормальный выход — последняя строка «выход». Файл больше 1 МБ при запуске переименовывается в `xrayhub.old.log`.

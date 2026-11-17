@@ -17,7 +17,7 @@
 
 Windows 10/11 x64. Установщик MSI — в [Releases](https://github.com/Aleksandrln/xrayhub/releases): ставится для текущего пользователя, без прав администратора, по умолчанию в `%LocalAppData%\Programs\XrayHub\`. Ядра xray и sing-box уже внутри (`bin\`). Новая версия ставится поверх старой, настройки сохраняются.
 
-Настройки и лог (`xrayhub.log`) — в `xray_config\` рядом с `XrayHub.exe`.
+Настройки — в `xray_config\`, лог — в `log\xrayhub.log` рядом с `XrayHub.exe`.
 
 ## Быстрый старт
 
