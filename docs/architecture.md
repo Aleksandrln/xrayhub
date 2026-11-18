@@ -10,15 +10,17 @@
 | `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
-| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
-| `common/fetch.py` | HTTP GET: тело и заголовки ответа → результат переданной фабрики |
-| `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event("error", текст)` |
+| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, GET через порт как HTTP-прокси (`proxied_get`, urllib3), канал строк JSON (`JsonLines`) |
+| `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
+| `common/events.py` | `Event`: виды событий для окна (`Controller.events`) и их аргументы |
+| `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event(Event.ERROR, текст)` |
+| `common/paths.py` | каталоги файлов программы рядом с кодом: `ROOT` (в сборке — `_internal\`), `ASSETS`, `LOCALES`, `CONFIG` (`deploy/config`: `version.txt`, `cores.toml`) |
 | `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
 | `common/applog.py` | файл лога: строки «Лога», необработанные исключения, стеки при аварийном завершении, stderr без консоли |
-| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, перенаправление стандартного вывода Win32 |
+| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, владельцы сокетов, строка запуска |
-| `engine/status.py` | `State`, `Status`: состояние процесса ядра |
+| `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
 | `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
 | `engine/xray/config.py` | базовый конфиг ядра, фрагменты «порт → сервер» и хаб маршрутизации по приложениям; шаблоны — `assets/xray.toml` |
@@ -42,6 +44,7 @@
 | `app/services/routing.py` | `Routing`: правила и группы → план (`Planner`) → хаб в xray (`Ports`) и sing-box (`Tun`); правило соединения и цели правил для GUI |
 | `app/services/tun.py` | `Tun`: процесс sing-box (`Router` или `RemoteRouter`), его конфиг и план в нём (`LiveRules`), конфликтующие программы |
 | `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID |
+| `app/services/updates.py` | `Updates`: последний релиз GitHub, MSI языка установки со сверкой SHA-256, команда установки |
 | `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска) |
 | `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |
 | `app/actions/subs.py` | `Subscriptions`: добавление, правка, удаление и загрузка подписок, удаление сервера, добавленного вручную |

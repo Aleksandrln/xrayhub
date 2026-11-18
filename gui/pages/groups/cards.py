@@ -56,7 +56,7 @@ class Cards:
             "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
             "timer_tone": ACCENT if live else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),
-            "traffic": traffic_cells((stats["up"], stats["down"]) if stats else None, (up, down))
+            "traffic": traffic_cells((stats.up, stats.down) if stats else None, (up, down))
             if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],

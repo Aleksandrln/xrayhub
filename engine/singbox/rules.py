@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import re
 
+from common import loopback
 from common.texts import T
 
 MATCH_ALL = {"network": ["tcp", "udp", "icmp"]}  # условие правила без условий
@@ -21,7 +22,7 @@ def process_rule(procs: list[str]) -> dict:
 
 
 def _one_port(s: str) -> int:
-    if not s.isdigit() or not 1 <= int(s) <= 65535:
+    if not s.isdigit() or not 1 <= int(s) <= loopback.MAX_PORT:
         raise ValueError(T.singbox.bad_port.format(port=s))
     return int(s)
 

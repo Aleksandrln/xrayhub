@@ -5,9 +5,10 @@ import itertools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Iterator
 
+from common.events import Event
 from common.parser.models import Server
 from common.texts import T
-from engine.status import State, Status
+from engine.status import CoreEvent, PortStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
 from app.state.models import Group, Settings
@@ -49,7 +50,7 @@ class Ports:
         self._on_failed = on_failed
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
-        self.stats: dict[int, dict] = {}     # порт → скорость и объём за интервал (событие ядра "stats")
+        self.stats: dict[int, PortStats] = {}   # порт → трафик за интервал (событие ядра "stats")
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None
@@ -110,12 +111,12 @@ class Ports:
                 self.core.stop()
             self.core.apply({})
             self.errors.clear()
-            self._post_event("groups")
+            self._post_event(Event.GROUPS)
             return
         self.core.apply(frags)
         if self.status.state == State.STOPPED:
             self.core.start()
-        self._post_event("groups")
+        self._post_event(Event.GROUPS)
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""
@@ -127,21 +128,21 @@ class Ports:
     def close(self) -> None:
         self.core.stop()
 
-    def _on_core(self, kind: str, data: dict) -> None:
-        if kind == "state":
+    def _on_core(self, kind: CoreEvent, data: dict) -> None:
+        if kind == CoreEvent.STATE:
             was_failed = self.status.state == State.FAILED
             self.status = Status(data["state"], data["detail"])
-            self._post_event("core")
+            self._post_event(Event.CORE)
             if was_failed != (self.status.state == State.FAILED):
                 self._on_failed()
-        elif kind == "log":
-            self._post_event("log", data["line"])
-        elif kind == "stats":
+        elif kind == CoreEvent.LOG:
+            self._post_event(Event.LOG, data["line"])
+        elif kind == CoreEvent.STATS:
             self.stats = data["ports"]
-            self._post_event("stats", data["ports"], data.get("sys", {}))
-        elif kind == "port":
+            self._post_event(Event.STATS, data["ports"], data.get("sys", {}))
+        elif kind == CoreEvent.PORT:
             if data["ok"]:
                 self.errors.pop(data["port"], None)
             else:
                 self.errors[data["port"]] = data["error"]
-            self._post_event("groups")
+            self._post_event(Event.GROUPS)

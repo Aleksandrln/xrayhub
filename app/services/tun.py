@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from common import processes, winapi
+from common.events import Event
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
@@ -17,7 +18,7 @@ from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
 from engine.singbox.router import Router
-from engine.status import State, Status
+from engine.status import CoreEvent, State, Status
 from app.state.models import Settings
 
 if TYPE_CHECKING:
@@ -92,10 +93,10 @@ class Tun:
         config = None
         if not s.routing_enabled and self.conflicts:
             self.conflicts = []
-            self._post_event("tun")
+            self._post_event(Event.TUN)
         if plan:
-            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
-                                                      exes.exe_name("sing-box")) if p})
+            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name(exes.XRAY),
+                                                      exes.exe_name(exes.SINGBOX)) if p})
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
             config = singbox_config.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,
@@ -119,17 +120,17 @@ class Tun:
             else:
                 self._layout = None
         except (OSError, ClashError) as e:
-            self._post_event("error", T.singbox.rules_failed.format(error=e))
+            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
         if problem:
             self.status = Status(State.FAILED, problem)
-            self._post_event("tun")
+            self._post_event(Event.TUN)
 
     def _select(self) -> None:
         if api := self.api:
             try:
                 self._live.select(api)
             except ClashError as e:
-                self._post_event("error", T.singbox.rules_failed.format(error=e))
+                self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""
@@ -149,15 +150,15 @@ class Tun:
         self._pool.close()
         self._router.close()
 
-    def _on_router(self, kind: str, data: dict) -> None:
-        if kind == "state":
+    def _on_router(self, kind: CoreEvent, data: dict) -> None:
+        if kind == CoreEvent.STATE:
             self.status = Status(data["state"], data["detail"])
             if data["state"] == State.RUNNING:
                 self._pool.submit(self._select)
             self._stopped = self._stopped or data["state"] in (State.STOPPED, State.FAILED)
-            self._post_event("tun")
-        elif kind == "log":
-            self._post_event("log", data["line"])
+            self._post_event(Event.TUN)
+        elif kind == CoreEvent.LOG:
+            self._post_event(Event.LOG, data["line"])
 
     def _warn_conflicts(self, singbox_path: str) -> None:
         """Перехватчики трафика → conflicts; найдены — короткое предупреждение, как настроить — рамка на странице
@@ -167,9 +168,9 @@ class Tun:
         for name, path in processes.running():
             if name.lower() in _CONFLICTS:
                 found.add(_CONFLICTS[name.lower()])
-            elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
+            elif name.lower() in (f"{exes.SINGBOX}.exe", exes.SINGBOX) and (not path or Path(path).resolve() != own):
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         self.conflicts = sorted(found)
         if found:
-            self._post_event("error", T.singbox.conflicts.format(names=", ".join(self.conflicts)))
-        self._post_event("tun")
+            self._post_event(Event.ERROR, T.singbox.conflicts.format(names=", ".join(self.conflicts)))
+        self._post_event(Event.TUN)

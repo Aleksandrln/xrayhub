@@ -11,13 +11,16 @@ from pathlib import Path
 import slint
 
 from app.controller import Controller
+from app.services import updates
 from common import winapi
+from common.events import Event
 from common.threads import ThreadPool
+from engine.status import PortStats
 from .dialogs.layer import Dialogs
 from .kit import ui
 from .kit.menu import MenuHead, MenuItem
 from common.texts import T
-from .kit.theme import GREEN, RED, plain
+from .kit.theme import ACCENT, GREEN, RED, plain
 from .menu_layer import MenuLayer
 from .side import SideList
 from .pages.about import AboutPage
@@ -41,6 +44,7 @@ class MainWindow:
         self.ui = ui.load(_UI).MainWindow()
         self.visible = False
         self._quitting = False
+        self.install: list[str] = []  # команда установки обновления: run.pyw запускает её после выхода
         self._sys_stats: dict = {}
         self._tray_tip = ""
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
@@ -50,12 +54,7 @@ class MainWindow:
         self._toast_action: Callable[[], None] | None = None
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = ui.Batch(self._report)
-        self._events = {
-            "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
-            "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
-            "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
-            "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns, "fastest": self._on_fastest,
-        }
+        self._events = {e: getattr(self, f"_on_{e}") for e in Event}
         self.side = SideList(self)
         self._menu = MenuLayer(self)
         self.dialogs = Dialogs(self)
@@ -313,7 +312,7 @@ class MainWindow:
         self.later(self.servers.update_ping, server_id)
         self.later(self.groups.refresh)
 
-    def _on_stats(self, ports: dict[int, dict], sys_stats: dict) -> None:
+    def _on_stats(self, ports: dict[int, PortStats], sys_stats: dict) -> None:
         """ports — Ports.stats этого события: объём за интервал учитывается ровно один раз."""
         self._sys_stats = sys_stats
         self.groups.add_traffic(ports)
@@ -338,6 +337,18 @@ class MainWindow:
 
     def _on_busy(self, sub_id: str, busy: bool) -> None:
         self.servers.set_busy(sub_id, busy)
+
+    def _on_update(self, auto: bool) -> None:
+        """Состояние обновления (Updates): карточка «О программе»; по расписанию — тост о новой версии;
+        MSI скачан — выход и установка (run.pyw)."""
+        u = self.ctrl.updates
+        self._about.show_update()
+        if auto and u.state == updates.AVAILABLE and u.release:
+            self.toast(T.update.available_toast.format(version=u.release.version), ACCENT,
+                       (T.update.details, lambda: self._nav("about")))
+        elif u.state == updates.READY:
+            self.install = u.install_command()
+            self._quit()
 
     def _on_tray(self, action: str | tuple) -> None:
         """Пункт меню трея (gui/tray.py). ("route", id правила, "group" | "action", значение) — куда перевести

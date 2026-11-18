@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from common import loopback
+from common.events import Event
 from common.parser.models import Server
 from common.texts import T
 from app.state.models import Group, Ref
@@ -45,7 +46,7 @@ def server_group(store: Store, server: Server, name: str = "", auto_port: bool =
 def _port_error(store: Store, g: Group, port: int) -> str:
     if not port:
         return ""
-    if not _MIN_PORT <= port <= 65535:
+    if not _MIN_PORT <= port <= loopback.MAX_PORT:
         return T.groups.port_range.format(min=_MIN_PORT)
     if other := next((x for x in store.groups if x.port == port and x is not g), None):
         return T.groups.port_owned.format(port=port, group=other.name)
@@ -227,7 +228,7 @@ class Groups:
             s.remove_group(group_id)
             if s.selected == group_id:
                 s.selected = next((x.id for x in s.groups), "")
-            self._changes.post_event("rules")
+            self._changes.post_event(Event.RULES)
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:

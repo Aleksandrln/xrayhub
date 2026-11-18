@@ -12,6 +12,7 @@ import time
 from dataclasses import replace
 from typing import Protocol
 
+from common.events import Event
 from common.threads import ThreadPool
 from engine import exes
 from engine.xray.probe import Pings
@@ -27,6 +28,7 @@ from .services.loader import Loader
 from .services.ports import Ports
 from .services.routing import Routing
 from .services.tun import Tun
+from .services.updates import Updates
 from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
 
@@ -34,10 +36,10 @@ _SAVE_DELAY = 0.5   # с: изменения из интерфейса за эт
 
 
 class PostEvent(Protocol):
-    """Событие для GUI: kind — ключ MainWindow._events, args — его аргументы. Службы и команды получают
+    """Событие для GUI: kind — вид (common.events), args — его аргументы. Службы и команды получают
     Controller.post_event и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует их."""
 
-    def __call__(self, kind: str, /, *args: object) -> None: ...
+    def __call__(self, kind: Event, /, *args: object) -> None: ...
 
 
 class Controller:
@@ -46,15 +48,16 @@ class Controller:
         self.events: queue.Queue[tuple] = queue.Queue()
         s = store.settings
         if not s.xray_path:
-            s.xray_path = exes.find_exe("xray")
+            s.xray_path = exes.find_exe(exes.XRAY)
         if not s.singbox_path:
-            s.singbox_path = exes.find_exe("sing-box", s.xray_path)
+            s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
+        self.updates = Updates(store, self.post_event, self._group_port)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
@@ -66,7 +69,7 @@ class Controller:
         self.probe = Probe(store, changes, self.pings, self.ports)
         self.backup = Backup(store, changes, self.subs, self.update_settings)
 
-    def post_event(self, kind: str, *args: object) -> None:
+    def post_event(self, kind: Event, *args: object) -> None:
         self.events.put((kind, *args))
 
     def _save_soon(self) -> None:
@@ -80,13 +83,29 @@ class Controller:
         self._save_queued = False
         self.store.save()
 
-    def xray_ok(self) -> tuple[bool, str]:
-        """(True, версия) или (False, что не так): запуск `xray version`."""
-        return exes.check_xray(self.store.settings.xray_path)
+    def check_cores(self) -> tuple[bool, str, str]:
+        """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
+        предупреждения: версия не из cores.toml, sing-box по заданному пути не запускается)."""
+        s = self.store.settings
+        ok, line = exes.check_xray(s.xray_path)
+        if not ok:
+            return False, line, ""
+        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [exes.untested(exes.XRAY, line)]
+        if s.singbox_path:
+            ok, line = exes.check_singbox(s.singbox_path)
+            if ok:
+                versions.append(f"{exes.SINGBOX} {exes.number(line)}")
+            notes.append(exes.untested(exes.SINGBOX, line) if ok else line)
+        return True, " · ".join(versions), " · ".join(n for n in notes if n)
 
     def xray_missing(self) -> str:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""
         return exes.missing(self.store.settings.xray_path)
+
+    def _group_port(self) -> int:
+        """Порт работающей группы для запросов программы: выбранной, иначе первой; 0 — ни одной."""
+        groups = sorted(self.store.groups, key=lambda g: g.id != self.store.selected)
+        return next((g.port for g in groups if self.ports.group_up(g)), 0)
 
     # --- настройки и вид окна ---
 
@@ -94,7 +113,7 @@ class Controller:
         """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self._save_soon()
-        self.post_event("groups")  # адрес прослушивания в карточках групп
+        self.post_event(Event.GROUPS)  # адрес прослушивания в карточках групп
         if old.singbox_path != new.singbox_path:
             self.tun.replace(new.singbox_path)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
@@ -153,7 +172,7 @@ class Controller:
             self.tun.allow_uac()
         self.store.settings.routing_enabled = on
         self._save_soon()
-        self.post_event("tun")
+        self.post_event(Event.TUN)
         self._resync_routing()
 
     # --- соединения (Clash API) ---
@@ -171,7 +190,7 @@ class Controller:
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self._ops, self._loader, self.pings, self.conns):
+        for part in (self._ops, self._loader, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

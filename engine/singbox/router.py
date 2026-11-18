@@ -10,7 +10,7 @@ from typing import Callable
 
 from common import loopback
 from common.texts import T
-from engine.status import State
+from engine.status import CoreEvent, State
 from .program import ClashApi, SingBox
 
 _POLL_INTERVAL = 2.0
@@ -19,10 +19,7 @@ _STABLE_SEC = 60
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
-# on_event(kind, data):
-#   "state"  {"state": State, "detail": str}
-#   "log"    {"line": str}   — вывод sing-box с префиксом [sing-box], без секунд от запуска
-_Callback = Callable[[str, dict], None]
+_Callback = Callable[[CoreEvent, dict], None]   # CoreEvent.STATE, LOG; вывод sing-box в LOG — без секунд от запуска
 
 
 class Router:
@@ -78,18 +75,18 @@ class Router:
 
     # --- внутреннее ---
 
-    def _notify(self, kind: str, data: dict) -> None:
+    def _notify(self, kind: CoreEvent, data: dict) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять управление процессом
             pass
 
     def _on_output(self, line: str) -> None:
-        self._notify("log", {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
+        self._notify(CoreEvent.LOG, {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
-        self._notify("state", {"state": state, "detail": detail})
+        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
 
     def _launch(self) -> None:
         self._box.stop()  # TUN и порт Clash API прежнего процесса заняты до его завершения
@@ -106,7 +103,7 @@ class Router:
             self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
             if err := self._box.check(self._path):
                 self._set_state(State.FAILED, T.singbox.check_failed.format(error=err))
-                self._notify("log", {"line": f"[sing-box] check: {err}"})
+                self._notify(CoreEvent.LOG, {"line": f"[sing-box] check: {err}"})
                 return
             self._box.start(self._path, port, api["secret"])
         except (OSError, TimeoutError) as e:
@@ -127,7 +124,7 @@ class Router:
         delay = _RETRY_DELAYS[min(self._attempt, len(_RETRY_DELAYS) - 1)]
         self._attempt += 1
         self._restart_at = time.monotonic() + delay
-        self._notify("log", {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
+        self._notify(CoreEvent.LOG, {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
 
     def _watchdog(self) -> None:
         while True:

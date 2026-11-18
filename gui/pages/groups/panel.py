@@ -23,6 +23,7 @@ from .shared import address
 
 if TYPE_CHECKING:
     from app.controller import Controller
+    from engine.status import PortStats
     from gui.window import MainWindow
 
 
@@ -94,7 +95,7 @@ class GroupsPanel:
         ui.power_tone, ui.power_on, ui.state = tone, bool(since), caption
         ui.timer, ui.timer_tone = f"{clock} · {running}", tone if tone != GREY else MUTED
         stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
-        up, down = sum(s["up"] for s in stats), sum(s["down"] for s in stats)
+        up, down = sum(s.up for s in stats), sum(s.down for s in stats)
         sent, got = self._counters.total
         ui.traffic = slint.ListModel(traffic_cells((up, down) if stats else None, (sent, got))
                                      if stats or sent or got else [])
@@ -109,7 +110,7 @@ class GroupsPanel:
         else:
             self._counters.track(self._win.ctrl)
 
-    def add_traffic(self, ports: dict[int, dict]) -> None:
+    def add_traffic(self, ports: dict[int, PortStats]) -> None:
         """Объём за интервал из события ядра "stats" (Ports.stats)."""
         self._counters.add(self._win.ctrl.store.groups, ports)
 

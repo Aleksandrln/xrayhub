@@ -2,7 +2,7 @@
 
 ## winapi
 
-- Сторонние пакеты — только лёгкие: `psutil` (`common/processes.py`: процессы, владельцы сокетов, строка запуска; работает и на Linux). Остальное — ctypes: в psutil и Slint этого нет, а `pywin32` (десятки МБ) и `pystray` (нужен Pillow, меню собирается заранее) тяжелее своего кода.
+- Сторонние пакеты — только лёгкие: `psutil` (`common/processes.py`: процессы, владельцы сокетов, строка запуска; работает и на Linux), `urllib3` (`loopback.proxied_get`: HTTPS через порт группы, без зависимостей). Остальное — ctypes: в psutil и Slint этого нет, а `pywin32` (десятки МБ) и `pystray` (нужен Pillow, меню собирается заранее) тяжелее своего кода.
 - `common/winapi.py` (Job Object, mutex, тёмный заголовок, выбор файла, значок exe, UAC) и `common/wintray.py` (трей `Shell_NotifyIconW`) на Linux — заглушки, в песочнице не исполняются; `is_admin` на Linux — `euid == 0`.
 - Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
 - Сообщение до создания окна, выбор файла (`save_as` — диалог «Сохранить как»), тёмный заголовок и вывод окна на передний план — `winapi` (`message_box`, `pick_file` — в пуле `pick` окна, `style_windows`).
@@ -28,9 +28,10 @@
 - `deploy/run_build.bat` — сборка в `deploy/dist/XrayHub/`; `xray_config/` сборки на время PyInstaller переносится в `deploy/dist/xray_config/` и возвращается (`--noconfirm` удаляет `dist/XrayHub/` целиком). Остался `dist/xray_config/` от прерванной сборки — при следующей вернётся сам; есть оба — скрипт останавливается.
 - Только x64: колёс slint под win32 и win_arm64 нет (на Windows 11 ARM — эмуляция x64). Нужна Windows 10+: `slint.pyd` загружает `d3d12.dll` при старте.
 - VC++ runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`) PyInstaller берёт с машины сборки, в `_internal\` он загружается раньше системного. Нет его — спецификация (`_check_vc_runtime`) останавливает сборку; `msvcp140` старше 14.40 — тоже: собранное новее (slint) падает на `std::mutex`. Исправление — свежий VC++ Redistributable x64 на машине сборки.
-- Ресурсы (не `.py`) код ищет через `__file__`; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
+- Ресурсы (не `.py`) код ищет от `common.paths.ROOT` (`ASSETS`, `LOCALES`, `CONFIG`), файлы `gui/` — от `__file__` своего модуля; в сборке они лежат в `_internal/` по тем же путям и перечислены в `datas` спецификации: новый каталог или файл ресурсов вне `assets/`, `gui/ui/*.slint`, `gui/ui/icons/*.svg`, `locales/*.toml` — добавить туда.
 - Ядра сборки — `deploy/fetch_cores.py` после PyInstaller (`run_build.bat`): архивы версий из `deploy/config/cores.toml` (url, sha256, files — какие файлы архива взять), кэш `deploy/build/cores/`, файлы — в `dist/XrayHub/bin/<имя>/`, перечень лицензий и исходников — `bin/THIRD-PARTY.txt`. Имя каталога без версии: путь, запомненный в настройках, переживает обновление ядра. Текст лицензии, которого нет в архиве (GPL у sing-box), — `licenses` в `cores.toml`: имя в `bin/<имя>/` → путь от корня репозитория (`LICENSE`). Ядра — отдельные программы без изменений (xray — MPL-2.0, sing-box — GPL-3.0-or-later): с файлами ядер в `bin/` должны лежать их лицензии.
-- Поиск ядер (`exes.find_exe`): рядом с другим ядром, каталог программы, `core/` (ядра пользователя), `bin/<имя>/` (из сборки), PATH. `core/` раньше `bin/`, но найденный путь сохраняется в настройках при первом запуске.
+- Поиск ядер (`exes.find_exe`): рядом с другим ядром, каталог программы, `bin/<имя>/` (из сборки), `core/` (запуск из исходников), PATH. Найденный путь сохраняется в настройках при первом запуске; другое ядро — только выбором пути в «Настройках».
+- `cores.toml` — проверенные версии ядер: он в `datas` сборки, `exes.untested` сравнивает с ним версию ядра при сохранении настроек (`Controller.check_cores`, жёлтый тост). Новая версия ядра — только через `cores.toml` после проверки.
 - Каталог программы (`core/` и т. п.) — от `sys.argv[0]`, не от `__file__`. В сборке `sys.frozen`, `sys.executable` — сам exe (`helper.spawn`).
 - Версия — `deploy/config/version.txt`, `X.Y.Z`: спецификация пишет её в ресурс версии exe (`_version_info`, только Windows) и кладёт файл в `datas` (её показывает «О программе»), `run_build_msi.bat` — в `Version` пакета.
 - `LICENSE` (GPL-3.0-or-later) — рядом с exe как `LICENSE.txt` (`run_build.bat`): GPL требует текст лицензии вместе с программой, его открывает «О программе».
@@ -65,6 +66,7 @@ wix eula accept wix7
 
 - Мастер: приветствие, лицензия, каталог, установка, «Запустить XrayHub». В «Пуске» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
 - Новая версия ставится поверх старой в тот же каталог, без лицензии и выбора каталога. `xray_config\` и `core\` при обновлении сохраняются.
+- `AUTOSTART=1` — запуск программы после установки (`InstallExecuteSequence`, после `InstallFinalize`): у `/passive` нет последней страницы мастера.
 - «Удалить XrayHub» в «Пуске» (`uninstall.bat`) по вопросу удаляет и `xray_config\`, `core\`; «Параметры → Приложения» удаляет только установленные файлы.
 
 ## Выпуск
@@ -73,4 +75,13 @@ MSI и сборка в git не коммитятся (`dist/` в `.gitignore`) �
 
 1. Увеличить версию в `deploy/config/version.txt`, закоммитить в `master`.
 2. На Windows: `deploy\run_build_msi.bat` → `deploy\dist\XrayHub-<версия>-<культура>.msi` для всех языков.
-3. Тег `v<версия>` на этом коммите, релиз с ним на GitHub (Releases → Draft a new release), файлы `.msi` — в Assets релиза. Исходный код релиза GitHub прикладывает сам: для GPL этого достаточно, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.
+3. Тег `v<версия>` на этом коммите, релиз с ним на GitHub (Releases → Draft a new release, не pre-release), файлы `.msi` — в Assets релиза под именами сборки. Исходный код релиза GitHub прикладывает сам: для GPL этого достаточно, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.
+
+### Обновление из программы
+
+`app/services/updates.py`, кнопки — «О программе» (`pages/about.py`), раз в сутки — `Updates.due` (таймер страницы, время последней удачной проверки — `update_checked` в state.json).
+
+- Последний релиз — `api.github.com/repos/AleksandrLn/XrayHub/releases/latest` (без черновиков и pre-release). Новее — если номер тега `v<X.Y.Z>` больше `version.txt`.
+- MSI — `XrayHub-<версия>-<Culture>.msi`, Culture — из `HKCU\Software\XrayHub` (`winapi.installed`), нет такого файла — `en-US`. SHA-256 — `digest` файла в ответе API (GitHub считает его сам); без него MSI не скачивается. Программа запущена не из `InstallDir` — только страница релиза.
+- Запрос к API и скачивание — через порт работающей группы (выбранной, иначе первой; `Controller._group_port`), не прошло — строка «Лога» и напрямую (системный прокси Windows учитывается).
+- MSI скачивается в `%TEMP%\XrayHub-update\`, затем окно закрывается, `run.pyw` после `Controller.close` (ядра и посредник sing-box остановлены, файлы свободны) запускает `msiexec /i … /passive /norestart AUTOSTART=1` (`winapi.start_detached`: вне Job Object, переживает программу).

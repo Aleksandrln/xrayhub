@@ -20,7 +20,7 @@ from common import loopback, texts
 from common.loopback import JsonLines
 from common.runtime import helper
 from common.texts import T
-from engine.status import State
+from engine.status import CoreEvent, State
 from .program import ClashApi
 from .router import Router
 
@@ -32,8 +32,8 @@ def main(args: helper.Args) -> None:
     link = JsonLines(loopback.connect(args.port, timeout=10))
     link.sock.settimeout(None)
 
-    def send(kind: str, data: dict) -> None:
-        if kind == "state":
+    def send(kind: CoreEvent, data: dict) -> None:
+        if kind == CoreEvent.STATE:
             data = {**data, "state": data["state"].value}
         link.send({"kind": kind, "data": data})
 
@@ -52,7 +52,7 @@ def main(args: helper.Args) -> None:
                     router.apply(msg["apply"])  # синтаксис проверяет sing-box check
                 except (TypeError, ValueError) as e:
                     router.stop()
-                    send("state", {"state": State.FAILED, "detail": str(e)})
+                    send(CoreEvent.STATE, {"state": State.FAILED, "detail": str(e)})
     except (OSError, ValueError):
         pass  # приложение пропало — остановиться
     finally:
@@ -67,7 +67,7 @@ class RemoteRouter:
     Посредник запускается через UAC (`helper.spawn`) и живёт, пока не вызван `close`: повторный запуск
     sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`."""
 
-    def __init__(self, exe: str, config_path: Path, on_event: Callable[[str, dict], None]) -> None:
+    def __init__(self, exe: str, config_path: Path, on_event: Callable[[CoreEvent, dict], None]) -> None:
         self._exe, self._path, self._on_event = exe, config_path, on_event
         self._link: JsonLines | None = None
         self._lock = threading.RLock()
@@ -106,7 +106,7 @@ class RemoteRouter:
 
     # --- внутреннее ---
 
-    def _notify(self, kind: str, data: dict) -> None:
+    def _notify(self, kind: CoreEvent, data: dict) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять связь с посредником
@@ -114,7 +114,7 @@ class RemoteRouter:
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
-        self._notify("state", {"state": state, "detail": detail})
+        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
 
     def _connect(self) -> bool:
         if self.declined:
@@ -171,10 +171,10 @@ class RemoteRouter:
     def _read(self, link: JsonLines) -> None:
         try:
             for msg in link:
-                data = msg["data"]
-                if msg["kind"] == "state":
+                kind, data = CoreEvent(msg["kind"]), msg["data"]
+                if kind == CoreEvent.STATE:
                     self._state = data["state"] = State(data["state"])
-                self._notify(msg["kind"], data)
+                self._notify(kind, data)
         except (OSError, ValueError, KeyError):
             pass
         with self._lock:

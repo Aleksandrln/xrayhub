@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from common.events import Event
 from app.actions.backup import Restored
 from app.state import archive
 from common.texts import T
@@ -154,5 +155,5 @@ class BackupDialog:
         warn = [w.format(n=n) for n, w in ((done.missing, T.backup.missing), (skipped, T.backup.skipped)) if n]
         if warn:
             text = " · ".join([text, *warn])
-            self._win.ctrl.post_event("log", text)
+            self._win.ctrl.post_event(Event.LOG, text)
         self._win.toast(text, YELLOW if warn else GREEN)

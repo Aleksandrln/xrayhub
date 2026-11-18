@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from common.events import Event
 from common.parser.models import Server
 from common.texts import T
 from engine.xray.probe import Pings, UrlCheck
@@ -53,7 +54,7 @@ class Probe:
     def _fastest_done(self, group_id: str, checked: bool) -> None:
         """Проверены не все — рабочий не меняется: выбор шёл бы по прежним значениям."""
         if checked:
-            self._changes.post_event("fastest", group_id)
+            self._changes.post_event(Event.FASTEST, group_id)
 
     def choose_fastest(self, group_id: str) -> None:
         """Рабочим становится сервер группы с наименьшим пингом среди ответивших; таких нет — рабочий прежний.
@@ -64,9 +65,9 @@ class Probe:
         alive = [(delay, s) for s in self._store.catalog.servers_of(g)
                  if isinstance(delay := ms.get(s.id), int) and delay >= 0]
         if not alive:
-            self._changes.post_event("error", T.groups.no_alive)
+            self._changes.post_event(Event.ERROR, T.groups.no_alive)
             return
         delay, best = min(alive, key=lambda x: x[0])
         g.working = best.id
         self._changes.groups()
-        self._changes.post_event("info", T.groups.fastest.format(name=best.name, delay=T.units.ms.format(n=delay)))
+        self._changes.post_event(Event.INFO, T.groups.fastest.format(name=best.name, delay=T.units.ms.format(n=delay)))

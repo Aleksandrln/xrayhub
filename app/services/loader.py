@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from email.message import Message
 from typing import TYPE_CHECKING, Callable
 
+from common.events import Event
 from common.fetch import fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text
@@ -62,7 +63,7 @@ class Loader:
         if sub.id in self._loading:
             return
         self._loading.add(sub.id)
-        self._post_event("busy", sub.id, True)
+        self._post_event(Event.BUSY, sub.id, True)
         self._pool.submit(self._download, sub)
 
     def _download(self, sub: Subscription) -> None:
@@ -75,28 +76,28 @@ class Loader:
         try:
             answer = fetch(sub.url, _parse_answer, sub.headers)
         except OSError as e:
-            self._post_event("busy", sub.id, False)
-            self._post_event("error", T.subs.load_failed.format(name=sub.name, error=e))
+            self._post_event(Event.BUSY, sub.id, False)
+            self._post_event(Event.ERROR, T.subs.load_failed.format(name=sub.name, error=e))
             return
-        self._post_event("busy", sub.id, False)
+        self._post_event(Event.BUSY, sub.id, False)
         if answer.refusal:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
-            self._post_event("error", T.subs.refused.format(name=sub.name, reason=_refusal_text(answer.refusal, sub)))
+            self._post_event(Event.ERROR, T.subs.refused.format(name=sub.name, reason=_refusal_text(answer.refusal, sub)))
             return
         if not (current := self._store.catalog.subscription(sub.id)):
             return  # подписку удалили, пока шла загрузка
         current.updated = time.time()
         self._store.set_servers(sub.id, answer.servers)
         self._store.save()
-        self._post_event("sub", sub.id)
-        self._post_event("groups")
+        self._post_event(Event.SUB, sub.id)
+        self._post_event(Event.GROUPS)
         if answer.errors:
-            self._post_event("log", T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
+            self._post_event(Event.LOG, T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
         if answer.servers:
             names = ", ".join(s.name for s in answer.servers[:3]) + (" …" if len(answer.servers) > 3 else "")
-            self._post_event("info", T.subs.loaded.format(name=sub.name, n=len(answer.servers), names=names))
+            self._post_event(Event.INFO, T.subs.loaded.format(name=sub.name, n=len(answer.servers), names=names))
         else:
-            self._post_event("error", T.subs.no_servers.format(name=sub.name))
+            self._post_event(Event.ERROR, T.subs.no_servers.format(name=sub.name))
         self._on_loaded()
 
     def close(self) -> None:

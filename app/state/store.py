@@ -31,6 +31,11 @@ def _app_dir() -> Path:
     return base / "xray_config"
 
 
+def group_section(group_id: str) -> str:
+    """Ключ раздела группы в списке серверов (Store.collapsed); "" — серверы вне групп."""
+    return f"group:{group_id}"
+
+
 class _State(NamedTuple):
     """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
     settings: Settings
@@ -41,6 +46,7 @@ class _State(NamedTuple):
     selected: str
     view: View
     apps: dict[str, str]
+    update_checked: float
 
 
 def _parse(d: dict) -> _State:
@@ -56,6 +62,7 @@ def _parse(d: dict) -> _State:
         selected=d.get("selected", ""),
         view=View.from_dict(d.get("view", {})),
         apps=dict(d.get("apps", {})),
+        update_checked=float(d.get("update_checked", 0)),
     )
 
 
@@ -66,8 +73,10 @@ class Store:
     def __init__(self, root: Path | None = None) -> None:
         """root — каталог состояния; создаётся здесь. Не создать (нет прав) — сообщит save."""
         root = root or _app_dir()
-        # Windows — log\ рядом с каталогом состояния (у exe), иначе — в нём: его родитель там общий ~/.config.
-        logs = root.parent / "log" if sys.platform == "win32" else root
+        # Каталог программы: Windows — родитель каталога состояния (у exe), рядом log\; иначе — сам каталог
+        # состояния с логом: его родитель там общий ~/.config.
+        self.home = root.parent if sys.platform == "win32" else root
+        logs = self.home / "log" if sys.platform == "win32" else root
         try:
             root.mkdir(parents=True, exist_ok=True)
             logs.mkdir(parents=True, exist_ok=True)
@@ -84,12 +93,13 @@ class Store:
         self.selected = ""                 # id выбранной группы: клик по серверу ставит его в неё
         self.view = View()
         self.apps: dict[str, str] = {}     # известные приложения: имя exe в нижнем регистре → путь, "" — неизвестен
+        self.update_checked = 0.0          # время (time.time) последней удачной проверки обновлений
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
         if self.path.exists():
             (self.settings, self.catalog, self.groups, self.rules, self.collapsed,
-             self.selected, self.view, self.apps) = _parse(json.loads(self.path.read_text("utf-8")))
+             self.selected, self.view, self.apps, self.update_checked) = _parse(json.loads(self.path.read_text("utf-8")))
         self.remember_apps()
 
     def save(self) -> None:
@@ -109,6 +119,7 @@ class Store:
                 "selected": self.selected,
                 "view": asdict(self.view),
                 "apps": dict(self.apps),
+                "update_checked": self.update_checked,
             }
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
@@ -148,7 +159,7 @@ class Store:
 
     def remove_group(self, group_id: str) -> None:
         self.groups.delete(group_id)
-        self.collapsed.discard(f"group:{group_id}")
+        self.collapsed.discard(group_section(group_id))
 
     def drop_unused(self) -> None:
         """Группа с auto_port, на которую не ссылается ни одно правило (и «Все остальные»), удаляется, её порт

@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
-from common import applog, texts, winapi
+from common import applog, paths, texts, winapi
+from common.events import Event
 from common.runtime import helper
 from common.texts import T
 from engine.singbox import host
@@ -24,9 +24,6 @@ except ImportError as _e:
     winapi.message_box(T.app.name, str(_e), error=True)
     sys.exit(1)
 
-_ASSETS = Path(__file__).resolve().parent / "assets"
-
-
 def _main() -> None:
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
@@ -42,11 +39,11 @@ def _main() -> None:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
     texts.use(store.settings.language)
     ctrl = Controller(store)
-    ctrl.post_event("log", T.app.log_file.format(path=store.log))
+    ctrl.post_event(Event.LOG, T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:
-        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event("tray", a),
-                                     str(_ASSETS / "xrayhub.ico")))
+        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event(Event.TRAY, a),
+                                     str(paths.ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if not ("--minimized" in sys.argv and win.tray):
@@ -56,6 +53,11 @@ def _main() -> None:
     finally:
         ctrl.close()
         applog.write(T.app.quit)
+    if win.install:  # обновление: MSI заменяет файлы программы, поэтому — после остановки ядер и посредника
+        try:
+            winapi.start_detached(win.install)
+        except OSError as e:
+            winapi.message_box(T.app.name, T.update.start_failed.format(error=e), error=True)
 
 
 if __name__ == "__main__":

@@ -321,6 +321,14 @@ export global About {
     callback open-license();
     callback open-source();
     callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
+    // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Что нового» — страница релиза.
+    in property <string> update-text;
+    in property <string> update-tone;
+    in property <string> update-action;
+    in property <bool> update-busy;
+    in property <bool> update-notes;
+    callback update();
+    callback open-release();
     callback spawn(float, float);  // точка мира
 }
 
@@ -343,7 +351,7 @@ export component AboutPage inherits Rectangle {
         Rectangle {
             background: Theme.card;
             border-radius: 8px;
-            // строки слева, кнопка рабочего каталога — в правом нижнем углу
+            // строки слева; справа внизу — обновление (состояние, кнопки) и рабочий каталог
             HorizontalLayout {
                 padding: 16px;
                 spacing: 16px;
@@ -364,9 +372,34 @@ export component AboutPage inherits Rectangle {
                 VerticalLayout {
                     alignment: end;
                     horizontal-stretch: 0;
-                    Button {
-                        text: T.about.open_dir;
-                        clicked => { About.open-dir(); }
+                    spacing: 8px;
+                    if About.update-text != "": Text {
+                        max-width: 480px;
+                        text: About.update-text;
+                        font-size: Theme.small;
+                        color: Theme.tone(About.update-tone);
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        if About.update-notes: Button {
+                            text: T.update.notes;
+                            clicked => { About.open-release(); }
+                        }
+                        Button {
+                            text: About.update-action;
+                            enabled: !About.update-busy;
+                            clicked => { About.update(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        Button {
+                            text: T.about.open_dir;
+                            clicked => { About.open-dir(); }
+                        }
                     }
                 }
             }

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from common import loopback
+from common import loopback, paths
 from common.parser.models import Server
 from common.texts import T
 
@@ -30,7 +30,7 @@ _OBS_PREFIX = "obs-"
 _HUB_TAG = "hub"
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
-_TEMPLATE_PATH = Path(__file__).parents[2] / "assets" / "xray.toml"
+_TEMPLATE_PATH = paths.ASSETS / "xray.toml"
 
 _VAR = re.compile(r"\$\{(\w+)\}")
 

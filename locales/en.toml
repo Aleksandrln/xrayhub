@@ -442,13 +442,32 @@ show_file = "Show log file"
 
 [about]
 title = "About"
-copyright = "Copyright (C) 2026 Aleksandrln"
+copyright = "Copyright (C) 2026 AleksandrLn"
 license = "Free software: GNU General Public License version 3."
 warranty = "It comes without any warranty."
 cores = "The xray (MPL-2.0) and sing-box (GPL-3.0-or-later) cores are separate programs, sources: bin\\THIRD-PARTY.txt."
 open_license = "License text"
 open_source = "Open source code"
 open_dir = "Open working directory"
+
+[update]
+check = "Check for updates"
+checking = "Checking for updates…"
+latest = "You have the latest version"
+available = "Version {version} is available"
+available_toast = "XrayHub {version} is available"
+install = "Update"
+open_page = "Open release page"
+notes = "What's new"
+details = "Details"
+retry = "Retry update"
+downloading = "Downloading {version}: {percent}%"
+installing = "Installing {version}: the app will close and start again"
+check_failed = "Could not check for updates: {error}"
+download_failed = "Could not download the update: {error}"
+direct = "Update via group :{port} failed ({error}), trying directly"
+bad_hash = "The update file does not match the release SHA-256"
+start_failed = "Could not start the installer: {error}"
 
 [settings]
 title = "Settings"
@@ -570,6 +589,7 @@ happ = "happ://{kind}/… skipped: encrypted and service Happ links are not supp
 timeout = "no response in {sec} s"
 exit_code = "code {code}"
 exe_missing = "{name}.exe not found — set the path in Settings"
+untested = "{name} {got} has not been tested with XrayHub (tested with {version})"
 
 [xray]
 not_found = "xray.exe not found — set the path in Settings"

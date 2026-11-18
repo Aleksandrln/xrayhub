@@ -6,10 +6,11 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from common import texts, winapi
+from common import loopback, texts, winapi
 from common.texts import T
+from engine import exes
 from engine.xray.probe import UrlCheck
-from gui.kit.theme import GREEN, GREY, RED
+from gui.kit.theme import GREEN, GREY, RED, YELLOW
 from gui.kit.ui import Rows
 from gui.present import group_title
 
@@ -26,10 +27,16 @@ def _check_line(label: str, r: UrlCheck) -> dict:
     return {"text": T.settings.check_line.format(label=label, result=result), "tone": GREEN if r.ms is not None else RED}
 
 
+def _exe_filter(name: str) -> tuple[str, list[tuple[str, str]]]:
+    """Имя файла и фильтры диалога выбора exe ядра."""
+    exe = f"{name}.exe"
+    return exe, [(name, exe), (T.settings.all_files, "*.*")]
+
+
 def _port_number(text: str) -> int:
-    """Номер порта 1–65535 или 0."""
+    """Номер порта 1–MAX_PORT или 0."""
     text = text.strip()
-    return int(text) if text.isdigit() and 1 <= int(text) <= 65535 else 0
+    return int(text) if text.isdigit() and 1 <= int(text) <= loopback.MAX_PORT else 0
 
 
 class SettingsPage:
@@ -69,14 +76,13 @@ class SettingsPage:
     # --- обработчики ---
 
     def _on_browse_xray(self) -> None:
-        self._win.pick_file("xray.exe", [("xray", "xray.exe"), (T.settings.all_files, "*.*")], self._on_pick_xray)
+        self._win.pick_file(*_exe_filter(exes.XRAY), self._on_pick_xray)
 
     def _on_pick_xray(self, path: str) -> None:
         self._win.ui.Prefs.xray = path
 
     def _on_browse_singbox(self) -> None:
-        self._win.pick_file("sing-box.exe", [("sing-box", "sing-box.exe"), (T.settings.all_files, "*.*")],
-                            self._on_pick_singbox)
+        self._win.pick_file(*_exe_filter(exes.SINGBOX), self._on_pick_singbox)
 
     def _on_pick_singbox(self, path: str) -> None:
         self._win.ui.Prefs.singbox = path
@@ -96,7 +102,7 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
-        win.background(ctrl.xray_ok, self._on_checked)
+        win.background(ctrl.check_cores, self._on_checked)
 
     def _on_apply_language(self) -> None:
         """Галочка у списка «Язык»: язык сохраняется и применяется сразу, остальная форма — по «Сохранить»."""
@@ -133,7 +139,10 @@ class SettingsPage:
         self._apply_language()
         self._show()
 
-    def _on_checked(self, result: tuple[bool, str]) -> None:
-        """Итог `xray version` (пул окна): настройки уже применены, тост — версия или что не так."""
-        ok, msg = result
-        self._win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)
+    def _on_checked(self, result: tuple[bool, str, str]) -> None:
+        """Итог `version` ядер (пул окна): настройки уже применены, тост — версии, предупреждение или что не так."""
+        ok, versions, notes = result
+        if not ok:
+            self._win.toast(versions, RED)
+        else:
+            self._win.toast(T.settings.saved.format(version=notes or versions), YELLOW if notes else GREEN)

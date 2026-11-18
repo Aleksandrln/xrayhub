@@ -12,10 +12,12 @@ from common import texts
 from common.texts import T
 from gui import procs
 from gui.kit import menu, ui
+from gui.kit.theme import GREEN, YELLOW
 from gui.pages import connections, servers, settings
 from gui.pages.groups import panel
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
+_VERSIONS = "xray 1.0"   # строка версий из заглушки Controller.check_cores
 
 
 class _Rows(ui.Rows):
@@ -149,7 +151,7 @@ def test_settings_check_in_background():
     calls, jobs, toasts = [], [], []
     store = SimpleNamespace(settings=Settings())
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
-                           xray_ok=lambda: calls.append(store.settings.xray_path) or (True, "1.0"))
+                           check_cores=lambda: calls.append(store.settings.xray_path) or (True, _VERSIONS, ""))
     win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
                           background=lambda work, then: jobs.append((work, then)),
                           toast=lambda *a: toasts.append(a))
@@ -159,7 +161,9 @@ def test_settings_check_in_background():
     assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
     work, then = jobs.pop()
     then(work())
-    assert calls == ["/x/xray.exe"] and len(toasts) == 1
+    assert calls == ["/x/xray.exe"] and toasts == [(T.settings.saved.format(version=_VERSIONS), GREEN)]
+    then((True, _VERSIONS, "warn"))
+    assert toasts[-1] == (T.settings.saved.format(version="warn"), YELLOW)
 
 
 def test_language_applied_at_once():
@@ -167,7 +171,7 @@ def test_language_applied_at_once():
     store = SimpleNamespace(settings=Settings(language="ru"))
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
                            set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
-                           xray_ok=lambda: (True, "1.0"))
+                           check_cores=lambda: (True, _VERSIONS, ""))
     redraws = []
     win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
                           background=lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))

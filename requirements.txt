@@ -1,2 +1,3 @@
 psutil==7.2.2
 slint==1.18.1b1
+urllib3==2.8.0

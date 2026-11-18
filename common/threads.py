@@ -4,9 +4,11 @@ from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Callable
 
+from .events import Event
+
 
 class ThreadPool:
-    """Исключение задачи — post_event("error", "Тип: сообщение"), а не молча оставшийся Future.
+    """Исключение задачи — post_event(Event.ERROR, "Тип: сообщение"), а не молча оставшийся Future.
     Однопоточный пул выполняет задачи строго по очереди."""
 
     def __init__(self, name: str, workers: int, post_event: Callable[..., None]) -> None:
@@ -21,7 +23,7 @@ class ThreadPool:
         try:
             fn(*args)
         except Exception as e:  # noqa: BLE001 — ошибка показывается пользователю
-            self._post_event("error", f"{type(e).__name__}: {e}")
+            self._post_event(Event.ERROR, f"{type(e).__name__}: {e}")
 
     def close(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

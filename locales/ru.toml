@@ -444,13 +444,32 @@ show_file = "Показать файл лога"
 
 [about]
 title = "О программе"
-copyright = "Copyright (C) 2026 Aleksandrln"
+copyright = "Copyright (C) 2026 AleksandrLn"
 license = "Свободная программа: GNU General Public License версии 3."
 warranty = "Распространяется без каких-либо гарантий."
 cores = "Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) — отдельные программы, исходники — bin\\THIRD-PARTY.txt."
 open_license = "Текст лицензии"
 open_source = "Открыть исходный код"
 open_dir = "Открыть рабочую директорию"
+
+[update]
+check = "Проверить обновления"
+checking = "Проверка обновлений…"
+latest = "Установлена последняя версия"
+available = "Доступна версия {version}"
+available_toast = "Доступна XrayHub {version}"
+install = "Обновить"
+open_page = "Открыть страницу релиза"
+notes = "Что нового"
+details = "Подробнее"
+retry = "Повторить обновление"
+downloading = "Загрузка {version}: {percent}%"
+installing = "Установка {version}: программа закроется и запустится снова"
+check_failed = "Не удалось проверить обновления: {error}"
+download_failed = "Не удалось скачать обновление: {error}"
+direct = "Обновление через группу :{port} не прошло ({error}), напрямую"
+bad_hash = "Файл обновления не совпал с SHA-256 релиза"
+start_failed = "Не удалось запустить установку: {error}"
 
 [settings]
 title = "Настройки"
@@ -572,6 +591,7 @@ happ = "happ://{kind}/… пропущена: шифрованные и служ
 timeout = "нет ответа за {sec} с"
 exit_code = "код {code}"
 exe_missing = "Не найден {name}.exe — укажите путь в настройках"
+untested = "{name} {got} — с этой версией XrayHub не проверялся (проверен с {version})"
 
 [xray]
 not_found = "не найден xray.exe — укажите путь в настройках"
