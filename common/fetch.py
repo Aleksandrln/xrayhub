@@ -1,28 +1,44 @@
-"""HTTP GET: тело и заголовки ответа → результат фабрики; файл на диск с SHA-256."""
+"""HTTP GET напрямую или через порт: тело и заголовки ответа → результат фабрики; файл на диск с SHA-256."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import urllib.request
 from email.message import Message
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
+
+from . import loopback
+
+
+@contextlib.contextmanager
+def _get(url: str, headers: dict[str, str] | None, timeout: float,
+         port: int) -> Iterator[tuple[Callable[..., bytes], Message]]:
+    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get."""
+    if not port:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as r:
+            yield r.read, r.headers
+        return
+    with loopback.proxied_get(port, url, headers or {}, timeout) as r:
+        msg = Message()
+        for k, v in r.headers.items():
+            msg[k] = v
+        yield r.read, msg
 
 
 def fetch[T](url: str, parse: Callable[[str, Message], T], headers: dict[str, str] | None = None,
-             timeout: float = 20) -> T:
-    req = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return parse(r.read().decode("utf-8", errors="replace"), r.headers)
+             timeout: float = 20, port: int = 0) -> T:
+    with _get(url, headers, timeout, port) as (read, msg):
+        return parse(read().decode("utf-8", errors="replace"), msg)
 
 
 def download(url: str, path: Path, on_progress: Callable[[int, int], None], headers: dict[str, str] | None = None,
-             timeout: float = 30) -> str:
+             timeout: float = 30, port: int = 0) -> str:
     """Файл → path, on_progress(получено, всего; 0 — размер неизвестен) после каждого блока; SHA-256 файла (hex)."""
-    req = urllib.request.Request(url, headers=headers or {})
     h = hashlib.sha256()
-    with urllib.request.urlopen(req, timeout=timeout) as r, path.open("wb") as f:
-        total, done = int(r.headers.get("Content-Length") or 0), 0
-        while chunk := r.read(1 << 16):
+    with _get(url, headers, timeout, port) as (read, msg), path.open("wb") as f:
+        total, done = int(msg.get("Content-Length") or 0), 0
+        while chunk := read(1 << 16):
             f.write(chunk)
             h.update(chunk)
             done += len(chunk)

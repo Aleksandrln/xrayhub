@@ -84,4 +84,4 @@ XrayHub — свободная программа под [GNU GPL v3 или бо
 
 - [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии; для второй виджет `AboutSlint` на странице «О программе» обязателен.
 - Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) в сборке — отдельные программы без изменений: их лицензии и ссылки на исходники — в `bin\`, `bin\THIRD-PARTY.txt`.
-- [psutil](https://github.com/giampaolo/psutil) — BSD-3-Clause, загрузчик PyInstaller — GPL с исключением для собранных программ, флаги [flag-icons](https://github.com/lipis/flag-icons) — MIT.
+- [psutil](https://github.com/giampaolo/psutil) — BSD-3-Clause, [urllib3](https://github.com/urllib3/urllib3) — MIT, загрузчик PyInstaller — GPL с исключением для собранных программ, флаги [flag-icons](https://github.com/lipis/flag-icons) — MIT.

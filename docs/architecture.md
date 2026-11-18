@@ -10,8 +10,8 @@
 | `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
-| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, канал строк JSON (`JsonLines`) |
-| `common/fetch.py` | HTTP GET: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
+| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, GET через порт как HTTP-прокси (`proxied_get`, urllib3), канал строк JSON (`JsonLines`) |
+| `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
 | `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event("error", текст)` |
 | `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
 | `common/applog.py` | файл лога: строки «Лога», необработанные исключения, стеки при аварийном завершении, stderr без консоли |

@@ -2,7 +2,7 @@
 
 ## winapi
 
-- Сторонние пакеты — только лёгкие: `psutil` (`common/processes.py`: процессы, владельцы сокетов, строка запуска; работает и на Linux). Остальное — ctypes: в psutil и Slint этого нет, а `pywin32` (десятки МБ) и `pystray` (нужен Pillow, меню собирается заранее) тяжелее своего кода.
+- Сторонние пакеты — только лёгкие: `psutil` (`common/processes.py`: процессы, владельцы сокетов, строка запуска; работает и на Linux), `urllib3` (`loopback.proxied_get`: HTTPS через порт группы, без зависимостей). Остальное — ctypes: в psutil и Slint этого нет, а `pywin32` (десятки МБ) и `pystray` (нужен Pillow, меню собирается заранее) тяжелее своего кода.
 - `common/winapi.py` (Job Object, mutex, тёмный заголовок, выбор файла, значок exe, UAC) и `common/wintray.py` (трей `Shell_NotifyIconW`) на Linux — заглушки, в песочнице не исполняются; `is_admin` на Linux — `euid == 0`.
 - Для ctypes-функций с дескрипторами обязательно задавать `argtypes`/`restype` (64-битные HWND/HANDLE). Ссылку на WNDPROC-колбэк держать в объекте, иначе её соберёт GC.
 - Сообщение до создания окна, выбор файла (`save_as` — диалог «Сохранить как»), тёмный заголовок и вывод окна на передний план — `winapi` (`message_box`, `pick_file` — в пуле `pick` окна, `style_windows`).
@@ -83,4 +83,5 @@ MSI и сборка в git не коммитятся (`dist/` в `.gitignore`) �
 
 - Последний релиз — `api.github.com/repos/AleksandrLn/XrayHub/releases/latest` (без черновиков и pre-release). Новее — если номер тега `v<X.Y.Z>` больше `version.txt`.
 - MSI — `XrayHub-<версия>-<Culture>.msi`, Culture — из `HKCU\Software\XrayHub` (`winapi.installed`), нет такого файла — `en-US`. SHA-256 — `digest` файла в ответе API (GitHub считает его сам); без него MSI не скачивается. Программа запущена не из `InstallDir` — только страница релиза.
+- Запрос к API и скачивание — через порт работающей группы (выбранной, иначе первой; `Controller._group_port`), не прошло — строка «Лога» и напрямую (системный прокси Windows учитывается).
 - MSI скачивается в `%TEMP%\XrayHub-update\`, затем окно закрывается, `run.pyw` после `Controller.close` (ядра и посредник sing-box остановлены, файлы свободны) запускает `msiexec /i … /passive /norestart AUTOSTART=1` (`winapi.start_detached`: вне Job Object, переживает программу).

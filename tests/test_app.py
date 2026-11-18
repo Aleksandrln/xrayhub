@@ -108,6 +108,20 @@ def test_parse_subscription_refusal():
     assert _parse_answer(stub, h).refusal == "x-hwid-max-devices-reached"
 
 
+def test_group_port(tmp_path, monkeypatch):
+    """Порт для запросов программы: выбранной работающей группы, иначе первой работающей; нет таких — 0."""
+    c = _ctrl(tmp_path, monkeypatch)
+    ga, gb, gc = Group("a", port=1080, enabled=True), Group("b", port=1081, enabled=True), Group("c", port=1082)
+    c.store.groups.extend([ga, gb, gc])
+    up = {1080, 1081, 1082}
+    monkeypatch.setattr(c.ports, "up", lambda port: port in up)
+    assert c._group_port() == 1080
+    c.store.selected = gb.id
+    assert c._group_port() == 1081
+    c.store.selected, up = gc.id, {1082}   # выключенная не в счёт
+    assert c._group_port() == 0
+
+
 def test_check_cores(tmp_path, monkeypatch):
     """Версии ядер для тоста «Сохранено»: номера, предупреждение о непроверенной версии и о sing-box, который не
     запускается; ошибка xray — без версий."""

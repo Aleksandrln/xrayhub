@@ -11,9 +11,12 @@ import socket
 import threading
 from typing import Iterator
 
+import urllib3
+
 from . import winapi
 
 HOST = "127.0.0.1"
+_REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
 
 def addr(port: int) -> str:
@@ -68,6 +71,26 @@ def http_request(port: int, method: str, path: str, headers: dict[str, str],
         return r.status, r.read()
     finally:
         conn.close()
+
+
+@contextlib.contextmanager
+def proxied_get(port: int, url: str, headers: dict[str, str],
+                timeout: float) -> Iterator[urllib3.BaseHTTPResponse]:
+    """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
+    тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. OSError — нет связи,
+    код ответа не 2xx, обрыв при чтении."""
+    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout),
+                              retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
+        try:
+            r = pool.request("GET", url, headers=headers, preload_content=False)
+            try:
+                if r.status >= 300:
+                    raise OSError(f"HTTP {r.status} {r.reason}")
+                yield r
+            finally:
+                r.release_conn()
+        except urllib3.exceptions.HTTPError as e:
+            raise OSError(str(getattr(e, "reason", None) or e)) from e
 
 
 class JsonLines:

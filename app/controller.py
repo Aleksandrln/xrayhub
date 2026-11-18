@@ -56,7 +56,7 @@ class Controller:
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
-        self.updates = Updates(store, self.post_event)
+        self.updates = Updates(store, self.post_event, self._group_port)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
@@ -100,6 +100,11 @@ class Controller:
     def xray_missing(self) -> str:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""
         return exes.missing(self.store.settings.xray_path)
+
+    def _group_port(self) -> int:
+        """Порт работающей группы для запросов программы: выбранной, иначе первой; 0 — ни одной."""
+        groups = sorted(self.store.groups, key=lambda g: g.id != self.store.selected)
+        return next((g.port for g in groups if self.ports.group_up(g)), 0)
 
     # --- настройки и вид окна ---
 

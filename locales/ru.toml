@@ -467,6 +467,7 @@ downloading = "Загрузка {version}: {percent}%"
 installing = "Установка {version}: программа закроется и запустится снова"
 check_failed = "Не удалось проверить обновления: {error}"
 download_failed = "Не удалось скачать обновление: {error}"
+direct = "Обновление через группу :{port} не прошло ({error}), напрямую"
 bad_hash = "Файл обновления не совпал с SHA-256 релиза"
 start_failed = "Не удалось запустить установку: {error}"
 

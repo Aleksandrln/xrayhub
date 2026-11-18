@@ -465,6 +465,7 @@ downloading = "Downloading {version}: {percent}%"
 installing = "Installing {version}: the app will close and start again"
 check_failed = "Could not check for updates: {error}"
 download_failed = "Could not download the update: {error}"
+direct = "Update via group :{port} failed ({error}), trying directly"
 bad_hash = "The update file does not match the release SHA-256"
 start_failed = "Could not start the installer: {error}"
 

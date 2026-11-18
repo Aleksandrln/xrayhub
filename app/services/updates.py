@@ -1,4 +1,5 @@
-"""Обновление программы: последний релиз GitHub, MSI языка установки со сверкой SHA-256, установка поверх (msiexec)."""
+"""Обновление программы: последний релиз GitHub, MSI языка установки со сверкой SHA-256, установка поверх (msiexec).
+Запросы — через порт работающей группы, не вышло — напрямую."""
 from __future__ import annotations
 
 import json
@@ -9,7 +10,7 @@ import time
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from common import winapi
 from common.fetch import download, fetch
@@ -69,11 +70,13 @@ def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
 
 
 class Updates:
-    """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto)."""
+    """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto).
+    group_port() — порт работающей группы, 0 — нет такой."""
 
-    def __init__(self, store: Store, post_event: PostEvent) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int]) -> None:
         self._store = store
         self._post_event = post_event
+        self._group_port = group_port
         self._pool = ThreadPool("update", 1, post_event)
         self.version = _current_version()
         self.state = IDLE
@@ -111,7 +114,7 @@ class Updates:
         headers = {"Accept": "application/vnd.github+json", "User-Agent": f"XrayHub/{self.version}"}
         culture = self._culture()
         try:
-            release = fetch(_API, lambda body, h: _parse_release(body, h, culture), headers)
+            release = self._via_group(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
         except (OSError, ValueError, KeyError, TypeError) as e:
             self.error, self.release = T.update.check_failed.format(error=e), None
             self._set(FAILED, auto)
@@ -134,7 +137,8 @@ class Updates:
         path = _DOWNLOADS / release.msi.rsplit("/", 1)[-1]
         try:
             _DOWNLOADS.mkdir(parents=True, exist_ok=True)
-            got = download(release.msi, path, self._on_progress, {"User-Agent": f"XrayHub/{self.version}"})
+            got = self._via_group(download, release.msi, path, self._on_progress,
+                                  {"User-Agent": f"XrayHub/{self.version}"})
         except OSError as e:
             self.error = T.update.download_failed.format(error=e)
             self._set(FAILED)
@@ -146,6 +150,15 @@ class Updates:
             return
         self._installer = path
         self._set(READY)
+
+    def _via_group[R](self, call: Callable[..., R], *args) -> R:
+        """call(*args, port=порт группы); OSError — строка «Лога» и call(*args) напрямую."""
+        if port := self._group_port():
+            try:
+                return call(*args, port=port)
+            except OSError as e:
+                self._post_event("log", T.update.direct.format(port=port, error=e))
+        return call(*args)
 
     def _on_progress(self, done: int, total: int) -> None:
         self.progress = done / total if total else 0.0
