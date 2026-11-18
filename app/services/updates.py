@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-lazy from email.message import Message
-
 from common import paths, winapi
 from common.events import Event
 from common.fetch import download, fetch
@@ -21,6 +19,8 @@ from common.threads import ThreadPool
 from app.state.store import Store
 
 if TYPE_CHECKING:
+    from email.message import Message
+
     from app.controller import PostEvent
 
 REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)
