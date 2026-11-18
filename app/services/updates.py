@@ -21,7 +21,8 @@ from app.state.store import Store
 if TYPE_CHECKING:
     from app.controller import PostEvent
 
-_API = "https://api.github.com/repos/AleksandrLn/XrayHub/releases/latest"  # без черновиков и pre-release
+REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)
+_API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черновиков и pre-release
 _PERIOD = 24 * 3600                           # с: автоматическая проверка — не чаще
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = Path(__file__).resolve().parents[2] / "deploy" / "config" / "version.txt"  # в сборке — в datas

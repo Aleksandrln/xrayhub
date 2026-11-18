@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 _ROOT = Path(__file__).resolve().parents[2]  # корень репозитория, в сборке — _internal\
 # Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README («Лицензия»).
-_SOURCE_URL = "https://github.com/AleksandrLn/XrayHub"
+_SOURCE_URL = f"https://github.com/{updates.REPO}"
 _FRAME = timedelta(milliseconds=33)
 _MAX_DT = 0.05  # с: после паузы (окно не отрисовывалось) мир не прыгает
 _DUE_EVERY = timedelta(hours=1)    # проверка, не пора ли искать обновление (Updates.due)
