@@ -59,6 +59,7 @@ class Settings(_Record):
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
     reconnect: str = KEEP  # какие открытые соединения закрывать при смене правил (routing.live.KEEP, TARGET)
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
+    debug: bool = False  # только в state.json: строка «Лога» о времени запуска
 
     @property
     def listen(self) -> str:

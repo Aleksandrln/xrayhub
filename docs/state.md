@@ -75,7 +75,7 @@ groups[]:  name, port (0 — нет порта), enabled,
            auto_port — порт выдан под приложения: группа удаляется без правил,
            id
 Ref:       sub_id, server_id, key ("протокол|адрес|порт|пользователь"), name
-settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, reconnect ("keep" | "target") — какие открытые соединения закрывать при смене правил, routing_enabled …
+settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, reconnect ("keep" | "target") — какие открытые соединения закрывать при смене правил, routing_enabled, debug — строка «Лога» о времени запуска (в интерфейсе нет) …
 view:      вид окна: grouping, sort, alive — список серверов; rules — разделы правил ("group" | "kind" | "state" | "none")
 rules[]:   name, processes[], domains[], ip_cidr[], ports[], enabled, id,
            action ("group" | "direct" | "block"), group_id

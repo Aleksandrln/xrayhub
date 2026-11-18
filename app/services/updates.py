@@ -8,7 +8,6 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
-from email.message import Message
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -20,6 +19,8 @@ from common.threads import ThreadPool
 from app.state.store import Store
 
 if TYPE_CHECKING:
+    from email.message import Message
+
     from app.controller import PostEvent
 
 REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)

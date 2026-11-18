@@ -1,19 +1,20 @@
 """Соединения на 127.0.0.1: локальные порты, API ядер, связь с посредником sing-box.
 
 Запросы к локальным портам — только отсюда, не через urllib: он учитывает NO_PROXY и системный прокси
-Windows и может отправить запрос мимо порта."""
+Windows и может отправить запрос мимо порта.
+Сетевые модули импортируются внутри функций (CODESTYLE.md)."""
 from __future__ import annotations
 
 import contextlib
-import http.client
 import json
 import socket
 import threading
-from typing import Iterator
-
-import urllib3
+from typing import TYPE_CHECKING, Iterator
 
 from . import winapi
+
+if TYPE_CHECKING:
+    import urllib3
 
 HOST = "127.0.0.1"
 MAX_PORT = 65535
@@ -65,6 +66,7 @@ def port_free(port: int) -> bool:
 def http_request(port: int, method: str, path: str, headers: dict[str, str],
                  timeout: float = 3, body: bytes | None = None) -> tuple[int, bytes]:
     """(код, тело) ответа. OSError — нет связи."""
+    import http.client
     conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
     try:
         conn.request(method, path, body, headers=headers)
@@ -80,6 +82,7 @@ def proxied_get(port: int, url: str, headers: dict[str, str],
     """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
     тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. OSError — нет связи,
     код ответа не 2xx, обрыв при чтении."""
+    import urllib3
     with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout),
                               retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
         try:
