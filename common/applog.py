@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import faulthandler
 import os
+import shutil
 import sys
 import threading
 import time
@@ -16,11 +17,21 @@ from . import winapi
 from .texts import T
 
 _KEEP = 1 << 20  # больше при запуске — лог становится .old.log: прошлый сеанс со сбоем не теряется на перезапуске
-_MAX = 8 << 20  # больше во время работы — файл очищается
+_MAX = 8 << 20  # больше во время работы — копия в .old.log, файл очищается
 
 _logfile: TextIO | None = None
+_old: Path | None = None  # xrayhub.old.log
 _console: TextIO | None = None  # stderr консоли: исключения выводятся и туда
 _writing = threading.Lock()
+
+
+def _keep_old() -> None:
+    """Копия переполненного лога в .old.log: открытый файл Windows не переименует, его держат и stdout/stderr."""
+    try:
+        _logfile.flush()
+        shutil.copyfile(_logfile.name, _old)
+    except OSError:
+        pass  # .old.log занят или диск переполнен: лог всё равно очищается
 
 
 def write(text: str) -> None:
@@ -32,6 +43,7 @@ def write(text: str) -> None:
     with _writing:
         try:
             if _logfile.tell() > _MAX:
+                _keep_old()
                 _logfile.seek(0)
                 _logfile.truncate()
             _logfile.write(f"{stamp} {text.rstrip()}\n")
@@ -64,10 +76,11 @@ def _on_unraisable(u: sys.UnraisableHookArgs) -> None:
 def start(path: Path) -> None:
     """Открыть лог и перехватить исключения и аварийное завершение. Вызывается один раз, до запуска потоков;
     каталог path уже есть."""
-    global _logfile, _console
+    global _logfile, _console, _old
+    _old = path.with_suffix(".old.log")
     try:
         if path.exists() and path.stat().st_size > _KEEP:
-            path.replace(path.with_suffix(".old.log"))
+            path.replace(_old)
         _logfile = open(path, "a", encoding="utf-8", errors="backslashreplace", buffering=1)  # открыт до выхода
     except OSError:
         return  # каталога нет или он недоступен для записи: программа работает без файла лога
