@@ -48,7 +48,7 @@ class AboutPage:
         win.ui.About.bodies = self._bodies
         self._timer = slint.Timer()
         self._last = 0.0
-        self._dir = win.ctrl.store.path.parent
+        self._dir = win.ctrl.store.home
         win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
                  open_dir=self._on_open_dir, spawn=self._on_spawn, update=self._on_update,
                  open_release=self._on_open_release)
@@ -84,7 +84,7 @@ class AboutPage:
         winapi.open_file(_SOURCE_URL)
 
     def _on_open_dir(self) -> None:
-        """Каталог состояния (Store.path) в проводнике."""
+        """Каталог программы (Store.home) в проводнике."""
         winapi.open_file(str(self._dir))
 
     # --- обновление ---

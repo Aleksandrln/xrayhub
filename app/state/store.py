@@ -68,8 +68,10 @@ class Store:
     def __init__(self, root: Path | None = None) -> None:
         """root — каталог состояния; создаётся здесь. Не создать (нет прав) — сообщит save."""
         root = root or _app_dir()
-        # Windows — log\ рядом с каталогом состояния (у exe), иначе — в нём: его родитель там общий ~/.config.
-        logs = root.parent / "log" if sys.platform == "win32" else root
+        # Каталог программы: Windows — родитель каталога состояния (у exe), рядом log\; иначе — сам каталог
+        # состояния с логом: его родитель там общий ~/.config.
+        self.home = root.parent if sys.platform == "win32" else root
+        logs = self.home / "log" if sys.platform == "win32" else root
         try:
             root.mkdir(parents=True, exist_ok=True)
             logs.mkdir(parents=True, exist_ok=True)

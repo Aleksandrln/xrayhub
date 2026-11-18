@@ -916,3 +916,12 @@ def test_move_exe(tmp_path, monkeypatch):
     assert c.apps.move_exe(moba.id, "nope.exe", g.id) is None
     c.apps.move_exe(moba.id, "", g.id)                                   # без exe — правило целиком
     assert c.store.rules.of(g) == [moba] and c.apps.move_exe(moba.id, "a.exe", g.id) is None  # уже в цели
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_store_home(tmp_path, monkeypatch, platform):
+    """Каталог программы: Windows — у exe, рядом с xray_config и log; иначе — сам каталог состояния."""
+    monkeypatch.setattr("sys.platform", platform)
+    root = tmp_path / "xray_config"
+    s = Store(root)
+    assert (s.home, s.log.parent) == ((tmp_path, tmp_path / "log") if platform == "win32" else (root, root))
