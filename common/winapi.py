@@ -14,6 +14,7 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 if IS_WINDOWS:
     import msvcrt
+    import winreg
 
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _k32.SetStdHandle.argtypes = (w.DWORD, w.HANDLE)
@@ -153,6 +154,26 @@ def run_as_admin(exe: str, args: list[str]) -> bool:
         return False
     params = subprocess.list2cmdline(args)
     return _shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 0) > 32  # SW_HIDE
+
+
+def installed() -> tuple[str, str]:
+    """Каталог и язык установки MSI (HKCU\\Software\\XrayHub: InstallDir, Culture); не установлена или не Windows —
+    пустые."""
+    if not IS_WINDOWS:
+        return "", ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\XrayHub") as key:
+            return str(winreg.QueryValueEx(key, "InstallDir")[0]), str(winreg.QueryValueEx(key, "Culture")[0])
+    except OSError:
+        return "", ""
+
+
+def start_detached(args: list[str]) -> None:
+    """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime); вне Windows — ничего.
+    OSError — не запустился."""
+    if IS_WINDOWS:
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(args, creationflags=flags, close_fds=True)
 
 
 def open_file(path: str) -> None:

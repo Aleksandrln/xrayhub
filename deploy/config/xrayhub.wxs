@@ -60,6 +60,11 @@
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]XrayHub.exe&quot;"
                   Return="asyncNoWait" />
+    <!-- AUTOSTART=1 (обновление из программы: msiexec /passive, без последней страницы мастера) — запуск после
+         установки. -->
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="AUTOSTART = 1 AND NOT REMOVE" />
+    </InstallExecuteSequence>
 
     <!-- Страница лицензии: RTF из LICENSE (license_rtf.py). -->
     <WixVariable Id="WixUILicenseRtf" Value="$(License)" />

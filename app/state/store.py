@@ -41,6 +41,7 @@ class _State(NamedTuple):
     selected: str
     view: View
     apps: dict[str, str]
+    update_checked: float
 
 
 def _parse(d: dict) -> _State:
@@ -56,6 +57,7 @@ def _parse(d: dict) -> _State:
         selected=d.get("selected", ""),
         view=View.from_dict(d.get("view", {})),
         apps=dict(d.get("apps", {})),
+        update_checked=float(d.get("update_checked", 0)),
     )
 
 
@@ -84,12 +86,13 @@ class Store:
         self.selected = ""                 # id выбранной группы: клик по серверу ставит его в неё
         self.view = View()
         self.apps: dict[str, str] = {}     # известные приложения: имя exe в нижнем регистре → путь, "" — неизвестен
+        self.update_checked = 0.0          # время (time.time) последней удачной проверки обновлений
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
         if self.path.exists():
             (self.settings, self.catalog, self.groups, self.rules, self.collapsed,
-             self.selected, self.view, self.apps) = _parse(json.loads(self.path.read_text("utf-8")))
+             self.selected, self.view, self.apps, self.update_checked) = _parse(json.loads(self.path.read_text("utf-8")))
         self.remember_apps()
 
     def save(self) -> None:
@@ -109,6 +112,7 @@ class Store:
                 "selected": self.selected,
                 "view": asdict(self.view),
                 "apps": dict(self.apps),
+                "update_checked": self.update_checked,
             }
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")

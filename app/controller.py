@@ -27,6 +27,7 @@ from .services.loader import Loader
 from .services.ports import Ports
 from .services.routing import Routing
 from .services.tun import Tun
+from .services.updates import Updates
 from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
 
@@ -55,6 +56,7 @@ class Controller:
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync)
+        self.updates = Updates(store, self.post_event)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
@@ -182,7 +184,7 @@ class Controller:
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self._ops, self._loader, self.pings, self.conns):
+        for part in (self._ops, self._loader, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

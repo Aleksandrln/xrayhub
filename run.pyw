@@ -56,6 +56,11 @@ def _main() -> None:
     finally:
         ctrl.close()
         applog.write(T.app.quit)
+    if win.install:  # обновление: MSI заменяет файлы программы, поэтому — после остановки ядер и посредника
+        try:
+            winapi.start_detached(win.install)
+        except OSError as e:
+            winapi.message_box(T.app.name, T.update.start_failed.format(error=e), error=True)
 
 
 if __name__ == "__main__":

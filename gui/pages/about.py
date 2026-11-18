@@ -1,4 +1,5 @@
-"""Страница «О программе»: версия, лицензия GPL, ядра, рабочий каталог, AboutSlint, мини-вселенная (universe.py)."""
+"""Страница «О программе»: версия и её обновление, лицензия GPL, ядра, рабочий каталог, AboutSlint, мини-вселенная
+(universe.py)."""
 from __future__ import annotations
 
 import sys
@@ -9,7 +10,10 @@ from typing import TYPE_CHECKING
 
 import slint
 
+from app.services import updates
 from common import winapi
+from common.texts import T
+from gui.kit.theme import ACCENT, GREEN, GREY, RED
 from gui.kit.ui import Rows
 from .universe import RADIUS, Universe
 
@@ -21,14 +25,8 @@ _ROOT = Path(__file__).resolve().parents[2]  # корень репозитори
 _SOURCE_URL = "https://github.com/Aleksandrln/xrayhub"
 _FRAME = timedelta(milliseconds=33)
 _MAX_DT = 0.05  # с: после паузы (окно не отрисовывалось) мир не прыгает
-
-
-def _app_version() -> str:
-    """deploy/config/version.txt — в сборке в datas спецификации."""
-    try:
-        return (_ROOT / "deploy" / "config" / "version.txt").read_text("utf-8").strip()
-    except OSError:
-        return ""
+_DUE_EVERY = timedelta(hours=1)    # проверка, не пора ли искать обновление (Updates.due)
+_DUE_FIRST = timedelta(seconds=15)  # первая — после запуска
 
 
 def _license() -> Path:
@@ -39,7 +37,9 @@ def _license() -> Path:
 
 class AboutPage:
     def __init__(self, win: "MainWindow") -> None:
-        win.ui.About.version = _app_version()
+        self._win = win
+        self._updates = win.ctrl.updates
+        win.ui.About.version = self._updates.version
         win.ui.About.source = _SOURCE_URL
         self._universe = Universe()
         self._bodies = Rows()
@@ -50,7 +50,12 @@ class AboutPage:
         self._last = 0.0
         self._dir = win.ctrl.store.path.parent
         win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
-                 open_dir=self._on_open_dir, spawn=self._on_spawn)
+                 open_dir=self._on_open_dir, spawn=self._on_spawn, update=self._on_update,
+                 open_release=self._on_open_release)
+        self.show_update()
+        self._due = slint.Timer()
+        self._due.start(slint.TimerMode.Repeated, _DUE_EVERY, self._on_due)
+        slint.Timer.single_shot(_DUE_FIRST, self._on_due)
 
     def play(self, on: bool) -> None:
         """Мир движется, только пока страница открыта."""
@@ -81,3 +86,45 @@ class AboutPage:
     def _on_open_dir(self) -> None:
         """Каталог состояния (Store.path) в проводнике."""
         winapi.open_file(str(self._dir))
+
+    # --- обновление ---
+
+    def show_update(self) -> None:
+        """Состояние Updates → строка и кнопки карточки."""
+        u, a = self._updates, self._win.ui.About
+        r = u.release
+        version = r.version if r else ""
+        msi = bool(r and r.msi)
+        text, tone, action = {
+            updates.IDLE: ("", GREY, T.update.check),
+            updates.CHECKING: (T.update.checking, GREY, T.update.check),
+            updates.LATEST: (T.update.latest, GREEN, T.update.check),
+            updates.AVAILABLE: (T.update.available.format(version=version), ACCENT,
+                                T.update.install if msi else T.update.open_page),
+            updates.DOWNLOADING: (T.update.downloading.format(version=version, percent=int(u.progress * 100)), GREY,
+                                  T.update.install),
+            updates.READY: (T.update.installing.format(version=version), ACCENT, T.update.install),
+            updates.FAILED: (u.error, RED, T.update.retry if msi else T.update.check),
+        }[u.state]
+        a.update_text, a.update_tone, a.update_action = text, tone, action
+        a.update_busy = u.state in (updates.CHECKING, updates.DOWNLOADING, updates.READY)
+        a.update_notes = bool(r) and u.state != updates.LATEST
+
+    def _on_due(self) -> None:
+        if self._updates.due():
+            self._updates.check(auto=True)
+
+    def _on_update(self) -> None:
+        """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить."""
+        u = self._updates
+        r = u.release
+        if u.state in (updates.AVAILABLE, updates.FAILED) and r and r.msi:
+            u.download()
+        elif u.state == updates.AVAILABLE and r:
+            winapi.open_file(r.page)
+        else:
+            u.check()
+
+    def _on_open_release(self) -> None:
+        if self._updates.release:
+            winapi.open_file(self._updates.release.page)

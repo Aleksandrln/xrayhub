@@ -66,6 +66,7 @@ wix eula accept wix7
 
 - Мастер: приветствие, лицензия, каталог, установка, «Запустить XrayHub». В «Пуске» — папка XrayHub с ярлыками программы и «Удалить XrayHub». Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
 - Новая версия ставится поверх старой в тот же каталог, без лицензии и выбора каталога. `xray_config\` и `core\` при обновлении сохраняются.
+- `AUTOSTART=1` — запуск программы после установки (`InstallExecuteSequence`, после `InstallFinalize`): у `/passive` нет последней страницы мастера.
 - «Удалить XrayHub» в «Пуске» (`uninstall.bat`) по вопросу удаляет и `xray_config\`, `core\`; «Параметры → Приложения» удаляет только установленные файлы.
 
 ## Выпуск
@@ -74,4 +75,12 @@ MSI и сборка в git не коммитятся (`dist/` в `.gitignore`) �
 
 1. Увеличить версию в `deploy/config/version.txt`, закоммитить в `master`.
 2. На Windows: `deploy\run_build_msi.bat` → `deploy\dist\XrayHub-<версия>-<культура>.msi` для всех языков.
-3. Тег `v<версия>` на этом коммите, релиз с ним на GitHub (Releases → Draft a new release), файлы `.msi` — в Assets релиза. Исходный код релиза GitHub прикладывает сам: для GPL этого достаточно, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.
+3. Тег `v<версия>` на этом коммите, релиз с ним на GitHub (Releases → Draft a new release, не pre-release), файлы `.msi` — в Assets релиза под именами сборки. Исходный код релиза GitHub прикладывает сам: для GPL этого достаточно, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.
+
+### Обновление из программы
+
+`app/services/updates.py`, кнопки — «О программе» (`pages/about.py`), раз в сутки — `Updates.due` (таймер страницы, время последней удачной проверки — `update_checked` в state.json).
+
+- Последний релиз — `api.github.com/repos/Aleksandrln/xrayhub/releases/latest` (без черновиков и pre-release). Новее — если номер тега `v<X.Y.Z>` больше `version.txt`.
+- MSI — `XrayHub-<версия>-<Culture>.msi`, Culture — из `HKCU\Software\XrayHub` (`winapi.installed`), нет такого файла — `en-US`. SHA-256 — `digest` файла в ответе API (GitHub считает его сам); без него MSI не скачивается. Программа запущена не из `InstallDir` — только страница релиза.
+- MSI скачивается в `%TEMP%\XrayHub-update\`, затем окно закрывается, `run.pyw` после `Controller.close` (ядра и посредник sing-box остановлены, файлы свободны) запускает `msiexec /i … /passive /norestart AUTOSTART=1` (`winapi.start_detached`: вне Job Object, переживает программу).
