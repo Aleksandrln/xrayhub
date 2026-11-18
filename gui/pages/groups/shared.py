@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
+from common import loopback
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T
@@ -18,12 +19,12 @@ if TYPE_CHECKING:
     from app.controller import Controller
     from gui.window import MainWindow
 
-_LOOPBACK = "127.0.0.1"  # адрес порта в меню и при копировании: с этой машины, даже когда порт слушает 0.0.0.0
 _APPS_MAX = 12  # приложений в раскрытой группе
 
 
 def address(g: Group) -> str:
-    return f"{_LOOPBACK}:{g.port}" if g.port else T.groups.no_port
+    """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0."""
+    return loopback.addr(g.port) if g.port else T.groups.no_port
 
 
 def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:

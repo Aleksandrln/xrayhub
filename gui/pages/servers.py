@@ -12,6 +12,7 @@ import slint
 
 from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
+from app.state.store import group_section
 from common.parser.models import Server
 from gui.kit.flags import flag
 from common.texts import T
@@ -110,11 +111,11 @@ class ServersPage:
                     for sid in store.catalog.sources()]
         servers = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)]
         if by == "group":
-            plans = [_Plan(f"group:{g.id}", group_title(g), found) for g in store.groups
+            plans = [_Plan(group_section(g.id), group_title(g), found) for g in store.groups
                      if (found := store.catalog.servers_of(g))]
             grouped = {s.id for p in plans for s in p.servers}
             rest = [s for s in servers if s.id not in grouped]
-            return plans + ([_Plan("group:", T.view.no_group, rest)] if rest else [])
+            return plans + ([_Plan(group_section(""), T.view.no_group, rest)] if rest else [])
         if by in ("country", "proto"):
             buckets: dict[str, list[Server]] = {}
             for s in servers:

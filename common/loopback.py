@@ -16,6 +16,7 @@ import urllib3
 from . import winapi
 
 HOST = "127.0.0.1"
+MAX_PORT = 65535
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
 

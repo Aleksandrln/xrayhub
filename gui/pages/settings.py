@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from common import texts, winapi
+from common import loopback, texts, winapi
 from common.texts import T
 from engine import exes
 from engine.xray.probe import UrlCheck
@@ -34,9 +34,9 @@ def _exe_filter(name: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 def _port_number(text: str) -> int:
-    """Номер порта 1–65535 или 0."""
+    """Номер порта 1–MAX_PORT или 0."""
     text = text.strip()
-    return int(text) if text.isdigit() and 1 <= int(text) <= 65535 else 0
+    return int(text) if text.isdigit() and 1 <= int(text) <= loopback.MAX_PORT else 0
 
 
 class SettingsPage:

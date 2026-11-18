@@ -46,7 +46,7 @@ def server_group(store: Store, server: Server, name: str = "", auto_port: bool =
 def _port_error(store: Store, g: Group, port: int) -> str:
     if not port:
         return ""
-    if not _MIN_PORT <= port <= 65535:
+    if not _MIN_PORT <= port <= loopback.MAX_PORT:
         return T.groups.port_range.format(min=_MIN_PORT)
     if other := next((x for x in store.groups if x.port == port and x is not g), None):
         return T.groups.port_owned.format(port=port, group=other.name)
