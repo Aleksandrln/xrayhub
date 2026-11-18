@@ -21,6 +21,7 @@ export global Status {
     in property <string> toast;
     in property <string> toast_tone;
     in property <string> toast_action;  // кнопка тоста: «Вернуть», «Отменить»; "" — нет
+    in property <bool> repaint;  // смена — перерисовка всего окна (docs/gui.md, «Перерисовка»)
     callback nav(string);
     callback toast-act();
     callback restart-core();
@@ -585,5 +586,10 @@ export component MainWindow inherits Window {
             text: Hint.text;
             font-size: Theme.small;
         }
+    }
+
+    // Status.repaint: слой во всё окно, смена его почти прозрачного фона перерисовывает окно целиком
+    Rectangle {
+        background: Status.repaint ? #00000001 : transparent;
     }
 }
