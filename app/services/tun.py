@@ -18,7 +18,7 @@ from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
 from engine.singbox.router import Router
-from engine.status import State, Status
+from engine.status import CoreEvent, State, Status
 from app.state.models import Settings
 
 if TYPE_CHECKING:
@@ -150,14 +150,14 @@ class Tun:
         self._pool.close()
         self._router.close()
 
-    def _on_router(self, kind: str, data: dict) -> None:
-        if kind == "state":
+    def _on_router(self, kind: CoreEvent, data: dict) -> None:
+        if kind == CoreEvent.STATE:
             self.status = Status(data["state"], data["detail"])
             if data["state"] == State.RUNNING:
                 self._pool.submit(self._select)
             self._stopped = self._stopped or data["state"] in (State.STOPPED, State.FAILED)
             self._post_event(Event.TUN)
-        elif kind == "log":
+        elif kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
 
     def _warn_conflicts(self, singbox_path: str) -> None:

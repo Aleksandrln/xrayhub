@@ -20,7 +20,7 @@
 | `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, владельцы сокетов, строка запуска |
-| `engine/status.py` | `State`, `Status`: состояние процесса ядра |
+| `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
 | `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
 | `engine/xray/config.py` | базовый конфиг ядра, фрагменты «порт → сервер» и хаб маршрутизации по приложениям; шаблоны — `assets/xray.toml` |

@@ -9,7 +9,7 @@ from typing import Callable
 
 from common import loopback
 from common.texts import T
-from engine.status import PortStats, State
+from engine.status import CoreEvent, PortStats, State
 from . import config as xray_config
 from .config import Fragment
 from .program import ApiError, Xray, start_error
@@ -22,12 +22,7 @@ _BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xra
 _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
-# on_event(kind, data):
-#   "state"  {"state": State, "detail": str}
-#   "log"    {"line": str}   — вывод xray с префиксом [xray], без его времени
-#   "stats"  {"ports": {port: PortStats}, "sys": dict}
-#   "port"   {"port": int, "ok": bool, "error": str}   — результат применения фрагмента
-_EventCb = Callable[[str, dict], None]
+_EventCb = Callable[[CoreEvent, dict], None]   # вывод xray в LOG — без его времени
 
 
 class _Rejected(ApiError):
@@ -118,14 +113,14 @@ class XrayCore:
 
     # --- внутреннее ---
 
-    def _notify(self, kind: str, data: dict) -> None:
+    def _notify(self, kind: CoreEvent, data: dict) -> None:
         try:
             self._on_event(kind, data)
         except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять ядро
             pass
 
     def _log(self, line: str) -> None:
-        self._notify("log", {"line": line})
+        self._notify(CoreEvent.LOG, {"line": line})
 
     def _on_output(self, line: str) -> None:
         if not self.version and (m := _BANNER.match(line)):
@@ -134,7 +129,7 @@ class XrayCore:
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
-        self._notify("state", {"state": state, "detail": detail})
+        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
 
     def _launch(self) -> None:
         """Процесс с базовым конфигом, порты — через API, как при перенастройке: фрагмент, который xray не принял,
@@ -172,7 +167,7 @@ class XrayCore:
             if loopback.port_free(p):
                 out[p] = f
             else:
-                self._notify("port", {"port": p, "ok": False, "error": T.xray.port_busy})
+                self._notify(CoreEvent.PORT, {"port": p, "ok": False, "error": T.xray.port_busy})
         return out
 
     def _fail(self, detail: str, retry: bool = True) -> None:
@@ -208,7 +203,7 @@ class XrayCore:
                 self._rejected[p] = target[p]
                 self._log(T.xray.port_rejected_log.format(port=p, error=e))
                 kept = T.xray.kept if p in self._live else ""
-                self._notify("port", {"port": p, "ok": False,
+                self._notify(CoreEvent.PORT, {"port": p, "ok": False,
                                       "error": T.xray.port_rejected.format(kept=kept)})
 
     def _step(self, target: dict[int, Fragment]) -> None:
@@ -246,7 +241,7 @@ class XrayCore:
         self._live = live
         for p, f in live.items():
             if old.get(p) != f:
-                self._notify("port", {"port": p, "ok": True, "error": ""})
+                self._notify(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})
 
     def _watchdog(self) -> None:
         while self._want_running:
@@ -276,7 +271,7 @@ class XrayCore:
                     self._log(T.xray.api_down.format(error=e))
                     self._restart(T.xray.reason_api)
                 continue
-            self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
+            self._notify(CoreEvent.STATS, {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, PortStats]:
         """Скорость портов и объём с прошлого вызова: по приращению каждого счётчика, новый счётчик — с нуля

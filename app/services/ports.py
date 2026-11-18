@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable, Iterator
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
-from engine.status import PortStats, State, Status
+from engine.status import CoreEvent, PortStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
 from app.state.models import Group, Settings
@@ -128,19 +128,19 @@ class Ports:
     def close(self) -> None:
         self.core.stop()
 
-    def _on_core(self, kind: str, data: dict) -> None:
-        if kind == "state":
+    def _on_core(self, kind: CoreEvent, data: dict) -> None:
+        if kind == CoreEvent.STATE:
             was_failed = self.status.state == State.FAILED
             self.status = Status(data["state"], data["detail"])
             self._post_event(Event.CORE)
             if was_failed != (self.status.state == State.FAILED):
                 self._on_failed()
-        elif kind == "log":
+        elif kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
-        elif kind == "stats":
+        elif kind == CoreEvent.STATS:
             self.stats = data["ports"]
             self._post_event(Event.STATS, data["ports"], data.get("sys", {}))
-        elif kind == "port":
+        elif kind == CoreEvent.PORT:
             if data["ok"]:
                 self.errors.pop(data["port"], None)
             else:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 
 
 class State(str, Enum):
@@ -11,6 +11,14 @@ class State(str, Enum):
     RUNNING = "running"
     RESTARTING = "restarting"
     FAILED = "failed"
+
+
+class CoreEvent(StrEnum):
+    """Событие процесса ядра подписчику (службе): on_event(вид, данные)."""
+    STATE = "state"   # {"state": State, "detail": str}
+    LOG = "log"       # {"line": str} — вывод ядра с префиксом [xray] / [sing-box]
+    STATS = "stats"   # xray: {"ports": {порт: PortStats}, "sys": dict}
+    PORT = "port"     # xray: {"port": int, "ok": bool, "error": str} — результат применения фрагмента
 
 
 @dataclass(frozen=True)
