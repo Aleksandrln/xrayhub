@@ -1,6 +1,7 @@
 """Точка входа: pythonw run.pyw (без консоли) или python run.pyw."""
 from __future__ import annotations
 
+import os
 import sys
 import time
 
@@ -16,6 +17,9 @@ from engine.singbox import host
 if _helper := helper.parse(sys.argv):
     host.main(_helper)
     sys.exit(0)
+
+# Программный отрисовщик Slint — до загрузки slint (docs/gui.md, «Перерисовка»).
+os.environ.setdefault("SLINT_BACKEND", "winit-software")
 
 try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки
     import psutil
