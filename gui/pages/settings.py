@@ -8,6 +8,7 @@ import slint
 
 from common import texts, winapi
 from common.texts import T
+from engine import exes
 from engine.xray.probe import UrlCheck
 from gui.kit.theme import GREEN, GREY, RED, YELLOW
 from gui.kit.ui import Rows
@@ -24,6 +25,12 @@ def _check_line(label: str, r: UrlCheck) -> dict:
     result = T.settings.check_ok.format(ms=T.units.ms.format(n=r.ms), code=r.code) if r.ms is not None \
         else T.settings.check_code.format(code=r.code) if r.code else T.settings.check_error.format(error=r.error)
     return {"text": T.settings.check_line.format(label=label, result=result), "tone": GREEN if r.ms is not None else RED}
+
+
+def _exe_filter(name: str) -> tuple[str, list[tuple[str, str]]]:
+    """Имя файла и фильтры диалога выбора exe ядра."""
+    exe = f"{name}.exe"
+    return exe, [(name, exe), (T.settings.all_files, "*.*")]
 
 
 def _port_number(text: str) -> int:
@@ -69,14 +76,13 @@ class SettingsPage:
     # --- обработчики ---
 
     def _on_browse_xray(self) -> None:
-        self._win.pick_file("xray.exe", [("xray", "xray.exe"), (T.settings.all_files, "*.*")], self._on_pick_xray)
+        self._win.pick_file(*_exe_filter(exes.XRAY), self._on_pick_xray)
 
     def _on_pick_xray(self, path: str) -> None:
         self._win.ui.Prefs.xray = path
 
     def _on_browse_singbox(self) -> None:
-        self._win.pick_file("sing-box.exe", [("sing-box", "sing-box.exe"), (T.settings.all_files, "*.*")],
-                            self._on_pick_singbox)
+        self._win.pick_file(*_exe_filter(exes.SINGBOX), self._on_pick_singbox)
 
     def _on_pick_singbox(self, path: str) -> None:
         self._win.ui.Prefs.singbox = path

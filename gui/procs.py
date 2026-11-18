@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import slint
 
 from common import processes, winapi
+from engine import exes
 from gui.kit.menu import App
 from gui.kit.theme import app_hue
 
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 type _ExeInfo = tuple[str, tuple[int, int, bytes] | None]  # winapi.exe_info: название и значок
 
-_OWN = ("xray", "sing-box")  # свои ядра: в списке не показываются
+_OWN = (exes.XRAY, exes.SINGBOX)  # свои ядра: в списке не показываются
 _info: dict[str, tuple[str, slint.Image | None]] = {}  # путь exe → (название, значок): одна картинка на путь
 
 

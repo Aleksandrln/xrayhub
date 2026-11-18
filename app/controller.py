@@ -48,9 +48,9 @@ class Controller:
         self.events: queue.Queue[tuple] = queue.Queue()
         s = store.settings
         if not s.xray_path:
-            s.xray_path = exes.find_exe("xray")
+            s.xray_path = exes.find_exe(exes.XRAY)
         if not s.singbox_path:
-            s.singbox_path = exes.find_exe("sing-box", s.xray_path)
+            s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
         self.routing = Routing(store, self.ports, self.tun)
@@ -90,12 +90,12 @@ class Controller:
         ok, line = exes.check_xray(s.xray_path)
         if not ok:
             return False, line, ""
-        versions, notes = [f"xray {exes.number(line)}"], [exes.untested("xray", line)]
+        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [exes.untested(exes.XRAY, line)]
         if s.singbox_path:
             ok, line = exes.check_singbox(s.singbox_path)
             if ok:
-                versions.append(f"sing-box {exes.number(line)}")
-            notes.append(exes.untested("sing-box", line) if ok else line)
+                versions.append(f"{exes.SINGBOX} {exes.number(line)}")
+            notes.append(exes.untested(exes.SINGBOX, line) if ok else line)
         return True, " · ".join(versions), " · ".join(n for n in notes if n)
 
     def xray_missing(self) -> str:

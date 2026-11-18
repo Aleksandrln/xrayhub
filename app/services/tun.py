@@ -95,8 +95,8 @@ class Tun:
             self.conflicts = []
             self._post_event(Event.TUN)
         if plan:
-            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name("xray"),
-                                                      exes.exe_name("sing-box")) if p})
+            protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name(exes.XRAY),
+                                                      exes.exe_name(exes.SINGBOX)) if p})
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
             config = singbox_config.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,
@@ -168,7 +168,7 @@ class Tun:
         for name, path in processes.running():
             if name.lower() in _CONFLICTS:
                 found.add(_CONFLICTS[name.lower()])
-            elif name.lower() in ("sing-box.exe", "sing-box") and (not path or Path(path).resolve() != own):
+            elif name.lower() in (f"{exes.SINGBOX}.exe", exes.SINGBOX) and (not path or Path(path).resolve() != own):
                 found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
         self.conflicts = sorted(found)
         if found:

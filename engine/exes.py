@@ -12,6 +12,7 @@ from common.texts import T
 from .singbox.program import SingBox
 from .xray.program import Xray
 
+XRAY, SINGBOX = "xray", "sing-box"   # имена ядер: exe без .exe, каталоги bin\<имя>\, разделы cores.toml
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 _CORES = paths.CONFIG / "cores.toml"  # версии ядер сборки (deploy/fetch_cores.py) — проверенные
 _NUMBER = re.compile(r"\d+(?:\.\d+)+")
@@ -32,7 +33,7 @@ def find_exe(name: str, near: str = "") -> str:
     return shutil.which(exe) or ""
 
 
-def missing(path: str, name: str = "xray") -> str:
+def missing(path: str, name: str = XRAY) -> str:
     """Что не так с путём к name.exe, без запуска; пусто — файл есть."""
     return "" if path and Path(path).is_file() else T.process.exe_missing.format(name=name)
 
@@ -48,11 +49,11 @@ def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[b
 
 def check_xray(path: str) -> tuple[bool, str]:
     """(True, версия) или (False, что не так)."""
-    return _check(path, "xray", Xray)
+    return _check(path, XRAY, Xray)
 
 
 def check_singbox(path: str) -> tuple[bool, str]:
-    return _check(path, "sing-box", SingBox)
+    return _check(path, SINGBOX, SingBox)
 
 
 def _tested(name: str) -> str:
