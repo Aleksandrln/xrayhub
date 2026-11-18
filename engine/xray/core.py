@@ -9,7 +9,7 @@ from typing import Callable
 
 from common import loopback
 from common.texts import T
-from engine.status import State
+from engine.status import PortStats, State
 from . import config as xray_config
 from .config import Fragment
 from .program import ApiError, Xray, start_error
@@ -25,8 +25,7 @@ _STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время x
 # on_event(kind, data):
 #   "state"  {"state": State, "detail": str}
 #   "log"    {"line": str}   — вывод xray с префиксом [xray], без его времени
-#   "stats"  {"ports": {port: {"up": B/s, "down": B/s, "up_bytes": B, "down_bytes": B}}, "sys": dict} — *_bytes за
-#            интервал с прошлого события
+#   "stats"  {"ports": {port: PortStats}, "sys": dict}
 #   "port"   {"port": int, "ok": bool, "error": str}   — результат применения фрагмента
 _EventCb = Callable[[str, dict], None]
 
@@ -279,7 +278,7 @@ class XrayCore:
                 continue
             self._notify("stats", {"ports": self._rates(stats), "sys": sysinfo})
 
-    def _rates(self, stats: dict[str, int]) -> dict[int, dict]:
+    def _rates(self, stats: dict[str, int]) -> dict[int, PortStats]:
         """Скорость портов и объём с прошлого вызова: по приращению каждого счётчика, новый счётчик — с нуля
         (логин хаба, перешедший в порт, не приносит свой прежний объём), уменьшившийся — 0. Трафик пользователя
         хаба (маршрутизация по приложениям) — в порт, куда он ведёт (Fragment.app_rules): он входит в xray через
@@ -302,5 +301,5 @@ class XrayCore:
         out = {}
         for port, keys in names.items():
             up, down = grown(keys, "uplink"), grown(keys, "downlink")
-            out[port] = {"up": up / dt, "down": down / dt, "up_bytes": up, "down_bytes": down}
+            out[port] = PortStats(up / dt, down / dt, up, down)
         return out

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable, Iterator
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
-from engine.status import State, Status
+from engine.status import PortStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
 from app.state.models import Group, Settings
@@ -50,7 +50,7 @@ class Ports:
         self._on_failed = on_failed
         self.status = Status()
         self.errors: dict[int, str] = {}     # порт → почему его сервер не поднят
-        self.stats: dict[int, dict] = {}     # порт → скорость и объём за интервал (событие ядра "stats")
+        self.stats: dict[int, PortStats] = {}   # порт → трафик за интервал (событие ядра "stats")
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._hub: xray_config.Fragment | None = None

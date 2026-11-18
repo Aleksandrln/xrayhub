@@ -6,6 +6,7 @@ from app.controller import Controller
 from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
+from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
@@ -61,7 +62,7 @@ def test_counters_volume():
     c = counters.Counters()
 
     def tick(**ports):
-        c.add([a, b], {int(p[1:]): {"up_bytes": u, "down_bytes": d} for p, (u, d) in ports.items()})
+        c.add([a, b], {int(p[1:]): PortStats(up_bytes=u, down_bytes=d) for p, (u, d) in ports.items()})
 
     tick(p1=(10, 100), p2=(1, 10), p3=(500, 500))
     assert c.volume == {a.id: (10, 100), b.id: (1, 10)} and c.total == (11, 110)

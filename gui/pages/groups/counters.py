@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from app.controller import Controller
     from app.state.models import Group
+    from engine.status import PortStats
 
 
 def traffic_cells(speed: tuple[float, float] | None, volume: tuple[int, int]) -> list[str]:
@@ -36,13 +37,13 @@ class Counters:
         now = time.monotonic()
         self.since = {g.id: self.since.get(g.id, now) for g in ctrl.store.groups if group_status(ctrl, g)[1] == GREEN}
 
-    def add(self, groups: Iterable[Group], ports: dict[int, dict]) -> None:
+    def add(self, groups: Iterable[Group], ports: dict[int, PortStats]) -> None:
         """ports — объём портов за интервал (Ports.stats): к группе — по её текущему порту."""
         for g in groups:
             if s := ports.get(g.port):
                 up, down = self.volume.get(g.id, (0, 0))
-                self.volume[g.id] = (up + s["up_bytes"], down + s["down_bytes"])
-                self.total = (self.total[0] + s["up_bytes"], self.total[1] + s["down_bytes"])
+                self.volume[g.id] = (up + s.up_bytes, down + s.down_bytes)
+                self.total = (self.total[0] + s.up_bytes, self.total[1] + s.down_bytes)
 
     def reset(self, group_id: str = "") -> None:
         """Объём группы; без group_id — всех групп и общий."""
