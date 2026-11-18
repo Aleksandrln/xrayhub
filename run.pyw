@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
-from common import applog, texts, winapi
+from common import applog, paths, texts, winapi
 from common.events import Event
 from common.runtime import helper
 from common.texts import T
@@ -25,9 +24,6 @@ except ImportError as _e:
     winapi.message_box(T.app.name, str(_e), error=True)
     sys.exit(1)
 
-_ASSETS = Path(__file__).resolve().parent / "assets"
-
-
 def _main() -> None:
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
@@ -47,7 +43,7 @@ def _main() -> None:
     win = MainWindow(ctrl)
     try:
         win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event(Event.TRAY, a),
-                                     str(_ASSETS / "xrayhub.ico")))
+                                     str(paths.ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
     if not ("--minimized" in sys.argv and win.tray):

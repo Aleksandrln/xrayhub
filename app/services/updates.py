@@ -12,7 +12,7 @@ from email.message import Message
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from common import winapi
+from common import paths, winapi
 from common.events import Event
 from common.fetch import download, fetch
 from common.texts import T
@@ -26,7 +26,7 @@ REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код
 _API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черновиков и pre-release
 _PERIOD = 24 * 3600                           # с: автоматическая проверка — не чаще
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
-_VERSION_FILE = Path(__file__).resolve().parents[2] / "deploy" / "config" / "version.txt"  # в сборке — в datas
+_VERSION_FILE = paths.CONFIG / "version.txt"
 
 IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, READY, FAILED = \
     "", "checking", "latest", "available", "downloading", "ready", "failed"

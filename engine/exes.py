@@ -7,13 +7,13 @@ import sys
 import tomllib
 from pathlib import Path
 
+from common import paths
 from common.texts import T
 from .singbox.program import SingBox
 from .xray.program import Xray
 
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
-# Версии ядер сборки (deploy/fetch_cores.py) — проверенные; в сборке файл в datas спецификации.
-_CORES = Path(__file__).resolve().parents[1] / "deploy" / "config" / "cores.toml"
+_CORES = paths.CONFIG / "cores.toml"  # версии ядер сборки (deploy/fetch_cores.py) — проверенные
 _NUMBER = re.compile(r"\d+(?:\.\d+)+")
 
 

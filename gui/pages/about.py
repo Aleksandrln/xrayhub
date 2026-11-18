@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import slint
 
 from app.services import updates
-from common import winapi
+from common import paths, winapi
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED
 from gui.kit.ui import Rows
@@ -20,7 +20,6 @@ from .universe import RADIUS, Universe
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_ROOT = Path(__file__).resolve().parents[2]  # корень репозитория, в сборке — _internal\
 # Исходный код для GPL; тот же URL — в LicenseNotice (deploy/config/*.wxl) и README («Лицензия»).
 _SOURCE_URL = f"https://github.com/{updates.REPO}"
 _FRAME = timedelta(milliseconds=33)
@@ -32,7 +31,7 @@ _DUE_FIRST = timedelta(seconds=15)  # первая — после запуска
 def _license() -> Path:
     """LICENSE.txt рядом с exe (кладёт run_build.bat), при запуске из исходников — LICENSE репозитория."""
     near = Path(sys.argv[0]).resolve().parent / "LICENSE.txt"
-    return near if near.is_file() else _ROOT / "LICENSE"
+    return near if near.is_file() else paths.ROOT / "LICENSE"
 
 
 class AboutPage:

@@ -14,6 +14,7 @@
 | `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
 | `common/events.py` | `Event`: виды событий для окна (`Controller.events`) и их аргументы |
 | `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event(Event.ERROR, текст)` |
+| `common/paths.py` | каталоги файлов программы рядом с кодом: `ROOT` (в сборке — `_internal\`), `ASSETS`, `LOCALES`, `CONFIG` (`deploy/config`: `version.txt`, `cores.toml`) |
 | `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
 | `common/applog.py` | файл лога: строки «Лога», необработанные исключения, стеки при аварийном завершении, stderr без консоли |
 | `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |

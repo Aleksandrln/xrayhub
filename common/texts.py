@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import os
 import tomllib
-from pathlib import Path
 from types import SimpleNamespace
 
-from . import winapi
+from . import paths, winapi
 
-_LOCALES = Path(__file__).resolve().parent.parent / "locales"
 _FALLBACK = "en"  # язык ОС, которого нет в locales/
 _META = "meta"  # раздел файла о самом языке (name — название на этом языке), не тексты
 
@@ -18,7 +16,7 @@ _lang = ""
 
 
 def _read_locale(code: str) -> dict:
-    return tomllib.loads((_LOCALES / f"{code}.toml").read_text("utf-8"))
+    return tomllib.loads((paths.LOCALES / f"{code}.toml").read_text("utf-8"))
 
 
 def _ns(d: dict) -> SimpleNamespace:
@@ -26,7 +24,7 @@ def _ns(d: dict) -> SimpleNamespace:
 
 
 def _languages() -> dict[str, str]:
-    return {p.stem: _read_locale(p.stem)[_META]["name"] for p in sorted(_LOCALES.glob("*.toml"))}
+    return {p.stem: _read_locale(p.stem)[_META]["name"] for p in sorted(paths.LOCALES.glob("*.toml"))}
 
 
 LANGS = _languages()  # код → название на этом языке
