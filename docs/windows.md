@@ -81,6 +81,6 @@ MSI и сборка в git не коммитятся (`dist/` в `.gitignore`) �
 
 `app/services/updates.py`, кнопки — «О программе» (`pages/about.py`), раз в сутки — `Updates.due` (таймер страницы, время последней удачной проверки — `update_checked` в state.json).
 
-- Последний релиз — `api.github.com/repos/Aleksandrln/xrayhub/releases/latest` (без черновиков и pre-release). Новее — если номер тега `v<X.Y.Z>` больше `version.txt`.
+- Последний релиз — `api.github.com/repos/AleksandrLn/XrayHub/releases/latest` (без черновиков и pre-release). Новее — если номер тега `v<X.Y.Z>` больше `version.txt`.
 - MSI — `XrayHub-<версия>-<Culture>.msi`, Culture — из `HKCU\Software\XrayHub` (`winapi.installed`), нет такого файла — `en-US`. SHA-256 — `digest` файла в ответе API (GitHub считает его сам); без него MSI не скачивается. Программа запущена не из `InstallDir` — только страница релиза.
 - MSI скачивается в `%TEMP%\XrayHub-update\`, затем окно закрывается, `run.pyw` после `Controller.close` (ядра и посредник sing-box остановлены, файлы свободны) запускает `msiexec /i … /passive /norestart AUTOSTART=1` (`winapi.start_detached`: вне Job Object, переживает программу).

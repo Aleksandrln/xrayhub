@@ -98,6 +98,6 @@ def test_license_rtf(culture):
     """Вступление из .wxl, абзацы GPL — одной строкой, заголовки жирным, только ASCII."""
     text = license_rtf.rtf(license_rtf.notice(culture), (_DEPLOY.parent / "LICENSE").read_text("utf-8"))
     assert text.isascii() and text.startswith("{\\rtf1") and text.rstrip().endswith("}")
-    assert "Aleksandrln" in text and "bin\\\\THIRD-PARTY.txt" in text
+    assert "AleksandrLn" in text and "bin\\\\THIRD-PARTY.txt" in text
     assert about._SOURCE_URL in license_rtf.notice(culture)  # ссылка мастера = ссылка «О программе»
     assert "\\b 0. Definitions.\\par" in text and "\\b0 The GNU General Public License is a free, copyleft" in text

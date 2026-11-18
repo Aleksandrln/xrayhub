@@ -15,7 +15,7 @@
 
 ## Установка
 
-Windows 10/11 x64. Установщик MSI — в [Releases](https://github.com/Aleksandrln/xrayhub/releases): ставится для текущего пользователя, без прав администратора, по умолчанию в `%LocalAppData%\Programs\XrayHub\`. Ядра xray и sing-box уже внутри (`bin\`). Новая версия ставится поверх старой, настройки сохраняются.
+Windows 10/11 x64. Установщик MSI — в [Releases](https://github.com/AleksandrLn/XrayHub/releases): ставится для текущего пользователя, без прав администратора, по умолчанию в `%LocalAppData%\Programs\XrayHub\`. Ядра xray и sing-box уже внутри (`bin\`). Новая версия ставится поверх старой, настройки сохраняются.
 
 Настройки — в `xray_config\`, лог — в `log\xrayhub.log` рядом с `XrayHub.exe`.
 
@@ -80,7 +80,7 @@ deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\Xr
 
 ## Лицензия
 
-XrayHub — свободная программа под [GNU GPL v3 или более поздней версии](LICENSE) (GPL-3.0-or-later), Copyright (C) 2026 Aleksandrln. Её можно распространять и изменять на условиях GPL, без каких-либо гарантий; распространяющий сборку обязан дать к ней исходный код.
+XrayHub — свободная программа под [GNU GPL v3 или более поздней версии](LICENSE) (GPL-3.0-or-later), Copyright (C) 2026 AleksandrLn. Её можно распространять и изменять на условиях GPL, без каких-либо гарантий; распространяющий сборку обязан дать к ней исходный код.
 
 - [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии; для второй виджет `AboutSlint` на странице «О программе» обязателен.
 - Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) в сборке — отдельные программы без изменений: их лицензии и ссылки на исходники — в `bin\`, `bin\THIRD-PARTY.txt`.
