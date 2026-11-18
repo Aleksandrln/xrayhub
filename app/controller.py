@@ -80,9 +80,20 @@ class Controller:
         self._save_queued = False
         self.store.save()
 
-    def xray_ok(self) -> tuple[bool, str]:
-        """(True, версия) или (False, что не так): запуск `xray version`."""
-        return exes.check_xray(self.store.settings.xray_path)
+    def check_cores(self) -> tuple[bool, str, str]:
+        """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
+        предупреждения: версия не из cores.toml, sing-box по заданному пути не запускается)."""
+        s = self.store.settings
+        ok, line = exes.check_xray(s.xray_path)
+        if not ok:
+            return False, line, ""
+        versions, notes = [f"xray {exes.number(line)}"], [exes.untested("xray", line)]
+        if s.singbox_path:
+            ok, line = exes.check_singbox(s.singbox_path)
+            if ok:
+                versions.append(f"sing-box {exes.number(line)}")
+            notes.append(exes.untested("sing-box", line) if ok else line)
+        return True, " · ".join(versions), " · ".join(n for n in notes if n)
 
     def xray_missing(self) -> str:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""

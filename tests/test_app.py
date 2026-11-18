@@ -108,6 +108,25 @@ def test_parse_subscription_refusal():
     assert _parse_answer(stub, h).refusal == "x-hwid-max-devices-reached"
 
 
+def test_check_cores(tmp_path, monkeypatch):
+    """Версии ядер для тоста «Сохранено»: номера, предупреждение о непроверенной версии и о sing-box, который не
+    запускается; ошибка xray — без версий."""
+    c = _ctrl(tmp_path, monkeypatch)
+    s = c.store.settings
+    s.xray_path, s.singbox_path = "/c/xray", "/c/sing-box"
+    xray, singbox = exes._tested("xray"), exes._tested("sing-box")
+    monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))
+    monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box version 1.13.0"))
+    ok, versions, notes = c.check_cores()
+    assert ok and versions == f"xray {xray} · sing-box 1.13.0" and "1.13.0" in notes and singbox in notes
+    monkeypatch.setattr(exes, "check_singbox", lambda path: (False, "нет"))
+    assert c.check_cores() == (True, f"xray {xray}", "нет")
+    s.singbox_path = ""
+    assert c.check_cores() == (True, f"xray {xray}", "")
+    monkeypatch.setattr(exes, "check_xray", lambda path: (False, "Не найден"))
+    assert c.check_cores() == (False, "Не найден", "")
+
+
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     """hub_stub — ядру ничего не уходит: Ports.apply пропускается (порт «передан ядру» — тест кладёт его в
     Ports._ports), Ports.set_hub только запоминает хаб."""

@@ -149,7 +149,7 @@ def test_settings_check_in_background():
     calls, jobs, toasts = [], [], []
     store = SimpleNamespace(settings=Settings())
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
-                           xray_ok=lambda: calls.append(store.settings.xray_path) or (True, "1.0"))
+                           check_cores=lambda: calls.append(store.settings.xray_path) or (True, "xray 1.0", ""))
     win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
                           background=lambda work, then: jobs.append((work, then)),
                           toast=lambda *a: toasts.append(a))
@@ -159,7 +159,9 @@ def test_settings_check_in_background():
     assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
     work, then = jobs.pop()
     then(work())
-    assert calls == ["/x/xray.exe"] and len(toasts) == 1
+    assert calls == ["/x/xray.exe"] and toasts == [(T.settings.saved.format(version="xray 1.0"), "green")]
+    then((True, "xray 1.0", "warn"))
+    assert toasts[-1] == (T.settings.saved.format(version="warn"), "yellow")
 
 
 def test_language_applied_at_once():
@@ -167,7 +169,7 @@ def test_language_applied_at_once():
     store = SimpleNamespace(settings=Settings(language="ru"))
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
                            set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
-                           xray_ok=lambda: (True, "1.0"))
+                           check_cores=lambda: (True, "xray 1.0", ""))
     redraws = []
     win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
                           background=lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))

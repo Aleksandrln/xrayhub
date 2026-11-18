@@ -572,6 +572,7 @@ happ = "happ://{kind}/… пропущена: шифрованные и служ
 timeout = "нет ответа за {sec} с"
 exit_code = "код {code}"
 exe_missing = "Не найден {name}.exe — укажите путь в настройках"
+untested = "{name} {got} — с этой версией XrayHub не проверялся (проверен с {version})"
 
 [xray]
 not_found = "не найден xray.exe — укажите путь в настройках"

@@ -570,6 +570,7 @@ happ = "happ://{kind}/… skipped: encrypted and service Happ links are not supp
 timeout = "no response in {sec} s"
 exit_code = "code {code}"
 exe_missing = "{name}.exe not found — set the path in Settings"
+untested = "{name} {got} has not been tested with XrayHub (tested with {version})"
 
 [xray]
 not_found = "xray.exe not found — set the path in Settings"

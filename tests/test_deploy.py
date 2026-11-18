@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -66,17 +67,30 @@ def test_bad_hash_downloads_again(tmp_path):
 
 
 def test_find_exe_bundled(tmp_path, monkeypatch):
-    """core\\ — раньше bin\\<имя>\\: свои ядра пользователя важнее ядер из сборки."""
+    """bin\\<имя>\\ (ядра сборки) — раньше core\\ (ядра при запуске из исходников)."""
     monkeypatch.setattr(exes, "_DIR", tmp_path)
     monkeypatch.setattr(exes.shutil, "which", lambda exe: None)
-    bundled = tmp_path / "bin" / "sing-box" / exes.exe_name("sing-box")
-    bundled.parent.mkdir(parents=True)
-    bundled.write_bytes(b"")
-    assert exes.find_exe("sing-box", str(tmp_path / "core" / "xray")) == str(bundled)
     own = tmp_path / "core" / exes.exe_name("sing-box")
     own.parent.mkdir()
     own.write_bytes(b"")
     assert exes.find_exe("sing-box") == str(own)
+    bundled = tmp_path / "bin" / "sing-box" / exes.exe_name("sing-box")
+    bundled.parent.mkdir(parents=True)
+    bundled.write_bytes(b"")
+    assert exes.find_exe("sing-box") == str(bundled)
+    assert exes.find_exe("sing-box", str(tmp_path / "core" / "xray")) == str(own)  # рядом с выбранным xray
+
+
+def test_untested_version():
+    """Проверенные версии — из deploy/config/cores.toml; другая — предупреждение с обеими версиями."""
+    cores = tomllib.loads((_DEPLOY / "config" / "cores.toml").read_text("utf-8"))
+    xray, singbox = cores["xray"]["version"], cores["sing-box"]["version"]
+    assert exes._tested("xray") == xray and exes._tested("nope") == ""
+    assert exes.untested("xray", f"Xray {xray} (Xray, Penetrates Everything.) abc (go1.25 windows/amd64)") == ""
+    assert exes.untested("sing-box", f"sing-box version {singbox}") == ""
+    note = exes.untested("sing-box", "sing-box version 1.13.0")
+    assert "1.13.0" in note and singbox in note
+    assert exes.number("strange") == "strange"
 
 
 @pytest.mark.parametrize("culture", ["ru-RU", "en-US"])

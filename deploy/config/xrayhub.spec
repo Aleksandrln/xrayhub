@@ -57,6 +57,7 @@ a = Analysis(
         ("gui/ui/*.slint", "gui/ui"),
         ("gui/ui/icons/*.svg", "gui/ui/icons"),
         ("deploy/config/version.txt", "deploy/config"),   # версия в «О программе»
+        ("deploy/config/cores.toml", "deploy/config"),    # проверенные версии ядер (exes.tested)
     ]],
     excludes=["tkinter", "unittest", "pydoc", "pytest"],
 )

@@ -56,7 +56,7 @@ xray, sing-box ─────────────────────�
 
 ### sing-box
 
-Нужен sing-box **1.14.2** (Windows amd64): [sing-box-1.14.2-windows-amd64.zip](https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-windows-amd64.zip) из [релизов SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases). В сборке и MSI он уже есть (`bin\sing-box\`). При запуске из исходников `sing-box.exe` кладётся рядом с `xray.exe` (`core\`), там его находит приложение; путь меняется в «Настройках». Синтаксис конфига — 1.14 (rule actions, DNS-серверы формата 1.12); более старые версии конфиг не примут.
+sing-box и xray — в сборке и MSI (`bin\sing-box\`, `bin\xray\`), их версии — `deploy/config/cores.toml`, с ними XrayHub проверен. При запуске из исходников `sing-box.exe` (Windows amd64, из [релизов SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases)) кладётся рядом с `xray.exe` (`core\`), там его находит приложение; путь меняется в «Настройках». Если версия выбранного ядра не та, что в `cores.toml`, «Сохранить» предупреждает жёлтым тостом. Синтаксис конфига — 1.14 (rule actions, DNS-серверы формата 1.12); более старые версии конфиг не примут.
 
 ### Права администратора
 

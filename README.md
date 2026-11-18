@@ -51,7 +51,7 @@ python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
 ```
 
-Ядра: `xray.exe` с `geoip.dat` и `geosite.dat` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`) и `sing-box.exe` **1.14** из [sing-box releases](https://github.com/SagerNet/sing-box/releases) (`windows-amd64`) — в `core\` рядом с `run.pyw`. Другой путь задаётся в «Настройках».
+Ядра версий из [`deploy/config/cores.toml`](deploy/config/cores.toml) (с ними XrayHub проверен): `xray.exe` с `geoip.dat` и `geosite.dat` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`) и `sing-box.exe` из [sing-box releases](https://github.com/SagerNet/sing-box/releases) (`windows-amd64`) — в `core\` рядом с `run.pyw`. Другой путь задаётся в «Настройках».
 
 Тесты — `python -m pytest tests`.
 

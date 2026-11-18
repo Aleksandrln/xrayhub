@@ -9,7 +9,7 @@ import slint
 from common import texts, winapi
 from common.texts import T
 from engine.xray.probe import UrlCheck
-from gui.kit.theme import GREEN, GREY, RED
+from gui.kit.theme import GREEN, GREY, RED, YELLOW
 from gui.kit.ui import Rows
 from gui.present import group_title
 
@@ -96,7 +96,7 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, reconnect=p.reconnect))
-        win.background(ctrl.xray_ok, self._on_checked)
+        win.background(ctrl.check_cores, self._on_checked)
 
     def _on_apply_language(self) -> None:
         """Галочка у списка «Язык»: язык сохраняется и применяется сразу, остальная форма — по «Сохранить»."""
@@ -133,7 +133,10 @@ class SettingsPage:
         self._apply_language()
         self._show()
 
-    def _on_checked(self, result: tuple[bool, str]) -> None:
-        """Итог `xray version` (пул окна): настройки уже применены, тост — версия или что не так."""
-        ok, msg = result
-        self._win.toast(T.settings.saved.format(version=msg) if ok else msg, GREEN if ok else RED)
+    def _on_checked(self, result: tuple[bool, str, str]) -> None:
+        """Итог `version` ядер (пул окна): настройки уже применены, тост — версии, предупреждение или что не так."""
+        ok, versions, notes = result
+        if not ok:
+            self._win.toast(versions, RED)
+        else:
+            self._win.toast(T.settings.saved.format(version=notes or versions), YELLOW if notes else GREEN)
