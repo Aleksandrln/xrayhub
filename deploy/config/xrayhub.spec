@@ -59,7 +59,9 @@ a = Analysis(
         ("deploy/config/version.txt", "deploy/config"),   # версия в «О программе»
         ("deploy/config/cores.toml", "deploy/config"),    # проверенные версии ядер (exes.tested)
     ]],
-    excludes=["tkinter", "unittest", "pydoc", "pytest"],
+    # setuptools и multiprocessing — runtime-хуки при каждом запуске (docs/windows.md, «Сборка exe»).
+    excludes=["tkinter", "unittest", "pydoc", "pytest", "setuptools", "_distutils_hack", "pkg_resources",
+              "multiprocessing"],
 )
 _check_vc_runtime(a.binaries)
 pyz = PYZ(a.pure)
