@@ -1,16 +1,15 @@
-"""HTTP GET напрямую или через порт: тело и заголовки ответа → результат фабрики; файл на диск с SHA-256.
-Сетевые модули импортируются внутри функций (CODESTYLE.md)."""
+"""HTTP GET напрямую или через порт: тело и заголовки ответа → результат фабрики; файл на диск с SHA-256."""
 from __future__ import annotations
 
 import contextlib
 import hashlib
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterator
+from typing import Callable, Iterator
+
+lazy import urllib.request
+lazy from email.message import Message
 
 from . import loopback
-
-if TYPE_CHECKING:
-    from email.message import Message
 
 
 @contextlib.contextmanager
@@ -18,11 +17,9 @@ def _get(url: str, headers: dict[str, str] | None, timeout: float,
          port: int) -> Iterator[tuple[Callable[..., bytes], Message]]:
     """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get."""
     if not port:
-        import urllib.request
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as r:
             yield r.read, r.headers
         return
-    from email.message import Message
     with loopback.proxied_get(port, url, headers or {}, timeout) as r:
         msg = Message()
         for k, v in r.headers.items():

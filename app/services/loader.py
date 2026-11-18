@@ -5,6 +5,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
+lazy from email.message import Message
+
 from common.events import Event
 from common.fetch import fetch
 from common.parser.models import Server
@@ -15,8 +17,6 @@ from app.state.models import Subscription
 from app.state.store import Store
 
 if TYPE_CHECKING:
-    from email.message import Message
-
     from app.controller import PostEvent
 
 

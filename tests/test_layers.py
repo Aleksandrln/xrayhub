@@ -70,8 +70,7 @@ def test_helper_without_gui():
 
 
 def test_startup_without_network():
-    """Запуск окна без urllib, urllib3, http.client и email (~30 мс): они импортируются при первом запросе
-    (common.loopback, common.fetch)."""
+    """Запуск окна без urllib.request, urllib3, http.client и email (~30 мс): у них lazy import (CODESTYLE.md)."""
     code = ("import sys, app.controller, gui.window, gui.tray, engine.singbox.host; "
             "print(' '.join(m for m in ('urllib.request', 'urllib3', 'http.client', 'email.message', 'email.parser') "
             "if m in sys.modules))")
