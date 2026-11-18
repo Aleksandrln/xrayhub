@@ -19,7 +19,7 @@ if _helper := helper.parse(sys.argv):
     sys.exit(0)
 
 # Программный отрисовщик Slint — до загрузки slint (docs/gui.md, «Перерисовка»).
-os.environ.setdefault("SLINT_BACKEND", "winit-software")
+os.environ.setdefault("SLINT_BACKEND", "winit-skia-software")
 
 try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки
     import psutil
