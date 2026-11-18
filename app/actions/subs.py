@@ -1,6 +1,7 @@
 """Подписки и серверы, добавленные вручную."""
 from __future__ import annotations
 
+from common.events import Event
 from app.services.loader import Loader
 from app.state.catalog import MANUAL
 from app.state.models import Subscription, unique_name
@@ -23,7 +24,7 @@ class Subscriptions:
         cat.subscriptions.append(sub)
         cat.set_servers(sub.id, [])
         self._changes.save()
-        self._changes.post_event("subs")
+        self._changes.post_event(Event.SUBS)
         self.refresh(sub.id)
 
     def update(self, sub: Subscription) -> None:
@@ -34,13 +35,13 @@ class Subscriptions:
             sub.updated = old.updated
         cat.subscriptions = [sub if s.id == sub.id else s for s in cat.subscriptions]
         self._changes.save()
-        self._changes.post_event("subs")
-        self._changes.post_event("groups")
+        self._changes.post_event(Event.SUBS)
+        self._changes.post_event(Event.GROUPS)
         self.refresh(sub.id)
 
     def remove(self, sub_id: str) -> None:
         self._store.remove_subscription(sub_id)
-        self._changes.post_event("subs")
+        self._changes.post_event(Event.SUBS)
         self._changes.groups()
 
     def refresh(self, sub_id: str) -> None:
@@ -57,5 +58,5 @@ class Subscriptions:
 
     def remove_manual_server(self, server_id: str) -> None:
         self._store.catalog.remove_server(MANUAL, server_id)
-        self._changes.post_event("sub", MANUAL)
+        self._changes.post_event(Event.SUB, MANUAL)
         self._changes.groups()

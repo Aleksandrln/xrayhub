@@ -13,6 +13,7 @@ import slint
 from app.controller import Controller
 from app.services import updates
 from common import winapi
+from common.events import Event
 from common.threads import ThreadPool
 from .dialogs.layer import Dialogs
 from .kit import ui
@@ -52,13 +53,7 @@ class MainWindow:
         self._toast_action: Callable[[], None] | None = None
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = ui.Batch(self._report)
-        self._events = {
-            "subs": self._on_subs, "sub": self._on_sub, "groups": self._on_groups,
-            "ping": self._on_ping, "stats": self._on_stats, "core": self._on_core, "log": self._on_log,
-            "error": self._on_error, "info": self._on_info, "busy": self._on_busy, "tray": self._on_tray,
-            "rules": self._on_rules, "tun": self._on_tun, "conns": self._on_conns, "fastest": self._on_fastest,
-            "update": self._on_update,
-        }
+        self._events = {e: getattr(self, f"_on_{e}") for e in Event}
         self.side = SideList(self)
         self._menu = MenuLayer(self)
         self.dialogs = Dialogs(self)

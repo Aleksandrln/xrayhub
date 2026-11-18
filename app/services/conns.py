@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from common import processes
+from common.events import Event
 from engine.singbox.program import ClashApi, ClashError
 from common.texts import T
 from common.threads import ThreadPool
@@ -60,7 +61,7 @@ class Connections:
         """procs — искать процессы новых соединений: нужно только странице «Соединения»."""
         if not api:
             self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
-            self._post_event("conns")
+            self._post_event(Event.CONNS)
             return
         if not self._polling:
             self._polling = True
@@ -71,14 +72,14 @@ class Connections:
             self._fetch(api, procs)
         finally:
             self._polling = False
-        self._post_event("conns")
+        self._post_event(Event.CONNS)
 
     def _fetch(self, api: ClashApi, procs: bool) -> None:
         try:
             data = api.connections()
         except ClashError as e:
             self.items, self.speeds, self._prev = [], {}, None
-            self._post_event("log", f"[xrayhub] Clash API: {e}")
+            self._post_event(Event.LOG, f"[xrayhub] Clash API: {e}")
         else:
             now = _Totals(time.monotonic(), data.get("uploadTotal", 0), data.get("downloadTotal", 0))
             items = data.get("connections") or []
@@ -126,9 +127,9 @@ class Connections:
             for cid in ids if ids is not None else [""]:
                 api.disconnect(cid)
         except ClashError as e:
-            self._post_event("error", T.conns.close_failed.format(error=e))
+            self._post_event(Event.ERROR, T.conns.close_failed.format(error=e))
         self._fetch(api, True)
-        self._post_event("conns")
+        self._post_event(Event.CONNS)
 
     def close(self) -> None:
         self._pool.close()

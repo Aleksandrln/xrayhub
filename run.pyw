@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from common import applog, texts, winapi
+from common.events import Event
 from common.runtime import helper
 from common.texts import T
 from engine.singbox import host
@@ -42,10 +43,10 @@ def _main() -> None:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
     texts.use(store.settings.language)
     ctrl = Controller(store)
-    ctrl.post_event("log", T.app.log_file.format(path=store.log))
+    ctrl.post_event(Event.LOG, T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:
-        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event("tray", a),
+        win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event(Event.TRAY, a),
                                      str(_ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение

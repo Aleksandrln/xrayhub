@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from common import winapi
+from common.events import Event
 from common.fetch import download, fetch
 from common.texts import T
 from common.threads import ThreadPool
@@ -158,14 +159,14 @@ class Updates:
             try:
                 return call(*args, port=port)
             except OSError as e:
-                self._post_event("log", T.update.direct.format(port=port, error=e))
+                self._post_event(Event.LOG, T.update.direct.format(port=port, error=e))
         return call(*args)
 
     def _on_progress(self, done: int, total: int) -> None:
         self.progress = done / total if total else 0.0
         if time.monotonic() - self._shown >= 0.2:
             self._shown = time.monotonic()
-            self._post_event("update", False)
+            self._post_event(Event.UPDATE, False)
 
     def install_command(self) -> list[str]:
         """msiexec для скачанного MSI: установка с полосой прогресса, AUTOSTART=1 — MSI запустит новую версию.
@@ -178,8 +179,8 @@ class Updates:
         """Ошибка — ещё и строкой «Лога»: в карточке длинный текст обрезан."""
         self.state = state
         if state == FAILED:
-            self._post_event("log", self.error)
-        self._post_event("update", auto)
+            self._post_event(Event.LOG, self.error)
+        self._post_event(Event.UPDATE, auto)
 
     def close(self) -> None:
         self._pool.close()

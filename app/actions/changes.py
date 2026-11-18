@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
 
+from common.events import Event
 from app.state.store import Store
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ class Changes:
     def groups(self) -> None:
         """Группы или порты изменились: сохранить, событие groups, синхронизация ядра."""
         self.save()
-        self.post_event("groups")
+        self.post_event(Event.GROUPS)
         self._sync()
 
     def rules(self) -> None:
@@ -29,5 +30,5 @@ class Changes:
         событие rules, затем как groups."""
         self._store.remember_apps()
         self._store.drop_unused()
-        self.post_event("rules")
+        self.post_event(Event.RULES)
         self.groups()

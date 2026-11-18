@@ -12,6 +12,7 @@ import time
 from dataclasses import replace
 from typing import Protocol
 
+from common.events import Event
 from common.threads import ThreadPool
 from engine import exes
 from engine.xray.probe import Pings
@@ -35,10 +36,10 @@ _SAVE_DELAY = 0.5   # с: изменения из интерфейса за эт
 
 
 class PostEvent(Protocol):
-    """Событие для GUI: kind — ключ MainWindow._events, args — его аргументы. Службы и команды получают
+    """Событие для GUI: kind — вид (common.events), args — его аргументы. Службы и команды получают
     Controller.post_event и импортируют этот тип под TYPE_CHECKING: контроллер сам импортирует их."""
 
-    def __call__(self, kind: str, /, *args: object) -> None: ...
+    def __call__(self, kind: Event, /, *args: object) -> None: ...
 
 
 class Controller:
@@ -68,7 +69,7 @@ class Controller:
         self.probe = Probe(store, changes, self.pings, self.ports)
         self.backup = Backup(store, changes, self.subs, self.update_settings)
 
-    def post_event(self, kind: str, *args: object) -> None:
+    def post_event(self, kind: Event, *args: object) -> None:
         self.events.put((kind, *args))
 
     def _save_soon(self) -> None:
@@ -112,7 +113,7 @@ class Controller:
         """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self._save_soon()
-        self.post_event("groups")  # адрес прослушивания в карточках групп
+        self.post_event(Event.GROUPS)  # адрес прослушивания в карточках групп
         if old.singbox_path != new.singbox_path:
             self.tun.replace(new.singbox_path)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
@@ -171,7 +172,7 @@ class Controller:
             self.tun.allow_uac()
         self.store.settings.routing_enabled = on
         self._save_soon()
-        self.post_event("tun")
+        self.post_event(Event.TUN)
         self._resync_routing()
 
     # --- соединения (Clash API) ---

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import NamedTuple
 
+from common.events import Event
 from app.state import archive
 from app.state.models import Settings
 from app.state.store import Store
@@ -41,7 +42,7 @@ class Backup:
         missing = (archive.put_groups(store, found, replace_groups, lambda: free_port(store))
                    if archive.GROUPS in done else 0)
         if archive.SUBS in done or archive.GROUPS in done:
-            self._changes.post_event("subs")
+            self._changes.post_event(Event.SUBS)
             self._changes.rules()
         for sub_id in load:
             self._subs.refresh(sub_id)

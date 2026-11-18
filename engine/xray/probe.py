@@ -10,6 +10,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 from common import loopback
+from common.events import Event
 from common.parser.models import Server
 from common.threads import ThreadPool
 from . import config as xray_config
@@ -72,7 +73,7 @@ def check_url(url: str, port: int = 0, timeout: float = 6.0) -> UrlCheck:
 class Pings(ThreadPool):
     """Задержка серверов: проверки списков — в пуле «ping», запросы через порты — в общем пуле «ping-port» (не больше
     parallel одновременно на все проверки). ms: server_id → мс; None — недоступен, _CHECKING — идёт проверка.
-    Каждое изменение ms — post_event("ping", server_id)."""
+    Каждое изменение ms — post_event(Event.PING, server_id)."""
 
     def __init__(self, post_event: Callable[..., None], workers: int = 4, parallel: int = 16) -> None:
         super().__init__("ping", workers, post_event)
@@ -136,7 +137,7 @@ class Pings(ThreadPool):
             try:
                 x.start(xray_config.batch_config([f for _, f in pairs], url))
             except OSError as e:
-                self._post_event("error", start_error(e))
+                self._post_event(Event.ERROR, start_error(e))
                 for s, _ in pairs:
                     self._restore(s.id, prev)
                 self._probe(targets, url)
@@ -158,7 +159,7 @@ class Pings(ThreadPool):
         """Значение до проверки; другая проверка в это время не закончена (_CHECKING) — недоступен."""
         if server_id not in prev:
             self.ms.pop(server_id, None)
-            self._post_event("ping", server_id)
+            self._post_event(Event.PING, server_id)
         else:
             self._set(server_id, None if prev[server_id] == _CHECKING else prev[server_id])
 
@@ -168,4 +169,4 @@ class Pings(ThreadPool):
 
     def _set(self, server_id: str, ms: int | None) -> None:
         self.ms[server_id] = ms
-        self._post_event("ping", server_id)
+        self._post_event(Event.PING, server_id)

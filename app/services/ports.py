@@ -5,6 +5,7 @@ import itertools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Iterator
 
+from common.events import Event
 from common.parser.models import Server
 from common.texts import T
 from engine.status import State, Status
@@ -110,12 +111,12 @@ class Ports:
                 self.core.stop()
             self.core.apply({})
             self.errors.clear()
-            self._post_event("groups")
+            self._post_event(Event.GROUPS)
             return
         self.core.apply(frags)
         if self.status.state == State.STOPPED:
             self.core.start()
-        self._post_event("groups")
+        self._post_event(Event.GROUPS)
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро (путь к xray, loglevel, адрес проверки). Порты и хаб передаются заново: apply и set_hub."""
@@ -131,17 +132,17 @@ class Ports:
         if kind == "state":
             was_failed = self.status.state == State.FAILED
             self.status = Status(data["state"], data["detail"])
-            self._post_event("core")
+            self._post_event(Event.CORE)
             if was_failed != (self.status.state == State.FAILED):
                 self._on_failed()
         elif kind == "log":
-            self._post_event("log", data["line"])
+            self._post_event(Event.LOG, data["line"])
         elif kind == "stats":
             self.stats = data["ports"]
-            self._post_event("stats", data["ports"], data.get("sys", {}))
+            self._post_event(Event.STATS, data["ports"], data.get("sys", {}))
         elif kind == "port":
             if data["ok"]:
                 self.errors.pop(data["port"], None)
             else:
                 self.errors[data["port"]] = data["error"]
-            self._post_event("groups")
+            self._post_event(Event.GROUPS)

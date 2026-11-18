@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from common import loopback
+from common.events import Event
 from common.parser.models import Server
 from common.texts import T
 from app.state.models import Group, Ref
@@ -227,7 +228,7 @@ class Groups:
             s.remove_group(group_id)
             if s.selected == group_id:
                 s.selected = next((x.id for x in s.groups), "")
-            self._changes.post_event("rules")
+            self._changes.post_event(Event.RULES)
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:
