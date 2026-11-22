@@ -1,9 +1,9 @@
-# Шаблоны конфига xray, загружает xrayconf.py.
+# Шаблоны конфига xray, загружает engine/xray/config.py.
 # ${имя} подставляет код после разбора TOML. Значение, целиком состоящее из одной
 # переменной, получает её тип (число, список); внутри строки — текстовая подстановка.
 
-# Базовый конфиг процесса. Порты добавляются фрагментами: inbound, outbounds сервера,
-# правила и балансировщики.
+# Базовый конфиг основного процесса. Вход хаба добавляет код, серверы групп — фрагменты (outbounds,
+# правила и балансировщики) через API.
 [base]
 inbounds = []
 
@@ -22,7 +22,7 @@ services = ["HandlerService", "RoutingService", "StatsService", "ObservatoryServ
 statsInboundUplink = true
 statsInboundDownlink = true
 
-# Трафик пользователей хаба (маршрутизация по приложениям): входит в статистику порта, куда ведёт пользователь.
+# Трафик пользователей хаба: статистика групп — по пользователям, ведущим в порт группы.
 [base.policy.levels."0"]
 statsUserUplink = true
 statsUserDownlink = true
@@ -53,11 +53,28 @@ protocol = "freedom"
 rules = []
 balancers = []
 
-# Локальный inbound порта: SOCKS5 + HTTP. С логином и паролем код дописывает
-# auth и accounts в settings.
+# Вход хаба основного процесса: передние процессы портов групп и sing-box (правила приложений) приходят сюда
+# по VLESS, пользователь (email) — логин, по нему выбирается правило. VLESS, а не socks: пользователей xray
+# меняет на лету (adu/rmu) только у входов с учётными записями VLESS и подобных. Клиентов дописывает код.
+[hub]
+tag = "hub"
+listen = "127.0.0.1"
+port = "${port}"
+protocol = "vless"
+
+[hub.settings]
+decryption = "none"
+clients = []
+
+[hub.sniffing]
+enabled = true
+destOverride = ["http", "tls", "quic"]
+routeOnly = true
+
+# Локальный inbound временного процесса пинга: у каждого сервера свой порт.
 [inbound]
 tag = "${tag}"
-listen = "${listen}"
+listen = "127.0.0.1"
 port = "${port}"
 protocol = "mixed"
 
@@ -65,8 +82,30 @@ protocol = "mixed"
 auth = "noauth"
 udp = true
 
-# Заменяется sniffing локального inbound из JSON-конфига подписки, если он там задан.
 [inbound.sniffing]
 enabled = true
 destOverride = ["http", "tls", "quic"]
 routeOnly = true
+
+# Передний процесс порта группы: SOCKS5 + HTTP на порту группы → хаб основного процесса с пользователем порта.
+# От сервера группы не зависит; перезапуск закрывает открытые соединения порта.
+[front.log]
+loglevel = "${loglevel}"
+access = "none"
+
+[[front.inbounds]]
+listen = "${listen}"
+port = "${port}"
+protocol = "mixed"
+
+[front.inbounds.settings]
+auth = "noauth"
+udp = true
+
+[[front.outbounds]]
+protocol = "vless"
+
+[[front.outbounds.settings.vnext]]
+address = "127.0.0.1"
+port = "${hub_port}"
+users = [{ id = "${user_id}", encryption = "none" }]

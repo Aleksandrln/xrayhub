@@ -13,8 +13,8 @@ _OWN = {p.parent.name for p in _ROOT.glob("*/__init__.py")}
 _ALLOWED = {
     "common": {"common"},
     "engine": {"engine", "common"},
-    "engine.xray": {"engine.xray", "engine.status", "common"},
-    "engine.singbox": {"engine.singbox", "engine.status", "common"},
+    "engine.xray": {"engine.xray", "engine.status", "engine.backoff", "common"},
+    "engine.singbox": {"engine.singbox", "engine.status", "engine.backoff", "common"},
     "engine.routing": {"engine.routing", "engine.xray", "engine.singbox", "common"},
     "app": {"app", "engine", "common"},
     "app.state": {"app.state", "engine", "common"},

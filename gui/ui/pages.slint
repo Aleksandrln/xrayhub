@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, PageTitle, Segmented, TextLine, IconButton, Dot } from "theme.slint";
+import { Theme, Hint, Icon, PageTitle, TextLine, IconButton, Dot } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -72,7 +72,6 @@ export global Prefs {
     in-out property <string> probe-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
-    in-out property <string> reconnect: "keep";  // routing.live.KEEP, TARGET
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
     in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
@@ -256,21 +255,6 @@ export component SettingsPage inherits Rectangle {
                             width: 160px;
                             model: ["debug", "info", "warning", "error", "none"];
                             current-value <=> Prefs.loglevel;
-                        }
-                    }
-                }
-                Field {
-                    label: T.settings.reconnect;
-                    hint: T.settings.reconnect_hint;
-                    HorizontalLayout {
-                        alignment: start;
-                        Segmented {
-                            value: Prefs.reconnect;
-                            items: [
-                                { key: "keep", text: T.settings.reconnect_keep },
-                                { key: "target", text: T.settings.reconnect_target },
-                            ];
-                            picked(key) => { Prefs.reconnect = key; }
                         }
                     }
                 }

@@ -88,8 +88,9 @@ class Tun:
         stopped, self._stopped = self._stopped, False
         return stopped
 
-    def update(self, s: Settings, plan: Plan | None) -> None:
-        """План → sing-box; None — sing-box останавливается."""
+    def update(self, s: Settings, plan: Plan | None, switched: set[int] | None = None) -> None:
+        """План → sing-box; None — sing-box останавливается. switched — порты, где ядро сменило сервер: соединения
+        правил, ведущих туда, закрываются."""
         config = None
         if not s.routing_enabled and self.conflicts:
             self.conflicts = []
@@ -103,9 +104,9 @@ class Tun:
                                            self._ipv6)
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
-        self._pool.submit(self._apply, config, plan, self._problem, s.reconnect)
+        self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()))
 
-    def _apply(self, config: dict | None, plan: Plan | None, problem: str, reconnect: str) -> None:
+    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int]) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         try:
             if plan and plan.layout != self._layout:
@@ -116,7 +117,7 @@ class Tun:
             if asked and self._router.declined:   # отказ — в этом apply
                 self._on_declined()
             elif plan:
-                self._live.apply(plan, self.api, reconnect)
+                self._live.apply(plan, self.api, switched)
             else:
                 self._layout = None
         except (OSError, ClashError) as e:

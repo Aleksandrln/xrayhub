@@ -4,18 +4,16 @@ from __future__ import annotations
 import json
 import re
 import threading
-import time
 from pathlib import Path
 from typing import Callable
 
 from common import loopback
 from common.texts import T
+from engine.backoff import Backoff
 from engine.status import CoreEvent, State
 from .program import ClashApi, SingBox
 
 _POLL_INTERVAL = 2.0
-_RETRY_DELAYS = (1, 2, 4, 8, 16, 30)
-_STABLE_SEC = 60
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
@@ -37,9 +35,7 @@ class Router:
         self._lock = threading.RLock()
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
-        self._restart_at = 0.0
-        self._attempt = 0
-        self._started_at = 0.0
+        self._backoff = Backoff()
 
     @property
     def api(self) -> ClashApi | None:
@@ -55,7 +51,7 @@ class Router:
             if config == self._config and self._state in (State.RUNNING, State.STARTING):
                 return
             self._config = config
-            self._attempt = 0
+            self._backoff.reset()
             self._launch()
             if not self._watch or not self._watch.is_alive():
                 self._watch = threading.Thread(target=self._watchdog, name="sing-box-watchdog", daemon=True)
@@ -90,7 +86,6 @@ class Router:
 
     def _launch(self) -> None:
         self._box.stop()  # TUN и порт Clash API прежнего процесса заняты до его завершения
-        self._restart_at = 0.0
         self._set_state(State.STARTING)
         cfg = self._config
         api = cfg["experimental"]["clash_api"]
@@ -102,6 +97,7 @@ class Router:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
             if err := self._box.check(self._path):
+                self._backoff.give_up()
                 self._set_state(State.FAILED, T.singbox.check_failed.format(error=err))
                 self._notify(CoreEvent.LOG, {"line": f"[sing-box] check: {err}"})
                 return
@@ -116,14 +112,12 @@ class Router:
             else:
                 self._fail(T.singbox.exited_at_start.format(lines=self._box.last_lines(8)))
             return
-        self._started_at = time.monotonic()
+        self._backoff.started()
         self._set_state(State.RUNNING)
 
     def _fail(self, detail: str) -> None:
         self._set_state(State.FAILED, detail)
-        delay = _RETRY_DELAYS[min(self._attempt, len(_RETRY_DELAYS) - 1)]
-        self._attempt += 1
-        self._restart_at = time.monotonic() + delay
+        delay = self._backoff.failed()
         self._notify(CoreEvent.LOG, {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
 
     def _watchdog(self) -> None:
@@ -133,11 +127,10 @@ class Router:
             with self._lock:
                 if self._config is None:
                     return
-                if self._state == State.FAILED and self._restart_at and time.monotonic() >= self._restart_at:
-                    self._restart_at = 0.0
+                if self._state == State.FAILED and self._backoff.due:
                     self._launch()
                 elif self._state == State.RUNNING:
                     if not self._box.alive:
                         self._fail(T.singbox.exited.format(code=self._box.returncode, lines=self._box.last_lines(8)))
-                    elif time.monotonic() - self._started_at > _STABLE_SEC:
-                        self._attempt = 0
+                    else:
+                        self._backoff.running()

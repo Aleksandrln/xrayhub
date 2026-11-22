@@ -36,11 +36,12 @@ class RuleSetFiles:
                     f.unlink(missing_ok=True)
         self._folder.mkdir(parents=True, exist_ok=True)
 
-    def write(self, tag: str, rules: list[dict]) -> None:
-        """OSError — не записан."""
+    def write(self, tag: str, rules: list[dict]) -> bool:
+        """True — файл изменился (sing-box перечитает его). OSError — не записан."""
         if self._written.get(tag) == rules:
-            return
+            return False
         tmp = self._folder / f"{tag}.tmp"
         tmp.write_text(json.dumps({"version": _FORMAT, "rules": rules}, ensure_ascii=False), "utf-8")
         os.replace(tmp, self._folder / f"{tag}.json")
         self._written[tag] = rules
+        return True

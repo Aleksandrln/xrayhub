@@ -1,12 +1,13 @@
 """План маршрутизации и его применение в работающем sing-box: слоты с промежутками, порядок шагов перехода,
-хаб xray, закрытие открытых соединений."""
+пользователи хаба xray, закрытие открытых соединений, проверка условий по соединению."""
 import json
 
 import pytest
 
-from engine.routing import plan as routing
-from engine.routing.live import KEEP, TARGET, LiveRules
+from engine.routing import live, plan as routing
+from engine.routing.live import LiveRules
 from engine.routing.plan import BLOCK, DIRECT, Planner, Route
+from engine.singbox import match, rules as singbox_rules
 from engine.singbox.layout import OTHERS
 from engine.singbox.program import ClashError
 from engine.singbox.rules import MATCH_ALL
@@ -33,13 +34,17 @@ class _Rules:
 
     def __init__(self, folder):
         self.planner, self.live = Planner(), LiveRules(folder)
-        self.plan, self.new_layout = self.planner.plan, self.planner.new_layout
+        self.new_layout = self.planner.new_layout
         self.restart, self.apply, self.select = self.live.restart, self.live.apply, self.live.select
+
+    def plan(self, routes, default, hub_port=20000):
+        return self.planner.plan(routes, default, hub_port, "secret")
 
 
 @pytest.fixture
-def rules(tmp_path):
+def rules(tmp_path, monkeypatch):
     """Planner, LiveRules и журнал шагов: запись файла (тег, условия) и выбор selector (слот, xr/direct)."""
+    monkeypatch.setattr(live, "_RELOAD", 0)
     r, log = _Rules(tmp_path / "rules"), []
     files = r.live._files
     write = files.write
@@ -47,7 +52,7 @@ def rules(tmp_path):
     def logged(tag, rs):
         if files._written.get(tag) != rs:
             log.append(("write", tag, len(rs)))
-        write(tag, rs)
+        return write(tag, rs)
 
     files.write = logged
     return r, log, _Api(log), tmp_path / "rules"
@@ -79,8 +84,8 @@ def test_plan_layout(rules):
     r.new_layout()
     p3 = r.plan([Route(DIRECT, ["a.exe"], id="a")], _others())
     assert p3.layout.gen != p1.layout.gen and p3.layout.upstream_port == p1.layout.upstream_port
-    r.new_layout(hub_port=True)
-    assert r.plan([], _others()).layout.gen != p3.layout.gen
+    p4 = r.plan([], _others(), hub_port=20001)    # другой порт хаба — новая раскладка
+    assert p4.layout.gen != p3.layout.gen and p4.layout.upstream_port == 20001
     many = [Route(DIRECT, [f"{i}.exe"], id=str(i)) for i in range(20)]
     assert r.plan(many, _others()).layout.slots == 64
 
@@ -158,13 +163,11 @@ def _rule_of(plan, chains):
     return e.rule_id if (e := plan.entry_of(chains)) else ""
 
 
-def test_hub_and_rule_of(rules):
+def test_app_users_and_rule_of(rules):
     r, *_ = rules
-    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b")], _others(10900))
-    assert plan.app_rules == {"slot-1": 10808, "slot-others": 10900}
-    hub = routing.hub(plan)
-    assert hub.port == plan.layout.upstream_port and hub.app_rules == plan.app_rules
-    assert len(hub.inbound["settings"]["accounts"]) == 17 and hub.inbound["listen"] == "127.0.0.1"
+    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b"),
+                   Route(BLOCK, ["c.exe"], id="c")], _others(10900))
+    assert plan.app_rules == {"slot-1": 10808, "slot-others": 10900}  # у блокирующего пользователя в хабе нет
     gen = plan.layout.gen
     assert _rule_of(plan, [f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"
     assert _rule_of(plan, [DIRECT, f"sel-{gen}-others"]) == "others"
@@ -175,26 +178,91 @@ def _conn(cid, chain, gen, slot, **meta):
     return {"id": cid, "chains": [chain, f"sel-{gen}-{slot}"] if slot is not None else [chain], "metadata": meta}
 
 
-@pytest.mark.parametrize("mode, change, closed", [
-    (KEEP, {"a": DIRECT}, []),                              # смена цели — соединения остаются
-    (KEEP, {"a": BLOCK}, ["c1"]),                           # блокировка закрывает всегда
-    (TARGET, {"a": DIRECT}, ["c1"]),
-    (TARGET, {"a": 10808, "procs": ["a.exe", "c.exe"]}, []),  # условия — не цель
-    (TARGET, {"a": 10900}, ["c1"]),                          # сменился порт группы
+_A = dict(processPath="/x/a.exe", host="a.com", network="tcp", destinationPort="443")
+_Z = dict(processPath="/x/z.exe", host="z.com", network="tcp", destinationPort="443")
+_C = dict(processPath="/x/c.exe", host="c.com", network="tcp", destinationPort="443")
+
+
+@pytest.mark.parametrize("case, routes, others, switched, closed", [
+    ("ничего не изменилось", None, DIRECT, set(), []),
+    ("перенос правила в другую группу", [Route(10900, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
+    ("правило → «Напрямую»", [Route(DIRECT, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
+    ("правило → «Блокировать»", [Route(BLOCK, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
+    ("правило удалено → «Все остальные»", [], DIRECT, set(), ["ca", "cz"]),
+    ("правило удалено, «Все остальные» туда же", [], 10808, set(), ["cc"]),
+    ("перенос одного exe в правило другой группы",
+     [Route(10900, ["a.exe"], id="n"), Route(10808, ["z.exe"], id="a")], DIRECT, set(), ["ca"]),
+    ("перенос одного exe в правило той же цели",
+     [Route(10808, ["a.exe"], id="n"), Route(10808, ["z.exe"], id="a")], DIRECT, set(), []),
+    ("новое правило для приложения из «Все остальные»",
+     [Route(10808, ["a.exe", "z.exe"], id="a"), Route(10900, ["c.exe"], id="c")], DIRECT, set(), ["cc"]),
+    ("сменился сервер группы правила", None, DIRECT, {10808}, ["ca", "cz"]),
+    ("сменился сервер другой группы", None, DIRECT, {10900}, []),
+    ("смена цели «Все остальные»", None, 10900, set(), ["cc"]),
 ])
-def test_reconnect(rules, mode, change, closed):
-    """Закрываются открытые соединения, которым по новому плану положена другая цель; соединения ядер — никогда."""
+def test_reconnect(rules, case, routes, others, switched, closed):
+    """Закрываются открытые соединения, чей путь по новому плану другой: другая цель первого подходящего правила
+    или порт, где ядро сменило сервер. Соединения ядер (не слоты) — никогда."""
     r, log, api, _ = rules
-    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
+    start = [Route(10808, ["a.exe", "z.exe"], id="a")]
+    plan = r.plan(start, _others())
     r.restart(plan)
     r.select(api)
     g = plan.layout.gen
-    api.conns = [_conn("c1", f"xr-{g}-1", g, 1, processPath="/x/a.exe", host="a.com", network="tcp"),
-                 _conn("c2", DIRECT, g, 3, processPath="/x/b.exe", host="b.com", network="tcp"),
-                 _conn("c3", DIRECT, g, OTHERS, processPath="/x/c.exe", host="c.com", network="tcp"),
-                 _conn("c4", DIRECT, g, None, processPath="/x/xray", network="tcp")]
+    api.conns = [_conn("ca", f"xr-{g}-1", g, 1, **_A), _conn("cz", f"xr-{g}-1", g, 1, **_Z),
+                 _conn("cc", DIRECT, g, OTHERS, **_C), _conn("cx", DIRECT, g, None, processPath="/x/xray")]
     log.clear()
-    routes = [Route(change["a"], change.get("procs", ["a.exe"]), id="a"), Route(DIRECT, domains=["b.com"], id="b")]
-    r.apply(r.plan(routes, _others(change.get("others", DIRECT))), api, mode)
-    assert [x[1] for x in log if x[0] == "close"] == closed
+    r.apply(r.plan(start if routes is None else routes, _others(others)), api, switched)
+    assert sorted(x[1] for x in log if x[0] == "close") == closed, case
 
+
+def test_reconnect_after_rule_gone(rules):
+    """Правило удалено, его соединение осталось на той же цели («Все остальные» туда же): при следующей смене
+    цели оно проверяется по цели ушедшего правила."""
+    r, log, api, _ = rules
+    plan = r.plan([Route(10808, ["c.exe"], id="c")], _others(10808))
+    r.restart(plan)
+    g = plan.layout.gen
+    api.conns = [_conn("cc", f"xr-{g}-1", g, 1, **_C)]
+    r.apply(r.plan([], _others(10808)), api)
+    assert not [x for x in log if x[0] == "close"]
+    r.apply(r.plan([], _others(BLOCK)), api)
+    assert [x[1] for x in log if x[0] == "close"] == ["cc"]
+
+
+def test_reconnect_unknown_process(rules):
+    """Путь процесса не найден: условие не проверить — правило то же, если оно не изменилось, иначе закрыть."""
+    r, log, api, _ = rules
+    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
+    r.restart(plan)
+    g = plan.layout.gen
+    api.conns = [_conn("c1", f"xr-{g}-1", g, 1, host="a.com", network="tcp"),
+                 _conn("c3", DIRECT, g, 3, host="b.com", network="tcp")]
+    r.apply(r.plan([Route(10808, ["a.exe"], id="a"), Route(10900, domains=["b.com"], id="b")], _others()), api)
+    assert [x[1] for x in log if x[0] == "close"] == ["c3"]
+    log.clear()
+    api.conns = api.conns[:1]
+    r.apply(r.plan([Route(10900, ["a.exe"], id="a"), Route(10900, domains=["b.com"], id="b")], _others()), api)
+    assert [x[1] for x in log if x[0] == "close"] == ["c1"]
+
+
+@pytest.mark.parametrize("conds, meta, verdict", [
+    (dict(processes=["Telegram.exe"]), dict(processPath="C:\\T\\telegram.exe"), True),
+    (dict(processes=["Telegram.exe"]), dict(processPath="C:\\T\\xtelegram.exe"), False),
+    (dict(processes=["Telegram.exe"]), dict(), None),
+    (dict(processes=["kpa"]), dict(processPath="/opt/bin/kpa (root)"), True),           # Linux: «(пользователь)»
+    (dict(processes=["C:\\T\\Telegram.exe"]), dict(processPath="c:\\t\\telegram.exe"), True),
+    (dict(domains=["example.com"]), dict(host="www.Example.com"), True),
+    (dict(domains=["example.com"]), dict(host="badexample.com"), False),
+    (dict(domains=[".example.com"]), dict(host="example.com"), False),
+    (dict(domains=["example.com"]), dict(destinationIP="1.2.3.4"), False),
+    (dict(ip_cidr=["10.0.0.0/8"]), dict(destinationIP="10.1.2.3"), True),
+    (dict(domains=["a.com"], ip_cidr=["10.0.0.0/8"]), dict(host="a.com", destinationIP="198.18.0.5"), False),
+    (dict(ports=[443, "8000-9000"]), dict(destinationPort="8080"), True),
+    (dict(ports=[":1024"]), dict(destinationPort="2000"), False),
+    (dict(processes=["a.exe"], ports=[443]), dict(destinationPort="80"), False),   # AND: известное «нет» решает
+    (dict(), dict(network="udp"), True),
+])
+def test_matches(conds, meta, verdict):
+    args = {"processes": [], "domains": [], "ip_cidr": [], "ports": []} | conds
+    assert match.matches(singbox_rules.conditions(**args), meta) is verdict

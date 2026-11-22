@@ -49,17 +49,17 @@ def test_json_config_fragment_remaps_tags():
                                  {"type": "field", "inboundTag": ["socks"], "balancerTag": "auto"}]}}
     s = parse_text(json.dumps([cfg]))[0][0]
     f = xray_config.fragment(s, 10809, 7)
-    assert f.outbound_tags == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
+    assert [o["tag"] for o in f.outbounds] == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
     assert f.balancers[0]["selector"] == ["obs-10809-7-proxy-"]
     assert f.balancers[0]["fallbackTag"] == "obs-10809-7-proxy-a"
     assert [r.get("outboundTag") or r.get("balancerTag") for r in f.routing_rules] == [
         "obs-10809-7-direct", "bl-10809-7-auto", "obs-10809-7-proxy-a"]  # правило для api отброшено
-    assert all(r["inboundTag"] == ["in-10809"] for r in f.routing_rules)
+    assert not any("inboundTag" in r for r in f.routing_rules)   # вход задаёт сборка: хаб или inbound пинга
 
 
-def test_full_config_default_is_block():
+def test_batch_config_default_is_block():
     frag = xray_config.fragment(_parse_link(VLESS_REALITY), 10808, 1)
-    c = xray_config._full_config(xray_config.base_config(1234), [frag])
+    c = xray_config.batch_config([frag])
     assert c["outbounds"][0]["protocol"] == "blackhole"
     assert c["inbounds"][0]["protocol"] == "mixed"
 

@@ -1,7 +1,7 @@
-"""Маршрутизация по приложениям: правила store → план (engine.routing.plan) → хаб в xray (Ports) и sing-box (Tun)."""
+"""Маршрутизация по приложениям: правила store → план (engine.routing.plan) → пользователи хаба xray (Ports)
+и sing-box (Tun)."""
 from __future__ import annotations
 
-from engine.routing import plan as routing
 from engine.routing.plan import Plan, Planner, Route
 from app.state.models import GROUP, Rule
 from app.state.store import Store
@@ -10,9 +10,9 @@ from .tun import Tun
 
 
 class Routing:
-    """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от портов, хаб уходит в xray вместе
-    с портами до применения плана в sing-box (трафик слота, ещё не отведённого в порт, xray блокирует). rule_of
-    и targets — из GUI, по последнему плану."""
+    """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от серверов групп в ядре, пользователи
+    хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в порт, хаб отклоняет).
+    rule_of и targets — из GUI, по последнему плану."""
 
     def __init__(self, store: Store, ports: Ports, tun: Tun) -> None:
         self._store, self._ports, self._tun = store, ports, tun
@@ -30,45 +30,33 @@ class Routing:
         return e.rule_id if e else ""
 
     def sync(self) -> None:
-        """План → хаб xray и sing-box. sing-box не нужен или не запустится — плана нет, хаба нет. После остановки
-        sing-box — новая раскладка: выбор selector из cache.db прежнего запуска не подхватится. План считается
-        до применения портов; порт группы не поднялся (занят, xray не принял сервер) — план пересчитывается.
-        Порт хаба занят другой программой — другой порт; не поднялся и он — правила через прокси получают
-        on_port_down."""
+        """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —
+        плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
+        не подхватится. План считается до применения портов; сервер группы не поднялся (xray не принял) — план
+        пересчитывается. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются."""
         s = self._store.settings
         ready = self._tun.ready(s)
         if self._tun.pop_stopped() or not ready:
             self._planner.new_layout()
-        plan = None
-        if ready:
-            plan = self._push(hub=True)
-            if self._ports.hub_busy:
-                self._planner.new_layout(hub_port=True)
-                plan = self._push(hub=True)
-            if self._ports.hub_busy:
-                plan = self._push(hub=False)
-            elif self._make_plan(hub=True) != plan:
-                plan = self._push(hub=True)
-        else:
-            self._ports.set_hub(None)
-        self._tun.update(s, plan)
+        plan = self._make_plan() if ready else None
+        self._ports.set_app_users(plan.app_rules if plan else {})
+        switched = self._ports.push()
+        if plan and (again := self._make_plan()) != plan:
+            plan = again
+            self._ports.set_app_users(plan.app_rules)
+            switched |= self._ports.push()
+        self._tun.update(s, plan, switched)
 
-    def _push(self, hub: bool) -> Plan:
-        """План и его хаб → xray (вместе с портами из Ports.apply)."""
-        plan = self._make_plan(hub)
-        self._ports.set_hub(routing.hub(plan) if hub else None)
-        return plan
-
-    def _make_plan(self, hub: bool) -> Plan:
-        """hub — хаб xray нужен: иначе цели через прокси — on_port_down."""
+    def _make_plan(self) -> Plan:
         rules = self._store.rules
-        routes = [Route(self._target(r, hub), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
+        routes = [Route(self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
                   for r in rules if r.enabled]
-        return self._planner.plan(routes, Route(self._target(rules.others, hub), id=rules.others.id))
+        return self._planner.plan(routes, Route(self._target(rules.others), id=rules.others.id),
+                                  self._ports.hub_port, self._ports.secret)
 
-    def _target(self, rule: Rule, hub: bool) -> int | str:
-        """Куда правило отправляет трафик сейчас: локальный порт, DIRECT или BLOCK; hub — через хаб xray можно."""
+    def _target(self, rule: Rule) -> int | str:
+        """Куда правило отправляет трафик сейчас: порт группы, DIRECT или BLOCK."""
         if rule.action != GROUP:
             return rule.action
         g = self._store.groups.get(rule.group_id)
-        return g.port if hub and g and self._ports.group_up(g) else self._store.settings.on_port_down
+        return g.port if g and self._ports.route_up(g) else self._store.settings.on_port_down

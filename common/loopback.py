@@ -1,4 +1,4 @@
-"""Соединения на 127.0.0.1: локальные порты, API ядер, связь с посредником sing-box.
+"""Соединения на 127.0.0.1: локальные порты, API ядер, хаб xray, связь с посредником sing-box.
 
 Запросы к локальным портам — только отсюда, не через urllib: он учитывает NO_PROXY и системный прокси
 Windows и может отправить запрос мимо порта."""
@@ -8,6 +8,7 @@ import contextlib
 import json
 import socket
 import threading
+import uuid
 from typing import Iterator
 
 lazy import http.client
@@ -22,6 +23,12 @@ _REDIRECTS = 5   # GitHub: файл релиза — переадресация 
 
 def addr(port: int) -> str:
     return f"{HOST}:{port}"
+
+
+def user_id(secret: str, login: str) -> str:
+    """UUID пользователя VLESS хаба xray: один и тот же у xray (учётная запись) и у клиентов (передний процесс
+    порта, sing-box), секрет — на сеанс приложения."""
+    return str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_OID, secret), login))
 
 
 def connect(port: int, timeout: float) -> socket.socket:

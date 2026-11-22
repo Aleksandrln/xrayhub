@@ -1,6 +1,7 @@
 """Шаблоны assets/xray.toml и подстановка ${имя}."""
 import pytest
 
+from common import loopback
 from common.parser.models import Server
 from engine.xray import config as xray_config
 
@@ -30,11 +31,23 @@ def test_base_config_substitution():
     assert c["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 
-def test_inbound_sniffing():
-    ib = xray_config._inbound(10808, "0.0.0.0", sniffing={"enabled": False})
-    assert ib["port"] == 10808 and ib["tag"] == "in-10808"
-    assert ib["sniffing"] == {"enabled": False}
-    assert xray_config._inbound(10808, "127.0.0.1")["settings"] == {"auth": "noauth", "udp": True}
+def test_front_config():
+    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1", "error")
+    ib, ob = c["inbounds"][0], c["outbounds"][0]
+    assert (ib["listen"], ib["port"], ib["protocol"], ib["settings"]) == ("0.0.0.0", 10808, "mixed",
+                                                                          {"auth": "noauth", "udp": True})
+    assert ob["protocol"] == "vless" and ob["settings"]["vnext"] == [
+        {"address": "127.0.0.1", "port": 20001, "users": [{"id": "uuid-1", "encryption": "none"}]}]
+    assert c["log"] == {"loglevel": "error", "access": "none"}
+
+
+def test_batch_config_binds_rules_to_own_inbound():
+    frags = [xray_config.fragment(Server("a", "vless", "h", 1, raw="a", outbound={"protocol": "vless"}), p, 0)
+             for p in (30001, 30002)]
+    c = xray_config.batch_config(frags)
+    assert [i["port"] for i in c["inbounds"]] == [30001, 30002]
+    assert [r["inboundTag"] for r in c["routing"]["rules"]] == [["in-30001"], ["in-30002"]]
+    assert "api" not in c
 
 
 def test_template_requires_block_first(tmp_path):
@@ -52,20 +65,40 @@ def test_template_requires_empty_routing(tmp_path):
         xray_config._load_templates(p)
 
 
-def test_hub_fragment():
-    """Пользователь хаба — по правилам порта группы (копии для входа hub); без порта или порт не поднят — правил нет
-    (маршрут по умолчанию block)."""
-    hub = xray_config.hub_fragment(20001, "pw", ["slot-0", "slot-1", "slot-2", "slot-others"],
-                                   {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900})
-    assert hub.inbound["tag"] == "hub" and hub.inbound["listen"] == "127.0.0.1" and hub.inbound["port"] == 20001
-    assert hub.inbound["settings"]["accounts"][0] == {"user": "slot-0", "pass": "pw"}
-    assert hub.outbounds == [] and hub.app_rules == {"slot-1": 10808, "slot-others": 10808, "slot-2": 10900}
-    cfg = {"outbounds": [{"tag": "a", "protocol": "vless"}, {"tag": "b", "protocol": "freedom"}],
-           "routing": {"rules": [{"domain": ["x.com"], "outboundTag": "b"}]}}
+def test_hub_and_routing():
+    """Правила порта — для входа hub и всех пользователей порта (передний процесс и слоты); у порта без пользователей
+    правил нет (маршрут по умолчанию block). Правила чужих inbound JSON-конфига отбрасываются."""
+    ib = xray_config.hub_inbound(20001, ["port-10808", "slot-1"], "pw")
+    assert (ib["tag"], ib["listen"], ib["port"], ib["protocol"]) == ("hub", "127.0.0.1", 20001, "vless")
+    assert ib["settings"]["clients"][1] == {"id": loopback.user_id("pw", "slot-1"), "email": "slot-1"}
+    cfg = {"inbounds": [{"tag": "socks-in", "protocol": "socks"}, {"tag": "dns-in", "protocol": "dokodemo-door"}],
+           "outbounds": [{"tag": "a", "protocol": "vless"}, {"tag": "b", "protocol": "freedom"}],
+           "routing": {"rules": [{"inboundTag": ["socks-in"], "domain": ["x.com"], "outboundTag": "b"},
+                                 {"inboundTag": ["dns-in"], "outboundTag": "b"}]}}
     port = xray_config.fragment(Server("j", "vless", "h", 1, raw="j", config=cfg), 10808, 3)
-    rules = xray_config.routing([port, hub])["rules"]
-    assert rules[:2] == port.routing_rules
-    hub_users = {"inboundTag": ["hub"], "user": ["slot-1", "slot-others"]}
-    assert rules[2:] == [r | hub_users | {"ruleTag": "hub-" + r["ruleTag"]} for r in port.routing_rules]
-    assert rules[2]["domain"] == ["x.com"]
+    other = xray_config.fragment(Server("k", "vless", "h", 1, raw="k", outbound={"protocol": "vless"}), 10900, 4)
+    assert [r.get("domain") for r in port.routing_rules] == [["x.com"], None]
+    rules = xray_config.routing([port, other], {"port-10808": 10808, "slot-1": 10808, "slot-2": 10901})["rules"]
+    assert [(r["ruleTag"], r["inboundTag"], r["user"]) for r in rules] == [
+        ("r-10808-3-0", ["hub"], ["port-10808", "slot-1"]), ("r-10808-3-1", ["hub"], ["port-10808", "slot-1"])]
+    assert rules[0]["domain"] == ["x.com"] and rules[1]["outboundTag"] == "px-10808-3-a"
     assert xray_config.base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}
+
+
+def test_transition():
+    """Добавить — новые outbounds и пользователи, удалить — ушедшие; правила — только если изменились."""
+    def frag(port, gen):
+        ob = f"px-{port}-{gen}"
+        return xray_config.Fragment(port, [{"tag": ob}], [{"ruleTag": f"r-{port}-{gen}", "outboundTag": ob}])
+
+    a, b, b2 = frag(1, 1), frag(2, 1), frag(2, 2)
+    users = {"port-1": 1, "port-2": 2}
+    t = xray_config.transition({1: a, 2: b}, users, {1: a, 2: b2}, {"port-1": 1, "port-2": 2, "slot-1": 1})
+    assert (t.add_outbounds, t.add_users, t.remove_users, t.remove_outbounds) == (
+        [{"tag": "px-2-2"}], ["slot-1"], [], ["px-2-1"])
+    assert [r["ruleTag"] for r in t.routing["rules"]] == ["r-1-1", "r-2-2"]
+    same = xray_config.transition({1: a}, {"port-1": 1, "slot-1": 1}, {1: a}, {"port-1": 1})
+    assert (same.routing, same.add_outbounds, same.remove_users, same.remove_outbounds) == (
+        {"rules": [{"ruleTag": "r-1-1", "outboundTag": "px-1-1", "inboundTag": ["hub"], "user": ["port-1"]}],
+         "balancers": []}, [], ["slot-1"], [])
+    assert xray_config.transition({1: a}, users, {1: a}, users).routing is None

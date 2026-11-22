@@ -51,7 +51,7 @@ class Controller:
             s.xray_path = exes.find_exe(exes.XRAY)
         if not s.singbox_path:
             s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
-        self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down
+        self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
@@ -119,7 +119,7 @@ class Controller:
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
             self.restart_core()
         else:
-            self._resync_routing()
+            self.sync()  # адрес прослушивания — передние процессы портов
 
     def set_language(self, lang: str) -> None:
         """Settings.language → state.json; ядра и маршрутизацию не трогает (тексты меняет GUI)."""
@@ -144,7 +144,7 @@ class Controller:
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
-        """Порты и хаб маршрутизации уходят в xray одним применением (Routing.sync → Ports.set_hub)."""
+        """Порты и пользователи хаба уходят в xray одним применением (Routing.sync → Ports.push)."""
         want = {g.port: srv for g in self.store.groups
                 if g.enabled and g.port and (srv := self.store.catalog.resolve(g))}
         self.ports.apply(want, self.store.settings.listen)
@@ -154,7 +154,7 @@ class Controller:
             self.ports.push()  # маршрутизация не дошла до хаба — порты всё равно в ядро
 
     def restart_core(self) -> None:
-        """Пересоздать ядро (после смены пути к xray, loglevel, адреса прослушивания)."""
+        """Пересоздать ядро и передние процессы (после смены пути к xray, loglevel, адреса проверки)."""
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:

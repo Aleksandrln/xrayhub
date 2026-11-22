@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -12,8 +13,16 @@ from common.runtime.program import Program
 from common.texts import T
 
 
+_STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
+
+
 class ApiError(RuntimeError):
     pass
+
+
+def log_line(prefix: str, line: str) -> str:
+    """Строка вывода xray для «Лога»: с префиксом, без своего времени."""
+    return prefix + _STAMP.sub("", line, count=1)
 
 
 class _XrayApi:
@@ -40,14 +49,22 @@ class _XrayApi:
         except json.JSONDecodeError as e:
             raise ApiError(f"{cmd}: {e}") from e
 
-    def add_inbounds(self, ibs: list[dict]) -> None:
-        """При ошибке inbounds до сбойного уже добавлены, сбойный остаётся зарегистрированным."""
-        if ibs:
-            self._call("adi", payload={"inbounds": ibs})
+    def _users_call(self, cmd: str, *args: str, payload: dict | None = None, done: str) -> None:
+        """adu и rmu завершаются с кодом 0 и при ошибке: она — строкой «rpc error» в выводе. done — ошибка, которая
+        означает, что нужное уже сделано (пользователь уже есть, уже удалён)."""
+        out = self._call(cmd, *args, payload=payload)
+        errors = [ln for ln in out.splitlines() if "rpc error" in ln and done not in ln]
+        if errors:
+            raise ApiError(f"{cmd}: {errors[0].strip()}")
 
-    def remove_inbounds(self, tags: list[str]) -> None:
-        if tags:
-            self._call("rmi", *tags)
+    def add_users(self, inbound: dict) -> None:
+        """Учётные записи inbound["settings"]["clients"] — во вход с тегом inbound["tag"]. xray собирает inbound
+        целиком, поэтому нужны и порт, и адрес."""
+        self._users_call("adu", payload={"inbounds": [inbound]}, done="already exists")
+
+    def remove_users(self, tag: str, emails: list[str]) -> None:
+        if emails:
+            self._users_call("rmu", f"-tag={tag}", *emails, done="not found")
 
     def add_outbounds(self, obs: list[dict]) -> None:
         if obs:
