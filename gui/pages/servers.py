@@ -340,7 +340,7 @@ class ServersPage:
     def _on_to_group(self, server_id: str) -> None:
         if server := self._servers.get(server_id):
             self._win.menu(pin_items(self._win.ctrl, server, lambda g: self._on_to_free(g, server),
-                                     lambda: self._on_new_group(server), free=True), beside=True)
+                                     lambda: self._on_new_group(server)), beside=True)
 
     def _on_ping(self, server_id: str) -> None:
         if server := self._servers.get(server_id):

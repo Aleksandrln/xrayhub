@@ -530,7 +530,8 @@ def test_pins(tmp_path, monkeypatch):
 
 
 def test_locked(tmp_path, monkeypatch):
-    """Замок: серверы и рабочий заблокированной группы не меняются; порт и включение — меняются; сохраняется."""
+    """Замок: серверы и рабочий заблокированной группы не меняются, кроме нового закреплённого; порт и включение —
+    меняются; сохраняется."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)
     c.groups.add_pinned(g.id, y)
@@ -542,11 +543,12 @@ def test_locked(tmp_path, monkeypatch):
     c.groups.pick(g.id, y.id)
     c.groups.pin(g.id)
     c.groups.unpin(g.id, y.id)
-    c.groups.add_pinned(g.id, x)
     c.groups.remove_server(g.id, z.id)
     c.pings.ms[y.id] = 10
     c.probe.choose_fastest(g.id)
     assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == before
+    c.groups.add_pinned(g.id, a)                                      # «Копировать в группу»: рабочий тот же
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == (before[0] + [a.id], *before[1:])
     c.groups.set_enabled(g.id, False)
     assert c.groups.set_port(g.id, 2000) == "" and (g.port, g.enabled) == (2000, False)
     _saved(c)

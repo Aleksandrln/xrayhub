@@ -202,16 +202,11 @@ export component MainWindow inherits Window {
         Side.shown = false;
     }
 
-    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся; повторный
-    // щелчок закрывает список. Пункт keep меню не закрывает.
+    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся. Пункт keep
+    // меню не закрывает.
     function pick(e: ListRow, top: length) {
         if e.submenu {
             root.panel-of = "";
-            if Side.shown && Menu.active == e.id {
-                Menu.active = "";
-                Side.shown = false;
-                return;
-            }
             Menu.active = e.id;
             Side.x = root.menu-x + root.menu-width + 4px;
             Side.left = root.menu-x - 4px;
@@ -547,7 +542,12 @@ export component MainWindow inherits Window {
             items: Menu.items;
             hover: Theme.border;
             beside: Side.shown;
+            hover-open: true;
             picked(e, top) => { root.pick(e, top); }
+            side-closed => {
+                Menu.active = "";
+                Side.shown = false;
+            }
         }
     }
 

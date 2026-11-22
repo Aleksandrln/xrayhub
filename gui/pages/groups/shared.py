@@ -107,12 +107,12 @@ def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], q
 
 
 def pin_items(ctrl: Controller, server: Server, on_pin: Callable[[Group], None], on_new: Callable[[], None],
-              skip: Group | None = None, free: bool = False) -> list[MenuItem]:
-    """Сервер в группу (стрелка строки сервера — в свободный слот, free; «Копировать в группу ›» карточки —
-    в закреплённые): группы, кроме skip, — первой выбранная (с контуром, как её карточка), затем включённые,
-    выключенные (закрепление не включает); «Новая группа»; в конце — заблокированные со значком замка (с free
-    доступны: в свободный слот сервер встаёт, но рабочий у них не меняется, Groups.to_free; без free серые), затем
-    серыми те, где сервер уже есть (закреплён или свободный). Выбранная первой и такой — серой или с замком."""
+              skip: Group | None = None) -> list[MenuItem]:
+    """Сервер в группу (стрелка строки сервера — в свободный слот, «Копировать в группу ›» карточки — в закреплённые):
+    группы, кроме skip, — первой выбранная (с контуром, как её карточка), затем включённые, выключенные (закрепление
+    не включает); «Новая группа»; в конце — заблокированные со значком замка (рабочий у них не меняется,
+    Groups.to_free и add_pinned), затем серыми те, где сервер уже есть (закреплён или свободный). Выбранная первой и
+    такой — серой или с замком."""
     items = []
     for g in ctrl.store.groups:
         if g is skip:
@@ -124,8 +124,7 @@ def pin_items(ctrl: Controller, server: Server, on_pin: Callable[[Group], None],
             rank = 2 if g.locked else 0 if g.enabled else 1
             if g.locked:
                 entry |= {"dot": "", "icon": "lock"}
-        disabled = rank == 3 or rank == 2 and not free
-        items.append((rank, Item(**entry, action=lambda g=g: on_pin(g), disabled=disabled)))
+        items.append((rank, Item(**entry, action=lambda g=g: on_pin(g), disabled=rank == 3)))
     items.sort(key=lambda r: (not r[1].selected, r[0]))
     first = [item for _, item in items[:1] if item.selected]
     rest = items[len(first):]

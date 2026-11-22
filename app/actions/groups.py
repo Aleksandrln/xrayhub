@@ -1,5 +1,6 @@
 """Группы: серверы, рабочий сервер, порт, выбор группы. Серверы и рабочий заблокированной группы (Group.locked)
-не меняются; исключение — свободный слот из меню стрелки строки сервера (Groups.to_free), рабочий и тогда тот же."""
+не меняются; исключения — свободный слот из меню стрелки строки сервера (Groups.to_free) и новый закреплённый
+(Groups.add_pinned), рабочий и тогда тот же."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -170,11 +171,12 @@ class Groups:
             self._changes.groups()
 
     def add_pinned(self, group_id: str, server: Server) -> None:
-        """«Добавить сервер»: в конец закреплённых (свободный закрепляется); у группы без рабочего — рабочий."""
-        if not (g := self._open(group_id)):
+        """«Добавить сервер», «Копировать в группу»: в конец закреплённых (свободный закрепляется); у группы без
+        рабочего — рабочий. Заблокированная — тоже: рабочий у неё есть — не меняется, свободный не закрепляется."""
+        if not (g := self._store.groups.get(group_id)):
             return
         if ref := self._store.catalog.ref_of(g, server):
-            if ref is g.free:
+            if ref is g.free and not g.locked:
                 self.pin(group_id)
             return
         g.pinned.append(self._store.catalog.ref(server))
