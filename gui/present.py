@@ -25,13 +25,13 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
         return T.status.no_port, GREY
     if not g.enabled:
         return T.status.off, GREY
-    if g.port in ctrl.ports.errors:
-        return ctrl.ports.errors[g.port], RED
+    if error := ctrl.ports.error(g.port):
+        return error, RED
     if not ctrl.store.catalog.resolve(g):
         return T.status.server_missing, RED
     st = ctrl.ports.status.state
     if st == State.RUNNING:
-        return (T.status.running, GREEN) if g.port in ctrl.ports.core.active else (T.status.applying, YELLOW)
+        return (T.status.running, GREEN) if ctrl.ports.group_up(g) else (T.status.applying, YELLOW)
     if st in (State.STARTING, State.RESTARTING):
         return T.status.starting, YELLOW
     if st == State.FAILED:

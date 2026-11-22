@@ -41,10 +41,11 @@ class _FakeIP(str, Enum):
 
 
 def _slot_outbounds(lay: Layout, slot: Slot) -> list[dict]:
-    """socks в хаб xray с пользователем слота и selector: xr или direct. default — xr: до выбора через Clash API
-    трафик слота уходит в хаб, а там у пользователя без порта block."""
-    xr = {"type": "socks", "tag": lay.xr(slot), "server": loopback.HOST, "server_port": lay.upstream_port,
-          "version": "5", "username": slot_user(slot), "password": lay.upstream_secret}
+    """VLESS в хаб xray с пользователем слота и selector: xr или direct. default — xr: до выбора через Clash API
+    трафик слота уходит в хаб, а там пользователь без порта отклоняется. packet_encoding xudp — UDP так, как его
+    ждёт xray."""
+    xr = {"type": "vless", "tag": lay.xr(slot), "server": loopback.HOST, "server_port": lay.upstream_port,
+          "uuid": loopback.user_id(lay.upstream_secret, slot_user(slot)), "packet_encoding": "xudp"}
     sel = {"type": "selector", "tag": lay.sel(slot), "outbounds": [lay.xr(slot), DIRECT], "default": lay.xr(slot),
            "interrupt_exist_connections": False}
     return [xr, sel]

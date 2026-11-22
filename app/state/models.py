@@ -8,14 +8,13 @@ from dataclasses import dataclass, field, fields
 from typing import Self
 
 from common import loopback
-from engine.routing.live import KEEP
 from engine.routing.plan import BLOCK, DIRECT
 from engine.xray.config import DEFAULT_PROBE_URL
 
 DEFAULT_UA = "Happ/4.2.1"
 
 # Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
-CORE_SETTINGS = ("xray_path", "listen_lan", "loglevel", "probe_url")
+CORE_SETTINGS = ("xray_path", "loglevel", "probe_url")
 
 # Rule.action
 GROUP = "group"
@@ -57,7 +56,6 @@ class Settings(_Record):
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
-    reconnect: str = KEEP  # какие открытые соединения закрывать при смене правил (routing.live.KEEP, TARGET)
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: строка «Лога» о времени запуска
 

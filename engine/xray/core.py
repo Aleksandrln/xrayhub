@@ -1,4 +1,4 @@
-"""Ядро: один процесс xray на все порты — наблюдение, перезапуск, горячая перенастройка через API."""
+"""Ядро: основной процесс xray — серверы всех групп и хаб; наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
 import math
@@ -12,17 +12,16 @@ from common.texts import T
 from engine.status import CoreEvent, PortStats, State
 from . import config as xray_config
 from .config import Fragment
-from .program import ApiError, Xray, start_error
+from .program import ApiError, Xray, log_line, start_error
 
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
-_BACKOFF = (1, 2, 4, 8, 16, 30)
+BACKOFF = (1, 2, 4, 8, 16, 30)  # паузы перед повторным запуском, с
 _STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
 _BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xray run`: «Xray 26.3.27 (Xray, …) …»
-_STAMP = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(\.\d+)? ")  # время xray: в файле лога своё
 
 
-_EventCb = Callable[[CoreEvent, dict], None]   # вывод xray в LOG — без его времени
+EventCb = Callable[[CoreEvent, dict], None]  # подписчик событий процесса (служба)
 
 
 class _Rejected(ApiError):
@@ -39,17 +38,22 @@ def _rollback(call: Callable[[list], None], items: list) -> None:
 
 
 class XrayCore:
-    """Один процесс xray на все локальные порты. Методы потокобезопасны; события приходят
-    из фоновых потоков — GUI должен перекладывать их в свой поток."""
+    """Основной процесс xray: серверы групп (фрагменты по портам) и вход хаба, куда приходят передние процессы
+    портов и sing-box. Методы потокобезопасны; события приходят из фоновых потоков — GUI должен перекладывать их
+    в свой поток."""
 
-    def __init__(self, xray: str, on_event: _EventCb, loglevel: str = "warning",
+    def __init__(self, xray: str, on_event: EventCb, secret: str, loglevel: str = "warning",
                  probe_url: str = xray_config.DEFAULT_PROBE_URL) -> None:
+        """secret — для UUID пользователей хаба (loopback.user_id)."""
         self._on_event = on_event
         self.version = ""   # «Xray 26.3.27» из вывода запущенного процесса
         self._xray = Xray(xray, on_line=self._on_output)
-        self._loglevel, self._probe_url = loglevel, probe_url
+        self._loglevel, self._probe_url, self._secret = loglevel, probe_url, secret
+        self.hub_port = loopback.free_port()  # занят при запуске — новый, событие HUB
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
+        self.users: dict[str, int] = {}           # пользователь хаба → порт группы: что должно быть
         self._live: dict[int, Fragment] = {}      # что реально в нём поднято; от этого считается дифф
+        self._live_users: dict[str, int] = {}
         self._rejected: dict[int, Fragment] = {}  # фрагменты, которые xray не принял: до нового или перезапуска
         self._state = State.STOPPED
         self._lock = threading.RLock()
@@ -88,7 +92,7 @@ class XrayCore:
             self._want_running = False
             self._wake.set()
             self._xray.stop()
-            self._live = {}
+            self._live, self._live_users = {}, {}
             self._set_state(State.STOPPED)
 
     def _restart(self, reason: str = "") -> None:
@@ -97,12 +101,12 @@ class XrayCore:
             self._xray.stop()  # до проверки портов в _launch: иначе свои же порты окажутся заняты
             self._launch()
 
-    def apply(self, frags: dict[int, Fragment]) -> None:
-        """Привести порты процесса к frags (port → фрагмент). Порт с тем же фрагментом не затрагивается,
-        поэтому для неизменённых портов передаются прежние объекты (с прежним gen). Фрагмент, который xray
-        не принял, — событие port с ошибкой, порт остаётся как был (прежний сервер или не поднят)."""
+    def apply(self, frags: dict[int, Fragment], users: dict[str, int]) -> None:
+        """Привести процесс к frags (порт → фрагмент) и users (пользователь хаба → порт). Порт с тем же фрагментом
+        не затрагивается, поэтому для неизменённых портов передаются прежние объекты (с прежним gen). Фрагмент,
+        который xray не принял, — событие port с ошибкой, порт остаётся как был (прежний сервер или не поднят)."""
         with self._lock:
-            self.fragments = dict(frags)
+            self.fragments, self.users = dict(frags), dict(users)
             if self._state != State.RUNNING:
                 return
             try:
@@ -125,7 +129,7 @@ class XrayCore:
     def _on_output(self, line: str) -> None:
         if not self.version and (m := _BANNER.match(line)):
             self.version = m.group()
-        self._log("[xray] " + _STAMP.sub("", line, count=1))
+        self._log(log_line("[xray] ", line))
 
     def _set_state(self, state: State, detail: str = "") -> None:
         self._state = state
@@ -136,11 +140,16 @@ class XrayCore:
         не мешает остальным портам. Отклонённые прежде фрагменты пробуются снова."""
         self._set_state(State.STARTING)
         api_port = loopback.free_port()
-        self._live, self._rejected = {}, {}
+        self._live, self._live_users, self._rejected = {}, {}, {}
         self._prev = None
         self._api_fails = 0
+        if not loopback.port_free(self.hub_port):
+            self.hub_port = loopback.free_port()
+            self._notify(CoreEvent.HUB, {"port": self.hub_port})
+        config = xray_config.base_config(api_port, self._loglevel, self._probe_url)
+        config["inbounds"].append(xray_config.hub_inbound(self.hub_port, [], self._secret))
         try:
-            self._xray.start(xray_config.base_config(api_port, self._loglevel, self._probe_url), api_port)
+            self._xray.start(config, api_port)
         except OSError as e:
             self._fail(start_error(e), retry=False)
             return
@@ -160,29 +169,19 @@ class XrayCore:
         self._started_at = time.monotonic()
         self._set_state(State.RUNNING)
 
-    def _free_ports(self, frags: dict[int, Fragment]) -> dict[int, Fragment]:
-        """frags без портов, занятых другой программой (о них — событие с ошибкой)."""
-        out = {}
-        for p, f in frags.items():
-            if loopback.port_free(p):
-                out[p] = f
-            else:
-                self._notify(CoreEvent.PORT, {"port": p, "ok": False, "error": T.xray.port_busy})
-        return out
-
     def _fail(self, detail: str, retry: bool = True) -> None:
         """retry False — процесс не запускается (нет файла, нет прав): повтора нет, FAILED до stop/start."""
         self._set_state(State.FAILED, detail)
         self._restart_at = math.inf
         if self._want_running and retry:
-            delay = _BACKOFF[min(self._attempt, len(_BACKOFF) - 1)]
+            delay = BACKOFF[min(self._attempt, len(BACKOFF) - 1)]
             self._attempt += 1
             self._restart_at = time.monotonic() + delay
             self._log(T.xray.retry.format(delay=delay))
 
     def _hot_apply(self) -> None:
-        """_live → fragments. Сначала одним шагом; xray его не принял — изменённые порты по одному, хаб последним
-        (его правила — копии правил поднятых портов). ApiError — API не отвечает."""
+        """_live → fragments. Сначала одним шагом; xray его не принял — изменённые порты по одному.
+        ApiError — API не отвечает."""
         self._rejected = {p: f for p, f in self._rejected.items() if self.fragments.get(p) == f}
         target = {p: self._live[p] if p in self._rejected else f for p, f in self.fragments.items()
                   if p not in self._rejected or p in self._live}
@@ -191,9 +190,9 @@ class XrayCore:
             return
         except _Rejected as e:
             self._log(T.xray.reconfig_rejected.format(error=e))
-        for p in sorted(target.keys() | self._live.keys(), key=lambda p: ((target.get(p) or self._live[p]).hub, p)):
+        for p in sorted(target.keys() | self._live.keys()):
             step = {q: f for q, f in self._live.items() if q != p} | ({p: target[p]} if p in target else {})
-            if step == self._live:
+            if step == self._live and self.users == self._live_users:
                 continue
             try:
                 self._step(step)
@@ -204,42 +203,37 @@ class XrayCore:
                 self._log(T.xray.port_rejected_log.format(port=p, error=e))
                 kept = T.xray.kept if p in self._live else ""
                 self._notify(CoreEvent.PORT, {"port": p, "ok": False,
-                                      "error": T.xray.port_rejected.format(kept=kept)})
+                                              "error": T.xray.port_rejected.format(kept=kept)})
 
     def _step(self, target: dict[int, Fragment]) -> None:
-        """Дифф _live → target через API. Правила и балансировщики заменяются целиком одним вызовом:
-        порт переключается на новые outbounds внутри xray, а не между вызовами API, старые балансировщики
-        удаляются (по одному API их не удалить). Новые outbounds добавляются до замены, старые удаляются после.
-        Замена правил изредка роняет запрос, который маршрутизируется в этот момент, поэтому — только при изменении.
-        Вызов отклонён, а API отвечает — добавленное удаляется, снятые inbounds возвращаются, _Rejected:
+        """Дифф _live → target и пользователей хаба → users через API. Правила и балансировщики заменяются целиком
+        одним вызовом: порт переключается на новые outbounds внутри xray, а не между вызовами API, старые
+        балансировщики удаляются (по одному API их не удалить). Новые outbounds и пользователи добавляются
+        до замены, старые удаляются после. Замена правил изредка роняет запрос, который маршрутизируется в этот
+        момент, поэтому — только при изменении. Вызов отклонён, а API отвечает — добавленное удаляется, _Rejected:
         отклонённый adrules правила процесса не меняет."""
-        api, old = self._xray.api, self._live
-        kept = {p: f for p, f in target.items() if p in old and old[p].inbound == f.inbound}
-        replaced = [p for p in target if p in old and p not in kept]
-        # Свой порт после rmi на занятость не проверяется: xray может освободить его не сразу.
-        added = {p: target[p] for p in replaced} | self._free_ports({p: f for p, f in target.items() if p not in old})
-        live = kept | added
+        api, old, old_users, users = self._xray.api, self._live, self._live_users, self.users
         old_obs = {t for f in old.values() for t in f.outbound_tags}
-        new_obs = [o for f in live.values() for o in f.outbounds if o["tag"] not in old_obs]
-        routing = xray_config.routing(list(live.values()))
+        new_obs = [o for f in target.values() for o in f.outbounds if o["tag"] not in old_obs]
+        new_users = [u for u in users if u not in old_users]
+        routing = xray_config.routing(list(target.values()), users)
         try:
             api.add_outbounds(new_obs)
-            api.remove_inbounds([old[p].inbound["tag"] for p in replaced])
-            api.add_inbounds([f.inbound for f in added.values()])
-            if routing != xray_config.routing(list(old.values())):
+            if new_users:
+                api.add_users(xray_config.hub_inbound(self.hub_port, new_users, self._secret))
+            if routing != xray_config.routing(list(old.values()), old_users):
                 api.set_routing({"routing": routing})
         except ApiError as e:
             if not api.ready():
                 raise
-            _rollback(api.remove_inbounds, [f.inbound["tag"] for f in added.values()])
-            _rollback(api.add_inbounds, [old[p].inbound for p in replaced])
+            _rollback(lambda us: api.remove_users(xray_config.HUB_TAG, us), new_users)
             _rollback(api.remove_outbounds, [o["tag"] for o in new_obs])
             raise _Rejected(str(e)) from e
-        api.remove_inbounds([f.inbound["tag"] for p, f in old.items() if p not in target])
-        api.remove_outbounds(sorted(old_obs - {t for f in live.values() for t in f.outbound_tags}))
+        api.remove_users(xray_config.HUB_TAG, [u for u in old_users if u not in users])
+        api.remove_outbounds(sorted(old_obs - {t for f in target.values() for t in f.outbound_tags}))
 
-        self._live = live
-        for p, f in live.items():
+        self._live, self._live_users = dict(target), dict(users)
+        for p, f in target.items():
             if old.get(p) != f:
                 self._notify(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})
 
@@ -274,20 +268,17 @@ class XrayCore:
             self._notify(CoreEvent.STATS, {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, PortStats]:
-        """Скорость портов и объём с прошлого вызова: по приращению каждого счётчика, новый счётчик — с нуля
-        (логин хаба, перешедший в порт, не приносит свой прежний объём), уменьшившийся — 0. Трафик пользователя
-        хаба (маршрутизация по приложениям) — в порт, куда он ведёт (Fragment.app_rules): он входит в xray через
-        хаб, счётчики inbound порта его не видят."""
+        """Скорость портов и объём с прошлого вызова — по счётчикам пользователей хаба, ведущих в порт: по приращению
+        каждого счётчика, новый счётчик — с нуля (пользователь, перешедший в порт, не приносит свой прежний объём),
+        уменьшившийся — 0."""
         now = time.monotonic()
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
-        live = dict(self._live)
-        names = {p: [f"inbound>>>{xray_config.inbound_tag(p)}"] for p, f in live.items() if not f.app_rules}
-        for f in live.values():
-            for user, p in f.app_rules.items():
-                if p in names:
-                    names[p].append(f"user>>>{user}")
+        names: dict[int, list[str]] = {p: [] for p in self._live}
+        for user, p in dict(self._live_users).items():
+            if p in names:
+                names[p].append(f"user>>>{user}")
 
         def grown(keys: list[str], direction: str) -> int:
             keys = [f"{k}>>>traffic>>>{direction}" for k in keys]

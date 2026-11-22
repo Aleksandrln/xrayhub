@@ -1,7 +1,7 @@
-"""План маршрутизации по приложениям: правила XrayHub (Route) → слоты раскладки sing-box и хаб xray.
+"""План маршрутизации по приложениям: правила XrayHub (Route) → слоты раскладки sing-box и пользователи хаба xray.
 
-Цель правила — порт группы в xray, DIRECT или BLOCK. Через прокси sing-box шлёт трафик слота socks в хаб xray
-(xray.config.hub_fragment) с пользователем слота, хаб ведёт его по правилам порта группы.
+Цель правила — порт группы в xray, DIRECT или BLOCK. Через прокси sing-box шлёт трафик слота по VLESS в хаб xray
+с пользователем слота, хаб ведёт его по правилам порта группы.
 
 Правила занимают слоты с промежутками: вставка, удаление и перенос правила затрагивают только его слоты.
 Не хватило места — новая раскладка (новый gen), sing-box перезапускается с новым конфигом.
@@ -11,10 +11,8 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass, field
 
-from common import loopback
 from engine.singbox import rules
 from engine.singbox.layout import OTHERS, Layout, Slot, slot_user
-from engine.xray import config as xray_config
 
 DIRECT, BLOCK = "direct", "block"  # цели правила, кроме порта xray
 _MIN_SLOTS = 16
@@ -48,7 +46,8 @@ class Plan:
 
     @property
     def app_rules(self) -> dict[str, int]:
-        """Правила приложений через прокси: логин слота в хабе → порт группы."""
+        """Правила приложений через прокси: пользователь слота в хабе xray → порт группы. У слота без порта
+        пользователя нет: хаб его отклоняет (блокировка)."""
         return {slot_user(s): e.target for s, e in self.entries.items() if isinstance(e.target, int)}
 
     def entry_of(self, chains: list[str]) -> Entry | None:
@@ -96,22 +95,22 @@ def _assign(ids: list[str], old: dict[str, int], slots: int) -> dict[str, int] |
 
 
 class Planner:
-    """Раскладка и слоты правил между планами; порт и пароль хаба — на сеанс приложения."""
+    """Раскладка и слоты правил между планами."""
 
     def __init__(self) -> None:
-        self._hub_port = 0
-        self._hub_secret = secrets.token_hex(16)
         self._layout: Layout | None = None
         self._slots: dict[str, int] = {}  # id правила → слот в _layout
         self.current: Plan | None = None
 
-    def plan(self, routes: list[Route], default: Route) -> Plan:
-        """default — «Все остальные»: его цель и id, условия не учитываются. ids правил уникальны."""
+    def plan(self, routes: list[Route], default: Route, hub_port: int, hub_secret: str) -> Plan:
+        """default — «Все остальные»: его цель и id, условия не учитываются. ids правил уникальны. hub_port,
+        hub_secret — хаб xray (адрес и UUID пользователей в конфиге sing-box): другие — новая раскладка."""
         ids = [r.id for r in routes]
-        slots = _assign(ids, self._slots, self._layout.slots) if self._layout else None
+        lay = self._layout
+        fits = lay and (lay.upstream_port, lay.upstream_secret) == (hub_port, hub_secret)
+        slots = _assign(ids, self._slots, lay.slots) if fits else None
         if slots is None:
-            self._hub_port = self._hub_port or loopback.free_port()
-            self._layout = Layout(_capacity(len(ids)), secrets.token_hex(3), self._hub_port, self._hub_secret)
+            self._layout = Layout(_capacity(len(ids)), secrets.token_hex(3), hub_port, hub_secret)
             slots = _spread(ids)
         self._slots = slots
         entries: dict[Slot, Entry] = {
@@ -121,15 +120,6 @@ class Planner:
         self.current = Plan(self._layout, entries)
         return self.current
 
-    def new_layout(self, hub_port: bool = False) -> None:
-        """Следующий plan — новая раскладка (sing-box остановлен); hub_port — и новый порт хаба (занят)."""
+    def new_layout(self) -> None:
+        """Следующий plan — новая раскладка (sing-box остановлен)."""
         self._layout, self._slots = None, {}
-        if hub_port:
-            self._hub_port = 0
-
-
-def hub(plan: Plan) -> xray_config.Fragment:
-    """Хаб xray для plan: пользователи всех слотов раскладки, через прокси — в порт своей группы."""
-    lay = plan.layout
-    return xray_config.hub_fragment(lay.upstream_port, lay.upstream_secret, [slot_user(s) for s in lay.keys],
-                                    plan.app_rules)

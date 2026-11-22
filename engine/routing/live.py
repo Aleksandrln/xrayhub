@@ -1,25 +1,24 @@
 """План маршрутизации в работающем sing-box — без перезапуска.
 
-Правка условий — запись файла rule-set (sing-box перечитывает сам), смена цели — Clash API (selector) и правила
-хаба xray (adrules, до применения плана). Открытые соединения остаются на прежней цели, кроме тех, что закрывает
-reconnect (Settings.reconnect): приложение откроет их заново по новому плану.
+Правка условий — запись файла rule-set (sing-box перечитывает сам), смена цели — Clash API (selector) и пользователи
+хаба xray (до применения плана). Открытое соединение, путь которого по новому плану другой, закрывается: приложение
+откроет его заново по новому плану.
 
 При переходе сначала заполняются новые слоты, потом очищаются старые: трафик правила всегда идёт по прежнему
 или по новому плану, мимо обоих не проходит.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Protocol
 
-from engine.singbox import layout
+from engine.singbox import layout, rules
 from engine.singbox.layout import OTHERS, Slot, allow_tag, block_tag
 from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
 
-# Settings.reconnect — какие открытые соединения закрываются при смене плана: соединения правила, ставшего BLOCK, —
-# всегда; TARGET — правила, у которого сменилась цель (порт, DIRECT)
-KEEP, TARGET = "keep", "target"
+_RELOAD = 1.0  # с: sing-box перечитывает изменённый файл rule-set (~0,5 с); соединения закрываются после
 
 
 class _Api(Protocol):
@@ -30,6 +29,19 @@ class _Api(Protocol):
     def disconnect(self, conn_id: str = "") -> None: ...
 
 
+def _target_of(plan: Plan, meta: dict) -> int | str | None:
+    """Цель соединения по плану: первое правило в порядке слотов, под условия которого оно подходит; None —
+    условие раньше подходящего не проверить."""
+    for s in plan.layout.keys:
+        if (e := plan.entries.get(s)) is None:
+            continue
+        if (ok := rules.matches(e.rules, meta)) is None:
+            return None
+        if ok:
+            return e.target
+    return None
+
+
 class LiveRules:
     """Файлы и selector работающего sing-box; методы — из одного потока (однопоточный пул)."""
 
@@ -37,21 +49,24 @@ class LiveRules:
         self._files = RuleSetFiles(folder)
         self._live: Plan | None = None    # применённый
         self._selected: dict[Slot, str] = {}  # слот → выбранный outbound selector; нет — неизвестен
+        self._rewritten = False  # файл rule-set изменился в текущем apply
+        # слот, правило которого ушло, → его цель: открытые соединения слота, оставшиеся на ней, ещё проверяются
+        self._gone: dict[Slot, int | str] = {}
 
     def restart(self, plan: Plan) -> None:
         """Перед запуском sing-box с раскладкой plan: все файлы заново, выбор selector неизвестен."""
         self._files.open(plan.layout.gen)
         for s in plan.layout.keys:
             self._write(s, plan.entries.get(s))
-        self._live, self._selected = plan, {}
+        self._live, self._selected, self._gone = plan, {}, {}
 
-    def apply(self, plan: Plan, api: _Api | None, reconnect: str = KEEP) -> None:
+    def apply(self, plan: Plan, api: _Api | None, switched: set[int] | frozenset[int] = frozenset()) -> None:
         """От применённого плана к plan той же раскладки. api None — sing-box не работает: только файлы, selector
         выставит select при запуске. В конце — всё, что не записалось и не выбралось прежде (OSError, ClashError),
-        затем закрываются соединения по reconnect."""
+        затем закрываются соединения, путь которых изменился; switched — порты, где ядро сменило сервер."""
         prev = self._live
         old = prev.entries if prev else {}
-        self._live = plan
+        self._live, self._rewritten = plan, False
         for s in plan.layout.keys:
             if (e := plan.entries.get(s)) and e != old.get(s):
                 self._fill(s, old.get(s), e, api)
@@ -62,8 +77,12 @@ class LiveRules:
             self._write(s, e := plan.entries.get(s))
             if e:
                 self._select(api, s, e)
-        if api and prev:
-            self._reconnect(prev, plan, api, reconnect)
+        if api and prev and (prev.entries != plan.entries or switched):
+            if self._rewritten:
+                time.sleep(_RELOAD)
+            self._reconnect(prev, plan, api, switched)
+        self._gone = {s: t for s, t in (self._gone | {s: e.target for s, e in old.items()}).items()
+                      if s not in plan.entries}
 
     def select(self, api: _Api) -> None:
         """sing-box запущен: selector всех слотов — по применённому плану."""
@@ -71,23 +90,24 @@ class LiveRules:
         for s, e in (self._live.entries.items() if self._live else ()):
             self._select(api, s, e)
 
-    def _reconnect(self, old: Plan, new: Plan, api: _Api, mode: str) -> None:
-        """Закрыть открытые соединения правил, чья цель в new другая, чем та, по которой они идут. Цель соединения —
-        по chains: direct или порт его правила в old. Смена цели действует сразу: selector и хаб xray меняются
-        без задержки."""
-        before = {e.rule_id: e.target for e in old.entries.values()}
-        after = {e.rule_id: e.target for e in new.entries.values()}
-        if not any(r in after and after[r] != t and (mode == TARGET or after[r] == BLOCK)
-                   for r, t in before.items()):
-            return
+    def _reconnect(self, old: Plan, new: Plan, api: _Api, switched: set[int] | frozenset[int]) -> None:
+        """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или порт, где ядро
+        сменило сервер. Цель соединения — по chains: direct или порт правила его слота в old (правило ушло, а
+        соединение осталось на той же цели — по _gone). Цель по new — первое правило new, под условия которого
+        соединение подходит (rules.matches); не проверить (нет пути процесса) — правило слота, если оно не изменилось,
+        иначе соединение закрывается."""
         for c in api.connections().get("connections") or []:
             chains = c.get("chains") or []
-            if (e := old.entry_of(chains)) is None:
+            if (slot := old.layout.slot_of(chains)) is None:
                 continue
-            actual = DIRECT if chains[0] == layout.DIRECT else e.target if isinstance(e.target, int) else None
-            if (want := after.get(e.rule_id, actual)) != BLOCK and mode == KEEP:
+            e = old.entries.get(slot)
+            if (target := e.target if e else self._gone.get(slot)) is None:
                 continue
-            if want != actual:
+            actual = DIRECT if chains[0] == layout.DIRECT else target if isinstance(target, int) else None
+            want = _target_of(new, c.get("metadata") or {})
+            if want is None and e and new.entries.get(slot) == e:
+                want = target
+            if want is None or want != actual or actual in switched:
                 api.disconnect(c["id"])
 
     def _fill(self, s: Slot, old: Entry | None, new: Entry, api: _Api | None) -> None:
@@ -95,7 +115,7 @@ class LiveRules:
         на direct сначала условия, через прокси — сначала выход; блокировка ставится до снятия условий."""
         if new.target == BLOCK:
             self._select(api, s, new)
-            self._files.write(block_tag(s), new.rules)
+            self._put(block_tag(s), new.rules)
             self._write_allow(s, [])
             return
         if old and old.target != BLOCK and new.target == DIRECT:
@@ -104,15 +124,18 @@ class LiveRules:
         else:
             self._select(api, s, new)
             self._write_allow(s, new.rules)
-        self._files.write(block_tag(s), [])
+        self._put(block_tag(s), [])
 
     def _write(self, s: Slot, e: Entry | None) -> None:
-        self._files.write(block_tag(s), e.rules if e and e.target == BLOCK else [])
+        self._put(block_tag(s), e.rules if e and e.target == BLOCK else [])
         self._write_allow(s, e.rules if e and e.target != BLOCK else [])
 
-    def _write_allow(self, s: Slot, rules: list[dict]) -> None:
+    def _write_allow(self, s: Slot, conds: list[dict]) -> None:
         if s != OTHERS:  # у «Все остальные» вместо rule-set — final
-            self._files.write(allow_tag(s), rules)
+            self._put(allow_tag(s), conds)
+
+    def _put(self, tag: str, conds: list[dict]) -> None:
+        self._rewritten |= self._files.write(tag, conds)
 
     def _select(self, api: _Api | None, s: Slot, e: Entry) -> None:
         """У блокирующего правила — xr: у его пользователя в хабе нет порта, и соединение по прежним условиям,

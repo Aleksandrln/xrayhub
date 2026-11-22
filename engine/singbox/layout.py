@@ -3,7 +3,7 @@
 У слота i два rule-set (файлы, rulesets.RuleSetFiles) и selector:
   {rule_set: slot-i-block, action: reject}   — условия, если правило блокирует;
   {rule_set: slot-i, outbound: sel-<gen>-i}  — иначе; selector выбирает direct или xr-<gen>-i.
-xr-<gen>-i — socks на 127.0.0.1:upstream_port с пользователем slot-i (хаб xray). «Все остальные» — slot-others-block
+xr-<gen>-i — VLESS на 127.0.0.1:upstream_port с пользователем slot-i (хаб xray, UUID — loopback.user_id). «Все остальные» — slot-others-block
 и final sel-<gen>-others.
 """
 from __future__ import annotations
@@ -26,14 +26,15 @@ def block_tag(slot: Slot) -> str:
 
 
 def slot_user(slot: Slot) -> str:
-    """Пользователь socks слота."""
+    """Пользователь хаба xray слота."""
     return f"slot-{slot}"
 
 
 @dataclass(frozen=True)
 class Layout:
     """gen — в тегах selector: выбор, сохранённый sing-box в cache.db при прежней раскладке, к новым тегам
-    не подходит, и selector начинает с default — xr."""
+    не подходит, и selector начинает с default — xr. upstream_port, upstream_secret — хаб xray: порт и секрет UUID
+    пользователей."""
     slots: int
     gen: str
     upstream_port: int

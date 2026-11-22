@@ -42,6 +42,50 @@ def _ctrl(tmp_path, monkeypatch) -> Controller:
     return Controller(Store(tmp_path))
 
 
+class _Core:
+    """Ядро без xray: apply запоминает фрагменты и пользователей хаба, они сразу «подняты» (live)."""
+
+    def __init__(self, ports_: ports.Ports, on_apply=None):
+        self.applied, self.live, self.hub_port, self._on_apply = [], {}, 20001, on_apply
+        ports_.core, ports_.status = self, Status(State.RUNNING)
+
+    @property
+    def active(self):
+        return set(self.live)
+
+    def apply(self, frags, users):
+        self.applied.append((dict(frags), dict(users)))
+        self.live = dict(frags)
+        if self._on_apply:
+            self._on_apply(frags)
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.live = {}
+
+
+class _Fronts:
+    """Передние процессы без xray: порт открыт сразу."""
+
+    def __init__(self, ports_: ports.Ports):
+        self.specs, self.restarted = {}, []
+        ports_._fronts = self
+
+    def apply(self, want):
+        self.specs = dict(want)
+
+    def restart(self, ports_):
+        self.restarted.append(set(ports_))
+
+    def up(self, port):
+        return port in self.specs
+
+    def close(self):
+        pass
+
+
 def test_collapsed_persists(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.subs.add(Subscription("a", "https://a.example.ru/1"))
@@ -75,20 +119,23 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0])
     a, b = c.store.catalog.servers_in(MANUAL)
-    applied = []
-    c.ports.core, c.ports.status = SimpleNamespace(apply=applied.append), Status(State.RUNNING)
+    core, fronts = _Core(c.ports), _Fronts(c.ports)
     ga = Group("a", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1080, enabled=True)
     gb = Group("b", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1081, enabled=True)
     c.store.groups[:] = [ga, gb]
     c._sync()
+    assert core.applied[0][1] == {"port-1080": 1080, "port-1081": 1081} and set(fronts.specs) == {1080, 1081}
     gb.working = b.id
     c._sync()
-    first, second = applied
+    (first, _), (second, _) = core.applied
     assert second[1080] is first[1080]
     assert second[1081] is not first[1081] and second[1081].outbounds != first[1081].outbounds
+    assert {1081} in fronts.restarted                                    # сменился сервер — соединения порта
+    fronts.restarted.clear()
     ga.enabled = False
     c._sync()
-    assert list(applied[-1]) == [1081] and applied[-1][1081] is second[1081]
+    assert list(core.applied[-1][0]) == [1081] and core.applied[-1][0][1081] is second[1081]
+    assert set(fronts.specs) == {1081} and not any(fronts.restarted)
 
 
 def test_subscription_headers():
@@ -115,6 +162,7 @@ def test_group_port(tmp_path, monkeypatch):
     c.store.groups.extend([ga, gb, gc])
     up = {1080, 1081, 1082}
     monkeypatch.setattr(c.ports, "up", lambda port: port in up)
+    monkeypatch.setattr(c.ports._fronts, "up", lambda port: True)
     assert c._group_port() == 1080
     c.store.selected = gb.id
     assert c._group_port() == 1081
@@ -142,8 +190,8 @@ def test_check_cores(tmp_path, monkeypatch):
 
 
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
-    """hub_stub — ядру ничего не уходит: Ports.apply пропускается (порт «передан ядру» — тест кладёт его в
-    Ports._ports), Ports.set_hub только запоминает хаб."""
+    """hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
+    в Ports._ports)."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.catalog.servers_in(MANUAL)
@@ -156,8 +204,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
         monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
-        monkeypatch.setattr(ports.Ports, "set_hub", lambda self, hub: None)
-        monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: False))
+        monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
     return c, g, applied
@@ -179,12 +226,15 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c) == [DIRECT, BLOCK]                                             # порт не поднят
     assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
 
-    c.ports._ports[10808] = ports._Port(("", "", ""), None)                            # порт передан ядру
+    c.ports._ports[10808] = ports._Port(("", ""), None)                            # порт передан ядру
     c.routing.sync()
     assert _verdicts(c) == [10808, BLOCK]
     assert c.routing.targets[c.store.rules[0].id] == 10808
     assert list(c.routing._planner.current.app_rules.values()) == [10808]
-    c.ports.errors[10808] = "порт занят другой программой"
+    c.ports._front_errors[10808] = "порт занят другой программой"                    # приложения — мимо порта
+    c.routing.sync()
+    assert _verdicts(c)[0] == 10808
+    c.ports.errors[10808] = "xray не принял конфиг сервера"
     c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
 
@@ -208,7 +258,7 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert c.routing.targets[OTHERS] == BLOCK
     c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
     assert c.routing.targets[OTHERS] == DIRECT
-    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c.ports._ports[10808] = ports._Port(("", ""), None)
     c.routing.sync()
     assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.app_rules == {"slot-others": 10808}
     s = Store(tmp_path)
@@ -229,7 +279,7 @@ def test_core_failed_port_down(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.set_on_port_down(DIRECT)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c.ports._ports[10808] = ports._Port(("", ""), None)
     c.routing.sync()
     assert _verdicts(c) == [10808]
     c.ports._on_core("state", {"state": State.FAILED, "detail": "не найден xray.exe"})
@@ -238,16 +288,17 @@ def test_core_failed_port_down(tmp_path, monkeypatch):
     assert _verdicts(c) == [10808]
 
 
-def test_hub_port_busy(tmp_path, monkeypatch):
-    """Порт хаба занят другой программой — другой порт; не поднялся и он — через прокси идёт on_port_down."""
+def test_hub_port_moved(tmp_path, monkeypatch):
+    """Ядро сменило порт хаба (прежний занят) — новая раскладка sing-box с новым портом."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
-    c.ports._ports[10808] = ports._Port(("", "", ""), None)
+    c.ports._ports[10808] = ports._Port(("", ""), None)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    hub_port = c.routing._planner.current.layout.upstream_port
-    monkeypatch.setattr(ports.Ports, "hub_busy", property(lambda self: True))
-    c.routing.sync()
-    assert c.routing._planner.current.layout.upstream_port != hub_port
-    assert _verdicts(c) == [BLOCK] and not c.routing._planner.current.app_rules
+    lay = c.routing._planner.current.layout
+    assert lay.upstream_port == c.ports.hub_port
+    c.ports.core.hub_port += 1
+    c.ports._on_core("hub", {"port": c.ports.core.hub_port})
+    new = c.routing._planner.current.layout
+    assert new.upstream_port == c.ports.hub_port and new.gen != lay.gen and _verdicts(c) == [10808]
 
 
 def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
@@ -262,21 +313,29 @@ def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
     assert c.routing._planner.current.layout.gen != gen
 
 
-def test_hub_busy_error_kept(tmp_path, monkeypatch):
-    """Ошибка «порт занят» у хаба держится, пока хаб тот же: по ней контроллер берёт другой порт."""
+def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
+    """Ядро сменило сервер порта — передний процесс порта перезапускается; порт пропал — передний останавливается,
+    ошибка переднего снимается; порты без серверов — ядро останавливается."""
     c = _ctrl(tmp_path, monkeypatch)
     p = c.ports
-    pushed = []
-    p.core = SimpleNamespace(apply=pushed.append, start=lambda: None, stop=lambda: None)
-    p.status = Status(State.RUNNING)
-    p.set_hub(xray_config.hub_fragment(20001, "pw", ["slot-0"], {}))
-    p.errors[20001] = "порт занят другой программой"
-    p.apply({}, "127.0.0.1")
-    assert p.hub_busy and list(pushed[-1]) == [20001]
-    p.set_hub(xray_config.hub_fragment(20002, "pw", ["slot-0"], {}))
-    assert not p.hub_busy and 20001 not in p.errors
-    p.set_hub(None)
-    assert pushed[-1] == {}
+    core, fronts = _Core(p), _Fronts(p)
+    trojan = parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0]
+    p.apply({1: trojan[0], 2: trojan[0]}, "0.0.0.0")
+    assert p.push() == set() and fronts.restarted == [set()]
+    spec = fronts.specs[1]
+    assert (spec.listen, spec.hub_port) == ("0.0.0.0", 20001) and spec.user_id == loopback.user_id(p.secret, "port-1")
+    p.apply({1: trojan[1], 2: trojan[0]}, "0.0.0.0")
+    assert p.push() == {1} and fronts.restarted[-1] == {1}
+    p._front_errors[2] = "порт занят другой программой"
+    p.apply({1: trojan[1]}, "0.0.0.0")
+    p.push()
+    assert set(fronts.specs) == {1} and not p._front_errors and core.applied[-1][1] == {"port-1": 1}
+    p.set_app_users({"slot-1": 1})
+    p.push()
+    assert core.applied[-1][1] == {"port-1": 1, "slot-1": 1}
+    p.apply({}, "0.0.0.0")
+    p.push()
+    assert core.live == {} and fronts.specs == {}
 
 
 def test_routing_off(tmp_path, monkeypatch):
@@ -850,31 +909,28 @@ def test_store_creates_state_dir(tmp_path):
 
 
 
-def test_ports_and_hub_in_one_push(tmp_path, monkeypatch):
-    """Порты и хаб — одним apply ядра; порт не поднялся — план пересчитывается, хаб уходит без него."""
+def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
+    """Порты и пользователи хаба — одним apply ядра; сервер не поднялся — план пересчитывается, слот уходит без
+    пользователя."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
-    pushed, busy = [], set()
+    rejected = set()
 
-    def apply(frags):
-        pushed.append(dict(frags))
-        for p in busy & set(frags):
-            c.ports._on_core("port", {"port": p, "ok": False, "error": "порт занят другой программой"})
+    def on_apply(frags):
+        for port in rejected & set(frags):
+            c.ports._on_core("port", {"port": port, "ok": False, "error": "xray не принял конфиг сервера"})
+            core.live.pop(port)
 
-    def new_core():
-        c.ports.core = SimpleNamespace(apply=apply, start=lambda: None, stop=lambda: None, active=set())
-        c.ports.status = Status(State.RUNNING)
-    new_core()
+    core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    frags = pushed[-1]
-    assert len(pushed) == 1 and set(next(f for f in frags.values() if f.hub).app_rules.values()) == {10808}
-    assert 10808 in frags and _verdicts(c) == [10808]
+    frags, users = core.applied[-1]
+    assert len(core.applied) == 1 and 10808 in frags and users == {"port-10808": 10808, "slot-1": 10808}
+    assert _verdicts(c) == [10808]
 
     c.ports.restart(c.store.settings)
-    new_core()
-    pushed.clear()
-    busy.add(10808)
+    core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
+    rejected.add(10808)
     c.sync()
-    assert len(pushed) == 2 and not next(f for f in pushed[-1].values() if f.hub).app_rules
+    assert len(core.applied) == 2 and core.applied[-1][1] == {"port-10808": 10808}
     assert _verdicts(c) == [BLOCK]
 
 

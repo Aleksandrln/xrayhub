@@ -1,4 +1,5 @@
 """Конфиг sing-box: порядок правил, слоты (rule-set и selector), DNS, IPv6."""
+from common import loopback
 from engine.singbox import config as singbox_config
 from engine.singbox.config import IPv6
 from engine.singbox.layout import DIRECT, Layout
@@ -33,11 +34,11 @@ def test_fixed_rule_order_and_slots():
 
 
 def test_slot_outbounds():
-    """xr — socks в хаб с пользователем слота; selector начинает с xr (хаб без порта — block)."""
+    """xr — VLESS в хаб с пользователем слота; selector начинает с xr (пользователя без порта хаб отклоняет)."""
     obs = {o["tag"]: o for o in _cfg()["outbounds"]}
     assert list(obs) == ["xr-g1-0", "sel-g1-0", "xr-g1-1", "sel-g1-1", "xr-g1-others", "sel-g1-others", DIRECT]
-    assert obs["xr-g1-1"] == {"type": "socks", "tag": "xr-g1-1", "server": "127.0.0.1", "server_port": 20001,
-                              "version": "5", "username": "slot-1", "password": "hubpw"}
+    assert obs["xr-g1-1"] == {"type": "vless", "tag": "xr-g1-1", "server": "127.0.0.1", "server_port": 20001,
+                              "uuid": loopback.user_id("hubpw", "slot-1"), "packet_encoding": "xudp"}
     assert obs["sel-g1-others"] == {"type": "selector", "tag": "sel-g1-others",
                                     "outbounds": ["xr-g1-others", DIRECT], "default": "xr-g1-others",
                                     "interrupt_exist_connections": False}

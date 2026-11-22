@@ -19,6 +19,8 @@ class CoreEvent(StrEnum):
     LOG = "log"       # {"line": str} — вывод ядра с префиксом [xray] / [sing-box]
     STATS = "stats"   # xray: {"ports": {порт: PortStats}, "sys": dict}
     PORT = "port"     # xray: {"port": int, "ok": bool, "error": str} — результат применения фрагмента
+    FRONT = "front"   # передний процесс порта: {"port": int, "ok": bool, "error": str} — открыл порт или почему нет
+    HUB = "hub"       # xray: {"port": int} — порт хаба занят при запуске, выбран новый
 
 
 @dataclass(frozen=True)
