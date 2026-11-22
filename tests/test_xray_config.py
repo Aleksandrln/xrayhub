@@ -83,3 +83,22 @@ def test_hub_and_routing():
         ("r-10808-3-0", ["hub"], ["port-10808", "slot-1"]), ("r-10808-3-1", ["hub"], ["port-10808", "slot-1"])]
     assert rules[0]["domain"] == ["x.com"] and rules[1]["outboundTag"] == "px-10808-3-a"
     assert xray_config.base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}
+
+
+def test_transition():
+    """Добавить — новые outbounds и пользователи, удалить — ушедшие; правила — только если изменились."""
+    def frag(port, gen):
+        ob = f"px-{port}-{gen}"
+        return xray_config.Fragment(port, [{"tag": ob}], [{"ruleTag": f"r-{port}-{gen}", "outboundTag": ob}])
+
+    a, b, b2 = frag(1, 1), frag(2, 1), frag(2, 2)
+    users = {"port-1": 1, "port-2": 2}
+    t = xray_config.transition({1: a, 2: b}, users, {1: a, 2: b2}, {"port-1": 1, "port-2": 2, "slot-1": 1})
+    assert (t.add_outbounds, t.add_users, t.remove_users, t.remove_outbounds) == (
+        [{"tag": "px-2-2"}], ["slot-1"], [], ["px-2-1"])
+    assert [r["ruleTag"] for r in t.routing["rules"]] == ["r-1-1", "r-2-2"]
+    same = xray_config.transition({1: a}, {"port-1": 1, "slot-1": 1}, {1: a}, {"port-1": 1})
+    assert (same.routing, same.add_outbounds, same.remove_users, same.remove_outbounds) == (
+        {"rules": [{"ruleTag": "r-1-1", "outboundTag": "px-1-1", "inboundTag": ["hub"], "user": ["port-1"]}],
+         "balancers": []}, [], ["slot-1"], [])
+    assert xray_config.transition({1: a}, users, {1: a}, users).routing is None

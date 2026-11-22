@@ -49,7 +49,7 @@ def test_json_config_fragment_remaps_tags():
                                  {"type": "field", "inboundTag": ["socks"], "balancerTag": "auto"}]}}
     s = parse_text(json.dumps([cfg]))[0][0]
     f = xray_config.fragment(s, 10809, 7)
-    assert f.outbound_tags == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
+    assert [o["tag"] for o in f.outbounds] == ["obs-10809-7-proxy-a", "obs-10809-7-proxy-b", "obs-10809-7-direct"]
     assert f.balancers[0]["selector"] == ["obs-10809-7-proxy-"]
     assert f.balancers[0]["fallbackTag"] == "obs-10809-7-proxy-a"
     assert [r.get("outboundTag") or r.get("balancerTag") for r in f.routing_rules] == [

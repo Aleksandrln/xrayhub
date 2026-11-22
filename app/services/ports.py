@@ -113,33 +113,37 @@ class Ports:
             self._app_users, self._dirty = dict(users), True
 
     def push(self) -> set[int]:
-        """Порты и пользователи хаба → ядро, если менялись; портов нет — ядро останавливается. Передние процессы —
-        по портам: порт, где ядро сменило сервер, перезапускается (закрываются его открытые соединения). Возвращает
-        такие порты."""
-        switched: set[int] = set()
-        if self._dirty:
-            self._dirty = False
-            frags = {port: p.fragment for port, p in self._ports.items()}
-            before = self.core.live
-            if not frags:
-                if self.status.state != State.STOPPED:
-                    self.core.stop()
-                self.core.apply({}, {})
-                self.errors.clear()
-            else:
-                self.core.apply(frags, {xray_config.port_user(p): p for p in frags} | self._app_users)
-                if self.status.state == State.STOPPED:
-                    self.core.start()
-            after = self.core.live
-            switched = {p for p, f in after.items() if p in before and before[p] is not f}
-            self._post_event(Event.GROUPS)
+        """Порты и пользователи хаба → ядро, передние процессы — по портам. Возвращает порты, где ядро сменило сервер:
+        их передние перезапущены (закрыты открытые соединения)."""
+        switched = self._push_core() if self._dirty else set()
+        self._push_fronts(switched)
+        return switched
+
+    def _push_core(self) -> set[int]:
+        """Портов нет — ядро останавливается. Возвращает порты, где ядро сменило сервер."""
+        self._dirty = False
+        frags = {port: p.fragment for port, p in self._ports.items()}
+        before = self.core.live
+        if not frags:
+            if self.status.state != State.STOPPED:
+                self.core.stop()
+            self.core.apply({}, {})
+            self.errors.clear()
+        else:
+            self.core.apply(frags, {xray_config.port_user(p): p for p in frags} | self._app_users)
+            if self.status.state == State.STOPPED:
+                self.core.start()
+        self._post_event(Event.GROUPS)
+        return {p for p, f in self.core.live.items() if p in before and before[p] is not f}
+
+    def _push_fronts(self, switched: set[int]) -> None:
+        """Передние процессы портов; switched — перезапустить."""
         for p in [p for p in self._front_errors if p not in self._ports]:
             del self._front_errors[p]
         self._fronts.apply({p: FrontSpec(self._listen, self.hub_port,
                                         loopback.user_id(self.secret, xray_config.port_user(p)))
                            for p in self._ports})
         self._fronts.restart(switched)
-        return switched
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Порты и пользователи хаба

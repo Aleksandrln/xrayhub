@@ -121,7 +121,7 @@ def test_not_started_no_retry(monkeypatch, error, detail):
     c._want_running = True
     c._launch()
     assert events[-1] == ("state", {"state": State.FAILED, "detail": detail})
-    assert c._restart_at == float("inf") and not any(k == "log" for k, _ in events)
+    assert not c._backoff.due and not any(k == "log" for k, _ in events)
 
 
 def _bad(name, arg):
@@ -156,7 +156,7 @@ def test_rejected_change_keeps_old_server(running):
     assert c._live[1] is old and "прежний сервер" in events[-1][1]["error"]
     api.reject = lambda name, arg: False
     c.apply({1: _frag(1, 4), 2: c._live[2]}, dict(_USERS))      # новый фрагмент порта — снова пробуется
-    assert c._live[1].outbound_tags == ["px-1-4"]
+    assert [o["tag"] for o in c._live[1].outbounds] == ["px-1-4"]
 
 
 def test_not_running_only_stores(running):

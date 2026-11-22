@@ -3,17 +3,16 @@
 слушает отдельный процесс: его перезапуск или остановка закрывает соединения только этого порта."""
 from __future__ import annotations
 
-import math
 import threading
-import time
 from dataclasses import dataclass
 from typing import Callable
 
 from common import loopback
 from common.texts import T
+from engine.backoff import Backoff
 from engine.status import CoreEvent
 from . import config as xray_config
-from .core import BACKOFF, EventCb
+from .core import EventCb
 from .program import Xray, log_line, start_error
 
 _CHECK_EVERY = 2.0
@@ -32,14 +31,13 @@ class _Front:
     def __init__(self, exe: str, port: int, spec: FrontSpec, on_line: Callable[[str], None]) -> None:
         self.port, self.spec = port, spec
         self.xray = Xray(exe, on_line)
-        self.error = ""            # почему не работает; пусто — слушает порт
-        self.attempt = 0
-        self.retry_at = math.inf   # когда пробовать снова после сбоя
+        self.error = ""   # почему не работает; пусто — слушает порт
+        self.backoff = Backoff()
 
 
 class Fronts:
     """apply, restart, stop, close — из однопоточного пула ops (блокирующие: запуск ждёт, пока порт откроется). Упавший
-    или не запустившийся передний перезапускает свой поток (watchdog) с паузой BACKOFF. События: FRONT — порт
+    или не запустившийся передний перезапускает свой поток (watchdog) с паузой Backoff. События: FRONT — порт
     открыт или почему нет, LOG — вывод с префиксом «[xray :порт]»."""
 
     def __init__(self, exe: str, on_event: EventCb, loglevel: str = "warning") -> None:
@@ -76,7 +74,7 @@ class Fronts:
             for port in ports:
                 if f := self._fronts.get(port):
                     f.xray.stop()
-                    f.attempt = 0
+                    f.backoff.reset()
                     self._start(f)
 
     def stop(self) -> None:
@@ -122,18 +120,17 @@ class Fronts:
                 detail = T.xray.exited_at_start.format(lines=f.xray.last_lines(8))
             self._failed(f, detail, T.xray.front_failed)
             return
-        f.error, f.retry_at = "", math.inf
+        f.error = ""
+        f.backoff.started()
         self._notify(CoreEvent.FRONT, {"port": f.port, "ok": True, "error": ""})
 
     def _failed(self, f: _Front, detail: str, error: str, retry: bool = True) -> None:
         """detail — в лог, error — у группы. retry False — запуск не поможет (нет файла): ждать новой спецификации."""
         self._notify(CoreEvent.LOG, {"line": T.xray.front_failed_log.format(port=f.port, error=detail)})
-        f.retry_at = math.inf
         if retry:
-            delay = BACKOFF[min(f.attempt, len(BACKOFF) - 1)]
-            f.attempt += 1
-            f.retry_at = time.monotonic() + delay
-            self._notify(CoreEvent.LOG, {"line": T.xray.front_retry.format(port=f.port, delay=delay)})
+            self._notify(CoreEvent.LOG, {"line": T.xray.front_retry.format(port=f.port, delay=f.backoff.failed())})
+        else:
+            f.backoff.give_up()
         if f.error != error:
             f.error = error
             self._notify(CoreEvent.FRONT, {"port": f.port, "ok": False, "error": error})
@@ -150,8 +147,11 @@ class Fronts:
                 if self._closed:
                     return
                 for f in self._fronts.values():
-                    if not f.error and not f.xray.alive:
+                    if f.error:
+                        if f.backoff.due:
+                            self._start(f, check_busy=f.error == T.xray.port_busy)
+                    elif f.xray.alive:
+                        f.backoff.running()
+                    else:
                         self._failed(f, T.xray.exited.format(code=f.xray.returncode, lines=f.xray.last_lines(8)),
                                      T.xray.front_failed)
-                    elif f.error and time.monotonic() >= f.retry_at:
-                        self._start(f, check_busy=f.error == T.xray.port_busy)

@@ -75,10 +75,6 @@ class Fragment:
     routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
 
-    @property
-    def outbound_tags(self) -> list[str]:
-        return [o["tag"] for o in self.outbounds]
-
 
 def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
     """Полный xray-JSON из подписки → фрагмент. Сохраняются outbounds, правила и балансировщики; правила чужих
@@ -178,6 +174,29 @@ def routing(fragments: list[Fragment], users: dict[str, int]) -> dict:
     return {"rules": [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
                       for f in fragments if f.port in by_port for r in f.routing_rules],
             "balancers": [b for f in fragments for b in f.balancers]}
+
+
+@dataclass(frozen=True)
+class _Transition:
+    """Переход основного процесса от одних фрагментов и пользователей хаба к другим. Новые outbounds и пользователи
+    добавляются до замены правил, старые удаляются после."""
+    add_outbounds: list[dict]
+    add_users: list[str]
+    routing: dict | None   # новые правила и балансировщики; None — не изменились
+    remove_users: list[str]
+    remove_outbounds: list[str]
+
+
+def transition(old: dict[int, Fragment], old_users: dict[str, int],
+               new: dict[int, Fragment], new_users: dict[str, int]) -> _Transition:
+    old_tags = {o["tag"] for f in old.values() for o in f.outbounds}
+    new_tags = {o["tag"] for f in new.values() for o in f.outbounds}
+    rules = routing(list(new.values()), new_users)
+    return _Transition([o for f in new.values() for o in f.outbounds if o["tag"] not in old_tags],
+                       [u for u in new_users if u not in old_users],
+                       None if rules == routing(list(old.values()), old_users) else rules,
+                       [u for u in old_users if u not in new_users],
+                       sorted(old_tags - new_tags))
 
 
 def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: str = "warning") -> dict:

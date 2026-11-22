@@ -1,6 +1,6 @@
 # Архитектура
 
-В корне — точка входа `run.pyw`, пакеты и `locales/` (тексты по языкам). Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common` (внутри: `xray` и `singbox` — друг от друга нет, `routing` — от обоих), `app` — от `common` и `engine`, `gui` — от всего.
+В корне — точка входа `run.pyw`, пакеты и `locales/` (тексты по языкам). Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common` (внутри: `xray` и `singbox` — друг от друга нет, оба — от `status` и `backoff`, `routing` — от обоих), `app` — от `common` и `engine`, `gui` — от всего.
 
 | Модуль | Назначение |
 |---|---|
@@ -21,21 +21,24 @@
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, владельцы сокетов, строка запуска |
 | `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
+| `engine/backoff.py` | `Backoff`: паузы перед повторным запуском упавшего процесса ядра |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
 | `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
-| `engine/xray/config.py` | базовый конфиг основного процесса, вход хаба, фрагменты «порт → сервер» и их правила по пользователям хаба, конфиг переднего процесса порта, конфиг пинга; шаблоны — `assets/xray.toml` |
+| `engine/xray/config.py` | базовый конфиг основного процесса, вход хаба, фрагменты «порт → сервер» и их правила по пользователям хаба, переход между наборами фрагментов (`transition`), конфиг переднего процесса порта, конфиг пинга; шаблоны — `assets/xray.toml` |
 | `engine/xray/core.py` | `XrayCore`: основной процесс `Xray` — серверы групп и хаб, пользователи хаба; watchdog, перезапуск, горячая перенастройка через API |
 | `engine/xray/front.py` | `Fronts`: передние процессы портов групп (mixed → хаб), перезапуск закрывает соединения порта; watchdog |
 | `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
 | `engine/singbox/program.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
 | `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, слоты правил раскладки (rule-set, selector, VLESS в хаб xray) |
 | `engine/singbox/layout.py` | `Layout`: слоты правил в конфиге, теги rule-set и selector, слот соединения по `chains` |
-| `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети, проверка условий по соединению Clash API |
+| `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети |
+| `engine/singbox/match.py` | подходит ли соединение Clash API под условия правила — как проверил бы sing-box |
 | `engine/singbox/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
 | `engine/singbox/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
 | `engine/singbox/host.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
 | `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; пользователи хаба xray плана |
-| `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода, закрытие открытых соединений, путь которых изменился |
+| `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода |
+| `engine/routing/reconnect.py` | `Reconnect`: закрытие открытых соединений, путь которых по новому плану изменился |
 | `app/state/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`), `Group` (порт, закреплённые серверы, свободный, рабочий; `auto_port` — группа под приложения) и ссылка на сервер `Ref`, `Rule` (действие — группа), `View` — вид окна (dataclass, в JSON через `asdict`, из JSON — `from_dict`) |
 | `app/state/catalog.py` | `Catalog`: подписки (со временем последней загрузки) и их серверы (id → сервер по источникам); сервер по ссылке группы, рабочий сервер группы, сопоставление ссылок из архива |
 | `app/state/groups.py`, `app/state/rules.py` | `GroupList`, `RuleList`: списки групп и правил — поиск, соседняя группа, правила группы, правило и привязка приложения, порядок правил |

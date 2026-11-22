@@ -1,7 +1,6 @@
 """Ядро: основной процесс xray — серверы всех групп и хаб; наблюдение, перезапуск, горячая перенастройка через API."""
 from __future__ import annotations
 
-import math
 import re
 import threading
 import time
@@ -9,6 +8,7 @@ from typing import Callable
 
 from common import loopback
 from common.texts import T
+from engine.backoff import Backoff
 from engine.status import CoreEvent, PortStats, State
 from . import config as xray_config
 from .config import Fragment
@@ -16,8 +16,6 @@ from .program import ApiError, Xray, log_line, start_error
 
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
-BACKOFF = (1, 2, 4, 8, 16, 30)  # паузы перед повторным запуском, с
-_STABLE_AFTER = 60  # секунд работы без сбоев — счётчик backoff сбрасывается
 _BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xray run`: «Xray 26.3.27 (Xray, …) …»
 
 
@@ -60,9 +58,7 @@ class XrayCore:
         self._want_running = False
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
-        self._restart_at = 0.0
-        self._attempt = 0
-        self._started_at = 0.0
+        self._backoff = Backoff()
         self._api_fails = 0
         self._prev: tuple[float, dict[str, int]] | None = None
 
@@ -81,7 +77,7 @@ class XrayCore:
     def start(self) -> None:
         with self._lock:
             self._want_running = True
-            self._attempt = 0
+            self._backoff.reset()
             self._launch()
             if not self._watch or not self._watch.is_alive():
                 self._watch = threading.Thread(target=self._watchdog, name="xray-watchdog", daemon=True)
@@ -166,18 +162,16 @@ class XrayCore:
             self._xray.stop()
             self._fail(T.xray.api_ports.format(error=e))
             return
-        self._started_at = time.monotonic()
+        self._backoff.started()
         self._set_state(State.RUNNING)
 
     def _fail(self, detail: str, retry: bool = True) -> None:
         """retry False — процесс не запускается (нет файла, нет прав): повтора нет, FAILED до stop/start."""
         self._set_state(State.FAILED, detail)
-        self._restart_at = math.inf
         if self._want_running and retry:
-            delay = BACKOFF[min(self._attempt, len(BACKOFF) - 1)]
-            self._attempt += 1
-            self._restart_at = time.monotonic() + delay
-            self._log(T.xray.retry.format(delay=delay))
+            self._log(T.xray.retry.format(delay=self._backoff.failed()))
+        else:
+            self._backoff.give_up()
 
     def _hot_apply(self) -> None:
         """_live → fragments. Сначала одним шагом; xray его не принял — изменённые порты по одному.
@@ -206,33 +200,29 @@ class XrayCore:
                                               "error": T.xray.port_rejected.format(kept=kept)})
 
     def _step(self, target: dict[int, Fragment]) -> None:
-        """Дифф _live → target и пользователей хаба → users через API. Правила и балансировщики заменяются целиком
-        одним вызовом: порт переключается на новые outbounds внутри xray, а не между вызовами API, старые
-        балансировщики удаляются (по одному API их не удалить). Новые outbounds и пользователи добавляются
-        до замены, старые удаляются после. Замена правил изредка роняет запрос, который маршрутизируется в этот
-        момент, поэтому — только при изменении. Вызов отклонён, а API отвечает — добавленное удаляется, _Rejected:
-        отклонённый adrules правила процесса не меняет."""
-        api, old, old_users, users = self._xray.api, self._live, self._live_users, self.users
-        old_obs = {t for f in old.values() for t in f.outbound_tags}
-        new_obs = [o for f in target.values() for o in f.outbounds if o["tag"] not in old_obs]
-        new_users = [u for u in users if u not in old_users]
-        routing = xray_config.routing(list(target.values()), users)
+        """_live → target и пользователи хаба → users через API (xray_config.transition). Правила и балансировщики
+        заменяются целиком одним вызовом: порт переключается на новые outbounds внутри xray, а не между вызовами API,
+        старые балансировщики удаляются (по одному API их не удалить). Замена правил изредка роняет запрос, который
+        маршрутизируется в этот момент, поэтому — только при изменении. Вызов отклонён, а API отвечает — добавленное
+        удаляется, _Rejected: отклонённый adrules правила процесса не меняет."""
+        api, old = self._xray.api, self._live
+        t = xray_config.transition(old, self._live_users, target, self.users)
         try:
-            api.add_outbounds(new_obs)
-            if new_users:
-                api.add_users(xray_config.hub_inbound(self.hub_port, new_users, self._secret))
-            if routing != xray_config.routing(list(old.values()), old_users):
-                api.set_routing({"routing": routing})
+            api.add_outbounds(t.add_outbounds)
+            if t.add_users:
+                api.add_users(xray_config.hub_inbound(self.hub_port, t.add_users, self._secret))
+            if t.routing is not None:
+                api.set_routing({"routing": t.routing})
         except ApiError as e:
             if not api.ready():
                 raise
-            _rollback(lambda us: api.remove_users(xray_config.HUB_TAG, us), new_users)
-            _rollback(api.remove_outbounds, [o["tag"] for o in new_obs])
+            _rollback(lambda us: api.remove_users(xray_config.HUB_TAG, us), t.add_users)
+            _rollback(api.remove_outbounds, [o["tag"] for o in t.add_outbounds])
             raise _Rejected(str(e)) from e
-        api.remove_users(xray_config.HUB_TAG, [u for u in old_users if u not in users])
-        api.remove_outbounds(sorted(old_obs - {t for f in target.values() for t in f.outbound_tags}))
+        api.remove_users(xray_config.HUB_TAG, t.remove_users)
+        api.remove_outbounds(t.remove_outbounds)
 
-        self._live, self._live_users = dict(target), dict(users)
+        self._live, self._live_users = dict(target), dict(self.users)
         for p, f in target.items():
             if old.get(p) != f:
                 self._notify(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})
@@ -245,7 +235,7 @@ class XrayCore:
                 if not self._want_running:
                     return
                 if self._state == State.FAILED:
-                    if time.monotonic() >= self._restart_at:
+                    if self._backoff.due:
                         self._launch()
                     continue
                 if self._state != State.RUNNING:
@@ -253,8 +243,7 @@ class XrayCore:
                 if not self._xray.alive:
                     self._fail(T.xray.exited.format(code=self._xray.returncode, lines=self._xray.last_lines(8)))
                     continue
-                if time.monotonic() - self._started_at > _STABLE_AFTER:
-                    self._attempt = 0
+                self._backoff.running()
                 api = self._xray.api
             try:
                 stats, sysinfo = api.stats(), api.sys_stats()

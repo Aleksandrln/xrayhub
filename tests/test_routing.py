@@ -7,7 +7,7 @@ import pytest
 from engine.routing import live, plan as routing
 from engine.routing.live import LiveRules
 from engine.routing.plan import BLOCK, DIRECT, Planner, Route
-from engine.singbox import rules as singbox_rules
+from engine.singbox import match, rules as singbox_rules
 from engine.singbox.layout import OTHERS
 from engine.singbox.program import ClashError
 from engine.singbox.rules import MATCH_ALL
@@ -265,4 +265,4 @@ def test_reconnect_unknown_process(rules):
 ])
 def test_matches(conds, meta, verdict):
     args = {"processes": [], "domains": [], "ip_cidr": [], "ports": []} | conds
-    assert singbox_rules.matches(singbox_rules.conditions(**args), meta) is verdict
+    assert match.matches(singbox_rules.conditions(**args), meta) is verdict
