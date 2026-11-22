@@ -67,3 +67,12 @@ def test_helper_without_gui():
             "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
     loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
     assert not loaded.stdout.split()
+
+
+def test_startup_without_network():
+    """Запуск окна без urllib.request, urllib3, http.client и email (~30 мс): у них lazy import (CODESTYLE.md)."""
+    code = ("import sys, app.controller, gui.window, gui.tray, engine.singbox.host; "
+            "print(' '.join(m for m in ('urllib.request', 'urllib3', 'http.client', 'email.message', 'email.parser') "
+            "if m in sys.modules))")
+    loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
+    assert not loaded.stdout.split()

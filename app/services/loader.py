@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from email.message import Message
 from typing import TYPE_CHECKING, Callable
 
 from common.events import Event
@@ -16,6 +15,8 @@ from app.state.models import Subscription
 from app.state.store import Store
 
 if TYPE_CHECKING:
+    from email.message import Message
+
     from app.controller import PostEvent
 
 

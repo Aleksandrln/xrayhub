@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import urllib.request
-from email.message import Message
 from pathlib import Path
 from typing import Callable, Iterator
+
+lazy import urllib.request
+lazy from email.message import Message
 
 from . import loopback
 

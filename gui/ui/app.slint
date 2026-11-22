@@ -21,6 +21,7 @@ export global Status {
     in property <string> toast;
     in property <string> toast_tone;
     in property <string> toast_action;  // кнопка тоста: «Вернуть», «Отменить»; "" — нет
+    in property <bool> repaint;  // смена — перерисовка всего окна (docs/gui.md, «Перерисовка»)
     callback nav(string);
     callback toast-act();
     callback restart-core();
@@ -201,16 +202,11 @@ export component MainWindow inherits Window {
         Side.shown = false;
     }
 
-    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся; повторный
-    // щелчок закрывает список. Пункт keep меню не закрывает.
+    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся. Пункт keep
+    // меню не закрывает.
     function pick(e: ListRow, top: length) {
         if e.submenu {
             root.panel-of = "";
-            if Side.shown && Menu.active == e.id {
-                Menu.active = "";
-                Side.shown = false;
-                return;
-            }
             Menu.active = e.id;
             Side.x = root.menu-x + root.menu-width + 4px;
             Side.left = root.menu-x - 4px;
@@ -546,7 +542,12 @@ export component MainWindow inherits Window {
             items: Menu.items;
             hover: Theme.border;
             beside: Side.shown;
+            hover-open: true;
             picked(e, top) => { root.pick(e, top); }
+            side-closed => {
+                Menu.active = "";
+                Side.shown = false;
+            }
         }
     }
 
@@ -585,5 +586,10 @@ export component MainWindow inherits Window {
             text: Hint.text;
             font-size: Theme.small;
         }
+    }
+
+    // Status.repaint: слой во всё окно, смена его почти прозрачного фона перерисовывает окно целиком
+    Rectangle {
+        background: Status.repaint ? #00000001 : transparent;
     }
 }

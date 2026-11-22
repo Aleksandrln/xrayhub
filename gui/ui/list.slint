@@ -339,6 +339,8 @@ export component ItemsWidth inherits VerticalLayout {
 // Поле поиска (search) и строки под ним; без строк — текст empty, под строками — плашка warn строки под курсором.
 // Высота поля с отступом и плашки — _SEARCH_H и _WARN_H в gui/kit/menu.py. picked — строка и верх её строки
 // в окне. Строка со стрелкой, по которой щёлкнули, подсвечена, пока рядом открыт её список или панель (beside).
+// hover-open (меню): строка со стрелкой открывает список и после паузы под курсором, щелчок по ней его не закрывает;
+// пауза над другой строкой закрывает список (side-closed) — путь курсора к списку наискосок через неё его не закрывает.
 export component ItemList inherits VerticalLayout {
     in property <[ListRow]> items;
     in property <bool> search;
@@ -348,10 +350,14 @@ export component ItemList inherits VerticalLayout {
     in property <bool> beside;
     in property <color> hover: Theme.hover;
     in property <color> list-background: transparent;
+    in property <bool> hover-open;
     property <string> opened;  // строка со стрелкой, по которой щёлкнули
     property <string> warn;
+    property <ListRow> hot;  // строка под курсором, пока идёт пауза hover-open
+    property <length> hot-top;
     callback picked(ListRow, length);
     callback searched(string);
+    callback side-closed();
     spacing: 6px;
     if root.search: PromptLine {
         height: 32px;
@@ -379,6 +385,9 @@ export component ItemList inherits VerticalLayout {
                 active: root.beside && e.id == root.opened;
                 clicked => {
                     if e.submenu {
+                        if root.hover-open && root.beside && root.opened == e.id {
+                            return;
+                        }
                         root.opened = e.id;
                     }
                     root.picked(e, self.absolute-position.y);
@@ -386,8 +395,15 @@ export component ItemList inherits VerticalLayout {
                 hovered(on) => {
                     if on {
                         root.warn = e.warn;
-                    } else if root.warn == e.warn {
-                        root.warn = "";
+                        root.hot = e;
+                        root.hot-top = self.absolute-position.y;
+                    } else {
+                        if root.warn == e.warn {
+                            root.warn = "";
+                        }
+                        if root.hot.id == e.id {
+                            root.hot = { };
+                        }
                     }
                 }
             }
@@ -398,6 +414,20 @@ export component ItemList inherits VerticalLayout {
             content-height: lv.content-height;
             visible-height: lv.visible-height;
             content-y <=> lv.content-y;
+        }
+        Timer {
+            interval: 250ms;
+            running: root.hover-open && root.hot.id != ""
+                && (root.hot.submenu ? !(root.beside && root.opened == root.hot.id) : root.beside);
+            triggered => {
+                if root.hot.submenu {
+                    root.opened = root.hot.id;
+                    root.picked(root.hot, root.hot-top);
+                } else {
+                    root.side-closed();
+                }
+                root.hot = { };
+            }
         }
     }
     if root.warn != "": Rectangle {

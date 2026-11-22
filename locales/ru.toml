@@ -15,6 +15,7 @@ crash = "Внутренняя ошибка: {error} — подробности �
 log_crash = "[сбой] "
 log_error = "[ошибка] "
 log_file = "[xrayhub] файл лога: {path}"
+startup_time = "[xrayhub] запуск до окна: {ms} мс"
 quit = "выход"
 log_start = "запуск: {argv} · pid {pid} · Python {version}"
 crash_unhandled = "необработанное исключение"

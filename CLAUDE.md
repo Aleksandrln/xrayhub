@@ -13,7 +13,7 @@
 
 ## Команды
 
-Python — всегда 3.14+, в том числе для тестов и `py_compile`: синтаксис 3.12+ (`def f[T]`, `type X = …`) допустим. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.14`, venv с `pytest` и пакетами из `requirements.txt` (`slint`, `psutil`; для Python старше 3.12 pip находит только старую 1.9). Колесу slint на Linux нужны системные библиотеки: `apt-get install libinput10 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libgbm1 libgl1 libegl1`.
+Python — всегда 3.15+, в том числе для тестов и `py_compile`: `lazy import` (3.15) и синтаксис 3.12+ (`def f[T]`, `type X = …`) допустимы. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.15`, venv с `pytest` и пакетами из `requirements.txt` (`slint`, `psutil`; для Python старше 3.12 pip находит только старую 1.9). Колесу slint на Linux нужны системные библиотеки: `apt-get install libinput10 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libgbm1 libgl1 libegl1`.
 
 ```
 python -m pytest tests                    # юнит-тесты (xray не нужен)

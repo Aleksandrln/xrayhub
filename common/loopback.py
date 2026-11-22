@@ -5,13 +5,13 @@ Windows и может отправить запрос мимо порта."""
 from __future__ import annotations
 
 import contextlib
-import http.client
 import json
 import socket
 import threading
 from typing import Iterator
 
-import urllib3
+lazy import http.client
+lazy import urllib3
 
 from . import winapi
 

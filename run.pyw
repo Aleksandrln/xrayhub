@@ -1,7 +1,11 @@
 """Точка входа: pythonw run.pyw (без консоли) или python run.pyw."""
 from __future__ import annotations
 
+import os
 import sys
+import time
+
+_START = time.time()
 
 from common import applog, paths, texts, winapi
 from common.events import Event
@@ -14,7 +18,12 @@ if _helper := helper.parse(sys.argv):
     host.main(_helper)
     sys.exit(0)
 
+# Программный отрисовщик Slint — до загрузки slint (docs/gui.md, «Перерисовка»).
+os.environ.setdefault("SLINT_BACKEND", "winit-skia-software")
+
 try:  # pythonw не показывает traceback: нет пакета (slint, psutil) — сообщение с текстом ошибки
+    import psutil
+
     from app.controller import Controller
     from app.state.store import Store
     from common import wintray
@@ -23,6 +32,14 @@ try:  # pythonw не показывает traceback: нет пакета (slint,
 except ImportError as _e:
     winapi.message_box(T.app.name, str(_e), error=True)
     sys.exit(1)
+
+
+def _startup_ms() -> int:
+    """Windows — с создания процесса (у exe — с загрузчика PyInstaller), включая запуск Python; иначе — с начала
+    run.pyw: там create_time неточен на доли секунды (время загрузки ОС в целых секундах)."""
+    start = psutil.Process().create_time() if winapi.IS_WINDOWS else _START
+    return round((time.time() - start) * 1000)
+
 
 def _main() -> None:
     if not winapi.acquire_single_instance("XrayHub"):
@@ -48,6 +65,8 @@ def _main() -> None:
         pass  # без трея крестик завершает приложение
     if not ("--minimized" in sys.argv and win.tray):
         win.show()
+    if store.settings.debug:
+        ctrl.post_event(Event.LOG, T.app.startup_time.format(ms=_startup_ms()))
     try:
         win.run()
     finally:

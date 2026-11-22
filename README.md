@@ -42,7 +42,7 @@ Windows 10/11 x64. Установщик MSI — в [Releases](https://github.com
 
 ## Запуск из исходников
 
-Python 3.14+.
+Python 3.15+.
 
 ```
 pip install -r requirements.txt

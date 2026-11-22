@@ -1,4 +1,4 @@
-"""common/applog.py: файл лога, перенос большого лога при запуске, исключения потоков."""
+"""common/applog.py: файл лога, перенос большого лога при запуске и при переполнении, исключения потоков."""
 import faulthandler
 import sys
 import threading
@@ -26,6 +26,16 @@ def test_old_log_kept(log, monkeypatch):
     applog.start(log)
     assert log.with_suffix(".old.log").read_text("utf-8") == "прошлый сеанс\n"
     assert "запуск:" in log.read_text("utf-8")
+
+
+def test_overflow_kept_in_old_log(log, monkeypatch):
+    applog.start(log)
+    applog.write("до переполнения")
+    monkeypatch.setattr(applog, "_MAX", 5)
+    applog.write("после")
+    assert "до переполнения" in log.with_suffix(".old.log").read_text("utf-8")
+    text = log.read_text("utf-8")
+    assert "после" in text and "до переполнения" not in text
 
 
 def test_write_and_thread_exception(log):
