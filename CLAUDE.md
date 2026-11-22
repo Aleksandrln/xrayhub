@@ -11,6 +11,8 @@
 - `docs/windows.md` — `common/winapi.py`, `common/wintray.py`, `common/processes.py`, `common/applog.py`, `gui/tray.py`, `deploy/`: сборка exe и MSI, версия, файл лога.
 - `docs/testing.md` — перед проверкой в песочнице: второй xray, sing-box, GUI в Xvfb.
 
+`docs/features/` — замыслы для будущих версий, кодом не подтверждены; текущее устройство — в документах выше.
+
 ## Команды
 
 Python — всегда 3.15+, в том числе для тестов и `py_compile`: `lazy import` (3.15) и синтаксис 3.12+ (`def f[T]`, `type X = …`) допустимы. Системный python песочницы старше — окружение: свежий uv (`pip install --target <dir> uv`, у предустановленного старый список версий), `uv python install 3.15`, venv с `pytest` и пакетами из `requirements.txt` (`slint`, `psutil`; для Python старше 3.12 pip находит только старую 1.9). Колесу slint на Linux нужны системные библиотеки: `apt-get install libinput10 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libgbm1 libgl1 libegl1`.
