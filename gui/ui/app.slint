@@ -162,6 +162,10 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
+    // программный отрисовщик после смены размера (разворот, восстановление) иногда дорисовывает только изменённое
+    changed width => { Status.repaint = !Status.repaint; }
+    changed height => { Status.repaint = !Status.repaint; }
+
     // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с метками в шапке — шире
     property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
         menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),

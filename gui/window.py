@@ -35,6 +35,7 @@ from .present import core_status, tun_status
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
 _TOAST = timedelta(seconds=6)
+_SETTLE = timedelta(milliseconds=500)  # разворот окна (анимация Windows) закончен
 
 
 class MainWindow:
@@ -225,6 +226,9 @@ class MainWindow:
     def _on_shown(self) -> None:
         winapi.style_windows()
 
+    def _on_repaint(self) -> None:
+        self.ui.Status.repaint = not self.ui.Status.repaint
+
     def _on_toast_timeout(self) -> None:
         self.ui.Status.toast = ""
         self._toast_action = None
@@ -262,7 +266,8 @@ class MainWindow:
     def _on_poll(self) -> None:
         hidden = winapi.minimized()
         if self._hidden and not hidden:  # окно снова видно: программный отрисовщик дорисовал бы только изменённое
-            self.ui.Status.repaint = not self.ui.Status.repaint
+            self._on_repaint()
+            slint.Timer.single_shot(_SETTLE, self._on_repaint)  # кадр во время разворота может не дойти до экрана
         self._hidden = hidden
         for _ in range(500):
             try:
