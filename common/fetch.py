@@ -10,14 +10,20 @@ lazy import urllib.request
 lazy from email.message import Message
 
 from . import loopback
+from .loopback import HttpStatus
 
 
 @contextlib.contextmanager
 def _get(url: str, headers: dict[str, str] | None, timeout: float,
          port: int) -> Iterator[tuple[Callable[..., bytes], Message]]:
-    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get."""
+    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get.
+    HttpStatus — код ответа не 2xx, OSError — нет связи."""
     if not port:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as r:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout)
+        except urllib.request.HTTPError as e:
+            raise HttpStatus(e.code, e.reason) from e
+        with r:
             yield r.read, r.headers
         return
     with loopback.proxied_get(port, url, headers or {}, timeout) as r:

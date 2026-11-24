@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import paths, winapi
 from common.events import Event
-from common.fetch import download, fetch
+from common.fetch import HttpStatus, download, fetch
 from common.texts import T
 from common.threads import ThreadPool
 from app.state.store import Store
@@ -118,15 +118,21 @@ class Updates:
         culture = self._culture()
         try:
             release = self._via_group(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
+        except HttpStatus as e:
+            if e.status != 404:   # 404 — опубликованных релизов нет
+                return self._check_failed(e, auto)
+            release = None
         except (OSError, ValueError, KeyError, TypeError) as e:
-            self.error, self.release = T.update.check_failed.format(error=e), None
-            self._set(FAILED, auto)
-            return
+            return self._check_failed(e, auto)
         self._store.update_checked = time.time()
         self._store.save()
-        newer = _number(release.version) > _number(self.version)
+        newer = release is not None and _number(release.version) > _number(self.version)
         self.release = release if newer else None
         self._set(AVAILABLE if newer else LATEST, auto)
+
+    def _check_failed(self, e: Exception, auto: bool) -> None:
+        self.error, self.release = T.update.check_failed.format(error=e), None
+        self._set(FAILED, auto)
 
     def download(self) -> None:
         """MSI найденной версии → _DOWNLOADS, сверка SHA-256; затем READY и install_command."""
@@ -155,10 +161,13 @@ class Updates:
         self._set(READY)
 
     def _via_group[R](self, call: Callable[..., R], *args) -> R:
-        """call(*args, port=порт группы); OSError — строка «Лога» и call(*args) напрямую."""
+        """call(*args, port=порт группы); нет связи (OSError) — строка «Лога» и call(*args) напрямую.
+        Ответ с кодом (HttpStatus) — без повтора: напрямую сервер ответит так же."""
         if port := self._group_port():
             try:
                 return call(*args, port=port)
+            except HttpStatus:
+                raise
             except OSError as e:
                 self._post_event(Event.LOG, T.update.direct.format(port=port, error=e))
         return call(*args)

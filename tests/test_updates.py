@@ -1,5 +1,5 @@
 """Обновление программы: ответ releases/latest, проверка, скачивание со сверкой SHA-256 (file:// вместо сети),
-запросы через порт группы (локальный HTTP-прокси)."""
+запросы через порт группы (локальный HTTP-прокси), коды ответа (HttpStatus)."""
 from __future__ import annotations
 
 import hashlib
@@ -67,6 +67,19 @@ def test_check_failed(tmp_path, monkeypatch):
     assert u.state == updates.FAILED and u.error and not store.update_checked and u.due()
 
 
+@pytest.mark.parametrize("status, state", [(404, updates.LATEST), (403, updates.FAILED)])
+def test_check_status(tmp_path, monkeypatch, status, state):
+    """releases/latest: 404 — релизов нет, установлена последняя; другой код — ошибка."""
+    u, store, _ = _updates(tmp_path, monkeypatch, "")
+
+    def fail(*args, **kwargs):
+        raise fetch.HttpStatus(status, "x")
+
+    monkeypatch.setattr(updates, "fetch", fail)
+    u.check()
+    assert u.state == state and u.release is None and bool(store.update_checked) == (state == updates.LATEST)
+
+
 def test_download(tmp_path, monkeypatch):
     """Файл совпал с digest — READY и команда msiexec; не совпал — FAILED, файл удалён."""
     src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"
@@ -127,10 +140,22 @@ def test_fetch_via_port(proxy, tmp_path, monkeypatch):
     assert _Proxy.seen == ["http://a.test/file", "http://b.test/file"]
     assert fetch.fetch("http://b.test/file", lambda body, h: (len(body), h["Content-Length"]), port=proxy) == \
         (7000, "7000")
-    with pytest.raises(OSError, match="404"):
+    with pytest.raises(fetch.HttpStatus, match="404") as e:
         fetch.fetch("http://c.test/", lambda body, h: body, port=proxy)
-    with pytest.raises(OSError):
+    assert e.value.status == 404
+    with pytest.raises(OSError) as e:
         fetch.fetch("http://b.test/file", lambda body, h: body, port=1, timeout=2)
+    assert not isinstance(e.value, fetch.HttpStatus)
+
+
+def test_fetch_direct_status(proxy, monkeypatch):
+    """Напрямую (urllib): код не 2xx — тоже HttpStatus."""
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "*")
+    with pytest.raises(fetch.HttpStatus) as e:
+        fetch.fetch(f"http://127.0.0.1:{proxy}/missing", lambda body, h: body)
+    assert e.value.status == 404
 
 
 def test_via_group(tmp_path, monkeypatch):
@@ -146,3 +171,17 @@ def test_via_group(tmp_path, monkeypatch):
 
     assert u._via_group(call, "x") == "x" and calls == [1080, 0] and events[-1][0] == "log"
     assert "1080" in events[-1][1]
+
+
+def test_via_group_status(tmp_path, monkeypatch):
+    """Ответ с кодом через порт — без повтора напрямую."""
+    u, _, events = _updates(tmp_path, monkeypatch, "", port=1080)
+    calls = []
+
+    def call(url, port=0):
+        calls.append(port)
+        raise fetch.HttpStatus(404, "Not Found")
+
+    with pytest.raises(fetch.HttpStatus):
+        u._via_group(call, "x")
+    assert calls == [1080] and not events
