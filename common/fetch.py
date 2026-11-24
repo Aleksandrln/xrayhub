@@ -12,15 +12,30 @@ lazy from email.message import Message
 from . import loopback
 
 
+class HttpStatus(OSError):
+    """Сервер ответил кодом не 2xx: связь есть, повтор другим путём ответа не изменит."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(f"HTTP {status} {reason}")
+        self.status = status
+
+
 @contextlib.contextmanager
 def _get(url: str, headers: dict[str, str] | None, timeout: float,
          port: int) -> Iterator[tuple[Callable[..., bytes], Message]]:
-    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get."""
+    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get.
+    HttpStatus — код ответа не 2xx, OSError — нет связи."""
     if not port:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout) as r:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout)
+        except urllib.request.HTTPError as e:
+            raise HttpStatus(e.code, e.reason) from e
+        with r:
             yield r.read, r.headers
         return
     with loopback.proxied_get(port, url, headers or {}, timeout) as r:
+        if r.status >= 300:   # переадресации urllib3 уже прошёл
+            raise HttpStatus(r.status, r.reason)
         msg = Message()
         for k, v in r.headers.items():
             msg[k] = v
