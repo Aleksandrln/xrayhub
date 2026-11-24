@@ -25,14 +25,6 @@ def addr(port: int) -> str:
     return f"{HOST}:{port}"
 
 
-class HttpStatus(OSError):
-    """Сервер ответил кодом не 2xx: связь есть, повтор другим путём ответа не изменит."""
-
-    def __init__(self, status: int, reason: str) -> None:
-        super().__init__(f"HTTP {status} {reason}")
-        self.status = status
-
-
 def user_id(secret: str, login: str) -> str:
     """UUID пользователя VLESS хаба xray: один и тот же у xray (учётная запись) и у клиентов (передний процесс
     порта, sing-box), секрет — на сеанс приложения."""
@@ -93,15 +85,13 @@ def http_request(port: int, method: str, path: str, headers: dict[str, str],
 def proxied_get(port: int, url: str, headers: dict[str, str],
                 timeout: float) -> Iterator[urllib3.BaseHTTPResponse]:
     """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
-    тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. HttpStatus — код
-    ответа не 2xx, OSError — нет связи, обрыв при чтении."""
+    тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. Ответ с любым кодом —
+    r.status; OSError — нет связи, обрыв при чтении."""
     with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout),
                               retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
         try:
             r = pool.request("GET", url, headers=headers, preload_content=False)
             try:
-                if r.status >= 300:
-                    raise HttpStatus(r.status, r.reason)
                 yield r
             finally:
                 r.release_conn()

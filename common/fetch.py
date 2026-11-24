@@ -10,7 +10,14 @@ lazy import urllib.request
 lazy from email.message import Message
 
 from . import loopback
-from .loopback import HttpStatus
+
+
+class HttpStatus(OSError):
+    """Сервер ответил кодом не 2xx: связь есть, повтор другим путём ответа не изменит."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(f"HTTP {status} {reason}")
+        self.status = status
 
 
 @contextlib.contextmanager
@@ -27,6 +34,8 @@ def _get(url: str, headers: dict[str, str] | None, timeout: float,
             yield r.read, r.headers
         return
     with loopback.proxied_get(port, url, headers or {}, timeout) as r:
+        if r.status >= 300:   # переадресации urllib3 уже прошёл
+            raise HttpStatus(r.status, r.reason)
         msg = Message()
         for k, v in r.headers.items():
             msg[k] = v
