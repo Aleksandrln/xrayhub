@@ -7,6 +7,7 @@ import os
 import struct
 import subprocess
 import sys
+from collections.abc import Callable
 from ctypes import wintypes as w
 
 IS_WINDOWS = sys.platform == "win32"
@@ -50,6 +51,14 @@ if IS_WINDOWS:
     _u32.GetDC.restype = w.HDC
     _u32.GetDC.argtypes = (w.HWND,)
     _u32.ReleaseDC.argtypes = (w.HWND, w.HDC)
+    _WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    _u32.SetWindowLongPtrW.restype = ctypes.c_void_p
+    _u32.SetWindowLongPtrW.argtypes = (w.HWND, ctypes.c_int, ctypes.c_void_p)
+    _u32.CallWindowProcW.restype = ctypes.c_ssize_t
+    _u32.CallWindowProcW.argtypes = (ctypes.c_void_p, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    _u32.GetUpdateRect.argtypes = (w.HWND, w.LPVOID, w.BOOL)
+    _u32.DefWindowProcW.restype = ctypes.c_ssize_t
+    _u32.DefWindowProcW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
     _gdi32 = ctypes.WinDLL("gdi32")
     _gdi32.GetDIBits.argtypes = (w.HDC, w.HBITMAP, w.UINT, w.UINT, w.LPVOID, w.LPVOID, w.UINT)
@@ -92,6 +101,9 @@ if IS_WINDOWS:
 _job = None
 _mutex = None
 _app_windows: list[int] = []  # окна процесса, видимые при последнем style_windows
+_paint_procs: dict[int, int] = {}  # окно → его прежняя оконная процедура (on_paint_request)
+_paint_hook = None                 # оконная процедура on_paint_request: ctypes держит её, пока живы окна
+_on_paint = None
 
 
 def bind_to_lifetime(proc: subprocess.Popen) -> bool:
@@ -302,6 +314,35 @@ def minimized() -> bool:
     """Окна процесса (запомненные style_windows) свёрнуты или скрыты; не Windows или окон ещё нет — False."""
     return IS_WINDOWS and bool(_app_windows) and all(
         _u32.IsIconic(h) or not _u32.IsWindowVisible(h) for h in _app_windows)
+
+
+def _paint_wndproc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+    # 0x000F — WM_PAINT; 0x0082 — WM_NCDESTROY
+    if msg == 0x000F and _on_paint and _u32.GetUpdateRect(hwnd, None, False):
+        try:
+            _on_paint()
+        except Exception:  # noqa: BLE001 — сообщение должно дойти до прежней процедуры
+            pass
+    prev = _paint_procs.pop(hwnd, None) if msg == 0x0082 else _paint_procs.get(hwnd)
+    if not prev:
+        return _u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+    return _u32.CallWindowProcW(prev, hwnd, msg, wparam, lparam)
+
+
+def on_paint_request(callback: Callable[[], None]) -> None:
+    """callback() — Windows просит перерисовать часть окна процесса (запомненного style_windows): окно развёрнуто,
+    показано, открылось из-под другого. Вызов — в главном потоке, в оконной процедуре до отрисовки по этому запросу.
+    Перерисовка по запросу самой программы — без области обновления, callback не вызывается."""
+    global _paint_hook, _on_paint
+    if not IS_WINDOWS:
+        return
+    _on_paint = callback
+    _paint_hook = _paint_hook or _WNDPROC(_paint_wndproc)
+    for hwnd in _app_windows:
+        if hwnd not in _paint_procs and _u32.IsWindow(hwnd):
+            # -4 — GWLP_WNDPROC
+            if prev := _u32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(_paint_hook, ctypes.c_void_p)):
+                _paint_procs[hwnd] = prev
 
 
 def style_windows(front: bool = False) -> None:

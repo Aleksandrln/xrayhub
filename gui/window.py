@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import queue
 import sys
-import time  # ОТЛАДКА перерисовки, убрать
 import traceback
 from collections.abc import Callable
 from datetime import timedelta
@@ -36,7 +35,6 @@ from .present import core_status, tun_status
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
 _TOAST = timedelta(seconds=6)
-_SETTLE = timedelta(milliseconds=500)  # разворот окна (анимация Windows) закончен
 
 
 class MainWindow:
@@ -45,7 +43,6 @@ class MainWindow:
         self.tray = None
         self.ui = ui.load(_UI).MainWindow()
         self.visible = False
-        self._hidden = False  # окно было скрыто или свёрнуто (winapi.minimized) на прошлом такте опроса
         self._quitting = False
         self.install: list[str] = []  # команда установки обновления: run.pyw запускает её после выхода
         self._sys_stats: dict = {}
@@ -226,9 +223,11 @@ class MainWindow:
 
     def _on_shown(self) -> None:
         winapi.style_windows()
+        winapi.on_paint_request(self._guard(self._on_repaint))
 
     def _on_repaint(self) -> None:
-        print(f"{time.strftime('%X')} repaint", file=sys.__stderr__, flush=True)  # ОТЛАДКА перерисовки, убрать
+        """Программный отрисовщик выводит только изменённое: окно, которое Windows просит перерисовать, без этого
+        осталось бы с тем, что было под ним (docs/gui.md, «Перерисовка»)."""
         self.ui.Status.repaint = not self.ui.Status.repaint
 
     def _on_toast_timeout(self) -> None:
@@ -266,13 +265,6 @@ class MainWindow:
     # --- события контроллера ---
 
     def _on_poll(self) -> None:
-        hidden = winapi.minimized()
-        if hidden != self._hidden:  # ОТЛАДКА перерисовки, убрать
-            print(f"{time.strftime('%X')} hidden={hidden} windows={winapi._app_windows}", file=sys.__stderr__, flush=True)
-        if self._hidden and not hidden:  # окно снова видно: программный отрисовщик дорисовал бы только изменённое
-            self._on_repaint()
-            slint.Timer.single_shot(_SETTLE, self._on_repaint)  # кадр во время разворота может не дойти до экрана
-        self._hidden = hidden
         for _ in range(500):
             try:
                 kind, *args = self.ctrl.events.get_nowait()
