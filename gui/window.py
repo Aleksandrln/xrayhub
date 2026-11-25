@@ -43,7 +43,6 @@ class MainWindow:
         self.tray = None
         self.ui = ui.load(_UI).MainWindow()
         self.visible = False
-        self._hidden = False  # окно было скрыто или свёрнуто (winapi.minimized) на прошлом такте опроса
         self._quitting = False
         self.install: list[str] = []  # команда установки обновления: run.pyw запускает её после выхода
         self._sys_stats: dict = {}
@@ -224,6 +223,12 @@ class MainWindow:
 
     def _on_shown(self) -> None:
         winapi.style_windows()
+        winapi.on_paint_request(self._guard(self._on_repaint))
+
+    def _on_repaint(self) -> None:
+        """Программный отрисовщик выводит только изменённое: окно, которое Windows просит перерисовать, без этого
+        осталось бы с тем, что было под ним (docs/gui.md, «Перерисовка»)."""
+        self.ui.Status.repaint = not self.ui.Status.repaint
 
     def _on_toast_timeout(self) -> None:
         self.ui.Status.toast = ""
@@ -260,10 +265,6 @@ class MainWindow:
     # --- события контроллера ---
 
     def _on_poll(self) -> None:
-        hidden = winapi.minimized()
-        if self._hidden and not hidden:  # окно снова видно: программный отрисовщик дорисовал бы только изменённое
-            self.ui.Status.repaint = not self.ui.Status.repaint
-        self._hidden = hidden
         for _ in range(500):
             try:
                 kind, *args = self.ctrl.events.get_nowait()
