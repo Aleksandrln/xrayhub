@@ -1,4 +1,4 @@
-"""Страница лицензии мастера MSI: python license_rtf.py <культура> <файл.rtf> (run_build_msi.bat).
+"""Страница лицензии мастера MSI: python license_rtf.py <культура> <файл.rtf>; pack_msi.py вызывает write.
 
 Вступление — строка LicenseNotice из config/<культура>.wxl (абзацы через пустую строку), затем LICENSE из корня.
 Строки абзацев LICENSE склеиваются: в узком окне мастера жёсткие переносы по 72 символа рвали бы строки дважды."""
@@ -48,13 +48,16 @@ def rtf(notice_text: str, license_text: str) -> str:
     return "{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Segoe UI;}}\\f0\\fs17\n" + "\n".join(paras) + "\n}\n"
 
 
+def write(culture: str, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(rtf(notice(culture), (_HERE.parent / "LICENSE").read_text("utf-8")), "ascii")
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print("python license_rtf.py <культура> <файл.rtf>")
         return 2
-    text = rtf(notice(sys.argv[1]), (_HERE.parent / "LICENSE").read_text("utf-8"))
-    Path(sys.argv[2]).parent.mkdir(parents=True, exist_ok=True)
-    Path(sys.argv[2]).write_text(text, "ascii")
+    write(sys.argv[1], Path(sys.argv[2]))
     return 0
 
 

@@ -1,5 +1,6 @@
 @echo off
-rem Установщики: сборка exe (run_build.bat), затем WiX -> dist\XrayHub-<версия>-<культура>.msi для каждой config\*.wxl.
+rem Установщики: сборка exe (run_build.bat), затем WiX -> dist\XrayHub-<версия>-<культура>.msi для каждой config\*.wxl
+rem (параллельно, pack_msi.py).
 rem run_build_msi.bat [культура] — только одна (ru-RU, en-US). Версия - config\version.txt.
 rem Нужны .NET SDK 8+, WiX и его расширение UI (docs/windows.md, «Окружение WiX»):
 rem   dotnet tool install --global wix --version 7.0.1
@@ -21,21 +22,12 @@ where wix >nul 2>nul || (
 )
 for /f "usebackq delims=" %%v in ("config\version.txt") do set "VER=%%v"
 call run_build.bat || goto quit
-for %%c in (%CULTURES%) do call :pack %%c || goto fail
+echo.
+python pack_msi.py %VER% %CULTURES% || goto fail
 echo.
 echo Готово:
 for %%c in (%CULTURES%) do echo   %HERE%dist\XrayHub-%VER%-%%c.msi
 popd
-exit /b 0
-
-:pack
-set "MSI=dist\XrayHub-%VER%-%1.msi"
-echo.
-echo Упаковка %MSI% (WiX)...
-python license_rtf.py %1 dist\License-%1.rtf || exit /b 1
-wix build -arch x64 -ext WixToolset.UI.wixext -culture %1 -loc "config\%1.wxl" ^
-    -d "Version=%VER%" -d "Culture=%1" -d "App=%HERE%dist\XrayHub" -d "Root=%HERE%.." -d "License=%HERE%dist\License-%1.rtf" ^
-    -o "%MSI%" config\xrayhub.wxs || exit /b 1
 exit /b 0
 
 :fail
