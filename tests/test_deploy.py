@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import sys
 import tomllib
 import zipfile
 from pathlib import Path
@@ -24,6 +25,8 @@ def _script(name: str):
 
 fetch_cores = _script("fetch_cores")
 license_rtf = _script("license_rtf")
+sys.modules["license_rtf"] = license_rtf  # pack_msi импортирует его как соседний модуль
+pack_msi = _script("pack_msi")
 
 
 def _core(cache: Path, name: str, members: dict[str, bytes], **extra: object) -> dict:
@@ -101,3 +104,18 @@ def test_license_rtf(culture):
     assert "AleksandrLn" in text and "bin\\\\THIRD-PARTY.txt" in text
     assert about._SOURCE_URL in license_rtf.notice(culture)  # ссылка мастера = ссылка «О программе»
     assert "\\b 0. Definitions.\\par" in text and "\\b0 The GNU General Public License is a free, copyleft" in text
+
+
+def test_pack_msi_commands_do_not_share_files():
+    """wix build культур идут параллельно: выход и промежуточный каталог у каждой свои."""
+    def paths(culture):
+        cmd = pack_msi._command("1.2.3", culture)
+        return cmd[cmd.index("-o") + 1], cmd[cmd.index("-intermediateFolder") + 1]
+    ru, en = paths("ru-RU"), paths("en-US")
+    assert ru[0].endswith("XrayHub-1.2.3-ru-RU.msi") and not set(ru) & set(en)
+
+
+def test_license_rtf_write(tmp_path):
+    out = tmp_path / "sub" / "License-en-US.rtf"
+    license_rtf.write("en-US", out)
+    assert out.read_text("ascii").startswith("{\\rtf1")
