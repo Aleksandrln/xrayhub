@@ -105,7 +105,8 @@ def test_collapsed_persists(tmp_path, monkeypatch):
 
 def test_group_swap(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
-    a, b = c.groups.add("a"), c.groups.add("b")
+    b, a = c.groups.add("b"), c.groups.add("a")                # новая — первой
+    assert c.store.groups == [a, b]
     x = Group("x", auto_port=True)
     c.store.groups.insert(1, x)
     assert c.store.groups.near(b) == (x, None) and c.store.groups.near(x) == (a, b)
@@ -580,9 +581,14 @@ def test_pins(tmp_path, monkeypatch):
     c.groups.connect(z)
     c.groups.pick(g.id, x.id)                                         # клик по закреплённому в карточке
     assert (g.working, g.free.server_id) == (x.id, z.id)
-    c.groups.unpin(g.id, y.id)                                        # не рабочий — уходит из группы
-    assert [r.server_id for r in g.pinned] == [x.id] and g.free.server_id == z.id
-    c.groups.unpin(g.id, x.id)                                        # рабочий — становится свободным, прежний уходит
+    c.groups.unpin(g.id, y.id)                                        # в свободный, свободный — на его место
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([x.id, z.id], y.id, x.id)
+    c.groups.remove_server(g.id, z.id)
+    c.groups.unpin(g.id, x.id)
+    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], x.id, x.id)
+    c.groups.remove_server(g.id, y.id)
+    c.groups.pin(g.id)
+    c.groups.unpin(g.id, x.id)                                        # слот пуст — просто переходит в него
     assert (g.pinned, g.free.server_id, g.working) == ([], x.id, x.id)
     c.groups.add_pinned(g.id, x)                                      # свободный — закрепляется
     assert ([r.server_id for r in g.pinned], g.free) == ([x.id], None)
@@ -749,6 +755,32 @@ def test_server_groups(tmp_path, monkeypatch):
     assert c.store.groups.get(gz.id) is gz
 
 
+def test_move_to_server_swaps_own_group(tmp_path, monkeypatch):
+    """«Через» → сервер из группы с auto_port одного сервера, где только это приложение: в ней меняется сервер, имя
+    и порт остаются, и при готовой группе сервера; «Вернуть» возвращает сервер; в группе есть другие приложения —
+    новая группа."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    for name in ("tg", "discord"):
+        c.rules.save(Rule(name, [f"{name}.exe"]))
+    tg, discord = c.store.rules
+    c.apps.move_to_server([tg.id], x)
+    g = c.store.server_group(x)
+    assert c.groups.rename(g.id, "Телеграм") == ""
+    port = g.port
+    change = c.apps.move_to_server([tg.id], y)
+    assert c.store.groups == [g] and tg.group_id == g.id
+    assert (g.name, g.port, g.free.server_id, g.working, g.pinned) == ("Телеграм", port, y.id, y.id, [])
+    c.apps.revert(change)
+    assert (g.free.server_id, g.working, tg.group_id) == (x.id, x.id, g.id)
+    c.apps.move_to_server([discord.id], x)
+    c.apps.move_to_server([tg.id], z)
+    assert g.free.server_id == x.id and tg.group_id == c.store.server_group(z).id != g.id
+    gz = c.store.groups.get(tg.group_id)
+    c.apps.move_to_server([tg.id], x)                          # tg — один в gz, у x есть g: сервер меняется в gz
+    assert (tg.group_id, gz.free.server_id, len(c.store.groups)) == (gz.id, x.id, 2)
+    assert c.apps.move_to_server([tg.id], x) is None
+
+
 def test_move_apps(tmp_path, monkeypatch):
     """Перенос приложений между группами и в группу сервера, удаление правила приложения, «Вернуть»: одно
     применение на перенос; опустевшая группа с auto_port удаляется, отмена её возвращает."""
@@ -776,7 +808,7 @@ def test_move_apps(tmp_path, monkeypatch):
     assert c.apps.revert(change) == []                               # вернулась с портом и сервером
     gx = c.store.groups.get(gx.id)
     assert (gx.port, c.store.catalog.resolve(gx), c.store.rules.of(gx)) == (10810, x, [tg, discord])
-    assert c.store.groups == [manual, gx, gy]
+    assert c.store.groups == [gy, gx, manual]                       # новые — первыми, вернулась на своё место
 
     change = c.apps.move_apps([tg.id, discord.id], manual.id)
     monkeypatch.setattr(loopback, "port_free", lambda port: port not in (10809, 10810))  # прежний порт занят
@@ -1000,3 +1032,10 @@ def test_store_home(tmp_path, monkeypatch, platform):
     root = tmp_path / "xray_config"
     s = Store(root)
     assert (s.home, s.log.parent) == ((tmp_path, tmp_path / "log") if platform == "win32" else (root, root))
+
+
+def test_view_grouping_fallback():
+    """Группировки серверов «group» больше нет: из старого state.json — по подписке."""
+    from app.state.models import View
+    assert View.from_dict({"grouping": "group"}).grouping == "sub"
+    assert View.from_dict({"grouping": "country"}).grouping == "country"

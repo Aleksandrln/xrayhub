@@ -31,6 +31,19 @@ def _split(text: str) -> list[str]:
     return [x for x in re.split(r"[\s,;]+", text) if x]
 
 
+def _apps_title(procs: list[str]) -> str:
+    """Имя новой группы по приложениям правила: имена exe без .exe через запятую."""
+    names = {}
+    for p in procs:
+        n = PureWindowsPath(p).name
+        names.setdefault(n.lower().removesuffix(".exe"), n[:-4] if n.lower().endswith(".exe") else n)
+    return ", ".join(n for n in names.values() if n)
+
+
+def _proc_lines(text: str) -> list[str]:
+    return [x.strip().strip('"') for x in text.splitlines() if x.strip().strip('"')]
+
+
 class RuleDialog:
     def __init__(self, win: MainWindow, layer: Dialogs, picker: AppPicker) -> None:
         self._win = win
@@ -92,9 +105,8 @@ class RuleDialog:
         action, group_id = choices[g.action]
         ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
-        rule = replace(r, name=g.rule_name.strip(),
-                       processes=[x.strip().strip('"') for x in g.procs.splitlines() if x.strip().strip('"')],
-                       domains=domains, ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
+        rule = replace(r, name=g.rule_name.strip(), processes=_proc_lines(g.procs), domains=domains,
+                       ip_cidr=_split(g.ip), ports=ports, action=action, group_id=group_id)
         ctrl = self._win.ctrl
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)
@@ -103,7 +115,8 @@ class RuleDialog:
             if not self._server:
                 self._layer.error(T.rule_dialog.no_server)
                 return
-            rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, g.new_group, auto_port=True).id)
+            name = g.new_group.strip() or rule.name or _apps_title(rule.processes)
+            rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, name, auto_port=True).id)
         self._layer.close()
         on_save(rule)
 
@@ -123,8 +136,10 @@ class RuleDialog:
         self._add_process(PureWindowsPath(path).name)
 
     def _on_procs_edited(self) -> None:
-        """Окно из «+» группы: под полем — exe, которые перейдут из других правил."""
+        """Окно из «+» группы: под полем — exe, которые перейдут из других правил. new_apps — подсказка имени
+        новой группы."""
         self._g.procs_note = self._taken() if self._apps else ""
+        self._g.new_apps = _apps_title(_proc_lines(self._g.procs))
 
     def _on_running(self) -> None:
         self._picker.open(self._on_running_picked)

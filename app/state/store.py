@@ -31,11 +31,6 @@ def _app_dir() -> Path:
     return base / "xray_config"
 
 
-def group_section(group_id: str) -> str:
-    """Ключ раздела группы в списке серверов (Store.collapsed); "" — серверы вне групп."""
-    return f"group:{group_id}"
-
-
 class _State(NamedTuple):
     """Содержимое state.json; Store.load распаковывает его в поля в этом порядке."""
     settings: Settings
@@ -159,7 +154,6 @@ class Store:
 
     def remove_group(self, group_id: str) -> None:
         self.groups.delete(group_id)
-        self.collapsed.discard(group_section(group_id))
 
     def drop_unused(self) -> None:
         """Группа с auto_port, на которую не ссылается ни одно правило (и «Все остальные»), удаляется, её порт

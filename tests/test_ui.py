@@ -11,6 +11,7 @@ from app.state.store import Store
 from common import texts
 from common.texts import T
 from gui import procs
+from gui.dialogs import rule
 from gui.kit import menu, ui
 from gui.kit.theme import GREEN, YELLOW
 from gui.pages import connections, servers, settings
@@ -211,10 +212,9 @@ def test_servers_plans_without_servers(monkeypatch):
     srv = SimpleNamespace(id="1", name="n", label="VLESS", source="a")
     content = {"a": [srv], "b": []}
     catalog = SimpleNamespace(sources=lambda: list(content), servers_in=lambda sid: content[sid])
-    store = SimpleNamespace(view=SimpleNamespace(grouping=""), catalog=catalog, groups=[])
+    store = SimpleNamespace(view=SimpleNamespace(grouping=""), catalog=catalog)
     page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)))
-    page._grouped = lambda by, found: servers.ServersPage._grouped(page, by, found)
-    for store.view.grouping in ("none", "group", "country", "proto"):
+    for store.view.grouping in ("none", "country", "proto"):
         plans = servers.ServersPage._plans(page)
         assert [p.servers for p in plans] == [[srv], []] and (plans[-1].sub_id, plans[-1].head) == ("b", True)
     content["a"] = []
@@ -237,3 +237,21 @@ def test_servers_sort_click_cycle():
         servers.ServersPage._on_sort(page, key)
         seen.append(ui.Servers.sort)
     assert seen == ["source", "-source", "", "name", "ping"]
+
+
+def test_rule_dialog_new_group_name():
+    """«Новая группа…» в окне правила: пустое имя — название правила, без него — приложения без .exe, без них — ""
+    (имя сервера, server_group)."""
+    created = []
+    groups = SimpleNamespace(new=lambda server, name, auto_port: created.append(name) or SimpleNamespace(id="g"))
+    ctrl = SimpleNamespace(rules=SimpleNamespace(check=lambda r: ""), groups=groups)
+    layer = SimpleNamespace(close=lambda: None, error=created.append)
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=ctrl), _layer=layer, _server=object())
+    page._g = g = SimpleNamespace(action=0, ports="", domains="", ip="", new_group="")
+    saved = []
+    for g.rule_name, g.procs, g.new_group in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe", ""),
+                                              ("Игры", "steam.exe", ""), ("Игры", "steam.exe", " Моя "),
+                                              ("", "", "")]:
+        rule.RuleDialog._on_ok(page, Rule(), [(rule._NEW, "")], saved.append)
+    assert created == ["Claude, steam", "Игры", "Моя", ""]
+    assert all(r.action == GROUP and r.group_id == "g" for r in saved)

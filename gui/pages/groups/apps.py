@@ -116,14 +116,14 @@ class Apps:
         return self._group_items(rule_ids, skip, query)
 
     def _on_move_panel(self, rule_ids: list[str]) -> None:
-        """«Новая группа…»: панель серверов; есть группа только выбранного сервера — приложения в неё
-        (Apps.move_to_server)."""
+        """«Новая группа…»: панель серверов, приложения — в группу выбранного сервера (Apps.move_to_server)."""
         self._win.dialogs.server(lambda s: self._on_move_server(rule_ids, s))
 
     def _on_move_server(self, rule_ids: list[str], server: Server, exe: str = "") -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.apps.move_to_server(rule_ids, server, exe):
-            self._moved(change, ctrl.store.server_group(server))
+        change = ctrl.apps.move_to_server(rule_ids, server, exe)
+        if change and (r := ctrl.store.rules.get(change.targets[0][0])):
+            self._moved(change, ctrl.store.groups.get(r.group_id))
 
     def _on_move(self, rule_ids: list[str], group_id: str) -> None:
         ctrl = self._win.ctrl

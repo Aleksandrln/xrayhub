@@ -18,11 +18,13 @@ class MoveChange:
     """Перенос приложений или удаление правила приложения: прежнее состояние для «Вернуть». groups — (место в
     списке групп, копия) групп с auto_port, которые могут опустеть и удалиться, targets — (id правила, action,
     group_id) приложений, removed — (место, правило) удалённых правил; перенос одного exe правила — detached:
-    (id исходного правила, его прежние exe, id отделённого)."""
+    (id исходного правила, его прежние exe, id отделённого); swapped — копия группы, в которой сменился сервер
+    (Apps.move_to_server)."""
     groups: tuple[tuple[int, Group], ...]
     targets: tuple[tuple[str, str, str], ...]
     removed: tuple[tuple[int, Rule], ...] = ()
     detached: tuple[str, tuple[str, ...], str] | None = None
+    swapped: Group | None = None
 
 
 class Apps:
@@ -78,13 +80,39 @@ class Apps:
     def move_to_server(self, rule_ids: list[str], server: Server, exe: str = "") -> MoveChange | None:
         """«Через» → сервер, «Новая группа…»: приложения — в группу только этого сервера (Store.server_group); её
         нет — новая с сервером в свободном слоте, свободным портом и auto_port, включённая. Остальные приложения
-        прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe)."""
+        прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe). Своя группа приложений
+        (_own_group) остаётся и при готовой группе сервера: в ней меняется сервер, имя и порт остаются; None — сервер
+        уже её."""
+        if own := self._own_group(rule_ids, exe):
+            return None if self._store.catalog.ref_of(own, server) else self._swap_server(own, rule_ids, server)
         g = self._store.server_group(server)
         if not g and any(self._store.rules.get(i) for i in rule_ids):
             g = server_group(self._store, server, auto_port=True)
         if not g:
             return None
         return self.move_exe(rule_ids[0], exe, g.id) if exe else self.move_apps(rule_ids, g.id)
+
+    def _own_group(self, rule_ids: list[str], exe: str) -> Group | None:
+        """Общая группа правил rule_ids: с auto_port, не заблокирована, один сервер, других приложений нет."""
+        rules = [r for i in rule_ids if (r := self._store.rules.get(i))]
+        if not rules or exe and len(rules[0].processes) > 1 or len({(r.action, r.group_id) for r in rules}) > 1:
+            return None
+        g = self._store.groups.get(rules[0].group_id) if rules[0].action == GROUP else None
+        ok = g and g.auto_port and not g.locked and len(g.refs) == 1 \
+            and {r.id for r in self._store.rules.of(g)} <= {r.id for r in rules}
+        return g if ok else None
+
+    def _swap_server(self, g: Group, rule_ids: list[str], server: Server) -> MoveChange:
+        """Сервер группы — в том же слоте и рабочий."""
+        change = MoveChange((), tuple((i, GROUP, g.id) for i in rule_ids), swapped=copy.deepcopy(g))
+        ref = self._store.catalog.ref(server)
+        if g.free:
+            g.free = ref
+        else:
+            g.pinned = [ref]
+        g.working = server.id
+        self._changes.groups()
+        return change
 
     def _rules_change(self, rules: list[Rule]) -> MoveChange:
         """Цели правил и копии групп с auto_port, из которых они уходят: опустевшие удалятся."""
@@ -94,9 +122,12 @@ class Apps:
                           tuple((r.id, r.action, r.group_id) for r in rules))
 
     def revert(self, change: MoveChange) -> list[tuple[Group, int]]:
-        """«Вернуть»: приложения и удалённые правила — на прежние места; удалённая группа возвращается с прежним
-        портом, если он свободен, иначе с новым. Возвращает (группа, прежний порт) тех, чей порт сменился."""
+        """«Вернуть»: приложения и удалённые правила — на прежние места, сменённый сервер группы — прежний; удалённая
+        группа возвращается с прежним портом, если он свободен, иначе с новым. Возвращает (группа, прежний порт) тех,
+        чей порт сменился."""
         s = self._store
+        if (old := change.swapped) and (g := s.groups.get(old.id)):
+            g.pinned, g.free, g.working = copy.deepcopy(old.pinned), copy.deepcopy(old.free), old.working
         if change.detached:
             rule_id, was, part_id = change.detached
             if r := s.rules.get(rule_id):

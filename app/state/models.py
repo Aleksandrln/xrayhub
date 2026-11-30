@@ -155,13 +155,17 @@ class Group(_Record):
 
 @dataclass
 class View(_Record):
-    """Вид главного окна. grouping — разделы списка серверов: sub, group, country, proto, none;
+    """Вид главного окна. grouping — разделы списка серверов: sub, country, proto, none (другое — sub);
     sort — "", name, ping, source, с «-» — по убыванию (пусто — порядок подписки);
     rules — разделы правил: group, kind, state, none."""
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
     rules: str = "group"
+
+    def __post_init__(self) -> None:
+        if self.grouping not in ("sub", "country", "proto", "none"):
+            self.grouping = "sub"
 
 
 @dataclass
