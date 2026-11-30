@@ -105,11 +105,17 @@ class ServersPage:
     def _plans(self) -> list[_Plan]:
         """Разделы текущей группировки, без фильтров: число «показано из» считает раздел."""
         ctrl = self._win.ctrl
-        store, by = ctrl.store, ctrl.store.view.grouping
+        catalog, by = ctrl.store.catalog, ctrl.store.view.grouping
+        subs = [_Plan(sid, source_title(ctrl, sid), catalog.servers_in(sid), sub_id=sid) for sid in catalog.sources()]
         if by == "sub":
-            return [_Plan(sid, source_title(ctrl, sid), store.catalog.servers_in(sid), sub_id=sid)
-                    for sid in store.catalog.sources()]
-        servers = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)]
+            return subs
+        # Подписка без серверов в других группировках — своим разделом в конце: её обновление и меню.
+        return self._grouped(by, [s for p in subs for s in p.servers]) + [p for p in subs if not p.servers]
+
+    def _grouped(self, by: str, servers: list[Server]) -> list[_Plan]:
+        store = self._win.ctrl.store
+        if not servers:
+            return []
         if by == "group":
             plans = [_Plan(group_section(g.id), group_title(g), found) for g in store.groups
                      if (found := store.catalog.servers_of(g))]
@@ -125,7 +131,7 @@ class ServersPage:
             titles = {k: _country(k, v) for k, v in buckets.items()}
             return [_Plan(f"country:{k}", titles[k], buckets[k], cc=k)
                     for k in sorted(buckets, key=lambda k: (not k, titles[k].casefold()))]
-        return [_Plan("none", "", servers, head=False)] if servers else []
+        return [_Plan("none", "", servers, head=False)]
 
     def _shown(self, servers: list[Server]) -> list[Server]:
         """Серверы раздела после поиска (имя, адрес, протокол), фильтра «только доступные» и сортировки."""

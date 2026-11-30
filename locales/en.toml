@@ -566,8 +566,9 @@ name_hint = "Empty — the domain is used"
 ua = "User-Agent"
 ua_hint = "The panel's response format depends on it. Happ/… — usually xray JSON with Auto balancers; v2rayN/… — a list of links."
 hwid = "HWID (optional)"
-hwid_hint = "Needed if the panel has a device limit. Sent in the x-hwid header."
+hwid_hint = "Needed if the panel has a device limit. Sent in the x-hwid header. A new subscription gets this computer's HWID; empty — not sent."
 hwid_generate = "Generate HWID"
+header_error = "User-Agent and HWID — Latin letters, digits and ASCII symbols only"
 
 [parse]
 bad_base64 = "invalid base64: {error}"

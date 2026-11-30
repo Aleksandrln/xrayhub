@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from app.state.models import DEFAULT_UA, Group, Rule, Subscription
+from app.state.models import DEFAULT_UA, Group, Rule, Subscription, device_hwid
 from common import winapi
 from common.parser.models import Server
 from common.parser.parse import subscription_url
@@ -64,7 +64,7 @@ class Dialogs:
         """on_save получает новую подписку или копию sub с тем же id."""
         g = self._g
         g.url, g.sub_name = (sub.url, sub.name) if sub else ("", "")
-        g.ua, g.hwid = (sub.user_agent, sub.hwid) if sub else (DEFAULT_UA, "")
+        g.ua, g.hwid = (sub.user_agent, sub.hwid) if sub else (DEFAULT_UA, device_hwid())
         self.open("sub", T.sub_dialog.title_edit if sub else T.sub_dialog.title_new,
                   T.dialog.save if sub else T.dialog.add, lambda: self._on_sub_ok(sub, on_save))
 
@@ -79,6 +79,9 @@ class Dialogs:
             self.error(T.sub_dialog.url_taken.format(name=twin.name))
             return
         name, ua, hwid = g.sub_name.strip(), g.ua.strip() or DEFAULT_UA, g.hwid.strip()
+        if not all(v.isascii() and v.isprintable() for v in (ua, hwid)):
+            self.error(T.sub_dialog.header_error)
+            return
         if sub:
             sub = replace(sub, name=name or sub.name, url=url, user_agent=ua, hwid=hwid)
         else:

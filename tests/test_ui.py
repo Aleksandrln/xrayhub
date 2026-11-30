@@ -205,6 +205,23 @@ def test_servers_sort_by_source_and_ping():
                      "ping": ["1", "4", "2", "3"], "-ping": ["4", "1", "2", "3"]}
 
 
+def test_servers_plans_without_servers(monkeypatch):
+    """Подписка без серверов в любой группировке — своим разделом в конце, с кнопками подписки."""
+    monkeypatch.setattr(servers, "source_title", lambda ctrl, sid: sid)
+    srv = SimpleNamespace(id="1", name="n", label="VLESS", source="a")
+    content = {"a": [srv], "b": []}
+    catalog = SimpleNamespace(sources=lambda: list(content), servers_in=lambda sid: content[sid])
+    store = SimpleNamespace(view=SimpleNamespace(grouping=""), catalog=catalog, groups=[])
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)))
+    page._grouped = lambda by, found: servers.ServersPage._grouped(page, by, found)
+    for store.view.grouping in ("none", "group", "country", "proto"):
+        plans = servers.ServersPage._plans(page)
+        assert [p.servers for p in plans] == [[srv], []] and (plans[-1].sub_id, plans[-1].head) == ("b", True)
+    content["a"] = []
+    store.view.grouping = "none"
+    assert [p.sub_id for p in servers.ServersPage._plans(page)] == ["a", "b"]
+
+
 def test_servers_sort_click_cycle():
     """Клики по колонке: по возрастанию, по убыванию, исходный порядок; другая колонка — сразу по возрастанию."""
     store = SimpleNamespace(view=SimpleNamespace(sort=""))

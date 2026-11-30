@@ -180,6 +180,19 @@ def installed() -> tuple[str, str]:
         return "", ""
 
 
+def machine_guid() -> str:
+    """MachineGuid Windows (HKLM\\SOFTWARE\\Microsoft\\Cryptography): задаётся при установке ОС; вне Windows или
+    без ключа — пусто."""
+    if not IS_WINDOWS:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return str(winreg.QueryValueEx(key, "MachineGuid")[0])
+    except OSError:
+        return ""
+
+
 def start_detached(args: list[str]) -> None:
     """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime); вне Windows — ничего.
     OSError — не запустился."""

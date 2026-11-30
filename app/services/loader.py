@@ -76,7 +76,7 @@ class Loader:
     def _load_servers(self, sub: Subscription) -> None:
         try:
             answer = fetch(sub.url, _parse_answer, sub.headers)
-        except OSError as e:
+        except (OSError, ValueError) as e:  # ValueError — недопустимый URL или заголовок
             self._post_event(Event.BUSY, sub.id, False)
             self._post_event(Event.ERROR, T.subs.load_failed.format(name=sub.name, error=e))
             return
