@@ -1,13 +1,14 @@
 """Данные состояния: настройки, подписки, группы, правила. Сериализуются в JSON как есть (asdict)."""
 from __future__ import annotations
 
+import hashlib
 import platform
 import secrets
 import uuid
 from dataclasses import dataclass, field, fields
 from typing import Self
 
-from common import loopback
+from common import loopback, winapi
 from engine.routing.plan import BLOCK, DIRECT
 from engine.xray.config import DEFAULT_PROBE_URL
 
@@ -32,6 +33,18 @@ def unique_name(name: str, taken: set[str]) -> str:
     while name in taken:
         name, i = f"{base} ({i})", i + 1
     return name
+
+
+def device_hwid() -> str:
+    """HWID этого компьютера для новой подписки: 16 hex из хеша MachineGuid Windows (вне Windows — MAC). Не меняется
+    при переустановке программы — панель с лимитом устройств не считает компьютер новым устройством."""
+    seed = winapi.machine_guid() or str(uuid.getnode())
+    return hashlib.sha256(seed.encode()).hexdigest()[:16]
+
+
+def _header_value(value: str, default: str) -> str:
+    """Только печатные ASCII: http.client кодирует заголовки в latin-1, а имя компьютера бывает кириллицей."""
+    return "".join(c for c in value if " " <= c <= "~").strip(" -_.") or default
 
 
 @dataclass
@@ -81,9 +94,9 @@ class Subscription(_Record):
             # Заголовки, которые Remnawave использует для лимита устройств (HWID device limit).
             headers.update({
                 "x-hwid": self.hwid,
-                "x-device-os": platform.system() or "Windows",
-                "x-ver-os": platform.release(),
-                "x-device-model": platform.node() or "PC",
+                "x-device-os": _header_value(platform.system(), "Windows"),
+                "x-ver-os": _header_value(platform.release(), ""),
+                "x-device-model": _header_value(platform.node(), "PC"),
             })
         return headers
 

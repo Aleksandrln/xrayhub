@@ -1,5 +1,6 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
 import json
+import platform
 import threading
 
 import pytest
@@ -13,7 +14,7 @@ from app.services import ports, tun
 from app.services import conns
 from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
-from app.state.models import GROUP, OTHERS, Group, Rule, Subscription
+from app.state.models import GROUP, OTHERS, Group, Rule, Subscription, device_hwid
 from app.state.catalog import MANUAL, Catalog
 from app.state.store import Store
 from common import loopback
@@ -142,6 +143,22 @@ def test_subscription_headers():
     assert Subscription("s", "https://x", "UA/1").headers == {"User-Agent": "UA/1", "Accept": "*/*"}
     h = Subscription("s", "https://x", "UA/1", hwid="abc").headers
     assert h["x-hwid"] == "abc" and {"x-device-os", "x-ver-os", "x-device-model"} <= h.keys()
+
+
+def test_subscription_headers_ascii(monkeypatch):
+    monkeypatch.setattr(platform, "node", lambda: "ДОМАШНИЙ-ПК")
+    monkeypatch.setattr(platform, "release", lambda: "11")
+    h = Subscription("s", "https://x", hwid="abc").headers
+    assert h["x-device-model"] == "PC" and h["x-ver-os"] == "11"
+    for v in h.values():
+        v.encode("latin-1")
+    monkeypatch.setattr(platform, "node", lambda: "Иван-Desktop")
+    assert Subscription("s", "https://x", hwid="abc").headers["x-device-model"] == "Desktop"
+
+
+def test_device_hwid():
+    hwid = device_hwid()
+    assert len(hwid) == 16 and int(hwid, 16) >= 0 and device_hwid() == hwid
 
 
 def test_parse_subscription_refusal():
