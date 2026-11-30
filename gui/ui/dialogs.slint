@@ -34,7 +34,8 @@ export global Dialogs {
     in property <[string]> actions;  // Direct, Block, группы, «Новая группа…»
     in-out property <int> action;
     in property <int> action-new;  // номер пункта «Новая группа…»: под списком — сервер и название
-    in-out property <string> new-group;
+    in-out property <string> new-group;  // "" — название правила, иначе приложения (new-apps), иначе сервер
+    in property <string> new-apps;  // имена exe правила без .exe
     in property <string> new-server;  // имя выбранного сервера новой группы, "" — не выбран
     in property <image> new-flag;
     in property <bool> new-has-flag;
@@ -415,7 +416,8 @@ component RuleForm inherits Card {
             hint: T.rule_dialog.new_group_hint;
             PromptLine {
                 text <=> Dialogs.new-group;
-                placeholder: Dialogs.new-server;
+                placeholder: Dialogs.rule-name != "" ? Dialogs.rule-name
+                    : Dialogs.new-apps != "" ? Dialogs.new-apps : Dialogs.new-server;
             }
         }
     }

@@ -12,7 +12,6 @@ import slint
 
 from app.state.models import Group, Subscription
 from app.state.catalog import MANUAL
-from app.state.store import group_section
 from common.parser.models import Server
 from gui.kit.flags import flag
 from common.texts import T
@@ -65,6 +64,22 @@ def _country(cc: str, servers: list[Server]) -> str:
     return words.pop() if len(words) == 1 and "" not in words else cc
 
 
+def _grouped(by: str, servers: list[Server]) -> list[_Plan]:
+    """Разделы группировки country, proto или none."""
+    if not servers:
+        return []
+    if by in ("country", "proto"):
+        buckets: dict[str, list[Server]] = {}
+        for s in servers:
+            buckets.setdefault(split_flag(s.name)[0] if by == "country" else _parts(s)[0], []).append(s)
+        if by == "proto":
+            return [_Plan(f"proto:{k}", k, buckets[k]) for k in sorted(buckets)]
+        titles = {k: _country(k, v) for k, v in buckets.items()}
+        return [_Plan(f"country:{k}", titles[k], buckets[k], cc=k)
+                for k in sorted(buckets, key=lambda k: (not k, titles[k].casefold()))]
+    return [_Plan("none", "", servers, head=False)]
+
+
 def _row(**fields: object) -> dict:
     """Строка модели ServerRow: все поля структуры, заданы — fields."""
     return {"kind": "row", "key": "", "flag": flag(""), "has_flag": False, "title": "", "count": "", "meta": "",
@@ -86,7 +101,6 @@ class ServersPage:
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
         self._target: Group | None = None  # цель клика — выбранная группа: её серверы помечены, рабочий выделен
         self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
-        self._members: tuple = ()  # состав групп, по которому построены разделы группировки по группам
         view, g = win.ctrl.store.view, win.ui.Servers
         g.rows = self._rows
         g.grouping, g.alive, g.sort = view.grouping, view.alive, view.sort
@@ -110,28 +124,7 @@ class ServersPage:
         if by == "sub":
             return subs
         # Подписка без серверов в других группировках — своим разделом в конце: её обновление и меню.
-        return self._grouped(by, [s for p in subs for s in p.servers]) + [p for p in subs if not p.servers]
-
-    def _grouped(self, by: str, servers: list[Server]) -> list[_Plan]:
-        store = self._win.ctrl.store
-        if not servers:
-            return []
-        if by == "group":
-            plans = [_Plan(group_section(g.id), group_title(g), found) for g in store.groups
-                     if (found := store.catalog.servers_of(g))]
-            grouped = {s.id for p in plans for s in p.servers}
-            rest = [s for s in servers if s.id not in grouped]
-            return plans + ([_Plan(group_section(""), T.view.no_group, rest)] if rest else [])
-        if by in ("country", "proto"):
-            buckets: dict[str, list[Server]] = {}
-            for s in servers:
-                buckets.setdefault(split_flag(s.name)[0] if by == "country" else _parts(s)[0], []).append(s)
-            if by == "proto":
-                return [_Plan(f"proto:{k}", k, buckets[k]) for k in sorted(buckets)]
-            titles = {k: _country(k, v) for k, v in buckets.items()}
-            return [_Plan(f"country:{k}", titles[k], buckets[k], cc=k)
-                    for k in sorted(buckets, key=lambda k: (not k, titles[k].casefold()))]
-        return [_Plan("none", "", servers, head=False)]
+        return _grouped(by, [s for p in subs for s in p.servers]) + [p for p in subs if not p.servers]
 
     def _shown(self, servers: list[Server]) -> list[Server]:
         """Серверы раздела после поиска (имя, адрес, протокол), фильтра «только доступные» и сортировки."""
@@ -154,7 +147,6 @@ class ServersPage:
     def rebuild(self) -> None:
         self._find_state()
         store = self._win.ctrl.store
-        self._members = self._group_members() if store.view.grouping == "group" else ()
         self._sections = [(p, self._shown(p.servers)) for p in self._plans()]
         self._win.ui.Servers.empty = not store.catalog.sources()
         self._draw()
@@ -172,11 +164,7 @@ class ServersPage:
         self._draw()
 
     def refresh_groups(self) -> None:
-        """Кнопки добавления в выбранную группу и подсветка рабочих серверов. В группировке по группам смена
-        состава — новые разделы."""
-        if self._win.ctrl.store.view.grouping == "group" and self._group_members() != self._members:
-            self.rebuild()
-            return
+        """Кнопки добавления в выбранную группу и подсветка рабочих серверов."""
         self._find_state()
         self._draw()
 
@@ -248,10 +236,6 @@ class ServersPage:
         else:
             self._busy.discard(sub_id)
         self._win.later(self._draw)
-
-    def _group_members(self) -> tuple:
-        store = self._win.ctrl.store
-        return tuple((g.id, g.name, tuple(s.id for s in store.catalog.servers_of(g))) for g in store.groups)
 
     def _find_state(self) -> None:
         """Серверы цели клика (выбранной группы): один проход на все строки."""

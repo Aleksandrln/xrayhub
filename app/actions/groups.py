@@ -36,11 +36,11 @@ def free_port(store: Store) -> int:
 
 
 def server_group(store: Store, server: Server, name: str = "", auto_port: bool = False) -> Group:
-    """Новая группа в конце списка: сервер в свободном слоте, свободный порт, включена; name "" — имя сервера.
+    """Новая группа первой в списке: сервер в свободном слоте, свободный порт, включена; name "" — имя сервера.
     auto_port — под приложения: удалится без правил (Group.auto_port)."""
     g = Group(store.groups.unique_name(name.strip() or server.name), free=store.catalog.ref(server),
               working=server.id, port=free_port(store), enabled=True, auto_port=auto_port)
-    store.groups.append(g)
+    store.groups.insert(0, g)
     return g
 
 
@@ -65,9 +65,9 @@ class Groups:
         return g if g and not g.locked else None
 
     def add(self, name: str) -> Group:
-        """Пустая группа без порта; она становится выбранной."""
+        """Пустая группа без порта, первой в списке; она становится выбранной."""
         g = Group(self._store.groups.unique_name(name.strip() or T.groups.blank_name))
-        self._store.groups.append(g)
+        self._store.groups.insert(0, g)
         self._store.selected = g.id
         self._changes.groups()
         return g
@@ -154,13 +154,17 @@ class Groups:
             self._changes.groups()
 
     def unpin(self, group_id: str, server_id: str) -> None:
-        """Открепить: рабочий становится свободным (прежний свободный уходит), не рабочий уходит из группы."""
+        """Открепить: сервер — в свободный слот, прежний свободный — на его место в закреплённых; рабочий
+        не меняется, из группы ничего не уходит."""
         g = self._open(group_id)
         if not g or not (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
             return
-        g.pinned.remove(ref)
-        if g.working == server_id:
-            g.free = ref
+        i = g.pinned.index(ref)
+        if g.free:
+            g.pinned[i] = g.free
+        else:
+            del g.pinned[i]
+        g.free = ref
         self._changes.groups()
 
     def remove_server(self, group_id: str, server_id: str) -> None:
