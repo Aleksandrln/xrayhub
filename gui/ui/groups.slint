@@ -491,6 +491,25 @@ component ServerSelect inherits Rectangle {
 // Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг. У свободного вместо флага,
 // имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых); пустой — без булавки и кружка.
 // locked — группа заблокирована: булавка — только значок, щелчок и выбор сервера не действуют.
+// Кружок: сервер рабочий.
+component WorkDot inherits Rectangle {
+    in property <bool> on;
+    width: 16px;
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: root.on ? Theme.accent : Theme.grey;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.on ? Theme.accent : transparent;
+        }
+    }
+}
+
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
@@ -534,23 +553,7 @@ component SlotLine inherits Rectangle {
             hint: root.free ? T.hint.pin : T.hint.unpin;
             clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
-        // кружок: сервер рабочий
-        if !root.empty: Rectangle {
-            width: 16px;
-            Rectangle {
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                border-width: 2px;
-                border-color: root.s.working ? Theme.accent : Theme.grey;
-                Rectangle {
-                    width: 6px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: root.s.working ? Theme.accent : transparent;
-                }
-            }
-        }
+        if !root.empty: WorkDot { on: root.s.working; }
         if root.free: Rectangle {
             horizontal-stretch: 1;
             ServerSelect {
@@ -617,8 +620,8 @@ component SlotLine inherits Rectangle {
     }
 }
 
-// Свободный в строке под выбором: флаг, имя, пинг; подсказка — имя и подписка. Щелчок — рабочий, правый — меню
-// сервера; locked — не действует.
+// Свободный в строке под выбором: кружок рабочего, флаг, имя, пинг; подсказка — имя и подписка. Щелчок — рабочий,
+// правый — меню сервера; locked — не действует.
 component SpareItem inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
@@ -656,6 +659,7 @@ component SpareItem inherits Rectangle {
         padding-left: 6px;
         padding-right: 6px;
         spacing: 6px;
+        WorkDot { on: root.s.working; }
         Rectangle {
             width: 16px;
             if root.s.has_flag: Pic {
@@ -688,20 +692,20 @@ component SpareItem inherits Rectangle {
     }
 }
 
-// Остальные свободные одной строкой под строкой выбора; флаг первого — под флагом выбранного.
+// Остальные свободные одной строкой под строкой выбора; кружок первого — под кружком выбранного.
 component SpareLine inherits Rectangle {
     in property <string> group;
     in property <[SlotRow]> items;
     in property <bool> locked;
     // поровну, длинное имя сокращается
-    property <length> cell: (self.width - 68px - 4px * (self.items.length - 1)) / max(1, self.items.length);
+    property <length> cell: (self.width - 43px - 4px * (self.items.length - 1)) / max(1, self.items.length);
     height: 28px;
     DashStripe {
         x: 0;
         height: parent.height;
     }
     HorizontalLayout {
-        padding-left: 58px;
+        padding-left: 33px;
         padding-right: 10px;
         padding-bottom: 4px;
         spacing: 4px;
