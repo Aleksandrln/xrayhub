@@ -120,7 +120,7 @@ class Groups:
         else:
             if g.free:
                 change = FreeChange(g.id, tuple(g.free), g.working, g.enabled, g.free[0].name, server.name)
-            keep = any(r.server_id == g.working for r in g.pinned)
+            keep = g.ref(g.working) in g.pinned
             if not keep:
                 g.working = server.id
             g.push_free(self._store.catalog.ref(server))
@@ -138,7 +138,7 @@ class Groups:
     def pick(self, group_id: str, server_id: str) -> None:
         """Клик по серверу в карточке: он рабочий, порт группы включается."""
         g = self._open(group_id)
-        if g and any(r.server_id == server_id for r in g.refs):
+        if g and g.ref(server_id):
             g.working = server_id
             g.enabled = bool(g.port)
             self._changes.groups()
@@ -146,7 +146,7 @@ class Groups:
     def pin(self, group_id: str, server_id: str) -> None:
         """Свободный — в конец закреплённых, остальные свободные и рабочий не меняются."""
         g = self._open(group_id)
-        if g and (ref := next((r for r in g.free if r.server_id == server_id), None)):
+        if g and (ref := g.ref(server_id)) in g.free:
             g.free.remove(ref)
             g.pinned.append(ref)
             self._changes.groups()
@@ -154,7 +154,7 @@ class Groups:
     def unpin(self, group_id: str, server_id: str) -> None:
         """«В свободные»: закреплённый — первым в свободные (Group.push_free), рабочий не меняется."""
         g = self._open(group_id)
-        if g and (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
+        if g and (ref := g.ref(server_id)) in g.pinned:
             g.pinned.remove(ref)
             g.push_free(ref)
             self._changes.groups()
@@ -162,7 +162,7 @@ class Groups:
     def remove_server(self, group_id: str, server_id: str) -> None:
         """«Убрать из группы»: ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
         g = self._open(group_id)
-        if g and (ref := next((r for r in g.refs if r.server_id == server_id), None)):
+        if g and (ref := g.ref(server_id)):
             g.drop(ref)
             self._changes.groups()
 

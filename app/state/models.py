@@ -134,13 +134,17 @@ class Group(_Record):
 
     @classmethod
     def from_dict(cls, d: dict) -> Self:
-        return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
-                                      "free": [Ref.from_dict(r) for r in d.get("free", [])]})
+        """pinned и free — не списки: пустые."""
+        return super().from_dict(d | {k: [Ref.from_dict(r) for r in v] if isinstance(v := d.get(k), list) else []
+                                      for k in ("pinned", "free")})
 
     @property
     def refs(self) -> list[Ref]:
         """Закреплённые, затем свободные."""
         return self.pinned + self.free
+
+    def ref(self, server_id: str) -> Ref | None:
+        return next((r for r in self.refs if r.server_id == server_id), None)
 
     def push_free(self, ref: Ref) -> None:
         """Свободный — первым; сверх _FREE_SLOTS уходит самый старый, кроме рабочего."""

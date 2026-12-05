@@ -76,7 +76,7 @@ class Cards:
 
     def _ref(self, group_id: str, server_id: str) -> tuple[Group, Ref] | None:
         g = self._win.ctrl.store.groups.get(group_id)
-        ref = next((r for r in g.refs if r.server_id == server_id), None) if g else None
+        ref = g.ref(server_id) if g else None
         return (g, ref) if ref else None
 
     # --- обработчики ---

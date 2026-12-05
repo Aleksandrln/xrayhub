@@ -1041,3 +1041,10 @@ def test_view_grouping_fallback():
     assert View.from_dict({"grouping": "group"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
 
+
+def test_group_refs_not_list():
+    """pinned и free группы не списком (state.json прежнего формата) — пустые, загрузка не падает."""
+    g = Group.from_dict({"name": "g", "pinned": [{"sub_id": "s", "server_id": "x"}],
+                         "free": {"sub_id": "s", "server_id": "y"}})
+    assert [r.server_id for r in g.pinned] == ["x"] and g.free == []
+    assert Group.from_dict({"name": "g", "pinned": None, "free": None}).refs == []
