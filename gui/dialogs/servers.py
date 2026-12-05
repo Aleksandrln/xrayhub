@@ -10,7 +10,7 @@ from common.parser.models import Server
 from gui.kit.menu import Fold, Item, MenuItem
 from common.texts import T
 from gui.kit.theme import split_flag
-from gui.present import lead_free, source_title
+from gui.present import source_title
 from .rows import server_entry
 
 if TYPE_CHECKING:
@@ -65,10 +65,9 @@ class ServerPanel:
         return items
 
     def _current(self) -> Server | None:
-        """Текущий сервер в выборе: свободный строки выбора (lead_free)."""
+        """Текущий сервер в выборе: первый свободный группы."""
         g = self._group
-        ref = lead_free(g) if g else None
-        return self._win.ctrl.store.catalog.found(g).get(ref.server_id) if ref else None
+        return self._win.ctrl.store.catalog.found(g).get(g.free[0].server_id) if g and g.free else None
 
     def _server(self, srv: Server) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})

@@ -70,8 +70,7 @@ export struct GroupCard {
     traffic: [string],  // ячейки TrafficBox; пусто — блока нет
     pinned_title: string,
     pinned: [SlotRow],
-    free: SlotRow,  // свободный в строке выбора; нет — строка без сервера (key "")
-    spare: [SlotRow],  // остальные свободные — в той же строке за ним
+    free: [SlotRow],  // новый — первым; пусто — одна строка без сервера (key "")
     chips: [AppChip],  // первые два приложения
     flow: [AppSeg],  // раскрыто: правила нескольких exe, за ними остальные
     more: string,
@@ -325,10 +324,7 @@ component FieldEditor inherits Rectangle {
 // Вертикальный пунктир слева у свободного слота.
 component DashStripe inherits Rectangle {
     width: 2px;
-    height: 34px;
-    property <int> dashes: (self.height - 2px) / 7px + 1;
-    clip: true;
-    for i in root.dashes: Rectangle {
+    for i in 5: Rectangle {
         x: 0;
         y: 2px + i * 7px;
         width: 2px;
@@ -430,7 +426,7 @@ component ServerSelect inherits Rectangle {
         }
         // имя сжимается последним: сначала подписка
         name := Text {
-            min-width: min(self.preferred-width, 48px);
+            min-width: min(self.preferred-width, 140px);
             max-width: self.preferred-width;
             horizontal-stretch: 1;
             text: root.name;
@@ -447,8 +443,8 @@ component ServerSelect inherits Rectangle {
                 background: Theme.muted;
             }
         }
-        if root.source != "": Text {
-            min-width: min(self.preferred-width, 40px);
+        Text {
+            min-width: min(self.preferred-width, 80px);
             max-width: self.preferred-width;
             horizontal-stretch: 1;
             text: root.source;
@@ -488,92 +484,14 @@ component ServerSelect inherits Rectangle {
     }
 }
 
-// Кружок: сервер рабочий.
-component WorkDot inherits Rectangle {
-    in property <bool> on;
-    width: 16px;
-    Rectangle {
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
-        border-width: 2px;
-        border-color: root.on ? Theme.accent : Theme.grey;
-        Rectangle {
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
-            background: root.on ? Theme.accent : transparent;
-        }
-    }
-}
-
-// Свободный не в выборе — в строке выбора за ним: кружок рабочего и флаг; подсказка — имя, подписка, пинг.
-// Щелчок — рабочий, правый — меню сервера; locked — щелчок не действует.
-component SpareItem inherits Rectangle {
-    in property <string> group;
-    in property <SlotRow> s;
-    in property <bool> locked;
-    property <string> tip: root.s.name + " · " + root.s.detail + (root.s.ping != "" ? " · " + root.s.ping : "");
-    height: 24px;
-    horizontal-stretch: 0;
-    border-radius: 5px;
-    background: area.has-hover && !root.locked ? Theme.badge : transparent;
-    area := TouchArea {
-        mouse-cursor: root.locked ? default : pointer;
-        clicked => {
-            if !root.locked {
-                Hint.text = "";  // сервер уходит в выбор: подсказка без курсора осталась бы
-                Groups.slot-pick(root.group, root.s.key);
-            }
-        }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Hint.text = "";
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Groups.slot-menu(root.group, root.s.key);
-            }
-        }
-        changed has-hover => {
-            if (self.has-hover) {
-                Hint.text = root.tip;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.tip) {
-                Hint.text = "";
-            }
-        }
-    }
-    HorizontalLayout {
-        padding-left: 2px;
-        padding-right: 2px;
-        spacing: 4px;
-        WorkDot { on: root.s.working; }
-        Rectangle {
-            width: 16px;
-            if root.s.has_flag: Pic {
-                source: root.s.flag;
-                w: 16px;
-                h: 11px;
-                opacity: root.s.missing ? 0.5 : 1;
-            }
-            if !root.s.has_flag: Icon {
-                source: @image-url("icons/globe.svg");
-                size: 12px;
-                tint: Theme.grey;
-            }
-        }
-    }
-}
-
 // Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг. У свободного вместо флага,
-// имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых), за ним остальные свободные
-// (SpareItem); пустой — без булавки и кружка.
+// имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых); пустой — без булавки и кружка.
 // locked — группа заблокирована: булавка — только значок, щелчок и выбор сервера не действуют.
 component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
     in property <bool> free;
-    in property <[SlotRow]> spare;  // у свободного: остальные свободные — за выбором
+    in property <bool> select;  // первый свободный: вместо флага и имени — кнопка выбора свободного
     in property <bool> last;
     in property <bool> locked;
     property <bool> empty: root.s.key == "";
@@ -613,41 +531,46 @@ component SlotLine inherits Rectangle {
             hint: root.free ? T.hint.pin : T.hint.unpin;
             clicked => { Groups.slot-pin(root.group, root.s.key); }
         }
-        if !root.empty: WorkDot { on: root.s.working; }
-        // остальные свободные теснят выбор: подписка выбранного скрыта
-        if root.free: HorizontalLayout {
-            horizontal-stretch: 1;
-            spacing: 4px;
+        // кружок: сервер рабочий
+        if !root.empty: Rectangle {
+            width: 16px;
             Rectangle {
-                horizontal-stretch: 1;
-                min-width: sel.min-width - 9px;
-                sel := ServerSelect {
-                    x: -9px;  // внутренний отступ и рамка кнопки
-                    width: parent.width + 9px;
-                    flag: root.s.flag;
-                    has-flag: root.s.has_flag;
-                    name: root.s.name;
-                    source: root.spare.length > 0 ? "" : root.s.detail;
-                    missing: root.s.missing;
-                    empty: root.empty;
-                    enabled: !root.locked;
-                    font-size: Theme.body;
-                    font-weight: 400;
-                    clicked => { Groups.change-free(root.group); }
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: root.s.working ? Theme.accent : Theme.grey;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.s.working ? Theme.accent : transparent;
                 }
             }
-            for x in root.spare: SpareItem {
-                group: root.group;
-                s: x;
-                locked: root.locked;
+        }
+        if root.select: Rectangle {
+            horizontal-stretch: 1;
+            ServerSelect {
+                x: -9px;  // внутренний отступ и рамка кнопки
+                width: parent.width + 9px;
+                flag: root.s.flag;
+                has-flag: root.s.has_flag;
+                name: root.s.name;
+                source: root.s.detail;
+                missing: root.s.missing;
+                empty: root.empty;
+                enabled: !root.locked;
+                font-size: Theme.body;
+                font-weight: 400;
+                clicked => { Groups.change-free(root.group); }
             }
         }
-        if !root.free: Pic {
+        if !root.select: Pic {
             source: root.s.flag;
             w: 20px;
             h: 14px;
         }
-        if !root.free: Text {
+        if !root.select: Text {
             text: root.s.name;
             font-size: Theme.body;
             color: root.s.missing ? Theme.red : Theme.text;
@@ -655,7 +578,7 @@ component SlotLine inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        if !root.free: Text {
+        if !root.select: Text {
             text: root.s.detail;
             font-size: Theme.small;
             color: root.s.missing ? Theme.red : Theme.grey;
@@ -1465,12 +1388,12 @@ component Card inherits Rectangle {
                         text: T.groups.free;
                         group: root.card.id;
                     }
-                    SlotLine {
+                    for s[i] in root.card.free: SlotLine {
                         group: root.card.id;
-                        s: root.card.free;
+                        s: s;
                         free: true;
-                        spare: root.card.spare;
-                        last: true;
+                        select: i == 0;
+                        last: i == root.card.free.length - 1;
                         locked: root.card.locked;
                     }
                     if root.card.pinned.length > 0: ListHead {

@@ -11,7 +11,7 @@ from gui.kit.flags import flag
 from common.texts import T
 from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, fmt_clock, ping_text, plain, split_flag
 from gui.kit.ui import Rows
-from gui.present import group_status, group_title, lead_free, off_fate, source_title
+from gui.present import group_status, group_title, off_fate, source_title
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
 from .shared import apps_row, pin_items, undo_free
@@ -60,9 +60,8 @@ class Cards:
             if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
-            "free": self._slot(g, lead, found) if (lead := lead_free(g)) else
-            self._slot(g, Ref("", "", "", T.groups.free_empty), {}),
-            "spare": [self._slot(g, r, found) for r in g.free if r is not lead],
+            "free": [self._slot(g, r, found) for r in g.free]
+            or [self._slot(g, Ref("", "", "", T.groups.free_empty), {})],
         }
 
     def _slot(self, g: Group, ref: Ref, found: dict[str, Server]) -> dict:

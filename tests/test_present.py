@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.controller import Controller
-from app.state.models import GROUP, Group, Ref, Rule
+from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
 from engine.status import PortStats
@@ -11,14 +11,7 @@ from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import _off_group, _rule_sections
-from gui.present import lead_free, off_fate, rule_speeds
-
-
-def test_lead_free():
-    a, b, p = (Ref("s", i, i) for i in "abp")
-    assert lead_free(Group("g")) is None
-    assert lead_free(Group("g", free=[a, b], working="b")) is b
-    assert lead_free(Group("g", pinned=[p], free=[a, b], working="p")) is a
+from gui.present import off_fate, rule_speeds
 
 
 def test_rule_speeds_by_selector():
