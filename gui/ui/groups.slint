@@ -620,8 +620,8 @@ component SlotLine inherits Rectangle {
     }
 }
 
-// Свободный в строке под выбором: кружок рабочего, флаг, имя, пинг; подсказка — имя и подписка. Щелчок — рабочий,
-// правый — меню сервера; locked — не действует.
+// Свободный в строке под выбором: булавка, кружок рабочего, флаг, имя, пинг; подсказка — имя и подписка. Щелчок —
+// рабочий, правый — меню сервера; locked — не действует.
 component SpareItem inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
@@ -656,10 +656,25 @@ component SpareItem inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 6px;
         padding-right: 6px;
         spacing: 6px;
-        WorkDot { on: root.s.working; }
+        HorizontalLayout {
+            spacing: 11px;  // как булавка и кружок строки выбора
+            if root.locked: Icon {
+                width: 24px;  // как у IconButton
+                source: @image-url("icons/pin.svg");
+                size: 12px;
+                tint: Theme.grey;
+            }
+            if !root.locked: IconButton {
+                icon: @image-url("icons/pin.svg");
+                size: 12px;
+                tint: Theme.grey;
+                hint: T.hint.pin;
+                clicked => { Groups.slot-pin(root.group, root.s.key); }
+            }
+            WorkDot { on: root.s.working; }
+        }
         Rectangle {
             width: 16px;
             if root.s.has_flag: Pic {
@@ -692,20 +707,20 @@ component SpareItem inherits Rectangle {
     }
 }
 
-// Остальные свободные одной строкой под строкой выбора; кружок первого — под кружком выбранного.
+// Остальные свободные одной строкой под строкой выбора; булавка и кружок первого — под булавкой и кружком выбранного.
 component SpareLine inherits Rectangle {
     in property <string> group;
     in property <[SlotRow]> items;
     in property <bool> locked;
     // поровну, длинное имя сокращается
-    property <length> cell: (self.width - 43px - 4px * (self.items.length - 1)) / max(1, self.items.length);
+    property <length> cell: (self.width - 14px - 4px * (self.items.length - 1)) / max(1, self.items.length);
     height: 28px;
     DashStripe {
         x: 0;
         height: parent.height;
     }
     HorizontalLayout {
-        padding-left: 33px;
+        padding-left: 4px;
         padding-right: 10px;
         padding-bottom: 4px;
         spacing: 4px;
