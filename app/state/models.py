@@ -17,6 +17,8 @@ DEFAULT_UA = "Happ/4.2.1"
 # Поля Settings, которые задают конфиг ядра: их смена требует перезапуска.
 CORE_SETTINGS = ("xray_path", "loglevel", "probe_url")
 
+_FREE_SLOTS = 3  # свободных серверов в группе (Group.free)
+
 # Rule.action
 GROUP = "group"
 
@@ -113,15 +115,15 @@ class Ref(_Record):
 
 @dataclass
 class Group(_Record):
-    """Закреплённые серверы и один свободный, из них работает один (working — id сервера ссылки)
-    на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled — порт включён.
-    Свободный и закреплённые не пересекаются. auto_port — порт выдала программа под приложения: группа удаляется,
-    когда на неё не ссылается ни одно правило; порт, заданный пользователем, снимает. locked — серверы и рабочий
-    не меняются (замок карточки).
+    """Закреплённые серверы и до _FREE_SLOTS свободных (новый — первым), из них работает один (working — id
+    сервера ссылки) на локальном порту группы (SOCKS5 + HTTP). port 0 — порта нет, группа неактивна; enabled —
+    порт включён. Свободные и закреплённые не пересекаются. auto_port — порт выдала программа под приложения:
+    группа удаляется, когда на неё не ссылается ни одно правило; порт, заданный пользователем, снимает. locked —
+    серверы и рабочий не меняются (замок карточки).
     resume — была включена до «Выключить все»: «Включить все» включает такие."""
     name: str
     pinned: list[Ref] = field(default_factory=list)
-    free: Ref | None = None
+    free: list[Ref] = field(default_factory=list)
     working: str = ""
     port: int = 0
     enabled: bool = False
@@ -132,21 +134,27 @@ class Group(_Record):
 
     @classmethod
     def from_dict(cls, d: dict) -> Self:
-        free = d.get("free")
+        free = d.get("free") or []
+        free = [free] if isinstance(free, dict) else free  # формат 1: один свободный или null
         return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
-                                      "free": Ref.from_dict(free) if free else None})
+                                      "free": [Ref.from_dict(r) for r in free]})
 
     @property
     def refs(self) -> list[Ref]:
-        """Закреплённые, затем свободный."""
-        return self.pinned + ([self.free] if self.free else [])
+        """Закреплённые, затем свободные."""
+        return self.pinned + self.free
+
+    def push_free(self, ref: Ref) -> None:
+        """Свободный — первым; сверх _FREE_SLOTS уходит самый старый, кроме рабочего."""
+        self.free.insert(0, ref)
+        while len(self.free) > _FREE_SLOTS:
+            old = next(r for r in reversed(self.free) if r.server_id != self.working)
+            self.free.remove(old)
 
     def drop(self, ref: Ref) -> None:
-        """Убрать сервер; ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
-        if ref is self.free:
-            self.free = None
-        else:
-            self.pinned = [r for r in self.pinned if r is not ref]
+        """Убрать сервер; ушёл рабочий — рабочим становится первый закреплённый, иначе первый свободный."""
+        self.free = [r for r in self.free if r is not ref]
+        self.pinned = [r for r in self.pinned if r is not ref]
         if self.working == ref.server_id:
             self.working = next((r.server_id for r in self.refs), "")
         if not self.working:

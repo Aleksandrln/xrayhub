@@ -25,7 +25,7 @@ def _store(tmp_path, name: str = "a") -> Store:
     store.catalog.set_servers("a1", [_server("s1", "a1")])
     store.catalog.set_servers(MANUAL, [_server("m1", MANUAL)])
     s1, m1 = store.catalog.servers_in("a1")[0], store.catalog.servers_in(MANUAL)[0]
-    store.groups.append(Group("G", pinned=[store.catalog.ref(s1)], free=store.catalog.ref(m1), working=s1.id,
+    store.groups.append(Group("G", pinned=[store.catalog.ref(s1)], free=[store.catalog.ref(m1)], working=s1.id,
                               port=10808, enabled=True, id="g1"))
     store.rules.append(Rule("app", ["app.exe"], action=GROUP, group_id="g1"))
     store.selected = "g1"

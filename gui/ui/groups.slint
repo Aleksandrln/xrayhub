@@ -8,7 +8,7 @@ import {
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
 
-// Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).
+// Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободных нет (name — приглашение).
 export struct SlotRow {
     key: string,
     name: string,
@@ -70,7 +70,7 @@ export struct GroupCard {
     traffic: [string],  // ячейки TrafficBox; пусто — блока нет
     pinned_title: string,
     pinned: [SlotRow],
-    free: SlotRow,
+    free: [SlotRow],  // новый — первым; пусто — одна строка без сервера (key "")
     chips: [AppChip],  // первые два приложения
     flow: [AppSeg],  // раскрыто: правила нескольких exe, за ними остальные
     more: string,
@@ -491,6 +491,7 @@ component SlotLine inherits Rectangle {
     in property <string> group;
     in property <SlotRow> s;
     in property <bool> free;
+    in property <bool> select;  // первый свободный: вместо флага и имени — кнопка выбора свободного
     in property <bool> last;
     in property <bool> locked;
     property <bool> empty: root.s.key == "";
@@ -547,7 +548,7 @@ component SlotLine inherits Rectangle {
                 }
             }
         }
-        if root.free: Rectangle {
+        if root.select: Rectangle {
             horizontal-stretch: 1;
             ServerSelect {
                 x: -9px;  // внутренний отступ и рамка кнопки
@@ -564,12 +565,12 @@ component SlotLine inherits Rectangle {
                 clicked => { Groups.change-free(root.group); }
             }
         }
-        if !root.free: Pic {
+        if !root.select: Pic {
             source: root.s.flag;
             w: 20px;
             h: 14px;
         }
-        if !root.free: Text {
+        if !root.select: Text {
             text: root.s.name;
             font-size: Theme.body;
             color: root.s.missing ? Theme.red : Theme.text;
@@ -577,7 +578,7 @@ component SlotLine inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        if !root.free: Text {
+        if !root.select: Text {
             text: root.s.detail;
             font-size: Theme.small;
             color: root.s.missing ? Theme.red : Theme.grey;
@@ -1373,7 +1374,7 @@ component Card inherits Rectangle {
                     }
                 }
             }
-            // свободный слот, затем закреплённые
+            // свободные, затем закреплённые
             Rectangle {
                 border-radius: 10px;
                 border-width: 1px;
@@ -1387,11 +1388,12 @@ component Card inherits Rectangle {
                         text: T.groups.free;
                         group: root.card.id;
                     }
-                    SlotLine {
+                    for s[i] in root.card.free: SlotLine {
                         group: root.card.id;
-                        s: root.card.free;
+                        s: s;
                         free: true;
-                        last: true;
+                        select: i == 0;
+                        last: i == root.card.free.length - 1;
                         locked: root.card.locked;
                     }
                     if root.card.pinned.length > 0: ListHead {

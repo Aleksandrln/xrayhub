@@ -1,4 +1,4 @@
-"""Карточки групп: порт, закреплённые серверы и свободный, трафик, время работы, приложения; меню сервера
+"""Карточки групп: порт, закреплённые серверы и свободные, трафик, время работы, приложения; меню сервера
 карточки."""
 from __future__ import annotations
 
@@ -60,7 +60,8 @@ class Cards:
             if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
-            "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", "", "", T.groups.free_empty), {}),
+            "free": [self._slot(g, r, found) for r in g.free]
+            or [self._slot(g, Ref("", "", "", T.groups.free_empty), {})],
         }
 
     def _slot(self, g: Group, ref: Ref, found: dict[str, Server]) -> dict:
@@ -94,12 +95,12 @@ class Cards:
             self._win.ctrl.groups.pick(group_id, server_id)
 
     def _on_slot_pin(self, group_id: str, server_id: str) -> None:
-        """Булавка свободного закрепляет его, булавка закреплённого — открепляет."""
+        """Булавка свободного закрепляет его, булавка закреплённого — переносит в свободные."""
         if not (found := self._ref(group_id, server_id)):
             return
         g, ref = found
-        if ref is g.free:
-            self._win.ctrl.groups.pin(group_id)
+        if ref in g.free:
+            self._win.ctrl.groups.pin(group_id, server_id)
         else:
             self._win.ctrl.groups.unpin(group_id, server_id)
 
@@ -112,7 +113,7 @@ class Cards:
         edit = not g.locked
         self._win.menu([
             edit and g.working != server_id and (T.groups.menu_use, lambda: self._on_slot_pick(group_id, server_id)),
-            edit and (T.hint.pin if ref is g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
+            edit and (T.hint.pin if ref in g.free else T.hint.unpin, lambda: self._on_slot_pin(group_id, server_id)),
             srv and (T.groups.menu_copy_to, pin_items(self._win.ctrl, srv, lambda x: self._on_copy_to(x, srv),
                                                       lambda: self._on_copy_new(srv), skip=g)),
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),

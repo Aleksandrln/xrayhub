@@ -79,7 +79,7 @@ class Apps:
 
     def move_to_server(self, rule_ids: list[str], server: Server, exe: str = "") -> MoveChange | None:
         """«Через» → сервер, «Новая группа…»: приложения — в группу только этого сервера (Store.server_group); её
-        нет — новая с сервером в свободном слоте, свободным портом и auto_port, включённая. Остальные приложения
+        нет — новая: сервер — свободный, свободный порт, auto_port, включена. Остальные приложения
         прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe). Своя группа приложений
         (_own_group) остаётся и при готовой группе сервера: в ней меняется сервер, имя и порт остаются; None — сервер
         уже её."""
@@ -107,7 +107,7 @@ class Apps:
         change = MoveChange((), tuple((i, GROUP, g.id) for i in rule_ids), swapped=copy.deepcopy(g))
         ref = self._store.catalog.ref(server)
         if g.free:
-            g.free = ref
+            g.free = [ref]
         else:
             g.pinned = [ref]
         g.working = server.id

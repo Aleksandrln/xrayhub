@@ -519,40 +519,42 @@ def _two_subs(tmp_path, monkeypatch):
     return c, sub, c.store.catalog.servers_in(MANUAL)[0], *c.store.catalog.servers_in(sub.id)
 
 
+def _ids(refs: list) -> list[str]:
+    return [r.server_id for r in refs]
+
+
 def test_connect_free_slot(tmp_path, monkeypatch):
-    """Клик по серверу: свободный слот выбранной группы, закреплённый — только рабочий; «Вернуть» — шаг назад."""
+    """Клик по серверу: первым в свободные выбранной группы и рабочий, сверх трёх уходит самый старый; закреплённый
+    рабочий не переключается; «Вернуть» — шаг назад."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     assert c.groups.connect(x) is None                                # групп нет — новая со свободным портом, включена
     (g,) = c.store.groups
-    assert (g.name, g.pinned, g.free.server_id, g.working, g.port, g.enabled) == ("x", [], x.id, x.id, 10808, True)
+    assert (g.name, g.pinned, _ids(g.free), g.working, g.port, g.enabled) == ("x", [], [x.id], x.id, 10808, True)
     assert c.store.selected_group() is g
 
-    change = c.groups.connect(y)                                      # прежний свободный уходит
-    assert (g.free.server_id, c.store.catalog.resolve(g)) == (y.id, y) and (change.old_name, change.new_name) == ("x", "y")
-    assert c.groups.connect(y) is None                                # он уже свободный — ничего не заменено
-    c.groups.pin(g.id)                                                # булавка: в закреплённые, слот пуст, рабочий тот же
-    assert ([r.server_id for r in g.pinned], g.free, g.working) == ([y.id], None, y.id)
-    assert c.groups.connect(z) is None                                # слот был пуст — заменять нечего
-    assert (g.free.server_id, g.working) == (z.id, y.id)              # рабочий закреплённый — не переключается
-    c.groups.connect(y)                                               # закреплённый: только рабочий, свободный не меняется
-    assert (g.free.server_id, g.working) == (z.id, y.id)
+    change = c.groups.connect(y)                                      # первым и рабочий, прежний остаётся
+    assert (_ids(g.free), c.store.catalog.resolve(g)) == ([y.id, x.id], y)
+    assert (change.old_name, change.new_name) == ("x", "y")
+    assert c.groups.connect(x) is None                                # уже в группе — только рабочий, порядок тот же
+    assert (_ids(g.free), g.working) == ([y.id, x.id], x.id)
     c.groups.connect(z)
-    c1 = c.groups.connect(x)
-    c2 = c.groups.connect(a)                                          # быстрые клики: в слоте последний
-    assert g.free.server_id == a.id
-    c.groups.revert_free(c2)                                          # «Вернуть» откатывает на один шаг
-    assert (g.free.server_id, g.working) == (x.id, x.id)
-    c.groups.revert_free(c1)
-    assert (g.free.server_id, g.working) == (z.id, z.id)
+    c1 = c.groups.connect(a)                                          # четвёртый: уходит самый старый
+    assert (_ids(g.free), g.working) == ([a.id, z.id, y.id], a.id)
+    c.groups.revert_free(c1)                                          # «Вернуть» — прежние свободные и рабочий
+    assert (_ids(g.free), g.working) == ([z.id, y.id, x.id], z.id)
+    c.groups.pin(g.id, y.id)                                          # булавка: в закреплённые, остальные на месте
+    c.groups.pick(g.id, y.id)
+    assert (_ids(g.pinned), _ids(g.free), g.working) == ([y.id], [z.id, x.id], y.id)
+    assert c.groups.connect(a)                                        # рабочий закреплённый — не переключается
+    assert (_ids(g.free), g.working) == ([a.id, z.id, x.id], y.id)
 
     other = c.groups.add("g")                                   # новая пустая группа выбрана, без порта
     assert (other.port, c.store.selected_group()) == (0, other)
     c.groups.connect(x)                                               # порта нет — группа не включается
-    assert (other.free.server_id, other.enabled) == (x.id, False)
+    assert (_ids(other.free), other.enabled) == ([x.id], False)
 
-    change = c.groups.set_free(g.id, x)                               # выбор в карточке: не выбранная группа
-    assert (g.free.server_id, g.working, c.store.selected_group()) == (x.id, x.id, g)
-    assert (change.old_name, change.new_name) == ("z", "x")
+    assert c.groups.set_free(g.id, x) is None                         # выбор в карточке: не выбранная группа
+    assert (g.working, c.store.selected_group()) == (x.id, g)
     c.groups.set_enabled(other.id, True)                        # включение назначает следующий за наибольшим порт
     assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
 
@@ -577,28 +579,25 @@ def test_pins(tmp_path, monkeypatch):
     g = c.groups.add("g")
     for s in (x, y):
         c.groups.add_pinned(g.id, s)                                  # «Добавить сервер»: в конец закреплённых
-    assert ([r.server_id for r in g.pinned], g.working) == ([x.id, y.id], x.id)
+    assert (_ids(g.pinned), g.working) == ([x.id, y.id], x.id)
     c.groups.connect(z)
     c.groups.pick(g.id, x.id)                                         # клик по закреплённому в карточке
-    assert (g.working, g.free.server_id) == (x.id, z.id)
-    c.groups.unpin(g.id, y.id)                                        # в свободный, свободный — на его место
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([x.id, z.id], y.id, x.id)
-    c.groups.remove_server(g.id, z.id)
+    assert (g.working, _ids(g.free)) == (x.id, [z.id])
+    c.groups.unpin(g.id, y.id)                                        # «В свободные»: первым, рабочий тот же
+    assert (_ids(g.pinned), _ids(g.free), g.working) == ([x.id], [y.id, z.id], x.id)
     c.groups.unpin(g.id, x.id)
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], x.id, x.id)
-    c.groups.remove_server(g.id, y.id)
-    c.groups.pin(g.id)
-    c.groups.unpin(g.id, x.id)                                        # слот пуст — просто переходит в него
-    assert (g.pinned, g.free.server_id, g.working) == ([], x.id, x.id)
+    assert (g.pinned, _ids(g.free), g.working) == ([], [x.id, y.id, z.id], x.id)
+    c.groups.pick(g.id, z.id)
+    c.groups.add_pinned(g.id, a)
+    c.groups.unpin(g.id, a.id)                                        # четвёртый: самый старый не рабочий уходит
+    assert (_ids(g.free), g.working) == ([a.id, x.id, z.id], z.id)
     c.groups.add_pinned(g.id, x)                                      # свободный — закрепляется
-    assert ([r.server_id for r in g.pinned], g.free) == ([x.id], None)
-    c.groups.add_pinned(g.id, y)
-    c.groups.connect(z)
+    assert (_ids(g.pinned), _ids(g.free)) == ([x.id], [a.id, z.id])
     c.groups.remove_server(g.id, z.id)                            # рабочий убран — первый закреплённый
-    assert (g.free, g.working) == (None, x.id)
-    c.groups.remove_server(g.id, x.id)
-    assert g.working == y.id
-    c.groups.remove_server(g.id, y.id)                            # серверов нет: рабочего нет, включение недоступно
+    assert (_ids(g.free), g.working) == ([a.id], x.id)
+    c.groups.remove_server(g.id, x.id)                            # затем первый свободный
+    assert g.working == a.id
+    c.groups.remove_server(g.id, a.id)                            # серверов нет: рабочего нет, включение недоступно
     c.groups.set_enabled(g.id, True)
     assert (g.refs, g.working, g.enabled) == ([], "", False)
 
@@ -619,18 +618,18 @@ def test_locked(tmp_path, monkeypatch):
     c.groups.add_pinned(g.id, y)
     change = c.groups.connect(z)
     c.groups.set_locked(g.id, True)
-    before = ([r.server_id for r in g.pinned], g.free.server_id, g.working)
+    before = (_ids(g.pinned), _ids(g.free), g.working)
     assert c.groups.connect(a) is None and c.groups.set_free(g.id, a) is None
     c.groups.revert_free(change)
     c.groups.pick(g.id, y.id)
-    c.groups.pin(g.id)
+    c.groups.pin(g.id, z.id)
     c.groups.unpin(g.id, y.id)
     c.groups.remove_server(g.id, z.id)
     c.pings.ms[y.id] = 10
     c.probe.choose_fastest(g.id)
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == before
+    assert (_ids(g.pinned), _ids(g.free), g.working) == before
     c.groups.add_pinned(g.id, a)                                      # «Копировать в группу»: рабочий тот же
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == (before[0] + [a.id], *before[1:])
+    assert (_ids(g.pinned), _ids(g.free), g.working) == (before[0] + [a.id], *before[1:])
     c.groups.set_enabled(g.id, False)
     assert c.groups.set_port(g.id, 2000) == "" and (g.port, g.enabled) == (2000, False)
     _saved(c)
@@ -643,21 +642,23 @@ def test_locked(tmp_path, monkeypatch):
 
 
 def test_to_free(tmp_path, monkeypatch):
-    """Стрелка строки сервера: в свободный слот, выбор не меняется; у заблокированной рабочий тот же."""
+    """Стрелка строки сервера: первым в свободные, выбор не меняется; у заблокированной рабочий тот же."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g, h = c.groups.new(x), c.groups.add("h")
-    change = c.groups.to_free(g.id, y)                                # как клик: свободный и рабочий — y
-    assert (g.free.server_id, g.working, c.store.selected_group()) == (y.id, y.id, h)
+    change = c.groups.to_free(g.id, y)                                # как клик: первый свободный и рабочий — y
+    assert (_ids(g.free), g.working, c.store.selected_group()) == ([y.id, x.id], y.id, h)
     assert (change.old_name, change.new_name) == ("x", "y")
-    assert c.groups.to_free(g.id, y) is None and g.free.server_id == y.id   # уже в группе — ничего
+    assert c.groups.to_free(g.id, y) is None and _ids(g.free) == [y.id, x.id]   # уже в группе — ничего
     c.groups.set_locked(g.id, True)
-    assert c.groups.to_free(g.id, z) is None                          # рабочий свободный y закрепляется
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], z.id, y.id)
-    c.groups.to_free(g.id, a)                                         # рабочий закреплённый — прежний свободный уходит
-    assert ([r.server_id for r in g.pinned], g.free.server_id, g.working) == ([y.id], a.id, y.id)
+    assert c.groups.to_free(g.id, z) is None                          # заблокированная: рабочий тот же
+    assert (g.pinned, _ids(g.free), g.working) == ([], [z.id, y.id, x.id], y.id)
+    c.groups.to_free(g.id, a)                                         # самый старый уходит
+    assert (_ids(g.free), g.working) == ([a.id, z.id, y.id], y.id)
+    c.groups.to_free(g.id, x)                                         # самый старый — рабочий: уходит следующий
+    assert (_ids(g.free), g.working) == ([x.id, a.id, y.id], y.id)
     c.groups.set_locked(h.id, True)
     c.groups.to_free(h.id, x)                                         # у группы без рабочего — рабочий
-    assert (h.free.server_id, h.working) == (x.id, x.id)
+    assert (_ids(h.free), h.working) == ([x.id], x.id)
 
 
 def test_ports(tmp_path, monkeypatch):
@@ -697,7 +698,7 @@ def test_rename_and_remove_selected(tmp_path, monkeypatch):
     assert c.store.selected == g2.id
     c.groups.select("")                                         # выбора нет: клик ничего не меняет
     assert c.store.selected_group() is None and c.groups.connect(z) is None
-    assert len(c.store.groups) == 2 and g.free.server_id == x.id and g2.free.server_id == y.id
+    assert len(c.store.groups) == 2 and g.free[0].server_id == x.id and g2.free[0].server_id == y.id
     c.groups.select(g2.id)
     c.groups.remove(g2.id)                                      # выбранной становится первая оставшаяся
     assert c.store.selected == g.id
@@ -736,7 +737,7 @@ def test_server_groups(tmp_path, monkeypatch):
     c.apps.move_to_server([tg.id], y)
     c.apps.move_to_server([discord.id], y)
     gy = c.store.server_group(y)
-    assert (gy.name, gy.pinned, gy.free.server_id, gy.working, gy.port, gy.enabled, gy.auto_port) == \
+    assert (gy.name, gy.pinned, gy.free[0].server_id, gy.working, gy.port, gy.enabled, gy.auto_port) == \
         ("y", [], y.id, y.id, 10810, True, True)
     assert c.store.rules.of(gy) == [tg, discord] and c.store.selected_group() is manual  # выбор не меняется
     c.apps.move_to_server([steam.id], x)                       # у x уже есть группа только из него — в неё
@@ -769,15 +770,15 @@ def test_move_to_server_swaps_own_group(tmp_path, monkeypatch):
     port = g.port
     change = c.apps.move_to_server([tg.id], y)
     assert c.store.groups == [g] and tg.group_id == g.id
-    assert (g.name, g.port, g.free.server_id, g.working, g.pinned) == ("Телеграм", port, y.id, y.id, [])
+    assert (g.name, g.port, g.free[0].server_id, g.working, g.pinned) == ("Телеграм", port, y.id, y.id, [])
     c.apps.revert(change)
-    assert (g.free.server_id, g.working, tg.group_id) == (x.id, x.id, g.id)
+    assert (g.free[0].server_id, g.working, tg.group_id) == (x.id, x.id, g.id)
     c.apps.move_to_server([discord.id], x)
     c.apps.move_to_server([tg.id], z)
-    assert g.free.server_id == x.id and tg.group_id == c.store.server_group(z).id != g.id
+    assert g.free[0].server_id == x.id and tg.group_id == c.store.server_group(z).id != g.id
     gz = c.store.groups.get(tg.group_id)
     c.apps.move_to_server([tg.id], x)                          # tg — один в gz, у x есть g: сервер меняется в gz
-    assert (tg.group_id, gz.free.server_id, len(c.store.groups)) == (gz.id, x.id, 2)
+    assert (tg.group_id, gz.free[0].server_id, len(c.store.groups)) == (gz.id, x.id, 2)
     assert c.apps.move_to_server([tg.id], x) is None
 
 
@@ -911,9 +912,9 @@ def test_server_keeps_id_on_update(tmp_path, monkeypatch):
     x2, y2 = c.store.catalog.servers_in(sub.id)
     assert (x2.id, y2.id) == (x.id, y.id) and x2.raw != x.raw
     assert c.store.catalog.resolve(g) is y2 and [s.name for s in c.store.catalog.servers_of(g)] == ["x-new", "y-new"]
-    assert g.working == y.id and g.free.name == "y-new"
+    assert g.working == y.id and g.free[0].name == "y-new"
     c.store.set_servers(sub.id, [x2])                                  # сервер пропал: ссылка остаётся, рабочего нет
-    assert c.store.catalog.resolve(g) is None and g.free.server_id == y.id
+    assert c.store.catalog.resolve(g) is None and g.free[0].server_id == y.id
 
 
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
@@ -1039,3 +1040,11 @@ def test_view_grouping_fallback():
     from app.state.models import View
     assert View.from_dict({"grouping": "group"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
+
+
+def test_group_free_format_1():
+    """state.json версии 1: free — один Ref или null; читается списком."""
+    ref = {"sub_id": "s", "server_id": "x"}
+    assert [r.server_id for r in Group.from_dict({"name": "g", "free": ref}).free] == ["x"]
+    assert Group.from_dict({"name": "g", "free": None}).free == []
+    assert [r.server_id for r in Group.from_dict({"name": "g", "free": [ref]}).free] == ["x"]

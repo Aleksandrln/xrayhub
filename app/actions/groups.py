@@ -1,5 +1,5 @@
 """Группы: серверы, рабочий сервер, порт, выбор группы. Серверы и рабочий заблокированной группы (Group.locked)
-не меняются; исключения — свободный слот из меню стрелки строки сервера (Groups.to_free) и новый закреплённый
+не меняются; исключения — новый свободный из меню стрелки строки сервера (Groups.to_free) и новый закреплённый
 (Groups.add_pinned), рабочий и тогда тот же."""
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ _MIN_PORT = 1024
 
 @dataclass(frozen=True)
 class FreeChange:
-    """Свободный сервер группы заменён: прежнее состояние для «Вернуть»."""
+    """Новый свободный сервер группы: прежнее состояние для «Вернуть»; old_name — прежний первый свободный."""
     group_id: str
-    free: Ref | None
+    free: tuple[Ref, ...]
     working: str
     enabled: bool
     old_name: str
@@ -36,9 +36,9 @@ def free_port(store: Store) -> int:
 
 
 def server_group(store: Store, server: Server, name: str = "", auto_port: bool = False) -> Group:
-    """Новая группа первой в списке: сервер в свободном слоте, свободный порт, включена; name "" — имя сервера.
+    """Новая группа первой в списке: сервер — свободный, свободный порт, включена; name "" — имя сервера.
     auto_port — под приложения: удалится без правил (Group.auto_port)."""
-    g = Group(store.groups.unique_name(name.strip() or server.name), free=store.catalog.ref(server),
+    g = Group(store.groups.unique_name(name.strip() or server.name), free=[store.catalog.ref(server)],
               working=server.id, port=free_port(store), enabled=True, auto_port=auto_port)
     store.groups.insert(0, g)
     return g
@@ -91,27 +91,25 @@ class Groups:
         return self.set_free(g.id, server)
 
     def set_free(self, group_id: str, server: Server) -> FreeChange | None:
-        """Сервер группы становится рабочим. Остальные встают в свободный слот вместо прежнего и становятся рабочим,
-        если рабочий — не закреплённый: закреплённый рабочий не переключается и включение порта не меняется. Группа
-        становится выбранной, в остальных случаях порт включается."""
+        """Сервер группы становится рабочим. Остальные встают первыми в свободные (Group.push_free) и становятся
+        рабочим, если рабочий — не закреплённый: закреплённый рабочий не переключается и включение порта не меняется.
+        Группа становится выбранной, в остальных случаях порт включается."""
         if not (g := self._open(group_id)):
             return None
         self._store.selected = g.id
         return self._put_free(g, server)
 
     def to_free(self, group_id: str, server: Server) -> FreeChange | None:
-        """Стрелка строки сервера: сервер — в свободный слот группы, как set_free, но выбор групп не меняется; сервер
-        уже в группе — ничего. Заблокированная: рабочий не переключается — рабочий свободный сначала закрепляется,
-        у группы без рабочего он — новый; «Вернуть» нет."""
+        """Стрелка строки сервера: сервер — в свободные группы, как set_free, но выбор групп не меняется; сервер
+        уже в группе — ничего. Заблокированная: рабочий не переключается, у группы без рабочего он — новый;
+        «Вернуть» нет."""
         g = self._store.groups.get(group_id)
         if not g or self._store.catalog.ref_of(g, server):
             return None
         if not g.locked:
             return self._put_free(g, server)
-        if g.free and g.working == g.free.server_id:
-            g.pinned.append(g.free)
-        g.free = self._store.catalog.ref(server)
         g.working = g.working or server.id
+        g.push_free(self._store.catalog.ref(server))
         self._changes.groups()
         return None
 
@@ -121,20 +119,20 @@ class Groups:
             g.working = ref.server_id
         else:
             if g.free:
-                change = FreeChange(g.id, g.free, g.working, g.enabled, g.free.name, server.name)
-            g.free = self._store.catalog.ref(server)
+                change = FreeChange(g.id, tuple(g.free), g.working, g.enabled, g.free[0].name, server.name)
             keep = any(r.server_id == g.working for r in g.pinned)
             if not keep:
                 g.working = server.id
+            g.push_free(self._store.catalog.ref(server))
         if not keep:
             g.enabled = bool(g.port)
         self._changes.groups()
         return change
 
     def revert_free(self, change: FreeChange) -> None:
-        """«Вернуть»: прежние свободный, рабочий сервер и включение."""
+        """«Вернуть»: прежние свободные, рабочий сервер и включение."""
         if g := self._open(change.group_id):
-            g.free, g.working, g.enabled = change.free, change.working, change.enabled
+            g.free, g.working, g.enabled = list(change.free), change.working, change.enabled
             self._changes.groups()
 
     def pick(self, group_id: str, server_id: str) -> None:
@@ -145,27 +143,21 @@ class Groups:
             g.enabled = bool(g.port)
             self._changes.groups()
 
-    def pin(self, group_id: str) -> None:
-        """Свободный — в конец закреплённых, слот пустеет, рабочий не меняется."""
+    def pin(self, group_id: str, server_id: str) -> None:
+        """Свободный — в конец закреплённых, остальные свободные и рабочий не меняются."""
         g = self._open(group_id)
-        if g and g.free:
-            g.pinned.append(g.free)
-            g.free = None
+        if g and (ref := next((r for r in g.free if r.server_id == server_id), None)):
+            g.free.remove(ref)
+            g.pinned.append(ref)
             self._changes.groups()
 
     def unpin(self, group_id: str, server_id: str) -> None:
-        """Открепить: сервер — в свободный слот, прежний свободный — на его место в закреплённых; рабочий
-        не меняется, из группы ничего не уходит."""
+        """«В свободные»: закреплённый — первым в свободные (Group.push_free), рабочий не меняется."""
         g = self._open(group_id)
-        if not g or not (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
-            return
-        i = g.pinned.index(ref)
-        if g.free:
-            g.pinned[i] = g.free
-        else:
-            del g.pinned[i]
-        g.free = ref
-        self._changes.groups()
+        if g and (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
+            g.pinned.remove(ref)
+            g.push_free(ref)
+            self._changes.groups()
 
     def remove_server(self, group_id: str, server_id: str) -> None:
         """«Убрать из группы»: ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
@@ -180,8 +172,8 @@ class Groups:
         if not (g := self._store.groups.get(group_id)):
             return
         if ref := self._store.catalog.ref_of(g, server):
-            if ref is g.free and not g.locked:
-                self.pin(group_id)
+            if ref in g.free and not g.locked:
+                self.pin(group_id, server.id)
             return
         g.pinned.append(self._store.catalog.ref(server))
         g.working = g.working or server.id

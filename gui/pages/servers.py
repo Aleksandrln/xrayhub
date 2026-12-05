@@ -241,9 +241,8 @@ class ServersPage:
         """Серверы цели клика (выбранной группы): один проход на все строки."""
         self._target, self._marks = self._win.ctrl.store.selected_group(), {}
         if g := self._target:
-            self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
-            if g.free:
-                self._marks[(g.free.sub_id, g.free.server_id)] = "free"
+            self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned} \
+                | {(r.sub_id, r.server_id): "free" for r in g.free}
 
     def _server_menu(self, server: Server) -> None:
         """Меню сервера: правая кнопка по строке и «⋯»."""
@@ -315,7 +314,7 @@ class ServersPage:
         self._head_menu(sub_id)
 
     def _on_connect(self, server_id: str) -> None:
-        """Клик по серверу: свободный слот выбранной группы; заменённый свободный можно вернуть из тоста. Цели нет,
+        """Клик по серверу: первым в свободные выбранной группы; прежние свободные можно вернуть из тоста. Цели нет,
         а группы есть, или она заблокирована — подсказка."""
         if not (server := self._servers.get(server_id)):
             return
@@ -341,12 +340,12 @@ class ServersPage:
             self._server_menu(server)
 
     def _on_to_free(self, g: Group, server: Server) -> None:
-        """В свободный слот группы; заменённый свободный можно вернуть из тоста."""
+        """Первым в свободные группы; прежние свободные можно вернуть из тоста."""
         if change := self._win.ctrl.groups.to_free(g.id, server):
             undo_free(self._win, change)
 
     def _on_new_group(self, server: Server) -> None:
-        """Группа с этим сервером в свободном слоте, со свободным портом, включённая."""
+        """Группа с этим сервером в свободных, со свободным портом, включённая."""
         self._win.ctrl.groups.new(server)
 
     def _on_delete_server(self, server: Server) -> None:

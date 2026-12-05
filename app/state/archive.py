@@ -25,7 +25,7 @@ from .store import Store
 SETTINGS, SUBS, GROUPS = "settings", "subscriptions", "groups"
 PARTS = (SETTINGS, SUBS, GROUPS)
 
-_ARCHIVE_VERSION = 1
+_ARCHIVE_VERSION = 2
 _LOCAL = ("routing_enabled",)  # Settings: состояние этого компьютера, в архив не идёт
 _SERVER_FIELDS = {f.name for f in fields(Server)}
 

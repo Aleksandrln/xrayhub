@@ -95,9 +95,9 @@ class Dialogs:
     # --- группа ---
 
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
-        """Панель «Выбрать VPN» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
+        """Панель «Выбрать VPN» рядом с меню: закреплённые серверы группы неактивны, свободные подписаны."""
         found = self._win.ctrl.store.catalog.found(group)
-        marks = {(srv.source, srv.id): {"hint": T.target.free} if r is group.free
+        marks = {(srv.source, srv.id): {"hint": T.target.free} if r in group.free
                  else {"hint": T.target.pinned, "disabled": True}
                  for r in group.refs if (srv := found.get(r.server_id))}
         self._panel.open(marks, on_pick)

@@ -65,9 +65,9 @@ class ServerPanel:
         return items
 
     def _current(self) -> Server | None:
-        """Текущий сервер в выборе: свободный группы."""
+        """Текущий сервер в выборе: первый свободный группы."""
         g = self._group
-        return self._win.ctrl.store.catalog.found(g).get(g.free.server_id) if g and g.free else None
+        return self._win.ctrl.store.catalog.found(g).get(g.free[0].server_id) if g and g.free else None
 
     def _server(self, srv: Server) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})
