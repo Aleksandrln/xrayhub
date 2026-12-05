@@ -12,7 +12,7 @@ import slint
 
 from app.controller import Controller
 from app.services import updates
-from common import winapi
+from common import paths, winapi
 from common.events import Event
 from common.threads import ThreadPool
 from engine.status import PortStats
@@ -222,7 +222,7 @@ class MainWindow:
     # --- обработчики ---
 
     def _on_shown(self) -> None:
-        winapi.style_windows()
+        winapi.style_windows(icon=str(paths.ASSETS / "xrayhub.ico"))
         winapi.on_paint_request(self._guard(self._on_repaint))
 
     def _on_repaint(self) -> None:

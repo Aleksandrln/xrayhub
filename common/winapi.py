@@ -59,6 +59,11 @@ if IS_WINDOWS:
     _u32.GetUpdateRect.argtypes = (w.HWND, w.LPVOID, w.BOOL)
     _u32.DefWindowProcW.restype = ctypes.c_ssize_t
     _u32.DefWindowProcW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    _u32.LoadImageW.restype = w.HANDLE
+    _u32.LoadImageW.argtypes = (w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT)
+    _u32.GetSystemMetrics.argtypes = (ctypes.c_int,)
+    _u32.SendMessageW.restype = ctypes.c_ssize_t
+    _u32.SendMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
     _gdi32 = ctypes.WinDLL("gdi32")
     _gdi32.GetDIBits.argtypes = (w.HDC, w.HBITMAP, w.UINT, w.UINT, w.LPVOID, w.LPVOID, w.UINT)
@@ -104,6 +109,7 @@ _app_windows: list[int] = []  # окна процесса, видимые при
 _paint_procs: dict[int, int] = {}  # окно → его прежняя оконная процедура (on_paint_request)
 _paint_hook = None                 # оконная процедура on_paint_request: ctypes держит её, пока живы окна
 _on_paint = None
+_window_handles: dict[str, tuple[int, int]] = {}  # .ico → (маленький, большой): загружаются один раз
 
 
 def bind_to_lifetime(proc: subprocess.Popen) -> bool:
@@ -358,8 +364,18 @@ def on_paint_request(callback: Callable[[], None]) -> None:
                 _paint_procs[hwnd] = prev
 
 
-def style_windows(front: bool = False) -> None:
-    """Тёмный заголовок у окон процесса; front — показать скрытое, развернуть свёрнутое и вывести на передний план.
+def _window_icons(path: str) -> tuple[int, int]:
+    """Значки из .ico: маленький (SM_CXSMICON — заголовок) и большой (SM_CXICON — Alt+Tab), под масштаб экрана."""
+    if path not in _window_handles:
+        # 49 — SM_CXSMICON, 11 — SM_CXICON; 1 — IMAGE_ICON, 0x0010 — LR_LOADFROMFILE
+        _window_handles[path] = tuple(_u32.LoadImageW(None, path, 1, size, size, 0x0010) or 0
+                             for size in (_u32.GetSystemMetrics(49), _u32.GetSystemMetrics(11)))
+    return _window_handles[path]
+
+
+def style_windows(front: bool = False, icon: str = "") -> None:
+    """Тёмный заголовок у окон процесса, icon — путь к .ico для заголовка и Alt+Tab (значок окна Slint в сборке
+    PyInstaller не виден); front — показать скрытое, развернуть свёрнутое и вывести на передний план.
     Вызывать после показа окна: до него окна нет. Окно, скрытое чужой программой (Tray It!), Slint считает
     показанным, и его show ничего не делает: такое окно находится по дескриптору, запомненному, пока оно было видно."""
     global _app_windows
@@ -370,6 +386,9 @@ def style_windows(front: bool = False) -> None:
     for hwnd in _app_windows:
         # 20 — DWMWA_USE_IMMERSIVE_DARK_MODE
         _dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+        for kind, handle in enumerate(_window_icons(icon) if icon else ()):
+            if handle:
+                _u32.SendMessageW(hwnd, 0x0080, kind, handle)  # WM_SETICON: 0 — ICON_SMALL, 1 — ICON_BIG
         if front:
             if not _u32.IsWindowVisible(hwnd):
                 _u32.ShowWindow(hwnd, 5)  # SW_SHOW
