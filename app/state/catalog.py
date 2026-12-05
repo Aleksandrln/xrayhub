@@ -99,7 +99,7 @@ class Catalog:
 
     def resolve(self, g: Group) -> Server | None:
         """Рабочий сервер группы; None — не выбран или его больше нет в подписке."""
-        return next((s for r in g.refs if r.server_id == g.working and (s := self.find(r))), None)
+        return self.find(r) if (r := g.ref(g.working)) else None
 
     def ref_of(self, g: Group, server: Server) -> Ref | None:
         """Ссылка группы на этот сервер."""

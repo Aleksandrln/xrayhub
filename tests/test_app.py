@@ -1039,3 +1039,12 @@ def test_view_grouping_fallback():
     from app.state.models import View
     assert View.from_dict({"grouping": "group"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
+
+
+def test_group_refs_malformed():
+    """pinned не списком и free не словарём (state.json другого формата) — пустые, загрузка не падает."""
+    ref = {"sub_id": "s", "server_id": "x"}
+    g = Group.from_dict({"name": "g", "pinned": [ref], "free": [ref | {"server_id": "y"}]})
+    assert [r.server_id for r in g.pinned] == ["x"] and g.free is None
+    assert Group.from_dict({"name": "g", "pinned": None, "free": None}).refs == []
+    assert g.ref("x") is g.pinned[0] and g.ref("y") is None

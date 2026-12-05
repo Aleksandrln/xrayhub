@@ -123,7 +123,7 @@ class Groups:
             if g.free:
                 change = FreeChange(g.id, g.free, g.working, g.enabled, g.free.name, server.name)
             g.free = self._store.catalog.ref(server)
-            keep = any(r.server_id == g.working for r in g.pinned)
+            keep = g.ref(g.working) in g.pinned
             if not keep:
                 g.working = server.id
         if not keep:
@@ -140,7 +140,7 @@ class Groups:
     def pick(self, group_id: str, server_id: str) -> None:
         """Клик по серверу в карточке: он рабочий, порт группы включается."""
         g = self._open(group_id)
-        if g and any(r.server_id == server_id for r in g.refs):
+        if g and g.ref(server_id):
             g.working = server_id
             g.enabled = bool(g.port)
             self._changes.groups()
@@ -157,7 +157,7 @@ class Groups:
         """Открепить: сервер — в свободный слот, прежний свободный — на его место в закреплённых; рабочий
         не меняется, из группы ничего не уходит."""
         g = self._open(group_id)
-        if not g or not (ref := next((r for r in g.pinned if r.server_id == server_id), None)):
+        if not g or (ref := g.ref(server_id)) not in g.pinned:
             return
         i = g.pinned.index(ref)
         if g.free:
@@ -170,7 +170,7 @@ class Groups:
     def remove_server(self, group_id: str, server_id: str) -> None:
         """«Убрать из группы»: ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
         g = self._open(group_id)
-        if g and (ref := next((r for r in g.refs if r.server_id == server_id), None)):
+        if g and (ref := g.ref(server_id)):
             g.drop(ref)
             self._changes.groups()
 
