@@ -132,14 +132,18 @@ class Group(_Record):
 
     @classmethod
     def from_dict(cls, d: dict) -> Self:
-        free = d.get("free")
-        return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
-                                      "free": Ref.from_dict(free) if free else None})
+        """pinned не списком — пустой, free не словарём — нет."""
+        pinned, free = d.get("pinned"), d.get("free")
+        return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in pinned] if isinstance(pinned, list) else [],
+                                      "free": Ref.from_dict(free) if isinstance(free, dict) else None})
 
     @property
     def refs(self) -> list[Ref]:
         """Закреплённые, затем свободный."""
         return self.pinned + ([self.free] if self.free else [])
+
+    def ref(self, server_id: str) -> Ref | None:
+        return next((r for r in self.refs if r.server_id == server_id), None)
 
     def drop(self, ref: Ref) -> None:
         """Убрать сервер; ушёл рабочий — рабочим становится первый закреплённый, иначе свободный."""
