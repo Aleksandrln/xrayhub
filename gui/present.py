@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.state.models import GROUP, OTHERS, Group, Rule
+from app.state.models import GROUP, OTHERS, Group, Ref, Rule
 from app.state.catalog import MANUAL
 from engine.routing.plan import BLOCK, DIRECT
 from engine.status import State
@@ -37,6 +37,11 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     if st == State.FAILED:
         return T.status.failed, RED
     return T.status.waiting, YELLOW
+
+
+def lead_free(g: Group) -> Ref | None:
+    """Свободный в строке выбора карточки: рабочий, если он свободный, иначе первый; остальные — строкой ниже."""
+    return next((r for r in g.free if r.server_id == g.working), None) or (g.free[0] if g.free else None)
 
 
 def group_title(g: Group) -> str:
