@@ -134,10 +134,8 @@ class Group(_Record):
 
     @classmethod
     def from_dict(cls, d: dict) -> Self:
-        free = d.get("free") or []
-        free = [free] if isinstance(free, dict) else free  # формат 1: один свободный или null
         return super().from_dict(d | {"pinned": [Ref.from_dict(r) for r in d.get("pinned", [])],
-                                      "free": [Ref.from_dict(r) for r in free]})
+                                      "free": [Ref.from_dict(r) for r in d.get("free", [])]})
 
     @property
     def refs(self) -> list[Ref]:

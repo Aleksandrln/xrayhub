@@ -16,7 +16,7 @@ from .models import Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
-_VERSION = 2
+_VERSION = 1
 
 
 def _app_dir() -> Path:

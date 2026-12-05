@@ -1041,10 +1041,3 @@ def test_view_grouping_fallback():
     assert View.from_dict({"grouping": "group"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
 
-
-def test_group_free_format_1():
-    """state.json версии 1: free — один Ref или null; читается списком."""
-    ref = {"sub_id": "s", "server_id": "x"}
-    assert [r.server_id for r in Group.from_dict({"name": "g", "free": ref}).free] == ["x"]
-    assert Group.from_dict({"name": "g", "free": None}).free == []
-    assert [r.server_id for r in Group.from_dict({"name": "g", "free": [ref]}).free] == ["x"]
