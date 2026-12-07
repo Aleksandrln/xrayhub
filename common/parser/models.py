@@ -14,6 +14,16 @@ def _user(settings: dict) -> str:
     return str(user.get("id") or user.get("password") or user.get("user") or "")
 
 
+def ob_address(ob: dict) -> tuple[str, int]:
+    """Адрес и порт сервера outbound."""
+    s = ob.get("settings") or {}
+    if ob.get("protocol") == "wireguard":
+        host, _, port = ((s.get("peers") or [{}])[0].get("endpoint") or "").rpartition(":")
+        return host.strip("[]"), int(port) if port.isdigit() else 0
+    node = (s.get("vnext") or s.get("servers") or [s])[0]
+    return str(node.get("address", "")), int(node.get("port") or 0)
+
+
 def main_outbound(cfg: dict) -> dict | None:
     """Первый proxy outbound xray-конфига."""
     for ob in cfg.get("outbounds", []):
@@ -58,6 +68,16 @@ class Server:
         if self.config and self.config.get("routing", {}).get("balancers"):
             parts.append("BALANCER")
         return " / ".join(parts)
+
+    def insecure_tls(self) -> list[tuple[dict, str, int]]:
+        """(tlsSettings, адрес, порт) outbounds с allowInsecure без пина — их пинует загрузка подписки."""
+        obs = [self.outbound] if self.outbound else (self.config or {}).get("outbounds") or []
+        out = []
+        for ob in obs:
+            tls = (ob.get("streamSettings") or {}).get("tlsSettings") or {}
+            if tls.get("allowInsecure") and not tls.get("pinnedPeerCertSha256"):
+                out.append((tls, *ob_address(ob)))
+        return out
 
     def to_dict(self) -> dict:
         return asdict(self)

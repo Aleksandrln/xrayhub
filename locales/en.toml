@@ -56,7 +56,9 @@ hwid_required = "the panel requires an HWID — set it in the subscription setti
 load_failed = "{name}: could not load the subscription: {error}"
 refused = "{name}: {reason} (servers not updated)"
 skipped = "[{name}] skipped: {errors}"
-insecure = "[{name}] xray does not support allowInsecure, the certificate is verified: a server with a self-signed certificate connects only if its link has pcs ({n}: {names})"
+insecure = "[{name}] allowInsecure: could not get the server certificate, with a self-signed certificate the server will not connect ({n}: {names})"
+pinned = "[{name}] allowInsecure: self-signed certificate pinned ({n}: {names})"
+pin_changed = "[{name}] the server certificate changed since the last subscription update, the new one is pinned. If the provider did not change it, it may be an interception: {names}"
 loaded = "{name}: {n} servers — {names}"
 no_servers = "{name}: no servers found in the subscription"
 

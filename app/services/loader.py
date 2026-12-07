@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
+from common import certpin
 from common.events import Event
 from common.fetch import fetch
 from common.parser.models import Server
@@ -27,7 +28,6 @@ class _Answer:
     x-hwid-max-devices-reached (лимит устройств). Пусто — ответ настоящий."""
     servers: list[Server]
     errors: list[str]    # строки, которые не удалось разобрать
-    insecure: list[str]  # серверы с allowInsecure без пина
     refusal: str = ""
 
 
@@ -44,6 +44,58 @@ def _refusal_text(refusal: str, sub: Subscription) -> str:
         # Панель может кэшировать ответ, полученный без HWID, на десятки секунд.
         return T.subs.hwid_rejected
     return T.subs.hwid_required
+
+
+@dataclass
+class _Pins:
+    pinned: list[str] = field(default_factory=list)   # самоподписанный сертификат закреплён
+    failed: list[str] = field(default_factory=list)   # сертификат не получен: сервер с самоподписанным не подключится
+    changed: list[str] = field(default_factory=list)  # пин отличается от прежнего у той же ссылки
+
+
+def _pins_of(s: Server) -> set[str]:
+    obs = [s.outbound] if s.outbound else (s.config or {}).get("outbounds") or []
+    return {p for ob in obs if (p := ((ob.get("streamSettings") or {}).get("tlsSettings") or {})
+                                .get("pinnedPeerCertSha256"))}
+
+
+def _pin(servers: list[Server], old: list[Server]) -> _Pins:
+    """Вместо allowInsecure — пин сертификата, полученного сейчас (Server.insecure_tls): доверенному системой
+    сертификату пин не нужен. Пин обновляется при каждой загрузке подписки: смена сертификата у той же ссылки —
+    в changed."""
+    res = _Pins()
+    cache: dict[tuple[str, int, str], str | bool | None] = {}  # пин; None — доверенный; False — не получен
+    old_pins = {o.raw: _pins_of(o) for o in old}
+    for s in servers:
+        targets = s.insecure_tls()
+        if not targets:
+            continue
+        got, ok = [], True
+        for tls, host, port in targets:
+            key = (host, port, tls.get("serverName") or host)
+            if key not in cache:
+                try:
+                    cache[key] = certpin.untrusted_sha256(*key)
+                except (OSError, ValueError):
+                    cache[key] = False
+            if cache[key] is False:
+                ok = False
+                continue
+            tls.pop("allowInsecure")
+            if isinstance(pin := cache[key], str):
+                tls["pinnedPeerCertSha256"] = pin
+                got.append(pin)
+        if not ok:
+            res.failed.append(s.name)
+        elif got:
+            res.pinned.append(s.name)
+            if (prev := old_pins.get(s.raw)) and not prev & set(got):
+                res.changed.append(s.name)
+    return res
+
+
+def _names(names: list[str]) -> str:
+    return ", ".join(names[:3]) + (" …" if len(names) > 3 else "")
 
 
 class Loader:
@@ -81,6 +133,7 @@ class Loader:
             self._post_event(Event.BUSY, sub.id, False)
             self._post_event(Event.ERROR, T.subs.load_failed.format(name=sub.name, error=e))
             return
+        pins = _Pins() if answer.refusal else _pin(answer.servers, self._store.catalog.servers_in(sub.id))
         self._post_event(Event.BUSY, sub.id, False)
         if answer.refusal:
             # Список серверов не трогаем: заглушки заменили бы рабочие серверы групп.
@@ -95,11 +148,14 @@ class Loader:
         self._post_event(Event.GROUPS)
         if answer.errors:
             self._post_event(Event.LOG, T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
-        if answer.insecure:
-            names = ", ".join(answer.insecure[:3]) + (" …" if len(answer.insecure) > 3 else "")
-            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(answer.insecure), names=names))
+        if pins.pinned:
+            self._post_event(Event.LOG, T.subs.pinned.format(name=sub.name, n=len(pins.pinned), names=_names(pins.pinned)))
+        if pins.failed:
+            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(pins.failed), names=_names(pins.failed)))
+        if pins.changed:
+            self._post_event(Event.ERROR, T.subs.pin_changed.format(name=sub.name, names=_names(pins.changed)))
         if answer.servers:
-            names = ", ".join(s.name for s in answer.servers[:3]) + (" …" if len(answer.servers) > 3 else "")
+            names = _names([s.name for s in answer.servers])
             self._post_event(Event.INFO, T.subs.loaded.format(name=sub.name, n=len(answer.servers), names=names))
         else:
             self._post_event(Event.ERROR, T.subs.no_servers.format(name=sub.name))

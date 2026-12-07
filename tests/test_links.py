@@ -33,7 +33,7 @@ def test_vmess_trojan_ss():
 
 def test_subscription_base64_and_skips():
     body = base64.b64encode(f"{VLESS_REALITY}\nhapp://routing/xyz\nnot a link".encode()).decode()
-    servers, errors, _ = parse_text(body)
+    servers, errors = parse_text(body)
     assert len(servers) == 1 and len(errors) == 1
 
 
@@ -82,19 +82,21 @@ def test_subscription_url():
 
 def test_tls_pin_and_insecure():
     base = "vless://u@h.com:443?type=ws&security=tls&sni=h.com"
-    p = parse_text(f"{base}&pcs=AB%3ACD&vcn=h.com#a\n{base}&allowInsecure=1#b\n{base}&allowInsecure=1&pcs=AB#c")
-    tls = p.servers[0].outbound["streamSettings"]["tlsSettings"]
+    servers, _ = parse_text(f"{base}&pcs=AB%3ACD&vcn=h.com#a\n{base}&allowInsecure=1#b\n{base}&allowInsecure=1&pcs=AB#c")
+    tls = servers[0].outbound["streamSettings"]["tlsSettings"]
     assert tls["pinnedPeerCertSha256"] == "AB:CD" and tls["verifyPeerCertByName"] == "h.com"
-    assert "allowInsecure" not in p.servers[1].outbound["streamSettings"]["tlsSettings"]
-    assert p.insecure == ["b"]
+    assert [s.name for s in servers if s.insecure_tls()] == ["b"]
+    assert servers[1].insecure_tls()[0][1:] == ("h.com", 443)
 
 
 def test_allow_insecure_dropped_from_fragment():
-    ob = {"protocol": "vless", "settings": {}, "streamSettings": {"security": "tls", "tlsSettings": {"allowInsecure": True}}}
-    s = parse_text(json.dumps({"remarks": "j", "outbounds": [ob]}))
-    assert s.insecure == ["j"]
-    f = xray_config.fragment(s.servers[0], 10808, 1)
+    ob = {"protocol": "vless", "settings": {"vnext": [{"address": "h.com", "port": 8443}]},
+          "streamSettings": {"security": "tls", "tlsSettings": {"allowInsecure": True}}}
+    s = parse_text(json.dumps({"remarks": "j", "outbounds": [ob]}))[0][0]
+    assert s.insecure_tls() == [({"allowInsecure": True}, "h.com", 8443)]
+    f = xray_config.fragment(s, 10808, 1)
     assert f.outbounds[0]["streamSettings"]["tlsSettings"] == {}
+    assert s.config["outbounds"][0]["streamSettings"]["tlsSettings"] == {"allowInsecure": True}
 
 
 def test_hysteria2():
@@ -115,11 +117,11 @@ def test_wireguard():
     assert s.outbound["settings"] == {"secretKey": "cJxy+k=", "address": ["10.0.0.2/32", "fd00::2/128"],
                                       "peers": [{"publicKey": "2aX5/=", "endpoint": "h.com:51820"}],
                                       "mtu": 1280, "reserved": [1, 2, 3]}
-    j = parse_text(json.dumps({"outbounds": [{"protocol": "wireguard", "settings": s.outbound["settings"]}]}))
-    assert (j.servers[0].address, j.servers[0].port) == ("h.com", 51820)
+    j = parse_text(json.dumps({"outbounds": [{"protocol": "wireguard", "settings": s.outbound["settings"]}]}))[0][0]
+    assert (j.address, j.port) == ("h.com", 51820)
 
 
 def test_masque_json():
     ob = {"protocol": "masque", "settings": {"address": "h.com", "port": 443}}
-    s = parse_text(json.dumps({"outbounds": [{"protocol": "freedom"}, ob]})).servers[0]
+    s = parse_text(json.dumps({"outbounds": [{"protocol": "freedom"}, ob]}))[0][0]
     assert (s.protocol, s.address, s.port) == ("masque", "h.com", 443)
