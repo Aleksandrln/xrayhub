@@ -36,7 +36,7 @@
 | `engine/singbox/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
 | `engine/singbox/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
 | `engine/singbox/host.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
-| `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; пользователи хаба xray плана |
+| `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; пользователи хаба xray плана; `port_rule` — правило без приложений → правило портов xray (`PortRule`) |
 | `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода |
 | `engine/routing/reconnect.py` | `Reconnect`: закрытие открытых соединений, путь которых по новому плану изменился |
 | `app/state/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`, только ASCII), `device_hwid` — HWID компьютера для новой подписки, `Group` (порт, закреплённые серверы, свободный, рабочий; `auto_port` — группа под приложения) и ссылка на сервер `Ref`, `Rule` (действие — группа), `View` — вид окна (dataclass, в JSON через `asdict`, из JSON — `from_dict`) |

@@ -158,30 +158,26 @@ def test_fetch_direct_status(proxy, monkeypatch):
     assert e.value.status == 404
 
 
-def test_via_group(tmp_path, monkeypatch):
-    """Есть работающая группа — через её порт; не прошло — строка «Лога» и напрямую."""
+def test_any_way(tmp_path, monkeypatch):
+    """Напрямую не прошло — порт работающей группы и строка «Лога»; ответ с кодом — без повтора."""
+    monkeypatch.setattr(fetch, "_system_proxy", lambda url: False)
     u, _, events = _updates(tmp_path, monkeypatch, "", port=1080)
     calls = []
 
-    def call(url, port=0):
+    def call(url, proxy=True, port=0):
         calls.append(port)
-        if port:
+        if not port:
             raise OSError("refused")
         return url
 
-    assert u._via_group(call, "x") == "x" and calls == [1080, 0] and events[-1][0] == "log"
+    assert u._any_way(call, "x") == "x" and calls == [0, 1080] and events[-1][0] == "log"
     assert "1080" in events[-1][1]
 
-
-def test_via_group_status(tmp_path, monkeypatch):
-    """Ответ с кодом через порт — без повтора напрямую."""
-    u, _, events = _updates(tmp_path, monkeypatch, "", port=1080)
-    calls = []
-
-    def call(url, port=0):
-        calls.append(port)
+    def status(url, proxy=True, port=0):
         raise fetch.HttpStatus(404, "Not Found")
 
+    events.clear()
     with pytest.raises(fetch.HttpStatus):
-        u._via_group(call, "x")
-    assert calls == [1080] and not events
+        u._any_way(status, "x")
+    assert not events
+

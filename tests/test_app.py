@@ -54,8 +54,9 @@ class _Core:
     def active(self):
         return set(self.live)
 
-    def apply(self, frags, users):
+    def apply(self, frags, users, port_rules=()):
         self.applied.append((dict(frags), dict(users)))
+        self.port_rules = list(port_rules)
         self.live = dict(frags)
         if self._on_apply:
             self._on_apply(frags)
@@ -981,6 +982,20 @@ def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
     c.sync()
     assert len(core.applied) == 2 and core.applied[-1][1] == {"port-10808": 10808}
     assert _verdicts(c) == [BLOCK]
+
+
+def test_port_rules_without_tun(tmp_path, monkeypatch):
+    """Правила без приложений с условием — и правила портов в xray, при выключенной маршрутизации тоже; цель —
+    по состоянию группы."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    c.store.settings.routing_enabled = False
+    core, _ = _Core(c.ports), _Fronts(c.ports)
+    c.rules.save(Rule("hosts", domains=["x.com"], ports=["443"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("ip", ip_cidr=["10.0.0.0/8"], action=BLOCK))
+    c.rules.save(Rule("app", ["a.exe"], domains=["y.com"], action=DIRECT))
+    assert c.routing._planner.current is None
+    assert [(r.match, r.target) for r in core.port_rules] == [
+        ({"domain": ["domain:x.com"], "port": "443"}, 10808), ({"ip": ["10.0.0.0/8"]}, BLOCK)]
 
 
 def test_ping_all_once(tmp_path, monkeypatch):

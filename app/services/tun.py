@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import socket
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -44,13 +43,6 @@ def _ipv6_mode() -> singbox_config.IPv6:
         except OSError:
             pass
     return singbox_config.IPv6.OFF
-
-
-def _own_paths() -> list[str]:
-    """Пути exe самого XrayHub — в direct: свои запросы (подписки, пин сертификата, обновления) он ведёт сам — через
-    системный прокси, напрямую или через порт группы, — правила их не трогают. Без сборки это интерпретатор Python
-    (в venv соединения открывает базовый)."""
-    return sorted({str(Path(p).resolve()) for p in (sys.executable, getattr(sys, "_base_executable", "")) if p})
 
 
 class Tun:
@@ -105,7 +97,7 @@ class Tun:
             self._post_event(Event.TUN)
         if plan:
             protect = sorted({Path(p).name for p in (s.xray_path, s.singbox_path, exes.exe_name(exes.XRAY),
-                                                      exes.exe_name(exes.SINGBOX)) if p}) + _own_paths()
+                                                      exes.exe_name(exes.SINGBOX)) if p})
             if not self._ipv6 or self.status.state in (State.STOPPED, State.FAILED):
                 self._ipv6 = _ipv6_mode()
             config = singbox_config.config(plan.layout, protect, s.clash_api_port, s.clash_api_secret, s.loglevel,

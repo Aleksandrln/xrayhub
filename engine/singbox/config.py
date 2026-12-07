@@ -97,7 +97,7 @@ class _Dns:
 
 def config(lay: Layout, protect: list[str], api_port: int, secret: str, loglevel: str = "warning",
            ipv6: IPv6 = IPv6.ROUTE) -> dict:
-    """protect — имена или полные пути exe, которые всегда идут в direct (xray и сам sing-box: иначе петля). Пути rule-set —
+    """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля). Пути rule-set —
     от каталога конфига: sing-box запускается с -D каталог конфига. find_process — явно: при запуске в rule-set
     может не быть правил по процессам, а sing-box решает, искать ли процесс, по конфигу при запуске."""
     slots = range(lay.slots)
