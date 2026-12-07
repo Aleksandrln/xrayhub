@@ -1,4 +1,4 @@
-"""Загрузка подписок в фоне."""
+"""Загрузка подписок в фоне: через системный прокси, не вышло — напрямую, затем через порт работающей группы."""
 from __future__ import annotations
 
 import time
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import certpin
 from common.events import Event
-from common.fetch import fetch
+from common.fetch import HttpStatus, fetch, system_proxy
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.texts import T
@@ -99,12 +99,15 @@ def _names(names: list[str]) -> str:
 
 
 class Loader:
-    """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded."""
+    """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded.
+    group_port() — порт работающей группы, 0 — нет такой."""
 
-    def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None]) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None],
+                 group_port: Callable[[], int]) -> None:
         self._store = store
         self._post_event = post_event
         self._on_loaded = on_loaded
+        self._group_port = group_port
         self._pool = ThreadPool("net", 4, post_event)
         self._loading: set[str] = set()   # id подписок в загрузке
 
@@ -126,9 +129,30 @@ class Loader:
         finally:
             self._loading.discard(sub.id)
 
+    def _fetch(self, sub: Subscription) -> _Answer:
+        """Пути по очереди: системный прокси (если задан для URL), напрямую, порт работающей группы. Нет связи
+        (OSError) — следующий путь; ответ с кодом (HttpStatus) — без повтора, как и ValueError (недопустимый URL)."""
+        ways: list[tuple[str, dict]] = [(T.subs.via_proxy, {}), (T.subs.via_direct, {"proxy": False})] \
+            if system_proxy(sub.url) else [(T.subs.via_direct, {})]
+        if port := self._group_port():
+            ways.append((T.subs.via_port.format(port=port), {"port": port}))
+        errors = []
+        for way, kw in ways:
+            try:
+                answer = fetch(sub.url, _parse_answer, sub.headers, **kw)
+            except HttpStatus:
+                raise
+            except OSError as e:
+                errors.append(f"{way}: {e}")
+                continue
+            if errors:
+                self._post_event(Event.LOG, T.subs.fallback.format(name=sub.name, way=way, errors="; ".join(errors)))
+            return answer
+        raise OSError("; ".join(errors))
+
     def _load_servers(self, sub: Subscription) -> None:
         try:
-            answer = fetch(sub.url, _parse_answer, sub.headers)
+            answer = self._fetch(sub)
         except (OSError, ValueError) as e:  # ValueError — недопустимый URL или заголовок
             self._post_event(Event.BUSY, sub.id, False)
             self._post_event(Event.ERROR, T.subs.load_failed.format(name=sub.name, error=e))

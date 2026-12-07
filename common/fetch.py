@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import Callable, Iterator
 
+lazy import urllib.parse
 lazy import urllib.request
 lazy from email.message import Message
 
@@ -21,13 +22,14 @@ class HttpStatus(OSError):
 
 
 @contextlib.contextmanager
-def _get(url: str, headers: dict[str, str] | None, timeout: float,
-         port: int) -> Iterator[tuple[Callable[..., bytes], Message]]:
-    """(read([n]), заголовки). port 0 — urllib (системный прокси Windows), иначе — loopback.proxied_get.
-    HttpStatus — код ответа не 2xx, OSError — нет связи."""
+def _get(url: str, headers: dict[str, str] | None, timeout: float, port: int,
+         proxy: bool = True) -> Iterator[tuple[Callable[..., bytes], Message]]:
+    """(read([n]), заголовки). port 0 — urllib: proxy — с системным прокси Windows, иначе напрямую; port —
+    loopback.proxied_get. HttpStatus — код ответа не 2xx, OSError — нет связи."""
     if not port:
+        opener = urllib.request.build_opener(*([] if proxy else [urllib.request.ProxyHandler({})]))
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=timeout)
+            r = opener.open(urllib.request.Request(url, headers=headers or {}), timeout=timeout)
         except urllib.request.HTTPError as e:
             raise HttpStatus(e.code, e.reason) from e
         with r:
@@ -42,9 +44,16 @@ def _get(url: str, headers: dict[str, str] | None, timeout: float,
         yield r.read, msg
 
 
+def system_proxy(url: str) -> bool:
+    """Запрос на url без порта пойдёт через системный прокси (настройки Windows или переменные окружения)."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(parts.hostname or "")
+
+
 def fetch[T](url: str, parse: Callable[[str, Message], T], headers: dict[str, str] | None = None,
-             timeout: float = 20, port: int = 0) -> T:
-    with _get(url, headers, timeout, port) as (read, msg):
+             timeout: float = 20, port: int = 0, proxy: bool = True) -> T:
+    """proxy — только для port 0: False — в обход системного прокси."""
+    with _get(url, headers, timeout, port, proxy) as (read, msg):
         return parse(read().decode("utf-8", errors="replace"), msg)
 
 
