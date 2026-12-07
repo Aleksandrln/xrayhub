@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, field
 
-_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
+_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard", "masque"}
 
 
 def _user(settings: dict) -> str:
@@ -51,7 +51,7 @@ class Server:
         """Строка вида 'VLESS / XHTTP / REALITY'."""
         ob = self.outbound or main_outbound(self.config or {})
         parts = [self.protocol.upper()]
-        if ob:
+        if ob and self.protocol != "wireguard":  # у WireGuard нет транспорта и TLS
             ss = ob.get("streamSettings") or {}
             parts.append((ss.get("network") or "raw").upper())
             parts.append((ss.get("security") or "none").upper())

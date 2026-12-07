@@ -27,6 +27,7 @@ class _Answer:
     x-hwid-max-devices-reached (лимит устройств). Пусто — ответ настоящий."""
     servers: list[Server]
     errors: list[str]    # строки, которые не удалось разобрать
+    insecure: list[str]  # серверы с allowInsecure без пина
     refusal: str = ""
 
 
@@ -94,6 +95,9 @@ class Loader:
         self._post_event(Event.GROUPS)
         if answer.errors:
             self._post_event(Event.LOG, T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
+        if answer.insecure:
+            names = ", ".join(answer.insecure[:3]) + (" …" if len(answer.insecure) > 3 else "")
+            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(answer.insecure), names=names))
         if answer.servers:
             names = ", ".join(s.name for s in answer.servers[:3]) + (" …" if len(answer.servers) > 3 else "")
             self._post_event(Event.INFO, T.subs.loaded.format(name=sub.name, n=len(answer.servers), names=names))

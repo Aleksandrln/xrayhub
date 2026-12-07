@@ -144,10 +144,20 @@ def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
     return Fragment(port, outbounds, rules, balancers)
 
 
+def _drop_removed(outbounds: list[dict]) -> None:
+    """allowInsecure удалён в xray 26: с ним outbound не загружается. Есть в xray-JSON подписок и в серверах,
+    сохранённых прежними версиями."""
+    for ob in outbounds:
+        (((ob or {}).get("streamSettings") or {}).get("tlsSettings") or {}).pop("allowInsecure", None)
+
+
 def fragment(server: Server, port: int, gen: int) -> Fragment:
     if server.is_json:
-        return _json_fragment(server.config, port, gen)
+        f = _json_fragment(server.config, port, gen)
+        _drop_removed(f.outbounds)
+        return f
     ob = copy.deepcopy(server.outbound)
+    _drop_removed([ob])
     ob["tag"] = f"px-{port}-{gen}"
     return Fragment(port, [ob], [{"ruleTag": f"r-{port}-{gen}-0", "outboundTag": ob["tag"]}])
 

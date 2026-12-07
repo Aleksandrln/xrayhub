@@ -1,9 +1,10 @@
-"""Share-ссылки (vless/vmess/trojan/ss/socks/http), тело подписки и xray-JSON → Server."""
+"""Share-ссылки (vless/vmess/trojan/ss/socks/http/hysteria2/wireguard), тело подписки и xray-JSON → Server."""
 from __future__ import annotations
 
 import base64
 import binascii
 import json
+from typing import NamedTuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from common.texts import T
@@ -22,6 +23,17 @@ def _b64decode(s: str) -> bytes:
 
 def _clean(d: dict) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "", [], {})}
+
+
+def _tls(q: dict, server_name: str | None) -> dict:
+    """allowInsecure xray удалил (с ним ядро не запускается): самоподписанный сертификат — только пином pcs."""
+    return _clean({
+        "serverName": server_name,
+        "fingerprint": q.get("fp"),
+        "alpn": [a for a in (q.get("alpn") or "").split(",") if a],
+        "pinnedPeerCertSha256": q.get("pcs") or q.get("pinSHA256"),
+        "verifyPeerCertByName": q.get("vcn"),
+    })
 
 
 def _stream(q: dict, address: str) -> dict:
@@ -59,12 +71,7 @@ def _stream(q: dict, address: str) -> dict:
         ss["kcpSettings"] = _clean({"header": {"type": q.get("headerType") or "none"}, "seed": q.get("seed")})
 
     if sec == "tls":
-        ss["tlsSettings"] = _clean({
-            "serverName": q.get("sni") or host,
-            "fingerprint": q.get("fp"),
-            "alpn": [a for a in (q.get("alpn") or "").split(",") if a],
-            "allowInsecure": q.get("allowInsecure") in ("1", "true") or None,
-        })
+        ss["tlsSettings"] = _tls(q, q.get("sni") or host)
     elif sec == "reality":
         if not q.get("pbk"):
             raise LinkError(T.parse.reality_pbk)
@@ -77,6 +84,11 @@ def _stream(q: dict, address: str) -> dict:
             "mldsa65Verify": q.get("pqv"),
         })
     return ss
+
+
+def _insecure(q: dict) -> bool:
+    """Ссылка просит не проверять сертификат, а пина нет: сервер с самоподписанным сертификатом не подключится."""
+    return (q.get("allowInsecure") or q.get("insecure")) in ("1", "true") and not (q.get("pcs") or q.get("pinSHA256"))
 
 
 def _query(url) -> dict:
@@ -178,6 +190,52 @@ def _socks_http(link: str, proto: str) -> Server:
     return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
 
 
+def _hysteria2(link: str) -> Server:
+    """hysteria2://auth@host:port?sni=&obfs=salamander&obfs-password=&pinSHA256=. Из диапазона портов
+    (перескок портов) берётся первый."""
+    u = urlsplit(link)
+    host = u.hostname
+    hostport = u.netloc.rpartition("@")[2]
+    port_s = hostport.rpartition(":")[2] if ":" in hostport and not hostport.endswith("]") else ""
+    try:
+        port = int(port_s.split(",")[0].split("-")[0]) if port_s else 443
+    except ValueError as e:
+        raise LinkError(T.parse.port.format(error=e)) from e
+    if not host:
+        raise LinkError(T.parse.no_address)
+    q = _query(u)
+    auth = unquote(u.netloc.rpartition("@")[0]) if "@" in u.netloc else ""
+    ss: dict = {"network": "hysteria", "hysteriaSettings": _clean({"version": 2, "auth": auth}),
+                "security": "tls", "tlsSettings": _tls(q, q.get("sni") or host)}
+    if q.get("obfs") == "salamander":
+        ss["finalmask"] = {"udp": [{"type": "salamander", "settings": {"password": q.get("obfs-password") or ""}}]}
+    ob = {"protocol": "hysteria", "settings": {"version": 2, "address": host, "port": port}, "streamSettings": ss}
+    return Server(_name(u.fragment) or f"{host}:{port}", "hysteria", host, port, link, outbound=ob)
+
+
+def _wireguard(link: str) -> Server:
+    """wireguard://<закрытый ключ>@host:port?publickey=&address=&reserved=&mtu=&presharedkey= (формат v2rayN)."""
+    u = urlsplit(link)
+    host, port = _hostport(u)
+    q = _query(u)
+    key = unquote(u.username or "")
+    if not key or not q.get("publickey"):
+        raise LinkError(T.parse.no_id)
+    try:
+        reserved = [int(x) for x in q.get("reserved", "").split(",") if x.strip()]
+        mtu = int(q["mtu"]) if q.get("mtu") else None
+    except ValueError as e:
+        raise LinkError(f"wireguard: {e}") from e
+    peer = _clean({"publicKey": q["publickey"], "preSharedKey": q.get("presharedkey"), "endpoint": f"{host}:{port}"})
+    settings = _clean({
+        "secretKey": key,
+        "address": [a.strip() for a in (q.get("address") or "").split(",") if a.strip()],
+        "peers": [peer], "mtu": mtu, "reserved": reserved,
+    })
+    ob = {"protocol": "wireguard", "settings": settings}
+    return Server(_name(u.fragment) or f"{host}:{port}", "wireguard", host, port, link, outbound=ob)
+
+
 def _parse_link(link: str) -> Server:
     link = link.strip()
     scheme = link.split("://", 1)[0].lower()
@@ -192,6 +250,10 @@ def _parse_link(link: str) -> Server:
             return _socks_http(link, "socks")
         if scheme in ("http", "https"):
             return _socks_http(link, "http")
+        if scheme in ("hysteria2", "hy2"):
+            return _hysteria2(link)
+        if scheme in ("wireguard", "wg"):
+            return _wireguard(link)
     except UnicodeDecodeError as e:
         raise LinkError(str(e)) from e
     raise LinkError(T.parse.scheme.format(scheme=scheme))
@@ -199,6 +261,9 @@ def _parse_link(link: str) -> Server:
 
 def _ob_address(ob: dict) -> tuple[str, int]:
     s = ob.get("settings") or {}
+    if ob.get("protocol") == "wireguard":
+        host, _, port = ((s.get("peers") or [{}])[0].get("endpoint") or "").rpartition(":")
+        return host.strip("[]"), int(port) if port.isdigit() else 0
     node = (s.get("vnext") or s.get("servers") or [s])[0]
     return str(node.get("address", "")), int(node.get("port") or 0)
 
@@ -213,33 +278,50 @@ def _server_from_json(cfg: dict, index: int = 0) -> Server:
     return Server(name, ob["protocol"], host, port, raw, config=cfg)
 
 
-def parse_text(text: str) -> tuple[list[Server], list[str]]:
-    """Тело подписки или вставленный текст → (серверы, ошибки).
+class _Parsed(NamedTuple):
+    servers: list[Server]
+    errors: list[str]     # строки, которые не удалось разобрать
+    insecure: list[str]   # имена серверов, которые просят не проверять сертификат, а пина нет
+
+
+def _json_insecure(cfg: dict) -> bool:
+    for ob in cfg.get("outbounds") or []:
+        tls = (ob.get("streamSettings") or {}).get("tlsSettings") or {}
+        if tls.get("allowInsecure") and not tls.get("pinnedPeerCertSha256"):
+            return True
+    return False
+
+
+def parse_text(text: str) -> _Parsed:
+    """Тело подписки или вставленный текст → серверы, ошибки, серверы с allowInsecure без пина.
 
     Поддерживается: xray-JSON (объект или массив конфигов), список ссылок, base64 списка ссылок.
     """
-    text = text.strip().lstrip("﻿")
+    text = text.strip().lstrip("\ufeff")
     if text[:1] in "[{":
         try:
             data = json.loads(text)
         except json.JSONDecodeError as e:
-            return [], [f"JSON: {e}"]
+            return _Parsed([], [f"JSON: {e}"], [])
         configs = data if isinstance(data, list) else [data]
-        servers, errors = [], []
+        servers, errors, insecure = [], [], []
         for i, cfg in enumerate(configs):
             try:
-                servers.append(_server_from_json(cfg, i))
+                servers.append(s := _server_from_json(cfg, i))
             except (LinkError, AttributeError, TypeError, ValueError) as e:
                 errors.append(f"JSON #{i + 1}: {e}")
-        return servers, errors
+                continue
+            if _json_insecure(cfg):
+                insecure.append(s.name)
+        return _Parsed(servers, errors, insecure)
 
     if "://" not in text:
         try:
             text = _b64decode(text).decode()
         except (LinkError, UnicodeDecodeError):
-            return [], [T.parse.unknown_format]
+            return _Parsed([], [T.parse.unknown_format], [])
 
-    servers, errors = [], []
+    servers, errors, insecure = [], [], []
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "://" not in line:
@@ -249,10 +331,13 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
             errors.append(T.parse.happ.format(kind=kind))
             continue
         try:
-            servers.append(_parse_link(line))
+            servers.append(s := _parse_link(line))
         except LinkError as e:
             errors.append(f"{line[:40]}…: {e}")
-    return servers, errors
+            continue
+        if not s.is_json and _insecure(_query(urlsplit(line))):
+            insecure.append(s.name)
+    return _Parsed(servers, errors, insecure)
 
 
 def subscription_url(line: str) -> str | None:

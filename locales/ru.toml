@@ -57,6 +57,7 @@ hwid_required = "панель требует HWID — задайте его в �
 load_failed = "{name}: не удалось загрузить подписку: {error}"
 refused = "{name}: {reason} (серверы не обновлены)"
 skipped = "[{name}] пропущено: {errors}"
+insecure = "[{name}] allowInsecure не поддерживается xray, сертификат проверяется: сервер с самоподписанным сертификатом подключится, только если в ссылке есть pcs ({n}: {names})"
 loaded = "{name}: серверов {n} — {names}"
 no_servers = "{name}: в подписке не найдено серверов"
 

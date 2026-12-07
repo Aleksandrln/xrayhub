@@ -56,6 +56,7 @@ hwid_required = "the panel requires an HWID — set it in the subscription setti
 load_failed = "{name}: could not load the subscription: {error}"
 refused = "{name}: {reason} (servers not updated)"
 skipped = "[{name}] skipped: {errors}"
+insecure = "[{name}] xray does not support allowInsecure, the certificate is verified: a server with a self-signed certificate connects only if its link has pcs ({n}: {names})"
 loaded = "{name}: {n} servers — {names}"
 no_servers = "{name}: no servers found in the subscription"
 
