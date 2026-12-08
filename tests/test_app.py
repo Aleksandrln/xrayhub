@@ -369,7 +369,12 @@ def test_conflicts(tmp_path, monkeypatch):
     """Другие перехватчики — при запуске sing-box: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
     monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
+    monkeypatch.setattr(tun.winapi, "tun_adapters", lambda: [])
     c.routing.sync()
+    assert c.tun.conflicts == ["Proxifier"]  # Happ без TUN (режим прокси) не мешает
+    c.set_routing(False)
+    monkeypatch.setattr(tun.winapi, "tun_adapters", lambda: ["Happ"])
+    c.set_routing(True)
     assert c.tun.conflicts == ["Happ", "Proxifier"]
     events = []
     while not c.events.empty():

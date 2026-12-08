@@ -99,6 +99,20 @@ if IS_WINDOWS:
             ("nFileExtension", w.WORD), ("lpstrDefExt", w.LPCWSTR), ("lCustData", w.LPARAM), ("lpfnHook", w.LPVOID),
             ("lpTemplateName", w.LPCWSTR), ("pvReserved", w.LPVOID), ("dwReserved", w.DWORD), ("FlagsEx", w.DWORD)]
 
+    class _Adapter(ctypes.Structure):
+        """IP_ADAPTER_ADDRESSES_LH до OperStatus; дальше поля не нужны."""
+
+    _Adapter._fields_ = [
+        ("Length", w.ULONG), ("IfIndex", w.DWORD), ("Next", ctypes.POINTER(_Adapter)), ("AdapterName", w.LPSTR),
+        ("FirstUnicastAddress", w.LPVOID), ("FirstAnycastAddress", w.LPVOID), ("FirstMulticastAddress", w.LPVOID),
+        ("FirstDnsServerAddress", w.LPVOID), ("DnsSuffix", w.LPWSTR), ("Description", w.LPWSTR),
+        ("FriendlyName", w.LPWSTR), ("PhysicalAddress", ctypes.c_ubyte * 8), ("PhysicalAddressLength", w.ULONG),
+        ("Flags", w.ULONG), ("Mtu", w.ULONG), ("IfType", w.DWORD), ("OperStatus", ctypes.c_int)]
+
+    _iphlpapi = ctypes.WinDLL("iphlpapi")
+    _iphlpapi.GetAdaptersAddresses.restype = w.ULONG
+    _iphlpapi.GetAdaptersAddresses.argtypes = (w.ULONG, w.ULONG, w.LPVOID, w.LPVOID, ctypes.POINTER(w.ULONG))
+
     _comdlg32 = ctypes.WinDLL("comdlg32")
     _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
     _comdlg32.GetSaveFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
@@ -163,6 +177,40 @@ def ui_language() -> str:
 
 def is_admin() -> bool:
     return bool(_shell32.IsUserAnAdmin()) if IS_WINDOWS else os.geteuid() == 0
+
+
+def tun_adapters() -> list[str]:
+    """Поднятые TUN-адаптеры (имена). Windows: тип IF_TYPE_PROP_VIRTUAL — wintun (sing-box, Happ, Hiddify,
+    WireGuard); Linux: устройства tun с флагом IFF_UP."""
+    if not IS_WINDOWS:
+        found = []
+        for name in os.listdir("/sys/class/net") if os.path.isdir("/sys/class/net") else ():
+            base = f"/sys/class/net/{name}"
+            try:
+                with open(f"{base}/flags") as f:
+                    up = int(f.read(), 16) & 1
+            except (OSError, ValueError):
+                continue
+            if up and os.path.exists(f"{base}/tun_flags"):
+                found.append(name)
+        return found
+    size = w.ULONG(16384)
+    for _ in range(3):
+        buf = ctypes.create_string_buffer(size.value)
+        # AF_UNSPEC; GAA_FLAG_SKIP_UNICAST | ANYCAST | MULTICAST | DNS_SERVER
+        rc = _iphlpapi.GetAdaptersAddresses(0, 0x0F, None, buf, ctypes.byref(size))
+        if rc != 111:  # ERROR_BUFFER_OVERFLOW: size — нужный размер
+            break
+    if rc:
+        return []
+    found = []
+    node = ctypes.cast(buf, ctypes.POINTER(_Adapter))
+    while node:
+        a = node.contents
+        if a.IfType == 53 and a.OperStatus == 1:  # IF_TYPE_PROP_VIRTUAL, IfOperStatusUp
+            found.append(a.FriendlyName or a.Description or "")
+        node = a.Next
+    return found
 
 
 def run_as_admin(exe: str, args: list[str]) -> bool:

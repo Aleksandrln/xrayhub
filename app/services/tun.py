@@ -25,8 +25,8 @@ if TYPE_CHECKING:
     from app.controller import PostEvent
 
 PROXIFIER = "Proxifier"
-# Программы, которые тоже перехватывают трафик: Proxifier (раньше TUN, по приложениям) и программы со своим TUN.
-_CONFLICTS = {"proxifier.exe": PROXIFIER, "happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
+# Программы со своим TUN; мешают, только пока он поднят: в режиме прокси (системный прокси) — нет.
+_TUN_APPS = {"happ.exe": "Happ", "hiddify.exe": "Hiddify", "hiddifycli.exe": "Hiddify"}
 _IPV6_PROBE = "2001:4860:4860::8888"  # любой глобальный адрес IPv6: к нему только выбирается маршрут
 
 
@@ -163,14 +163,20 @@ class Tun:
 
     def _warn_conflicts(self, singbox_path: str) -> None:
         """Перехватчики трафика → conflicts; найдены — короткое предупреждение, как настроить — рамка на странице
-        «Правила»."""
+        «Правила». Proxifier перехватывает без TUN — по процессу; программы со своим TUN (_TUN_APPS, чужой sing-box) —
+        если поднят TUN-адаптер: проверка — пока свой sing-box не запущен, его адаптера ещё нет."""
         own = Path(singbox_path).resolve()
-        found = set()
+        found, tun = set(), set()
         for name, path in processes.running():
-            if name.lower() in _CONFLICTS:
-                found.add(_CONFLICTS[name.lower()])
-            elif name.lower() in (f"{exes.SINGBOX}.exe", exes.SINGBOX) and (not path or Path(path).resolve() != own):
-                found.add(path or name)  # проверка — пока свой sing-box не запущен; путь чужого с правами не прочитать
+            low = name.lower()
+            if low == "proxifier.exe":
+                found.add(PROXIFIER)
+            elif low in _TUN_APPS:
+                tun.add(_TUN_APPS[low])
+            elif low in (f"{exes.SINGBOX}.exe", exes.SINGBOX) and (not path or Path(path).resolve() != own):
+                tun.add(path or name)  # путь чужого sing-box с правами не прочитать
+        if tun and winapi.tun_adapters():
+            found |= tun
         self.conflicts = sorted(found)
         if found:
             self._post_event(Event.ERROR, T.singbox.conflicts.format(names=", ".join(self.conflicts)))
