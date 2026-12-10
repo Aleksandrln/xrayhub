@@ -125,8 +125,11 @@ def test_groups_with_missing_servers(tmp_path):
 
 
 def test_add_groups_to_current(tmp_path):
-    """Без замены: занятые id, имя и порт — новые, правила — после текущих, выбранная и «Все остальные» — свои."""
+    """Без замены: занятые id, имя и порт — новые, правила — после текущих (exe, у которого уже есть правило,
+    остаётся в нём), выбранная и «Все остальные» — свои."""
     found = _roundtrip(_store(tmp_path), tmp_path)
+    found.rules[0].processes = ["b.exe"]
+    found.rules.append(Rule("dup", ["APP.exe"]))
     local = _store(tmp_path, "b")
     local.rules.others.action, others = GROUP, local.rules.others
     local.selected = "g1"

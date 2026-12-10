@@ -1,5 +1,6 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
 import json
+from dataclasses import asdict
 import platform
 import threading
 
@@ -380,20 +381,24 @@ def test_conflicts(tmp_path, monkeypatch):
 
 
 def test_rules_order_duplicate_check(tmp_path, monkeypatch):
+    """Сайты и сети — в порядке проверки и перед приложениями; «Выше» и «Ниже» — только среди своего вида."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.rules.save(Rule("app", ["x.exe"]))
     for name in "abcd":
-        c.rules.save(Rule(name, [f"{name}.exe"]))
-    a, b, _, d = c.store.rules
-    c.rules.move_past(a.id, d.id)  # соседи в разделе: между ними правила других разделов
-    assert [r.name for r in c.store.rules] == ["b", "c", "d", "a"]
+        c.rules.save(Rule(name, domains=[f"{name}.com"]))
+    assert [r.name for r in c.store.rules] == ["a", "b", "c", "d", "app"]
+    a, b, _, d, app = c.store.rules
+    c.rules.move_past(a.id, d.id)
+    assert [r.name for r in c.store.rules] == ["b", "c", "d", "a", "app"]
     c.rules.move_past(a.id, b.id)
-    assert [r.name for r in c.store.rules] == ["a", "b", "c", "d"]
+    c.rules.move_past(a.id, app.id)  # разного вида — на месте
     c.rules.move_past(a.id, a.id)
+    assert [r.name for r in c.store.rules] == ["a", "b", "c", "d", "app"]
     c.store.rules.remove(d)
     dup = c.rules.duplicate(c.store.rules[1].id)
-    assert [r.name for r in c.store.rules] == ["a", "b", "b", "c"] and dup.id != c.store.rules[1].id
-    dup.processes.append("z.exe")
-    assert c.store.rules[1].processes == ["b.exe"]
+    assert [r.name for r in c.store.rules] == ["a", "b", "b", "c", "app"] and dup.id != c.store.rules[1].id
+    dup.domains.append("z.com")
+    assert c.store.rules[1].domains == ["b.com"]
 
     assert c.rules.check(Rule(ports=[443, "8000-9000"], ip_cidr=["10.0.0.0/8"])) == ""
     assert "порт" in c.rules.check(Rule(ports=["99999"]))
@@ -401,11 +406,36 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     assert c.rules.check(Rule(action=GROUP, group_id="nope")) == "выберите группу"
     assert c.rules.check(Rule("", ["x.exe"], action=GROUP, group_id=g.id)) == ""
     assert "«Все остальные»" in c.rules.check(Rule(action=GROUP, group_id=g.id))  # без условий — весь трафик
+    assert "не сочетаются" in c.rules.check(Rule("", ["x.exe"], domains=["x.com"]))
     assert c.rules.check(c.store.rules.others) == ""
 
     s = Store(tmp_path)
     s.load()
-    assert [r.name for r in s.rules] == ["a", "b", "b", "c"]
+    assert [r.name for r in s.rules] == ["a", "b", "b", "c", "app"] and not s.mixed
+
+
+def test_rules_normalize(tmp_path):
+    """Прежний формат: правило «приложения + хосты» — выключенное правило сайтов с приложениями в имени; сайты — перед
+    приложениями; exe нескольких правил остаётся в первом, опустевшее правило удаляется."""
+    rules = [Rule("x", ["a.exe"]), Rule("", ["C:\\A\\A.exe", "b.exe"]), Rule("Claude", ["claude.exe"],
+             domains=["claude.ai"]), Rule("", ["b.exe"]), Rule("", ["d.exe"], ports=[443]),
+             Rule("lan", ip_cidr=["10.0.0.0/8"])]
+    (tmp_path / "state.json").write_text(json.dumps({"rules": [asdict(r) for r in rules]}), "utf-8")
+    s = Store(tmp_path)
+    s.load()
+    assert [(r.name, r.processes, r.enabled) for r in s.rules] == [
+        ("Claude", [], False), ("", [], False), ("lan", [], True), ("x", ["a.exe"], True), ("", ["b.exe"], True)]
+    assert s.rules[0].domains == ["claude.ai"] and s.mixed == [(s.rules[0], "claude.exe"), (s.rules[1], "d.exe")]
+    c = Controller(s)                                   # имена — на языке интерфейса, после texts.use
+    events = []
+    while not c.events.empty():
+        events.append(c.events.get())
+    assert [r.name for r in s.rules[:2]] == ["Claude (было для claude.exe)", "Было для d.exe"] and not s.mixed
+    assert any(e[0] == "info" and "Claude (было для claude.exe)" in e[1] for e in events)
+    _saved(c)
+    s = Store(tmp_path)
+    s.load()
+    assert s.rules[1].name == "Было для d.exe" and not s.mixed
 
 
 def test_rules_switch_group(tmp_path, monkeypatch):
@@ -425,24 +455,6 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     assert not g.enabled and not a.enabled and not b.enabled
     c.groups.set_enabled(g.id, True)
     assert g.enabled and a.enabled and b.enabled
-
-
-def test_rules_merge_split(tmp_path, monkeypatch):
-    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    rules = c.store.rules
-    for r in (Rule("", ["a.exe"]), Rule("", ["b.exe"], ports=[443]), Rule("", ["c.exe", "A.exe"]),
-              Rule("", ["d.exe"], enabled=False), Rule("", ["e.exe"], action=BLOCK), Rule("", [], ports=[443])):
-        c.rules.save(r)
-    a, _, cc, *_ = rules
-    assert rules.mergeable(cc.id) == [a]  # другие условия, включённость, цель, нет приложений — не объединяются
-    c.rules.merge(cc.id, {a.id})
-    assert rules[0] is cc and cc.processes == ["c.exe", "A.exe"] and a not in rules
-    assert [r.processes for r in rules.split(cc.id)] == [["c.exe"], ["A.exe"]]
-    assert rules[0].id == cc.id and rules[1].action == cc.action and rules[2].ports == [443]
-    assert not rules.split(rules[0].id) and not rules.mergeable(rules.others.id)
-    s = Store(tmp_path)
-    s.load()
-    assert [r.processes for r in s.rules][:3] == [["c.exe", "A.exe"], ["b.exe"], ["d.exe"]]
 
 
 def test_traffic_speed():
@@ -837,48 +849,48 @@ def test_move_apps(tmp_path, monkeypatch):
 
 
 def test_add_apps(tmp_path, monkeypatch):
-    """«+» группы — новое правило приложений: его exe убираются из правил только с приложениями (опустевшие
-    удаляются), оно — перед первым правилом с условиями, под которое подходит его exe."""
+    """«+» группы — новое правило приложений в конце: его exe уходят из других правил, опустевшие удаляются."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)
     c.rules.save(Rule("tg", ["C:\\Apps\\Telegram.exe"], enabled=False))
     c.rules.save(Rule("chat", ["slack.exe", "zoom.exe"]))
-    c.rules.save(Rule("web", ["zoom.exe"], domains=["zoom.us"]))
-    tg, chat, web = c.store.rules
+    c.rules.save(Rule("web", domains=["zoom.us"]))
+    web, tg, chat = c.store.rules
     c.apps.move_to_server([chat.id], y)
     new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
     c.rules.add_apps(new)
     bound = c.store.rules.bound
-    assert c.store.rules == [chat, new, web] and chat.processes == ["slack.exe"] and web.processes == ["zoom.exe"]
+    assert c.store.rules == [web, chat, new] and chat.processes == ["slack.exe"]
     assert bound("telegram.exe") is new and bound("zoom.exe") is new and bound("slack.exe") is chat
     assert c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
     steam = Rule("", ["steam.exe", "slack.exe"], action=GROUP, group_id=g.id)
     c.rules.add_apps(steam)                                      # chat опустело — удалено, его группа y тоже
-    assert c.store.rules == [new, web, steam] and c.store.server_group(y) is None
+    assert c.store.rules == [web, new, steam] and c.store.server_group(y) is None
+    assert c.store.rules.apps_in(g) == [new, steam]
 
 
 def test_rules_from_connections(tmp_path, monkeypatch):
-    """«Соединения»: своё правило приложения (app_rule) и правило для хоста перед сработавшим (add_before)."""
+    """«Соединения»: своё правило приложения (app_rule) и правило для хоста — первым (add_site_first)."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
-    c.rules.save(Rule("web", ["firefox.exe"], domains=["example.com"]))
+    c.rules.save(Rule("web", domains=["example.com"]))
     c.rules.save(Rule("tg", ["telegram.exe"], action=BLOCK, enabled=False))
     web, tg = c.store.rules
     own = c.store.rules.own
     assert own("firefox.exe") is None and own("TELEGRAM.exe") is tg and own("x.exe") is None
     assert c.rules.app_rule("telegram.exe") is tg and tg.enabled and tg.action == BLOCK
     ff = c.rules.app_rule("firefox.exe", "C:\\Apps\\firefox.exe")
-    assert c.store.rules == [ff, web, tg] and ff.action == DIRECT and c.store.apps["firefox.exe"]
+    assert c.store.rules == [web, tg, ff] and ff.action == DIRECT and c.store.apps["firefox.exe"]
     c.apps.move_to_server([ff.id], y)
-    host = Rule("", ["firefox.exe"], domains=["claude.ai"], action=DIRECT)
-    c.rules.add_before(host, ff.id)
-    other = Rule("", [], ip_cidr=["1.2.3.4/32"], action=BLOCK)
-    c.rules.add_before(other, OTHERS)
-    assert c.store.rules == [host, ff, web, tg, other]
+    host = Rule("", domains=["claude.ai"], action=DIRECT)
+    c.rules.add_site_first(host)
+    other = Rule("", ip_cidr=["1.2.3.4/32"], action=BLOCK)
+    c.rules.add_site_first(other)
+    assert c.store.rules == [other, host, web, tg, ff]
     _saved(c)
     s = Store(tmp_path)
     s.load()
-    assert [r.id for r in s.rules] == [host.id, ff.id, web.id, tg.id, other.id]
-    assert s.rules[1].group_id == c.store.server_group(y).id and s.rules[3].enabled
+    assert [r.id for r in s.rules] == [other.id, host.id, web.id, tg.id, ff.id]
+    assert s.rules[4].group_id == c.store.server_group(y).id and s.rules[3].enabled
 
 
 def test_bound_apps(tmp_path, monkeypatch):
@@ -888,7 +900,7 @@ def test_bound_apps(tmp_path, monkeypatch):
     g, h = c.groups.new(x), c.groups.new(y)
     c.rules.save(Rule("off", ["skype.exe"], action=GROUP, group_id=h.id, enabled=False))
     c.rules.save(Rule("chat", ["slack.exe", "C:\\Apps\\Zoom.exe"], action=GROUP, group_id=h.id))
-    c.rules.save(Rule("web", ["firefox.exe"], domains=["example.com"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("web", ["firefox.exe"], action=GROUP, group_id=g.id))
     c.rules.save(Rule("direct", ["curl.exe"]))
     off, chat, web, direct = c.store.rules
     bound = c.store.rules.bound

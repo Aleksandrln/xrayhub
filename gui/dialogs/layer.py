@@ -130,10 +130,10 @@ class Dialogs:
     # --- правило ---
 
     def rule(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
-             apps: bool = False) -> None:
+             site: bool = False) -> None:
         """on_save получает новое правило или копию rule с тем же id; new — rule не из списка, а заполненные поля
-        нового правила; apps — окно из «+» группы: под приложениями — у каких exe уже есть правило (Rules.add_apps)."""
-        self._rule.open(on_save, rule, new, apps)
+        нового правила; site — новое правило сайтов и сетей, иначе приложений (у rule с условиями — по ним)."""
+        self._rule.open(on_save, rule, new, site)
 
     def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
                on_action: Callable[[str, str], None]) -> None:

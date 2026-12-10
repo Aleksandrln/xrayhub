@@ -109,11 +109,21 @@ def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 
 
+def host_text(domain: str) -> str:
+    """Суффикс домена правила как в диалоге: «.example.com» (только поддомены) — «*.example.com»."""
+    return f"*{domain}" if domain.startswith(".") else domain
+
+
+def rule_conditions(rule: Rule) -> str:
+    """Хосты, IP и порты правила сайтов и сетей через запятую."""
+    return ", ".join([host_text(d) for d in rule.domains] + rule.ip_cidr + [str(p) for p in rule.ports])
+
+
 def rule_title(rule: Rule) -> str:
-    """Имя правила или имена его exe."""
+    """Имя правила, имена его exe или условия."""
     if rule.id == OTHERS:
         return T.rules.others
-    return rule.name or ", ".join(exe_name(p) for p in rule.processes) or T.rules.unnamed
+    return rule.name or ", ".join(exe_name(p) for p in rule.processes) or rule_conditions(rule) or T.rules.unnamed
 
 
 def conn_rule(ctrl: Controller, c: dict) -> str:

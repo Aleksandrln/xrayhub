@@ -160,12 +160,10 @@ class Group(_Record):
 @dataclass
 class View(_Record):
     """Вид главного окна. grouping — разделы списка серверов: sub, country, proto, none (другое — sub);
-    sort — "", name, ping, source, с «-» — по убыванию (пусто — порядок подписки);
-    rules — разделы правил: group, kind, state, none."""
+    sort — "", name, ping, source, с «-» — по убыванию (пусто — порядок подписки)."""
     grouping: str = "sub"
     sort: str = ""
     alive: bool = False           # в списке только серверы, ответившие на пинг
-    rules: str = "group"
 
     def __post_init__(self) -> None:
         if self.grouping not in ("sub", "country", "proto", "none"):
@@ -174,8 +172,9 @@ class View(_Record):
 
 @dataclass
 class Rule(_Record):
-    """Правило маршрутизации по приложениям. Условия — AND, значения внутри списка — OR.
-    action: GROUP (порт группы group_id), DIRECT или BLOCK; группа не работает — Settings.on_port_down."""
+    """Правило маршрутизации: приложения (processes, других условий нет) или сайты и сети (хосты, IP, порты — AND,
+    значения внутри списка — OR). action: GROUP (порт группы group_id), DIRECT или BLOCK; группа не работает —
+    Settings.on_port_down."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
@@ -188,5 +187,5 @@ class Rule(_Record):
 
     @property
     def single_app(self) -> bool:
-        """Правило одного приложения: один exe, других условий нет."""
-        return len(self.processes) == 1 and not (self.domains or self.ip_cidr or self.ports)
+        """Правило одного приложения."""
+        return len(self.processes) == 1

@@ -1,10 +1,9 @@
-"""Правила маршрутизации по приложениям."""
+"""Правила маршрутизации: сайты и сети, приложения (app.state.rules)."""
 from __future__ import annotations
 
 from common.texts import T
 from engine.singbox import rules as sb_rules
 from app.state.models import GROUP, OTHERS, Rule
-from app.state.rules import app_name
 from app.state.store import Store
 from .changes import Changes
 from .groups import Groups
@@ -17,7 +16,8 @@ class Rules:
         self._groups = groups
 
     def check(self, rule: Rule) -> str:
-        """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные»."""
+        """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные». Приложения
+        с хостами, IP или портами в одном правиле не сочетаются."""
         try:
             sb_rules.port_items(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
@@ -27,6 +27,8 @@ class Rules:
             return T.rules.no_group
         if rule.id != OTHERS and not (rule.processes or rule.domains or rule.ip_cidr or rule.ports):
             return T.rules.no_conditions
+        if rule.processes and (rule.domains or rule.ip_cidr or rule.ports):
+            return T.rules.mixed
         return ""
 
     def save(self, rule: Rule) -> None:
@@ -45,16 +47,6 @@ class Rules:
     def move_past(self, rule_id: str, other_id: str) -> None:
         """«Выше» и «Ниже»: other — соседнее показанное правило (RuleList.move_past)."""
         if self._store.rules.move_past(rule_id, other_id):
-            self._changes.rules()
-
-    def merge(self, rule_id: str, other_ids: set[str]) -> None:
-        """«Сгруппировать с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
-        if self._store.rules.merge(rule_id, other_ids):
-            self._changes.rules()
-
-    def split(self, rule_id: str) -> None:
-        """«Разгруппировать»: по правилу на приложение (RuleList.split)."""
-        if self._store.rules.split(rule_id):
             self._changes.rules()
 
     def set_enabled(self, rule_id: str, on: bool) -> None:
@@ -86,41 +78,27 @@ class Rules:
             r.action, r.group_id = action, ""
             self._changes.rules()
 
-    def add_before(self, rule: Rule, other_id: str) -> None:
-        """Новое правило перед other_id — проверяется раньше него («Правило для хоста» в «Соединениях»);
-        other_id нет в списке («Все остальные») — в конец."""
-        rules = self._store.rules
-        other = rules.get(other_id)
-        rules.insert(rules.index(other) if other in rules else len(rules), rule)
+    def add_site_first(self, rule: Rule) -> None:
+        """Правило сайтов и сетей — первым в списке, проверяется раньше остальных («Правило для хоста»
+        в «Соединениях»)."""
+        self._store.rules.insert(0, rule)
         self._changes.rules()
 
     def app_rule(self, exe: str, path: str = "") -> Rule:
-        """Своё правило приложения (один exe, без других условий), включённое. Нет — новое «Напрямую»: перед первым
-        правилом, под которое exe подходит, иначе в конец. Изменение сообщает следующая команда (цель правила).
-        path — путь exe для известных приложений."""
+        """Своё правило приложения (один exe), включённое. Нет — новое «Напрямую», exe уходит из прежнего правила
+        (RuleList.put). Изменение сообщает следующая команда (цель правила). path — путь exe для известных
+        приложений."""
         rules = self._store.rules
         rule = rules.own(exe)
         if not rule:
-            old = rules.for_app(exe)
             rule = Rule(processes=[exe])
-            rules.insert(rules.index(old) if old else len(rules), rule)
+            rules.put(rule)
         rule.enabled = True
         if path:
             self._store.remember_apps(path)
         return rule
 
     def add_apps(self, rule: Rule) -> None:
-        """Новое правило приложений («+» группы): его exe убираются из правил только с приложениями (опустевшие
-        удаляются); правило — перед первым оставшимся (с хостами, IP, портами), под которое подходит какой-нибудь
-        его exe, — срабатывает раньше него, иначе в конец."""
-        rules = self._store.rules
-        exes = {app_name(p) for p in rule.processes}
-        emptied = set()
-        for r in rules:
-            if r.processes and not (r.domains or r.ip_cidr or r.ports):
-                r.processes = [p for p in r.processes if app_name(p) not in exes]
-                if not r.processes:
-                    emptied.add(r.id)
-        rules.delete(emptied)
-        rules.insert(min((rules.index(r) for e in exes if (r := rules.for_app(e))), default=len(rules)), rule)
+        """Новое правило приложений («+» группы): его exe уходят из других правил (RuleList.put)."""
+        self._store.rules.put(rule)
         self._changes.rules()

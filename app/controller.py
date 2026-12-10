@@ -62,6 +62,7 @@ class Controller:
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
         changes = Changes(store, self.post_event, self.sync, self._save_soon)
+        changes.report_mixed()
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
         self.apps = Apps(store, changes, self.ports)

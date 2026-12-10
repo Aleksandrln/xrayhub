@@ -207,7 +207,8 @@ def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Calla
 def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
     """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
     replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
-    и порт (new_port) заменяются; правила — после текущих; выбранная — из архива, только если её нет.
+    и порт (new_port) заменяются; правила — после текущих своего вида (RuleList.normalize: exe, у которого уже есть
+    правило, остаётся в нём); выбранная — из архива, только если её нет.
     Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
     (подписки, которые ещё загружаются, не считаются)."""
     cat = store.catalog
@@ -228,5 +229,6 @@ def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callab
         store.selected = found.selected
     else:
         groups = _add_groups(store, groups, found, new_port)
+    store.mixed += store.rules.normalize()
     return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
                or (r.sub_id == MANUAL or cat.servers_in(r.sub_id)) and not cat.find(r))
