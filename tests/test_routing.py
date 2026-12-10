@@ -266,14 +266,3 @@ def test_reconnect_unknown_process(rules):
 def test_matches(conds, meta, verdict):
     args = {"processes": [], "domains": [], "ip_cidr": [], "ports": []} | conds
     assert match.matches(singbox_rules.conditions(**args), meta) is verdict
-
-
-def test_port_rule():
-    """Правило для портов в xray: только без приложений и с условием; суффиксы и диапазоны — как в sing-box."""
-    assert routing.port_rule(Route(DIRECT, ["a.exe"], domains=["x.com"])) is None
-    assert routing.port_rule(Route(DIRECT)) is None
-    pr = routing.port_rule(Route(10808, domains=["Example.com", ".sub.org"], ip_cidr=["1.2.3.4"],
-                                 ports=[443, "8000-9000", ":1024", "60000:"]))
-    assert pr.target == 10808 and pr.match == {
-        "domain": ["domain:example.com", "regexp:\\.sub\\.org$"], "ip": ["1.2.3.4"],
-        "port": "443,8000-9000,1-1024,60000-65535"}

@@ -3,20 +3,15 @@
 Цель правила — порт группы в xray, DIRECT или BLOCK. Через прокси sing-box шлёт трафик слота по VLESS в хаб xray
 с пользователем слота, хаб ведёт его по правилам порта группы.
 
-Правила без приложений действуют и на трафик портов групп — в xray (port_rule): приложение видит только sing-box.
-
 Правила занимают слоты с промежутками: вставка, удаление и перенос правила затрагивают только его слоты.
 Не хватило места — новая раскладка (новый gen), sing-box перезапускается с новым конфигом.
 """
 from __future__ import annotations
 
-import re
 import secrets
 from dataclasses import dataclass, field
 
-from common import loopback
 from engine.singbox import rules
-from engine.xray.config import PortRule
 from engine.singbox.layout import OTHERS, Layout, Slot, slot_user
 
 DIRECT, BLOCK = "direct", "block"  # цели правила, кроме порта xray
@@ -34,30 +29,6 @@ class Route:
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"
     id: str = ""  # id правила XrayHub
-
-
-def _xray_domain(d: str) -> str:
-    """Суффикс как в domain_suffix sing-box: «example.com» — домен и поддомены, «.example.com» — только поддомены."""
-    d = d.strip().lower()
-    return f"regexp:\\.{re.escape(d[1:])}$" if d.startswith(".") else f"domain:{d}"
-
-
-def port_rule(r: Route) -> PortRule | None:
-    """Правило для портов групп в xray: без приложений и с условием, иначе None. Поля xray — AND, как и условия
-    правила; IP, как и в sing-box, срабатывает только на соединения по IP (domainStrategy AsIs), домен у соединения
-    по IP — из sniffing входа хаба. ValueError — неверный порт."""
-    if r.processes or not (r.domains or r.ip_cidr or r.ports):
-        return None
-    match: dict = {}
-    if r.domains:
-        match["domain"] = [_xray_domain(d) for d in r.domains]
-    if r.ip_cidr:
-        match["ip"] = list(r.ip_cidr)
-    if r.ports:
-        single, ranges = rules.port_items(r.ports)
-        match["port"] = ",".join([str(p) for p in single] + [
-            f"{lo or 1}-{hi or loopback.MAX_PORT}" for lo, hi in (x.split(":") for x in ranges)])
-    return PortRule(match, r.target)
 
 
 @dataclass(frozen=True)

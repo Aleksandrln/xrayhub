@@ -43,13 +43,9 @@ timeout = "5s"
 tag = "block"
 protocol = "blackhole"
 
-# direct — цель правил XrayHub без приложений для портов групп. Без finalRules (после xray 26.11.9 — firewall,
-# прежнее имя принимается) freedom закрывает частные адреса (LAN, 127.0.0.1) у соединений со входа VLESS,
-# а хаб — VLESS.
 [[base.outbounds]]
 tag = "direct"
 protocol = "freedom"
-settings.finalRules = [{ action = "allow" }]
 
 # Правила и балансировщики — только фрагменты портов: горячая перенастройка заменяет их
 # целиком (adrules без -append). Проверяется при загрузке.

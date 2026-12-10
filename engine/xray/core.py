@@ -11,7 +11,7 @@ from common.texts import T
 from engine.backoff import Backoff
 from engine.status import CoreEvent, PortStats, State
 from . import config as xray_config
-from .config import Fragment, PortRule
+from .config import Fragment
 from .program import ApiError, Xray, log_line, start_error
 
 _WATCH_INTERVAL = 2.0
@@ -50,10 +50,8 @@ class XrayCore:
         self.hub_port = loopback.free_port()  # занят при запуске — новый, событие HUB
         self.fragments: dict[int, Fragment] = {}  # что должно быть в процессе
         self.users: dict[str, int] = {}           # пользователь хаба → порт группы: что должно быть
-        self.port_rules: list[PortRule] = []      # правила без приложений для портов: что должно быть
         self._live: dict[int, Fragment] = {}      # что реально в нём поднято; от этого считается дифф
         self._live_users: dict[str, int] = {}
-        self._live_rules: list[PortRule] = []
         self._rejected: dict[int, Fragment] = {}  # фрагменты, которые xray не принял: до нового или перезапуска
         self._state = State.STOPPED
         self._lock = threading.RLock()
@@ -90,7 +88,7 @@ class XrayCore:
             self._want_running = False
             self._wake.set()
             self._xray.stop()
-            self._live, self._live_users, self._live_rules = {}, {}, []
+            self._live, self._live_users = {}, {}
             self._set_state(State.STOPPED)
 
     def _restart(self, reason: str = "") -> None:
@@ -99,13 +97,12 @@ class XrayCore:
             self._xray.stop()  # до проверки портов в _launch: иначе свои же порты окажутся заняты
             self._launch()
 
-    def apply(self, frags: dict[int, Fragment], users: dict[str, int], port_rules: list[PortRule] = ()) -> None:
-        """Привести процесс к frags (порт → фрагмент), users (пользователь хаба → порт) и port_rules. Порт с тем же
-        фрагментом не затрагивается, поэтому для неизменённых портов передаются прежние объекты (с прежним gen).
-        Фрагмент, который xray не принял, — событие port с ошибкой, порт остаётся как был (прежний сервер или
-        не поднят)."""
+    def apply(self, frags: dict[int, Fragment], users: dict[str, int]) -> None:
+        """Привести процесс к frags (порт → фрагмент) и users (пользователь хаба → порт). Порт с тем же фрагментом
+        не затрагивается, поэтому для неизменённых портов передаются прежние объекты (с прежним gen). Фрагмент,
+        который xray не принял, — событие port с ошибкой, порт остаётся как был (прежний сервер или не поднят)."""
         with self._lock:
-            self.fragments, self.users, self.port_rules = dict(frags), dict(users), list(port_rules)
+            self.fragments, self.users = dict(frags), dict(users)
             if self._state != State.RUNNING:
                 return
             try:
@@ -139,7 +136,7 @@ class XrayCore:
         не мешает остальным портам. Отклонённые прежде фрагменты пробуются снова."""
         self._set_state(State.STARTING)
         api_port = loopback.free_port()
-        self._live, self._live_users, self._live_rules, self._rejected = {}, {}, [], {}
+        self._live, self._live_users, self._rejected = {}, {}, {}
         self._prev = None
         self._api_fails = 0
         if not loopback.port_free(self.hub_port):
@@ -189,7 +186,7 @@ class XrayCore:
             self._log(T.xray.reconfig_rejected.format(error=e))
         for p in sorted(target.keys() | self._live.keys()):
             step = {q: f for q, f in self._live.items() if q != p} | ({p: target[p]} if p in target else {})
-            if step == self._live and self.users == self._live_users and self.port_rules == self._live_rules:
+            if step == self._live and self.users == self._live_users:
                 continue
             try:
                 self._step(step)
@@ -209,7 +206,7 @@ class XrayCore:
         маршрутизируется в этот момент, поэтому — только при изменении. Вызов отклонён, а API отвечает — добавленное
         удаляется, _Rejected: отклонённый adrules правила процесса не меняет."""
         api, old = self._xray.api, self._live
-        t = xray_config.transition(old, self._live_users, target, self.users, self._live_rules, self.port_rules)
+        t = xray_config.transition(old, self._live_users, target, self.users)
         try:
             api.add_outbounds(t.add_outbounds)
             if t.add_users:
@@ -225,7 +222,7 @@ class XrayCore:
         api.remove_users(xray_config.HUB_TAG, t.remove_users)
         api.remove_outbounds(t.remove_outbounds)
 
-        self._live, self._live_users, self._live_rules = dict(target), dict(self.users), list(self.port_rules)
+        self._live, self._live_users = dict(target), dict(self.users)
         for p, f in target.items():
             if old.get(p) != f:
                 self._notify(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})

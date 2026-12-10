@@ -1,9 +1,8 @@
 """Маршрутизация по приложениям: правила store → план (engine.routing.plan) → пользователи хаба xray (Ports)
-и sing-box (Tun); правила без приложений — ещё и правила портов в xray (Ports)."""
+и sing-box (Tun)."""
 from __future__ import annotations
 
-from engine.routing.plan import Plan, Planner, Route, port_rule
-from engine.xray.config import PortRule
+from engine.routing.plan import Plan, Planner, Route
 from app.state.models import GROUP, Rule
 from app.state.store import Store
 from .ports import Ports
@@ -33,37 +32,27 @@ class Routing:
     def sync(self) -> None:
         """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —
         плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
-        не подхватится. План и правила портов считаются до применения портов; сервер группы не поднялся (xray
-        не принял) — пересчитываются. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются."""
+        не подхватится. План считается до применения портов; сервер группы не поднялся (xray не принял) — план
+        пересчитывается. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются."""
         s = self._store.settings
         ready = self._tun.ready(s)
         if self._tun.pop_stopped() or not ready:
             self._planner.new_layout()
         plan = self._make_plan() if ready else None
-        port_rules = self._rules_for_ports()
         self._ports.set_app_users(plan.app_rules if plan else {})
-        self._ports.set_port_rules(port_rules)
         switched = self._ports.push()
-        again, rules_again = (self._make_plan() if plan else None), self._rules_for_ports()
-        if again != plan or rules_again != port_rules:
+        if plan and (again := self._make_plan()) != plan:
             plan = again
-            self._ports.set_app_users(plan.app_rules if plan else {})
-            self._ports.set_port_rules(rules_again)
+            self._ports.set_app_users(plan.app_rules)
             switched |= self._ports.push()
         self._tun.update(s, plan, switched)
 
-    def _enabled_routes(self) -> list[Route]:
-        return [Route(self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
-                for r in self._store.rules if r.enabled]
-
     def _make_plan(self) -> Plan:
-        others = self._store.rules.others
-        return self._planner.plan(self._enabled_routes(), Route(self._target(others), id=others.id),
+        rules = self._store.rules
+        routes = [Route(self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id)
+                  for r in rules if r.enabled]
+        return self._planner.plan(routes, Route(self._target(rules.others), id=rules.others.id),
                                   self._ports.hub_port, self._ports.secret)
-
-    def _rules_for_ports(self) -> list[PortRule]:
-        """Правила портов групп в xray: без TUN тоже. Открытые соединения портов правка не закрывает."""
-        return [pr for r in self._enabled_routes() if (pr := port_rule(r))]
 
     def _target(self, rule: Rule) -> int | str:
         """Куда правило отправляет трафик сейчас: порт группы, DIRECT или BLOCK."""

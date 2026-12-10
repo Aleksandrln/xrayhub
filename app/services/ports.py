@@ -62,8 +62,7 @@ class Ports:
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._listen = loopback.HOST
         self._app_users: dict[str, int] = {}  # пользователь хаба правила приложений → порт группы
-        self._port_rules: list[xray_config.PortRule] = []  # правила без приложений для портов
-        self._dirty = False                  # apply, set_app_users или set_port_rules не переданы ядру
+        self._dirty = False                  # apply или set_app_users не переданы ядру
         self.core, self._fronts = self._new_core(settings)
 
     def _new_core(self, s: Settings) -> tuple[XrayCore, Fronts]:
@@ -113,11 +112,6 @@ class Ports:
         if users != self._app_users:
             self._app_users, self._dirty = dict(users), True
 
-    def set_port_rules(self, rules: list[xray_config.PortRule]) -> None:
-        """Правила без приложений для портов групп (plan.port_rule). Ядру — push."""
-        if rules != self._port_rules:
-            self._port_rules, self._dirty = list(rules), True
-
     def push(self) -> set[int]:
         """Порты и пользователи хаба → ядро, передние процессы — по портам. Возвращает порты, где ядро сменило сервер:
         их передние перезапущены (закрыты открытые соединения)."""
@@ -136,7 +130,7 @@ class Ports:
             self.core.apply({}, {})
             self.errors.clear()
         else:
-            self.core.apply(frags, {xray_config.port_user(p): p for p in frags} | self._app_users, self._port_rules)
+            self.core.apply(frags, {xray_config.port_user(p): p for p in frags} | self._app_users)
             if self.status.state == State.STOPPED:
                 self.core.start()
         self._post_event(Event.GROUPS)
@@ -153,11 +147,11 @@ class Ports:
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Порты и пользователи хаба
-        передаются заново: apply, set_app_users, set_port_rules."""
+        передаются заново: apply, set_app_users."""
         self.core.stop()
         self._fronts.close()
         self._ports.clear()
-        self._app_users, self._port_rules, self._dirty = {}, [], False
+        self._app_users, self._dirty = {}, False
         self._front_errors.clear()
         self.core, self._fronts = self._new_core(settings)
 

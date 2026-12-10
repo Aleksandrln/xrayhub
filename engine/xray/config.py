@@ -8,7 +8,6 @@
   obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
   bl-{port}-{gen}-{orig}           — балансировщик
   r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
-  h-{i}[-{j}]                      — правило XrayHub без приложений для портов групп (PortRule)
 gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
 в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
@@ -75,30 +74,6 @@ class Fragment:
     outbounds: list[dict] = field(default_factory=list)
     routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
-
-
-@dataclass
-class PortRule:
-    """Правило XrayHub без приложений для трафика портов групп (пользователи port_user): условия xray (domain, ip,
-    port) и цель — порт группы, "direct" или "block"."""
-    match: dict
-    target: int | str
-
-
-def _front_rules(rules: list[PortRule], fragments: list[Fragment], users: list[str]) -> list[dict]:
-    """Правила для пользователей users, до правил групп. Цель — группа: её правила с условиями PortRule (AND); правило
-    группы с тем же полем пропускается — пересечение двух списков xray не выразит. Группы-цели нет в ядре — правила
-    нет."""
-    frags = {f.port: f for f in fragments}
-    out = []
-    for i, pr in enumerate(rules if users else ()):
-        base = pr.match | {"inboundTag": [HUB_TAG], "user": users}
-        if isinstance(pr.target, str):
-            out.append(base | {"ruleTag": f"h-{i}", "outboundTag": pr.target})
-        elif f := frags.get(pr.target):
-            out += [r | base | {"ruleTag": f"h-{i}-{j}"} for j, r in enumerate(f.routing_rules)
-                    if not r.keys() & pr.match.keys()]
-    return out
 
 
 def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
@@ -199,16 +174,14 @@ def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAU
                    obs_prefix=_OBS_PREFIX)
 
 
-def routing(fragments: list[Fragment], users: dict[str, int], port_rules: list[PortRule] = ()) -> dict:
+def routing(fragments: list[Fragment], users: dict[str, int]) -> dict:
     """Правила и балансировщики основного процесса: горячая перенастройка заменяет ими routing целиком. users —
     пользователь хаба → порт группы; правила порта — для входа hub и его пользователей, у порта без пользователей
-    правил нет. port_rules — первыми, для передних процессов портов."""
+    правил нет."""
     by_port: dict[int, list[str]] = {}
     for u, p in sorted(users.items()):
         by_port.setdefault(p, []).append(u)
-    fronts = [u for u, p in sorted(users.items()) if u == port_user(p)]
-    return {"rules": _front_rules(list(port_rules), fragments, fronts) +
-                     [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
+    return {"rules": [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
                       for f in fragments if f.port in by_port for r in f.routing_rules],
             "balancers": [b for f in fragments for b in f.balancers]}
 
@@ -225,14 +198,13 @@ class _Transition:
 
 
 def transition(old: dict[int, Fragment], old_users: dict[str, int],
-               new: dict[int, Fragment], new_users: dict[str, int],
-               old_rules: list[PortRule] = (), new_rules: list[PortRule] = ()) -> _Transition:
+               new: dict[int, Fragment], new_users: dict[str, int]) -> _Transition:
     old_tags = {o["tag"] for f in old.values() for o in f.outbounds}
     new_tags = {o["tag"] for f in new.values() for o in f.outbounds}
-    rules = routing(list(new.values()), new_users, new_rules)
+    rules = routing(list(new.values()), new_users)
     return _Transition([o for f in new.values() for o in f.outbounds if o["tag"] not in old_tags],
                        [u for u in new_users if u not in old_users],
-                       None if rules == routing(list(old.values()), old_users, old_rules) else rules,
+                       None if rules == routing(list(old.values()), old_users) else rules,
                        [u for u in old_users if u not in new_users],
                        sorted(old_tags - new_tags))
 
