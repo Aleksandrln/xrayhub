@@ -36,7 +36,7 @@ class Cards:
         ctrl = self._win.ctrl
         fate = off_fate(ctrl)
         self._rows.show([self._card(g, counters, fate)
-                         | apps_row(g, ctrl.store.rules.of(g), picked, g.id == open_id, fate) for g in groups])
+                         | apps_row(g, ctrl.store.rules.apps_in(g), picked, g.id == open_id, fate) for g in groups])
 
     def _card(self, g: Group, counters: Counters, fate: str) -> dict:
         """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса; fate — у выключенной

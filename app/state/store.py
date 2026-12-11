@@ -89,12 +89,14 @@ class Store:
         self.view = View()
         self.apps: dict[str, str] = {}     # известные приложения: имя exe в нижнем регистре → путь, "" — неизвестен
         self.update_checked = 0.0          # время (time.time) последней удачной проверки обновлений
+        self.mixed: list[tuple[Rule, str]] = []  # правила прежнего формата, ставшие выключенными (RuleList.normalize)
         self._save_lock = threading.Lock()
 
     def load(self) -> None:
         if self.path.exists():
             (self.settings, self.catalog, self.groups, self.rules, self.collapsed,
              self.selected, self.view, self.apps, self.update_checked) = _parse(json.loads(self.path.read_text("utf-8")))
+        self.mixed += self.rules.normalize()
         self.remember_apps()
 
     def save(self) -> None:

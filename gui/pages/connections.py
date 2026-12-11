@@ -271,7 +271,7 @@ class ConnectionsPage:
         return [
             bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
                                "rules"),
-            bool(target) and Item(T.conns.host_rule.format(app=exe or target), lambda: self._on_host_rule(key), "plus"),
+            bool(target) and Item(T.conns.host_rule.format(host=target), lambda: self._on_host_rule(key), "plus"),
             rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
                                                             lambda: self._on_edit_rule(rule.id), "pencil"),
             group is not None and Item(T.conns.show_group, lambda: self._on_show_group(group.id), "go"),
@@ -345,16 +345,16 @@ class ConnectionsPage:
         self.ctrl.rules.save(rule)
 
     def _on_host_rule(self, conn_id: str) -> None:
-        """Новое правило: приложение и хост соединения, действие не выбрано; встаёт перед сработавшим правилом."""
+        """Новое правило сайтов и сетей: хост соединения, действие не выбрано; встаёт первым (Rules.add_site_first)."""
         if not (c := self._conns.get(conn_id)):
             return
-        exe, target = exe_name(c.path), _host_target(c)
-        draft = Rule(processes=[exe] if exe else [], action="")
+        target = _host_target(c)
+        draft = Rule(action="")
         if _is_ip(target):
             draft.ip_cidr = [str(ipaddress.ip_network(target))]
         else:
             draft.domains = [target]
-        self._win.dialogs.rule(lambda rule: self._on_host_rule_saved(rule, c.rule_id), draft, new=True)
+        self._win.dialogs.rule(self._on_host_rule_saved, draft, new=True)
 
-    def _on_host_rule_saved(self, rule: Rule, before_id: str) -> None:
-        self.ctrl.rules.add_before(rule, before_id)
+    def _on_host_rule_saved(self, rule: Rule) -> None:
+        self.ctrl.rules.add_site_first(rule)

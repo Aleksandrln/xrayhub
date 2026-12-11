@@ -56,12 +56,13 @@ class Controller:
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
-        self._loader = Loader(store, self.post_event, self.sync)
+        self._loader = Loader(store, self.post_event, self.sync, self._group_port)
         self.updates = Updates(store, self.post_event, self._group_port)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
         changes = Changes(store, self.post_event, self.sync, self._save_soon)
+        changes.report_mixed()
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
         self.apps = Apps(store, changes, self.ports)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, field
 
-_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard"}
+_PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard", "masque"}
 
 
 def _user(settings: dict) -> str:
@@ -12,6 +12,16 @@ def _user(settings: dict) -> str:
     node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
     user = (node.get("users") or [node])[0]
     return str(user.get("id") or user.get("password") or user.get("user") or "")
+
+
+def ob_address(ob: dict) -> tuple[str, int]:
+    """Адрес и порт сервера outbound."""
+    s = ob.get("settings") or {}
+    if ob.get("protocol") == "wireguard":
+        host, _, port = ((s.get("peers") or [{}])[0].get("endpoint") or "").rpartition(":")
+        return host.strip("[]"), int(port) if port.isdigit() else 0
+    node = (s.get("vnext") or s.get("servers") or [s])[0]
+    return str(node.get("address", "")), int(node.get("port") or 0)
 
 
 def main_outbound(cfg: dict) -> dict | None:
@@ -51,13 +61,23 @@ class Server:
         """Строка вида 'VLESS / XHTTP / REALITY'."""
         ob = self.outbound or main_outbound(self.config or {})
         parts = [self.protocol.upper()]
-        if ob:
+        if ob and self.protocol != "wireguard":  # у WireGuard нет транспорта и TLS
             ss = ob.get("streamSettings") or {}
             parts.append((ss.get("network") or "raw").upper())
             parts.append((ss.get("security") or "none").upper())
         if self.config and self.config.get("routing", {}).get("balancers"):
             parts.append("BALANCER")
         return " / ".join(parts)
+
+    def insecure_tls(self) -> list[tuple[dict, str, int]]:
+        """(tlsSettings, адрес, порт) outbounds с allowInsecure без пина — их пинует загрузка подписки."""
+        obs = [self.outbound] if self.outbound else (self.config or {}).get("outbounds") or []
+        out = []
+        for ob in obs:
+            tls = (ob.get("streamSettings") or {}).get("tlsSettings") or {}
+            if tls.get("allowInsecure") and not tls.get("pinnedPeerCertSha256"):
+                out.append((tls, *ob_address(ob)))
+        return out
 
     def to_dict(self) -> dict:
         return asdict(self)

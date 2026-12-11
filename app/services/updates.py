@@ -1,5 +1,5 @@
 """Обновление программы: последний релиз GitHub, MSI языка установки со сверкой SHA-256, установка поверх (msiexec).
-Запросы — через порт работающей группы, не вышло — напрямую."""
+Пути запросов — common.fetch.any_way."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import paths, winapi
 from common.events import Event
-from common.fetch import HttpStatus, download, fetch
+from common.fetch import HttpStatus, any_way, download, fetch
 from common.texts import T
 from common.threads import ThreadPool
 from app.state.store import Store
@@ -117,7 +117,7 @@ class Updates:
         headers = {"Accept": "application/vnd.github+json", "User-Agent": f"XrayHub/{self.version}"}
         culture = self._culture()
         try:
-            release = self._via_group(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
+            release = self._any_way(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
         except HttpStatus as e:
             if e.status != 404:   # 404 — опубликованных релизов нет
                 return self._check_failed(e, auto)
@@ -146,7 +146,7 @@ class Updates:
         path = _DOWNLOADS / release.msi.rsplit("/", 1)[-1]
         try:
             _DOWNLOADS.mkdir(parents=True, exist_ok=True)
-            got = self._via_group(download, release.msi, path, self._on_progress,
+            got = self._any_way(download, release.msi, path, self._on_progress,
                                   {"User-Agent": f"XrayHub/{self.version}"})
         except OSError as e:
             self.error = T.update.download_failed.format(error=e)
@@ -160,17 +160,10 @@ class Updates:
         self._installer = path
         self._set(READY)
 
-    def _via_group[R](self, call: Callable[..., R], *args) -> R:
-        """call(*args, port=порт группы); нет связи (OSError) — строка «Лога» и call(*args) напрямую.
-        Ответ с кодом (HttpStatus) — без повтора: напрямую сервер ответит так же."""
-        if port := self._group_port():
-            try:
-                return call(*args, port=port)
-            except HttpStatus:
-                raise
-            except OSError as e:
-                self._post_event(Event.LOG, T.update.direct.format(port=port, error=e))
-        return call(*args)
+    def _any_way[R](self, call: Callable[..., R], url: str, *args) -> R:
+        return any_way(call, url, *args, port=self._group_port(),
+                       on_fallback=lambda way, errors: self._post_event(
+                           Event.LOG, T.update.fallback.format(way=way, errors=errors)))
 
     def _on_progress(self, done: int, total: int) -> None:
         self.progress = done / total if total else 0.0

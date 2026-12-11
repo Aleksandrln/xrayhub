@@ -1,4 +1,4 @@
-"""Share-ссылки (vless/vmess/trojan/ss/socks/http), тело подписки и xray-JSON → Server."""
+"""Share-ссылки (vless/vmess/trojan/ss/socks/http/hysteria2/wireguard), тело подписки и xray-JSON → Server."""
 from __future__ import annotations
 
 import base64
@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from common.texts import T
 from .errors import LinkError
-from .models import Server, main_outbound
+from .models import Server, main_outbound, ob_address
 
 
 def _b64decode(s: str) -> bytes:
@@ -22,6 +22,19 @@ def _b64decode(s: str) -> bytes:
 
 def _clean(d: dict) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "", [], {})}
+
+
+def _tls(q: dict, server_name: str | None) -> dict:
+    """allowInsecure xray удалил: здесь он — пометка для пина при загрузке подписки (Server.insecure_tls), в конфиг
+    ядра не попадает (engine.xray.config.fragment)."""
+    return _clean({
+        "serverName": server_name,
+        "allowInsecure": (q.get("allowInsecure") or q.get("insecure")) in ("1", "true") or None,
+        "fingerprint": q.get("fp"),
+        "alpn": [a for a in (q.get("alpn") or "").split(",") if a],
+        "pinnedPeerCertSha256": q.get("pcs") or q.get("pinSHA256"),
+        "verifyPeerCertByName": q.get("vcn"),
+    })
 
 
 def _stream(q: dict, address: str) -> dict:
@@ -59,12 +72,7 @@ def _stream(q: dict, address: str) -> dict:
         ss["kcpSettings"] = _clean({"header": {"type": q.get("headerType") or "none"}, "seed": q.get("seed")})
 
     if sec == "tls":
-        ss["tlsSettings"] = _clean({
-            "serverName": q.get("sni") or host,
-            "fingerprint": q.get("fp"),
-            "alpn": [a for a in (q.get("alpn") or "").split(",") if a],
-            "allowInsecure": q.get("allowInsecure") in ("1", "true") or None,
-        })
+        ss["tlsSettings"] = _tls(q, q.get("sni") or host)
     elif sec == "reality":
         if not q.get("pbk"):
             raise LinkError(T.parse.reality_pbk)
@@ -178,6 +186,52 @@ def _socks_http(link: str, proto: str) -> Server:
     return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
 
 
+def _hysteria2(link: str) -> Server:
+    """hysteria2://auth@host:port?sni=&obfs=salamander&obfs-password=&pinSHA256=. Из диапазона портов
+    (перескок портов) берётся первый."""
+    u = urlsplit(link)
+    host = u.hostname
+    hostport = u.netloc.rpartition("@")[2]
+    port_s = hostport.rpartition(":")[2] if ":" in hostport and not hostport.endswith("]") else ""
+    try:
+        port = int(port_s.split(",")[0].split("-")[0]) if port_s else 443
+    except ValueError as e:
+        raise LinkError(T.parse.port.format(error=e)) from e
+    if not host:
+        raise LinkError(T.parse.no_address)
+    q = _query(u)
+    auth = unquote(u.netloc.rpartition("@")[0]) if "@" in u.netloc else ""
+    ss: dict = {"network": "hysteria", "hysteriaSettings": _clean({"version": 2, "auth": auth}),
+                "security": "tls", "tlsSettings": _tls(q, q.get("sni") or host)}
+    if q.get("obfs") == "salamander":
+        ss["finalmask"] = {"udp": [{"type": "salamander", "settings": {"password": q.get("obfs-password") or ""}}]}
+    ob = {"protocol": "hysteria", "settings": {"version": 2, "address": host, "port": port}, "streamSettings": ss}
+    return Server(_name(u.fragment) or f"{host}:{port}", "hysteria", host, port, link, outbound=ob)
+
+
+def _wireguard(link: str) -> Server:
+    """wireguard://<закрытый ключ>@host:port?publickey=&address=&reserved=&mtu=&presharedkey= (формат v2rayN)."""
+    u = urlsplit(link)
+    host, port = _hostport(u)
+    q = _query(u)
+    key = unquote(u.username or "")
+    if not key or not q.get("publickey"):
+        raise LinkError(T.parse.no_id)
+    try:
+        reserved = [int(x) for x in q.get("reserved", "").split(",") if x.strip()]
+        mtu = int(q["mtu"]) if q.get("mtu") else None
+    except ValueError as e:
+        raise LinkError(f"wireguard: {e}") from e
+    peer = _clean({"publicKey": q["publickey"], "preSharedKey": q.get("presharedkey"), "endpoint": f"{host}:{port}"})
+    settings = _clean({
+        "secretKey": key,
+        "address": [a.strip() for a in (q.get("address") or "").split(",") if a.strip()],
+        "peers": [peer], "mtu": mtu, "reserved": reserved,
+    })
+    ob = {"protocol": "wireguard", "settings": settings}
+    return Server(_name(u.fragment) or f"{host}:{port}", "wireguard", host, port, link, outbound=ob)
+
+
 def _parse_link(link: str) -> Server:
     link = link.strip()
     scheme = link.split("://", 1)[0].lower()
@@ -192,22 +246,20 @@ def _parse_link(link: str) -> Server:
             return _socks_http(link, "socks")
         if scheme in ("http", "https"):
             return _socks_http(link, "http")
+        if scheme in ("hysteria2", "hy2"):
+            return _hysteria2(link)
+        if scheme in ("wireguard", "wg"):
+            return _wireguard(link)
     except UnicodeDecodeError as e:
         raise LinkError(str(e)) from e
     raise LinkError(T.parse.scheme.format(scheme=scheme))
-
-
-def _ob_address(ob: dict) -> tuple[str, int]:
-    s = ob.get("settings") or {}
-    node = (s.get("vnext") or s.get("servers") or [s])[0]
-    return str(node.get("address", "")), int(node.get("port") or 0)
 
 
 def _server_from_json(cfg: dict, index: int = 0) -> Server:
     ob = main_outbound(cfg)
     if not ob:
         raise LinkError(T.parse.no_outbound)
-    host, port = _ob_address(ob)
+    host, port = ob_address(ob)
     raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
     name = cfg.get("remarks") or f"json-{index + 1}"
     return Server(name, ob["protocol"], host, port, raw, config=cfg)
@@ -218,7 +270,7 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
 
     Поддерживается: xray-JSON (объект или массив конфигов), список ссылок, base64 списка ссылок.
     """
-    text = text.strip().lstrip("﻿")
+    text = text.strip().lstrip("\ufeff")
     if text[:1] in "[{":
         try:
             data = json.loads(text)

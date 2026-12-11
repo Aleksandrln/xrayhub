@@ -1,5 +1,5 @@
-// Страница «Правила»: разделы правил (группировка) карточками, строка — приложение и куда идёт его трафик (кнопка
-// «Через»); над списком — маршрутизация с «Если прокси не работает» в одной строке и «Все остальные».
+// Страница «Правила»: сверху маршрутизация с «Если прокси не работает» и «Все остальные», затем «Сайты и сети»
+// карточкой и правила приложений списком без рамки; строка — правило и куда идёт его трафик (кнопка «Через»).
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
@@ -24,11 +24,10 @@ export struct RuleRow {
     traffic: string,
 }
 
-// Раздел: заголовок — цель его правил, вид цели или состояние; без группировки заголовка нет (head);
-// dot_tone "" — без точки.
+// Раздел: заголовок — «Сайты и сети» или цель его правил; dot_tone "" — без точки.
 export struct RuleSection {
     key: string,
-    head: bool,
+    plain: bool,  // без рамки и заголовка: строки прямо на странице
     title: string,
     detail: string,
     detail_tone: string,
@@ -54,20 +53,18 @@ export global Rules {
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
     in-out property <string> search;
-    in property <string> grouping;  // group, kind, state, none
     in-out property <string> hover-target;  // ключ цели под указателем: кнопки «Через» с ней подсвечены
     in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
     in property <string> conflict;  // заголовок рамки о других перехватчиках трафика, "" — рамки нет
     in property <[NoteLine]> conflict-lines;
     in property <bool> conflict-open;
-    callback add();
+    callback add(string);  // site, app
     callback routing-changed(bool);
     callback open(string);
     callback menu(string);
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
-    callback grouping-changed(string);
     callback search-edited(string);
     callback fold(string);
     callback fallback-changed(string);
@@ -83,11 +80,10 @@ global RuleColumns {
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
 
-// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние); brief — без неё (она в заголовке
-// раздела цели). Под указателем подсвечивает все кнопки с той же целью (Rules.hover-target).
+// Кнопка «Через»: цель и строка под ней (сервер · пинг · порт или состояние). Под указателем
+// подсвечивает все кнопки с той же целью (Rules.hover-target).
 component RouteButton inherits Rectangle {
     in property <RuleRow> r;
-    in property <bool> brief;
     property <bool> lit: root.r.key != "" && Rules.hover-target == root.r.key;
     callback clicked();
     height: 40px;
@@ -109,7 +105,7 @@ component RouteButton inherits Rectangle {
                 color: Theme.text;
                 overflow: elide;
             }
-            if root.r.detail != "" && !root.brief: Text {
+            if root.r.detail != "": Text {
                 text: root.r.detail;
                 font-size: Theme.small;
                 color: Theme.tone(root.r.detail_tone);
@@ -137,11 +133,11 @@ component RouteButton inherits Rectangle {
 // Строка правила в карточке раздела: двойной щелчок — правка, правый щелчок и «···» — меню.
 component RuleLine inherits Rectangle {
     in property <RuleRow> r;
-    in property <bool> top-line;  // разделитель сверху: строка не первая в карточке
+    in property <bool> top-line: true;  // разделитель сверху
     property <bool> on: Menu.shown && Rules.menu-rule == root.r.id;
     height: RuleColumns.row;
     background: root.on ? Theme.active : area.has-hover ? Theme.hover : transparent;
-    if root.top-line: Rectangle {
+    if root.top-line: Rectangle {  // разделитель под заголовком раздела и между строками
         y: 0;
         height: 1px;
         background: Theme.badge;
@@ -204,7 +200,6 @@ component RuleLine inherits Rectangle {
             alignment: center;
             RouteButton {
                 r: root.r;
-                brief: Rules.grouping == "group";
                 clicked => { Rules.route(root.r.id); }
             }
         }
@@ -273,18 +268,18 @@ component SectionHead inherits Rectangle {
 // Раздел карточкой, как группа на странице «Серверы».
 component SectionCard inherits Rectangle {
     in property <RuleSection> s;
-    background: Theme.card;
+    background: root.s.plain ? transparent : Theme.card;
     border-radius: 12px;
-    border-width: 1px;
+    border-width: root.s.plain ? 0 : 1px;
     border-color: Theme.border;
     clip: true;
     VerticalLayout {
         padding: 1px;
-        if root.s.head: SectionHead { s: root.s; }
-        if !root.s.collapsed: VerticalLayout {
+        if !root.s.plain: SectionHead { s: root.s; }
+        if !root.s.collapsed || root.s.plain: VerticalLayout {
             for r[i] in root.s.rules: RuleLine {
                 r: r;
-                top-line: root.s.head || i > 0;
+                top-line: !root.s.plain || i > 0;
             }
         }
     }
@@ -436,9 +431,13 @@ export component RulesPage inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Button {
-                text: T.rules.add;
+                text: T.rules.add_site;
+                clicked => { Rules.add("site"); }
+            }
+            Button {
+                text: T.rules.add_app;
                 primary: true;
-                clicked => { Rules.add(); }
+                clicked => { Rules.add("app"); }
             }
         }
         Rectangle {
@@ -483,31 +482,18 @@ export component RulesPage inherits Rectangle {
         HorizontalLayout {
             spacing: 10px;
             padding-right: RuleColumns.scroll;
-            Text {
-                text: T.view.grouping;
-                font-size: Theme.small;
-                color: Theme.muted;
-                vertical-alignment: center;
-            }
-            VerticalLayout {
-                alignment: center;
-                Segmented {
-                    value: Rules.grouping;
-                    items: [
-                        { key: "none", text: T.view.by_none },
-                        { key: "group", text: T.view.by_group },
-                        { key: "kind", text: T.rules.by_kind },
-                        { key: "state", text: T.rules.by_state },
-                    ];
-                    picked(key) => { Rules.grouping-changed(key); }
-                }
-            }
             PromptLine {
                 horizontal-stretch: 1;
                 placeholder: T.rules.search;
                 text <=> Rules.search;
                 edited(text) => { Rules.search-edited(text); }
             }
+        }
+        Text {
+            text: T.rules.order;
+            font-size: Theme.small;
+            color: Theme.muted;
+            wrap: word-wrap;
         }
         if Rules.filter != "": HorizontalLayout {
             alignment: start;

@@ -26,6 +26,7 @@ export global Dialogs {
     in-out property <string> hwid;
     // правило
     in-out property <string> rule-name;
+    in property <bool> rule-site;  // правило сайтов и сетей (хосты, IP, порты), иначе приложений
     in-out property <string> procs;
     in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
     in-out property <string> domains;
@@ -351,50 +352,56 @@ component RuleForm inherits Card {
         label: T.rule_dialog.name;
         name := TextLine { text <=> Dialogs.rule-name; }
     }
-    Field {
-        label: T.rule_dialog.processes;
-        hint: T.rule_dialog.processes_hint;
-        TextBox {
-            height: 96px;
-            text <=> Dialogs.procs;
-            wrap: no-wrap;
-            edited => { Dialogs.procs-edited(); }
+    if !Dialogs.rule-site: VerticalLayout {
+        spacing: 10px;
+        Field {
+            label: T.rule_dialog.processes;
+            hint: T.rule_dialog.processes_hint;
+            TextBox {
+                height: 96px;
+                text <=> Dialogs.procs;
+                wrap: no-wrap;
+                edited => { Dialogs.procs-edited(); }
+            }
+            if Dialogs.procs-note != "": Text {
+                text: Dialogs.procs-note;
+                font-size: Theme.small;
+                color: Theme.yellow;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if Dialogs.can-browse: Button {
+                    text: T.rule_dialog.browse;
+                    clicked => { Dialogs.browse(); }
+                }
+                Button {
+                    text: T.rule_dialog.running;
+                    clicked => { Dialogs.running(); }
+                }
+            }
         }
-        if Dialogs.procs-note != "": Text {
-            text: Dialogs.procs-note;
-            font-size: Theme.small;
-            color: Theme.yellow;
-            wrap: word-wrap;
+    }
+    if Dialogs.rule-site: VerticalLayout {
+        spacing: 10px;
+        Field {
+            label: T.rule_dialog.domains;
+            hint: T.rule_dialog.domains_hint;
+            TextLine { text <=> Dialogs.domains; }
         }
         HorizontalLayout {
-            spacing: 6px;
-            alignment: start;
-            if Dialogs.can-browse: Button {
-                text: T.rule_dialog.browse;
-                clicked => { Dialogs.browse(); }
+            spacing: 12px;
+            Field {
+                label: T.rule_dialog.ip;
+                hint: T.rule_dialog.ip_hint;
+                TextLine { text <=> Dialogs.ip; }
             }
-            Button {
-                text: T.rule_dialog.running;
-                clicked => { Dialogs.running(); }
+            Field {
+                label: T.rule_dialog.ports;
+                hint: T.rule_dialog.ports_hint;
+                TextLine { text <=> Dialogs.ports; }
             }
-        }
-    }
-    Field {
-        label: T.rule_dialog.domains;
-        hint: T.rule_dialog.domains_hint;
-        TextLine { text <=> Dialogs.domains; }
-    }
-    HorizontalLayout {
-        spacing: 12px;
-        Field {
-            label: T.rule_dialog.ip;
-            hint: T.rule_dialog.ip_hint;
-            TextLine { text <=> Dialogs.ip; }
-        }
-        Field {
-            label: T.rule_dialog.ports;
-            hint: T.rule_dialog.ports_hint;
-            TextLine { text <=> Dialogs.ports; }
         }
     }
     Field {
@@ -436,7 +443,7 @@ component TargetForm inherits Card {
         beside: Side.shown;
         list-background: Theme.card;
         picked(e, top) => {
-            // панель «Все серверы…» открывается справа от строки
+            // панель «Новая группа…» открывается справа от строки
             Side.x = self.absolute-position.x + self.width + 8px;
             Side.left = self.absolute-position.x - 8px;
             Side.y = top;
