@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.controller import Controller
 from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
@@ -25,29 +24,14 @@ def test_rule_speeds_by_selector():
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 
-def test_rule_sections(tmp_path):
-    """«Сайты и сети» — первым разделом при любой группировке правил приложений."""
-    c = Controller(Store(tmp_path))
-    g, auto = Group("g"), Group("a", auto_port=True)
-    c.store.groups[:] = [auto, g]
-    rules = [Rule(domains=["x.com"]), Rule(processes=["d.exe"]), Rule(processes=["a.exe"], action=GROUP,
-             group_id=auto.id), Rule(processes=["g.exe"], action=GROUP, group_id=g.id, enabled=False),
-             Rule(processes=["x.exe"], action=GROUP, group_id="gone"), Rule(processes=["b.exe"], action=BLOCK),
-             Rule(ports=[443], action=GROUP, group_id=g.id)]
-    site, d, a, gr, gone, b, port = rules
-
-    def split(by):
-        return [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules, by)]
-
-    sites = ("sites", [site.id, port.id])
-    assert split("group") == [sites, (f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),  # в порядке групп
-                              ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
-    assert split("kind") == [sites, ("kind:group", [a.id, gr.id, gone.id]), ("kind:direct", [d.id]),
-                             ("kind:block", [b.id])]
-    auto.enabled, g.enabled = False, True  # правило выключенной группы — среди выключенных
-    assert split("state") == [sites, ("state:on", [d.id, gone.id, b.id]), ("state:off", [a.id, gr.id])]
-    assert split("none") == [sites, ("apps", [d.id, a.id, gr.id, gone.id, b.id])]
-    assert _rule_sections(c, [], "group") == [] and _rule_sections(c, [], "none") == []
+def test_rule_sections():
+    """«Сайты и сети» — карточкой первым, правила приложений — списком без рамки в порядке хранения."""
+    rules = [Rule(domains=["x.com"]), Rule(processes=["d.exe"]), Rule(processes=["b.exe"], action=BLOCK),
+             Rule(ports=[443], action=GROUP, group_id="g")]
+    site, d, b, port = rules
+    assert [(key, plain, [r.id for r in part]) for key, plain, part in _rule_sections(rules)] == [
+        ("sites", False, [site.id, port.id]), ("apps", True, [d.id, b.id])]
+    assert _rule_sections([d]) == [("apps", True, [d])] and _rule_sections([]) == []
 
 
 def test_off_group():

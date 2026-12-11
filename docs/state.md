@@ -78,7 +78,7 @@ groups[]:  name, port (0 — нет порта), enabled,
            id
 Ref:       sub_id, server_id, key ("протокол|адрес|порт|пользователь"), name
 settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, routing_enabled, debug — строка «Лога» о времени запуска (в интерфейсе нет) …
-view:      вид окна: grouping, sort, alive — список серверов; rules — разделы правил приложений ("group" | "kind" | "state" | "none")
+view:      вид окна: grouping, sort, alive — список серверов
 rules[]:   name, processes[] | (domains[], ip_cidr[], ports[]), enabled, id,
            action ("group" | "direct" | "block"), group_id
 selected:  id выбранной группы
