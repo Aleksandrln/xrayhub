@@ -48,7 +48,7 @@ class TargetDialog:
         self._layer.open("target", title, "", self._layer.close)
 
     def _items(self, query: str) -> list[MenuItem]:
-        """Без поиска: группы, _FAST_TARGETS быстрых по пингу серверов и «Все серверы…» (панель по подпискам);
+        """Без поиска: группы, _FAST_TARGETS быстрых по пингу серверов и «Новая группа…» (панель серверов по подпискам);
         с поиском — группы по имени и серверам и подходящие серверы. Серверы групп только из них не повторяются."""
         ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
         q = query.strip().lower()
@@ -79,7 +79,7 @@ class TargetDialog:
         items += [Item(**server_entry(ctrl, srv, source_title(ctrl, srv.source)),
                        action=lambda srv=srv: self._on_server(srv)) for srv in extra]
         if not q:
-            items.append(Item(T.target.all_servers, self._on_all_servers, "server", panel=True))
+            items.append(Item(T.target.new_group, self._on_new_group, "server", panel=True))
         return items + [
             "-",
             Item(action_name(DIRECT), lambda: self._on_action(DIRECT), dot=GREY, checked=r.action == DIRECT),
@@ -88,8 +88,8 @@ class TargetDialog:
 
     # --- обработчики ---
 
-    def _on_all_servers(self) -> None:
-        """Панель у «Все серверы…»."""
+    def _on_new_group(self) -> None:
+        """Панель серверов у «Новая группа…»: выбранный сервер — группа только из него."""
         self._panel.open({}, self._on_server)
 
     def _on_group(self, group_id: str) -> None:

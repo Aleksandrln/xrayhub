@@ -443,7 +443,7 @@ component TargetForm inherits Card {
         beside: Side.shown;
         list-background: Theme.card;
         picked(e, top) => {
-            // панель «Все серверы…» открывается справа от строки
+            // панель «Новая группа…» открывается справа от строки
             Side.x = self.absolute-position.x + self.width + 8px;
             Side.left = self.absolute-position.x - 8px;
             Side.y = top;
