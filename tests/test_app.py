@@ -394,6 +394,10 @@ def test_rules_order_duplicate_check(tmp_path, monkeypatch):
     c.rules.move_past(a.id, app.id)  # разного вида — на месте
     c.rules.move_past(a.id, a.id)
     assert [r.name for r in c.store.rules] == ["a", "b", "c", "d", "app"]
+    c.rules.save(Rule("app2", ["y.exe"]))
+    c.rules.move_past(c.store.rules[-1].id, app.id)  # среди приложений — тоже
+    assert [r.name for r in c.store.rules] == ["a", "b", "c", "d", "app2", "app"]
+    c.store.rules.remove(c.store.rules[-2])
     c.store.rules.remove(d)
     dup = c.rules.duplicate(c.store.rules[1].id)
     assert [r.name for r in c.store.rules] == ["a", "b", "b", "c", "app"] and dup.id != c.store.rules[1].id

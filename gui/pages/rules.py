@@ -69,7 +69,7 @@ class RulesPage:
         self._models: dict[str, Rows] = {}  # ключ раздела → его строки: обновляются на месте
         self._collapsed: set[str] = set()   # свёрнутые разделы, до выхода из приложения
         self._group = ""  # фильтр: id группы, "" — все правила
-        self._near: dict[str, tuple[str, str]] = {}  # id правила сайтов → соседи в списке (выше, ниже), "" — нет
+        self._near: dict[str, tuple[str, str]] = {}  # id правила → соседи в его разделе (выше, ниже), "" — нет
         self._note = Rows()  # строки рамки о других перехватчиках
         g = win.ui.Rules
         g.sections = self._rows
@@ -108,9 +108,8 @@ class RulesPage:
         shown, self._near = [], {}
         number = {r.id: i for i, r in enumerate(ctrl.store.rules.sites, 1)}
         for key, plain, part in _rule_sections(rules):
-            if key == "sites":
-                ids = [r.id for r in part]
-                self._near = {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
+            ids = [r.id for r in part]
+            self._near |= {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
             model = self._models.get(key) or Rows()
             model.show([self._rule_row(r, down, number.get(r.id, 0)) for r in part])
             shown.append({"key": key, "plain": plain, "title": "" if plain else T.rules.sites,
@@ -193,9 +192,8 @@ class RulesPage:
         self._win.ctrl.rules.move_past(rule_id, other_id)
 
     def _on_menu(self, rule_id: str) -> None:
-        """«···» и правый клик по строке правила. Шапка — куда идёт трафик, удаление — корзина в ней. У правила
-        сайтов и сетей — «Дублировать», «Выше» и «Ниже» (мимо соседа в списке: скрытые поиском остаются на месте);
-        у правила приложений порядка нет."""
+        """«···» и правый клик по строке правила. Шапка — куда идёт трафик, удаление — корзина в ней. «Выше» и «Ниже» —
+        мимо соседа в разделе (скрытые поиском остаются на месте); у правила сайтов и сетей ещё «Дублировать»."""
         if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
         site = is_site(rule)
