@@ -1051,6 +1051,7 @@ def test_view_grouping_fallback():
     from app.state.models import View
     assert View.from_dict({"grouping": "group"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
+    assert View.from_dict({"rules": "nope"}).rules == "group" and View.from_dict({"rules": "state"}).rules == "state"
 
 
 def test_group_refs_malformed():

@@ -1,5 +1,5 @@
-// Страница «Правила» в порядке проверки: «Сайты и сети», правила приложений разделами по цели, внизу «Все остальные»;
-// строка — правило и куда идёт его трафик (кнопка «Через»); сверху — маршрутизация с «Если прокси не работает».
+// Страница «Правила»: сверху маршрутизация с «Если прокси не работает» и «Все остальные», затем «Сайты и сети»
+// и правила приложений разделами группировки; строка — правило и куда идёт его трафик (кнопка «Через»).
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
@@ -53,6 +53,7 @@ export global Rules {
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
     in-out property <string> search;
+    in property <string> grouping;  // разделы правил приложений: group, kind, state, none
     in-out property <string> hover-target;  // ключ цели под указателем: кнопки «Через» с ней подсвечены
     in-out property <string> menu-rule;  // правило, меню которого открыто: строка подсвечена
     in property <string> conflict;  // заголовок рамки о других перехватчиках трафика, "" — рамки нет
@@ -65,6 +66,7 @@ export global Rules {
     callback toggle(string, bool);
     callback route(string);
     callback clear-filter();
+    callback grouping-changed(string);
     callback search-edited(string);
     callback fold(string);
     callback fallback-changed(string);
@@ -470,16 +472,32 @@ export component RulesPage inherits Rectangle {
             }
         }
         if Rules.conflict != "": ConflictNote { }
+        // правая граница — как у карточек списка (без полосы прокрутки)
+        if Rules.filter == "": HorizontalLayout {
+            padding-right: RuleColumns.scroll;
+            DefaultLine { }
+        }
         HorizontalLayout {
             spacing: 10px;
             padding-right: RuleColumns.scroll;
             Text {
-                text: T.rules.order;
+                text: T.view.grouping;
                 font-size: Theme.small;
                 color: Theme.muted;
                 vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 2;
+            }
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    value: Rules.grouping;
+                    items: [
+                        { key: "none", text: T.view.by_none },
+                        { key: "group", text: T.view.by_group },
+                        { key: "kind", text: T.rules.by_kind },
+                        { key: "state", text: T.rules.by_state },
+                    ];
+                    picked(key) => { Rules.grouping-changed(key); }
+                }
             }
             PromptLine {
                 horizontal-stretch: 1;
@@ -487,6 +505,12 @@ export component RulesPage inherits Rectangle {
                 text <=> Rules.search;
                 edited(text) => { Rules.search-edited(text); }
             }
+        }
+        Text {
+            text: T.rules.order;
+            font-size: Theme.small;
+            color: Theme.muted;
+            wrap: word-wrap;
         }
         if Rules.filter != "": HorizontalLayout {
             alignment: start;
@@ -534,11 +558,6 @@ export component RulesPage inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
-        }
-        // последним в порядке проверки; правая граница — как у карточек списка (без полосы прокрутки)
-        if Rules.filter == "": HorizontalLayout {
-            padding-right: RuleColumns.scroll;
-            DefaultLine { }
         }
     }
 }

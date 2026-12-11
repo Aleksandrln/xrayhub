@@ -1,5 +1,5 @@
-"""Страница «Правила» в порядке проверки: «Сайты и сети» (нумерованный список), правила приложений — разделами по цели
-(группа, удалённая группа, «Напрямую», «Блокировать»), внизу «Все остальные». Цель — группа, сервер (группа только
+"""Страница «Правила»: «Все остальные» над списком, «Сайты и сети» (нумерованный, в порядке проверки), правила
+приложений — разделами группировки (View.rules). Цель — группа, сервер (группа только
 его), напрямую, блок; «Если прокси не работает» — общее для правил; маршрутизация через sing-box — переключатель,
 статус. Поиск; фильтр — правила одной группы. Рамка над списком — другие перехватчики трафика (Tun.conflicts): как
 настроить их вместе с XrayHub."""
@@ -14,7 +14,7 @@ from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, MenuHead
 from common.texts import T
-from gui.kit.theme import GREY, app_hue, fmt_speed
+from gui.kit.theme import GREEN, GREY, RED, app_hue, fmt_speed
 from gui.kit.ui import Rows
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
@@ -57,25 +57,49 @@ def _off_group(store: Store, r: Rule) -> Group | None:
     return g if g and not g.enabled else None
 
 
+def _plain_head(title: str, dot: str = "", detail: str = "") -> dict:
+    """Заголовок раздела без цели: название, пояснение и точка (dot "" — без точки)."""
+    return {"title": title, "detail": detail, "detail_tone": GREY, "dot_tone": dot}
+
+
 def _target_head(ctrl: Controller, r: Rule) -> dict:
     """Заголовок раздела цели — цель его правил (present.rule_target)."""
     t = rule_target(ctrl, r)
     return {"title": t.pop("target")} | t
 
 
-def _rule_sections(ctrl: Controller, rules: list[Rule]) -> list[tuple[str, dict, list[Rule]]]:
-    """Разделы в порядке проверки: (ключ, заголовок, правила); пустых нет. «Сайты и сети» — первым, затем правила
-    приложений по цели: группы в порядке панели групп, удалённая группа, «Напрямую», «Блокировать»."""
+def _app_sections(ctrl: Controller, rules: list[Rule], by: str) -> list[tuple[str, dict, list[Rule]]]:
+    """Разделы правил приложений по группировке by. group — по цели: группы в порядке панели групп, удалённая
+    группа, «Напрямую», «Блокировать»; kind — по виду цели; state — включены и выключены; none — один раздел."""
     store = ctrl.store
-    sites = [r for r in rules if is_site(r)]
-    out = [("sites", {"title": T.rules.sites, "detail": T.rules.sites_hint, "detail_tone": GREY, "dot_tone": ""},
-            sites)] if sites else []
-    buckets: dict[str, list[Rule]] = {}
-    for r in rules:
-        if not is_site(r):
+    if by == "group":
+        buckets: dict[str, list[Rule]] = {}
+        for r in rules:
             buckets.setdefault(_target_key(store, r), []).append(r)
-    order = [f"g:{g.id}" for g in store.groups] + [_GONE, DIRECT, BLOCK]
-    return out + [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
+        order = [f"g:{g.id}" for g in store.groups] + [_GONE, DIRECT, BLOCK]
+        return [(f"group:{k}", _target_head(ctrl, buckets[k][0]), buckets[k]) for k in order if k in buckets]
+    if by == "kind":
+        buckets = {}
+        for r in rules:
+            buckets.setdefault(r.action, []).append(r)
+        heads = {GROUP: _plain_head(T.rules.kind_groups), DIRECT: _plain_head(T.rules.direct, GREY),
+                 BLOCK: _plain_head(T.rules.block, RED)}
+        return [(f"kind:{k}", heads[k], buckets[k]) for k in heads if k in buckets]
+    if by == "state":
+        on = [r for r in rules if r.enabled and not _off_group(store, r)]
+        off = [r for r in rules if r not in on]
+        return [(f"state:{k}", _plain_head(title, dot), part) for k, title, dot, part in
+                (("on", T.rules.state_on, GREEN, on), ("off", T.rules.state_off, GREY, off)) if part]
+    return [("apps", _plain_head(T.rules.apps), rules)] if rules else []
+
+
+def _rule_sections(ctrl: Controller, rules: list[Rule], by: str) -> list[tuple[str, dict, list[Rule]]]:
+    """Разделы: (ключ, заголовок, правила); пустых нет. «Сайты и сети» — первым, затем правила приложений
+    по группировке by (_app_sections)."""
+    sites = [r for r in rules if is_site(r)]
+    head = _plain_head(T.rules.sites, detail=T.rules.sites_hint)
+    return ([("sites", head, sites)] if sites else []) + _app_sections(
+        ctrl, [r for r in rules if not is_site(r)], by)
 
 
 class RulesPage:
@@ -91,9 +115,10 @@ class RulesPage:
         g.sections = self._rows
         g.conflict_lines = self._note
         g.conflict_open = True
+        g.grouping = win.ctrl.store.view.rules
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route,
-                 clear_filter=self._on_clear_filter, search_edited=self._on_search, fold=self._on_fold,
+                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter,
+                 grouping_changed=self._on_grouping, search_edited=self._on_search, fold=self._on_fold,
                  fallback_changed=self._on_fallback, conflict_fold=self._on_conflict_fold)
 
     def show_group(self, group_id: str) -> None:
@@ -123,7 +148,7 @@ class RulesPage:
         g.empty = "" if rules else T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
         shown, self._near = [], {}
         number = {r.id: i for i, r in enumerate(ctrl.store.rules.sites, 1)}
-        for key, head, part in _rule_sections(ctrl, rules):
+        for key, head, part in _rule_sections(ctrl, rules, ctrl.store.view.rules):
             if key == "sites":
                 ids = [r.id for r in part]
                 self._near = {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
@@ -137,7 +162,7 @@ class RulesPage:
 
     def _rule_row(self, r: Rule, down: dict[str, float], number: int = 0) -> dict:
         """number — место правила сайтов и сетей в порядке проверки (на квадрате вместо буквы); у правила
-        приложений цель — в заголовке раздела, на кнопке «Через» — без строки под ней (brief)."""
+        приложений при группировке по цели цель — в заголовке раздела, на кнопке «Через» — без строки под ней."""
         t = rule_target(self._win.ctrl, r)
         title = rule_title(r)
         if number:
@@ -147,7 +172,7 @@ class RulesPage:
         store = self._win.ctrl.store
         letter = str(number) if number else title[:1].upper()
         return t | {"id": r.id, "key": _target_key(store, r), "letter": letter, "hue": app_hue(title),
-                    "brief": r.id != store.rules.others.id and not number,
+                    "brief": r.id != store.rules.others.id and not number and store.view.rules == "group",
                     "title": title, "path": path, "enabled": r.enabled and not _off_group(store, r),
                     "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
@@ -155,6 +180,11 @@ class RulesPage:
 
     def _on_clear_filter(self) -> None:
         self.show_group("")
+
+    def _on_grouping(self, key: str) -> None:
+        self._win.ui.Rules.grouping = key
+        self._win.ctrl.set_view(rules=key)
+        self.refresh()
 
     def _on_search(self, _text: str) -> None:
         self.refresh()

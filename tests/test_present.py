@@ -26,7 +26,7 @@ def test_rule_speeds_by_selector():
 
 
 def test_rule_sections(tmp_path):
-    """«Сайты и сети» — первым разделом, правила приложений — по цели в порядке групп."""
+    """«Сайты и сети» — первым разделом при любой группировке правил приложений."""
     c = Controller(Store(tmp_path))
     g, auto = Group("g"), Group("a", auto_port=True)
     c.store.groups[:] = [auto, g]
@@ -35,10 +35,19 @@ def test_rule_sections(tmp_path):
              Rule(processes=["x.exe"], action=GROUP, group_id="gone"), Rule(processes=["b.exe"], action=BLOCK),
              Rule(ports=[443], action=GROUP, group_id=g.id)]
     site, d, a, gr, gone, b, port = rules
-    assert [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules)] == [
-        ("sites", [site.id, port.id]), (f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),
-        ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
-    assert _rule_sections(c, []) == []
+
+    def split(by):
+        return [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules, by)]
+
+    sites = ("sites", [site.id, port.id])
+    assert split("group") == [sites, (f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),  # в порядке групп
+                              ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
+    assert split("kind") == [sites, ("kind:group", [a.id, gr.id, gone.id]), ("kind:direct", [d.id]),
+                             ("kind:block", [b.id])]
+    auto.enabled, g.enabled = False, True  # правило выключенной группы — среди выключенных
+    assert split("state") == [sites, ("state:on", [d.id, gone.id, b.id]), ("state:off", [a.id, gr.id])]
+    assert split("none") == [sites, ("apps", [d.id, a.id, gr.id, gone.id, b.id])]
+    assert _rule_sections(c, [], "group") == [] and _rule_sections(c, [], "none") == []
 
 
 def test_off_group():
