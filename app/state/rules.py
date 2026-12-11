@@ -135,6 +135,40 @@ class RuleList(list[Rule]):
         self.insert(self.index(other) + after, r)
         return True
 
+    def mergeable(self, rule_id: str) -> list[Rule]:
+        """Правила приложений, которые можно объединить с этим: цель и включённость те же."""
+        r = self.get(rule_id)
+        if r not in self or is_site(r):
+            return []
+        key = (r.action, r.group_id, r.enabled)
+        return [x for x in self.apps if x is not r and (x.action, x.group_id, x.enabled) == key]
+
+    def merge(self, rule_id: str, other_ids: set[str]) -> bool:
+        """Приложения правил other_ids (из mergeable) — в это правило; оно встаёт на место верхнего из них,
+        остальные удаляются. False — объединять нечего."""
+        r = self.get(rule_id)
+        others = [x for x in self.mergeable(rule_id) if x.id in other_ids]
+        if not others:
+            return False
+        at = min(self.index(x) for x in [r, *others])
+        for x in others:
+            r.processes += x.processes
+        self.delete({x.id for x in others} | {r.id})
+        self.insert(at, r)
+        return True
+
+    def split(self, rule_id: str) -> list[Rule]:
+        """Правило нескольких приложений — правила по одному на месте исходного (первое — с его id, имя
+        не переносится), цель и включённость копируются; [] — правила нет или приложение одно."""
+        r = self.get(rule_id)
+        if r not in self or len(r.processes) < 2:
+            return []
+        parts = [replace(r, id=r.id if i == 0 else Rule().id, name="", processes=[p])
+                 for i, p in enumerate(r.processes)]
+        i = self.index(r)
+        self[i:i + 1] = parts
+        return parts
+
     def detach(self, rule_id: str, process: str) -> Rule | None:
         """Приложение правила нескольких — в своё правило сразу перед исходным (порядок проверки тот же), прочие
         поля копируются, имя — нет; None — правила или приложения нет, или оно одно."""

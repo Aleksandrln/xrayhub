@@ -11,7 +11,7 @@ from app.services.tun import PROXIFIER
 from app.state.models import GROUP, Group, Rule
 from app.state.rules import is_site
 from common.parser.models import Server
-from gui.kit.menu import Item, MenuHead
+from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import GREY, app_hue, fmt_speed
 from gui.kit.ui import Rows
@@ -191,19 +191,38 @@ class RulesPage:
     def _on_move(self, rule_id: str, other_id: str) -> None:
         self._win.ctrl.rules.move_past(rule_id, other_id)
 
+    def _on_merge(self, rule_id: str, other_ids: set[str]) -> None:
+        self._win.ctrl.rules.merge(rule_id, other_ids)
+
+    def _on_split(self, rule_id: str) -> None:
+        self._win.ctrl.rules.split(rule_id)
+
+    def _merge_items(self, rule_id: str) -> list[MenuItem]:
+        """«Сгруппировать с ›»: правила приложений с той же целью (RuleList.mergeable), при нескольких — сначала все."""
+        rules = self._win.ctrl.store.rules.mergeable(rule_id)
+        each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
+                     hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in rules]
+        every = Item(T.rules.merge_all.format(n=len(rules)), lambda: self._on_merge(rule_id, {r.id for r in rules}))
+        return [every, "-", *each] if len(rules) > 1 else each
+
     def _on_menu(self, rule_id: str) -> None:
         """«···» и правый клик по строке правила. Шапка — куда идёт трафик, удаление — корзина в ней. «Выше» и «Ниже» —
-        мимо соседа в разделе (скрытые поиском остаются на месте); у правила сайтов и сетей ещё «Дублировать»."""
+        мимо соседа в разделе (скрытые поиском остаются на месте); у правила сайтов и сетей ещё «Дублировать»,
+        у правила приложений — «Сгруппировать с» и «Разгруппировать»."""
         if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
         site = is_site(rule)
         up, down = self._near.get(rule_id, ("", ""))
+        merge = self._merge_items(rule_id)
         t = rule_target(self._win.ctrl, rule)
         head = MenuHead(rule_title(rule), "", "", " · ".join(x for x in (t["target"], t["detail"]) if x),
                         lambda: self._on_delete(rule), T.rules.delete_title)
         self._win.menu([
             Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
             site and Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
+            bool(merge) and Item(T.rules.menu_merge, merge, "merge"),
+            len(rule.processes) > 1 and Item(T.rules.menu_split, lambda: self._on_split(rule_id), "split",
+                                             str(len(rule.processes))),
             up and Item(T.rules.menu_up, lambda: self._on_move(rule_id, up), "up"),
             down and Item(T.rules.menu_down, lambda: self._on_move(rule_id, down), "down"),
         ], head=head)

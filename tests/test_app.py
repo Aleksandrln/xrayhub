@@ -461,6 +461,26 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     assert g.enabled and a.enabled and b.enabled
 
 
+def test_rules_merge_split(tmp_path, monkeypatch):
+    """Объединяются только правила приложений с той же целью и включённостью; разгруппировка — на месте исходного."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    rules = c.store.rules
+    for r in (Rule("", [], ports=[443]), Rule("", ["a.exe"]), Rule("", ["c.exe", "e.exe"]),
+              Rule("", ["d.exe"], enabled=False), Rule("", ["b.exe"], action=BLOCK)):
+        c.rules.save(r)
+    site, a, cc, *_ = rules
+    assert rules.mergeable(cc.id) == [a] and not rules.mergeable(site.id) and not rules.mergeable(rules.others.id)
+    c.rules.merge(cc.id, {a.id, site.id})
+    assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules
+    c.rules.split(cc.id)
+    assert [r.processes for r in rules[1:4]] == [["c.exe"], ["e.exe"], ["a.exe"]]
+    assert rules[1].id == cc.id and rules[2].action == cc.action and not rules[2].name
+    assert not rules.split(rules[1].id)
+    s = Store(tmp_path)
+    s.load()
+    assert [r.processes for r in s.rules][1:4] == [["c.exe"], ["e.exe"], ["a.exe"]]
+
+
 def test_traffic_speed():
     assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
 
