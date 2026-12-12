@@ -1,4 +1,4 @@
-"""Загрузка подписок в фоне."""
+"""Загрузка подписок в фоне: пути — common.fetch.any_way."""
 from __future__ import annotations
 
 import time
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import certpin
 from common.events import Event
-from common.fetch import fetch
+from common.fetch import any_way, fetch
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.texts import T
@@ -99,12 +99,15 @@ def _names(names: list[str]) -> str:
 
 
 class Loader:
-    """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded."""
+    """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded.
+    group_port() — порт работающей группы, 0 — нет такой."""
 
-    def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None]) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None],
+                 group_port: Callable[[], int]) -> None:
         self._store = store
         self._post_event = post_event
         self._on_loaded = on_loaded
+        self._group_port = group_port
         self._pool = ThreadPool("net", 4, post_event)
         self._loading: set[str] = set()   # id подписок в загрузке
 
@@ -128,7 +131,9 @@ class Loader:
 
     def _load_servers(self, sub: Subscription) -> None:
         try:
-            answer = fetch(sub.url, _parse_answer, sub.headers)
+            answer = any_way(fetch, sub.url, _parse_answer, sub.headers, port=self._group_port(),
+                             on_fallback=lambda way, errors: self._post_event(
+                                 Event.LOG, T.subs.fallback.format(name=sub.name, way=way, errors=errors)))
         except (OSError, ValueError) as e:  # ValueError — недопустимый URL или заголовок
             self._post_event(Event.BUSY, sub.id, False)
             self._post_event(Event.ERROR, T.subs.load_failed.format(name=sub.name, error=e))
