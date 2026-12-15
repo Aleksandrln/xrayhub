@@ -132,7 +132,7 @@ class Store:
         """Правило действует: включено и его группа не выключена. Правило выключенной группы пропускается, как
         выключенное; группы нет — действует (Settings.on_port_down)."""
         g = self.groups.get(r.group_id) if r.action == GROUP else None
-        return r.enabled and not (g and not g.enabled)
+        return r.enabled and (g is None or g.enabled)
 
     def selected_group(self) -> Group | None:
         """Выбранная группа или None."""

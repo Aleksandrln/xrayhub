@@ -65,7 +65,6 @@ export global Dialogs {
     in property <string> confirm-title;
     in-out property <string> confirm;  // текст; "" — закрыто
     in property <string> confirm-ok;
-    in property <string> confirm-kind;
     in property <string> confirm-no;  // кнопка «Нет»: вопрос «да, нет, отмена»; "" — только подтверждение
     callback ok();
     callback cancel();
@@ -641,7 +640,7 @@ component BackupForm inherits Modal {
 component Confirm inherits Modal {
     title: Dialogs.confirm-title;
     ok-text: Dialogs.confirm-ok;
-    ok-kind: Dialogs.confirm-kind;
+    ok-kind: Dialogs.confirm-no == "" ? "danger" : "primary";
     no-text: Dialogs.confirm-no;
     ok => { Dialogs.confirmed(); }
     no => { Dialogs.declined(); }

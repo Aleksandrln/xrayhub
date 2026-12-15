@@ -31,7 +31,7 @@ class Dialogs:
         self._g.can_browse = winapi.IS_WINDOWS
         self._ok: Callable[[], None] = self.close      # «OK» открытого диалога
         self._yes: Callable[[], None] | None = None    # подтверждение
-        self._no: Callable[[], None] | None = None     # вопрос: «Нет»
+        self._no: Callable[[], None] | None = None     # «Нет» вопроса
         self._panel = ServerPanel(win)
         self._picker = AppPicker(win)
         self._rule = RuleDialog(win, self, self._picker)
@@ -144,19 +144,13 @@ class Dialogs:
 
     # --- подтверждение ---
 
-    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
-        """Подтверждение удаления: «Удалить» и «Отмена»."""
-        self._question(title, text, on_yes, None, T.dialog.delete, "danger", "")
-
-    def ask(self, title: str, text: str, on_yes: Callable[[], None], on_no: Callable[[], None]) -> None:
-        """Вопрос: «Да», «Нет», «Отмена» (Esc, щелчок мимо) — ничего."""
-        self._question(title, text, on_yes, on_no, T.dialog.yes, "primary", T.dialog.no)
-
-    def _question(self, title: str, text: str, on_yes: Callable[[], None], on_no: Callable[[], None] | None,
-                  ok: str, kind: str, no: str) -> None:
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None],
+                on_no: Callable[[], None] | None = None) -> None:
+        """Подтверждение: «Удалить», «Отмена»; с on_no — вопрос: «Да», «Нет», «Отмена» (Esc, щелчок мимо)."""
         g = self._g
         self._yes, self._no = on_yes, on_no
-        g.confirm_title, g.confirm_ok, g.confirm_kind, g.confirm_no = title, ok, kind, no
+        g.confirm_title, g.confirm_ok = title, T.dialog.yes if on_no else T.dialog.delete
+        g.confirm_no = T.dialog.no if on_no else ""
         g.confirm = text
 
     def _on_confirmed(self) -> None:

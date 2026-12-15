@@ -25,8 +25,8 @@ def test_rule_speeds_by_selector():
 
 def test_rule_on():
     """Правило действует: включено и его группа не выключена; группы нет — действует (on_port_down)."""
-    store = Store()
     on, off = Group("on", enabled=True), Group("off", enabled=False)
+    store = Store()
     store.groups[:] = [on, off]
     assert not store.rule_on(Rule(action=GROUP, group_id=off.id))
     assert store.rule_on(Rule(action=GROUP, group_id=on.id))
@@ -65,19 +65,18 @@ def test_traffic_cells():
 
 
 def test_chips():
-    on = _rule_chip(Rule(processes=["a.exe"]), False, True)
+    on = _rule_chip(Rule(processes=["a.exe"]), False)
     assert (on["off"], on["hint"], on["count"], on["exe"]) == (False, "", "", "")
-    assert _rule_chip(Rule(processes=["a.exe"]), False, False)["off"]  # выключенная группа — серый
     many = Rule(processes=["a.exe", "b.exe"], enabled=False)
-    off = _rule_chip(many, False, True, "fate")
+    off = _rule_chip(many, False, "fate")
     assert off["off"] and off["hint"] == f"{T.groups.app_disabled.format(fate='fate')}\na.exe, b.exe"
     assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
-    a, b = _exe_chips(many, False, True)
+    a, b = _exe_chips(many, False)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
     assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
     assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
-    assert _rule_chip(many, False, True)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
-    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False, True)
+    assert _rule_chip(many, False)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
+    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
     assert (named["name"], named["count"]) == ("Moba", "2")
 
 
@@ -100,6 +99,8 @@ def test_apps_row():
     rows = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["flow"] for on in (True, False)]
     assert rows[0][-1]["note"] == T.groups.rule_off.format(fate="fate") and rows[1][-1]["note"] == ""  # выключенная
     assert rows[0][0]["head"]["hint"] == ""
+    chips = [apps_row(Group("g", enabled=on), [one], None, False)["chips"][0]["off"] for on in (True, False)]
+    assert chips == [False, True] and all(s["app"]["off"] for s in rows[1])  # выключенная группа — все серые
     assert len(apps_row(Group("g"), [one, big, two], set(), True)["flow"]) == 13  # режим выбора — все
 
 

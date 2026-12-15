@@ -238,8 +238,8 @@ class Groups:
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:
-        """Кнопка питания группы — только порт (power), как «Выключить все»: правила выключенной группы
-        пропускаются (Store.rule_on), их включённость не меняется."""
+        """Кнопка питания группы — только порт (power), Rule.enabled не меняется: правила выключенной группы
+        пропускаются (Store.rule_on)."""
         if g := self._store.groups.get(group_id):
             self.power(g, on)
             self._changes.rules()
