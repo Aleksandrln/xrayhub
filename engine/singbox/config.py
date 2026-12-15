@@ -4,16 +4,22 @@ direct или reject. Конфиг — раскладка layout.Layout: сло�
 
 DNS — FakeIP (_Dns): домен резолвится по маршруту приложения, а не там, куда шлёт запросы служба DNS Windows.
 
-Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → слоты правил (reject
-по slot-i-block, затем selector по slot-i) → отказ неизвестной программе (_unknown_rules) → reject «Все остальные»
-по slot-others-block → final — selector «Все остальные».
+Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → слоты правил (отказ
+по slot-i-block, _block_rules, затем selector по slot-i) → отказ неизвестной программе (_unknown_rules) → отказ
+«Все остальные» по slot-others-block → final — selector «Все остальные».
+
+Отказ решается после установки соединения: отказ pre-match sing-tun запоминает для потока (адрес и порт программы
+и назначения), пока по нему идут пакеты, — UDP-сокет программы оставался бы глухим и после снятия отказа. TCP
+pre-match останавливает sniff, reject — сброс, новое подключение проверяется заново. UDP pre-match идёт по первому
+пакету через все правила; route в REFUSE (VLESS, не L3) его останавливает. REFUSE — хаб xray, там blackhole: сеанс
+держится, пакеты отбрасываются; снятый отказ — сеанс закрывает engine.routing (Reconnect, LiveRules.known).
 """
 from __future__ import annotations
 
 from enum import Enum
 
 from common import loopback
-from .layout import DIRECT, KNOWN, OTHERS, REFUSE, Layout, Slot, allow_tag, block_tag, slot_user
+from .layout import DIRECT, KNOWN, OTHERS, REFUSE, REVIVE, Layout, Slot, allow_tag, block_tag, slot_user
 from .rules import process_rule
 
 _CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
@@ -55,16 +61,25 @@ def _rule_set(lay: Layout, tag: str) -> dict:
     return {"type": "local", "tag": tag, "format": "source", "path": lay.path(tag)}
 
 
-def _unknown_rules() -> list[dict]:
-    """Соединение, не подошедшее ни под одно правило, от программы, которой нет в KNOWN, — отказ: только что
-    запущенный потомок приложения правила не уходит в «Все остальные», пока XrayHub не занёс его в правило предка.
-    Процесс не найден (process_path пуст) — не трогается. Настройка выключена — KNOWN подходит под любую программу.
+def _refuse(lay: Layout) -> dict:
+    """VLESS в хаб с пользователем loopback.REFUSE_USER: у него нет правил, xray отдаёт его первому outbound —
+    blackhole. UDP там отбрасывается, сеанс держится, пока идут пакеты (в 26.11.9 — до 30–90 с тишины)."""
+    return {"type": "vless", "tag": REFUSE, "server": loopback.HOST, "server_port": lay.upstream_port,
+            "uuid": loopback.user_id(lay.upstream_secret, loopback.REFUSE_USER), "packet_encoding": "xudp"}
 
-    Отказ должен решаться после установки соединения, иначе sing-tun запоминает его для потока (тот же адрес и порт
-    программы и назначения), пока по нему идут пакеты. TCP: sniff останавливает pre-match, reject — сброс, новое
-    подключение проверяется заново. UDP: pre-match идёт по первому пакету до reject, и сокет программы оставался бы
-    глухим; route в outbound block pre-match останавливает — отказ закрывает сеанс, следующий пакет проверяется
-    заново."""
+
+def _block_rules(tag: str) -> list[dict]:
+    """Отказ по rule-set tag: UDP при непустом REVIVE — в REFUSE, остальное — reject."""
+    udp = [{"rule_set": tag}, {"network": ["udp"]}, {"rule_set": REVIVE}]
+    return [{"type": "logical", "mode": "and", "rules": udp, "action": "route", "outbound": REFUSE},
+            {"rule_set": tag, "action": "reject"}]
+
+
+def _unknown_rules() -> list[dict]:
+    """Соединение, не подошедшее ни под одно правило, от программы, которой нет в KNOWN, — отказ (UDP — всегда
+    в REFUSE): только что запущенный потомок приложения правила не уходит в «Все остальные», пока XrayHub не занёс
+    его в правило предка. Процесс не найден (process_path пуст) — не трогается. Настройка выключена — KNOWN подходит
+    под любую программу."""
     unknown = [{"process_path_regex": [".+"]}, {"rule_set": KNOWN, "invert": True}]
     return [{"type": "logical", "mode": "and", "rules": [*unknown, {"network": ["udp"]}],
              "action": "route", "outbound": REFUSE},
@@ -123,19 +138,19 @@ def config(lay: Layout, protect: list[str], api_port: int, secret: str, loglevel
         process_rule(protect) | {"action": "route", "outbound": DIRECT},
     ]
     for s in slots:
-        rules += [{"rule_set": block_tag(s), "action": "reject"},
-                  {"rule_set": allow_tag(s), "action": "route", "outbound": lay.sel(s)}]
-    rules += [*_unknown_rules(), {"rule_set": block_tag(OTHERS), "action": "reject"}]
+        rules += [*_block_rules(block_tag(s)), {"rule_set": allow_tag(s), "action": "route", "outbound": lay.sel(s)}]
+    rules += [*_unknown_rules(), *_block_rules(block_tag(OTHERS))]
     level = _LEVELS.get(loglevel)
     return {
         "log": {"level": level} if level else {"disabled": True},
         "dns": _Dns.config(ipv6),
         "inbounds": [_Tun.inbound(ipv6)],
         "outbounds": [*(o for s in lay.keys for o in _slot_outbounds(lay, s)), {"type": "direct", "tag": DIRECT},
-                      {"type": "block", "tag": REFUSE}],
+                      _refuse(lay)],
         "route": {"auto_detect_interface": True, "find_process": True,
                   "rule_set": [*(_rule_set(lay, t) for s in slots for t in (block_tag(s), allow_tag(s))),
-                               _rule_set(lay, block_tag(OTHERS)), _rule_set(lay, KNOWN)],
+                               _rule_set(lay, block_tag(OTHERS)), _rule_set(lay, KNOWN),
+                               _rule_set(lay, REVIVE)],
                   "rules": rules, "final": lay.sel(OTHERS), "default_domain_resolver": "local"},
         "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
                          "cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},

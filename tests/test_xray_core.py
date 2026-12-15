@@ -1,6 +1,7 @@
 """XrayCore.apply: дифф серверов портов и пользователей хаба → вызовы API (xray не нужен)."""
 import pytest
 
+from common import loopback
 from engine.status import State
 from engine.xray import config as xray_config, core
 from engine.xray.core import XrayCore
@@ -197,3 +198,20 @@ def test_busy_hub_port_moves(running, monkeypatch):
     c._launch()
     assert c.hub_port != old and ("hub", {"port": c.hub_port}) in events
     assert started[0]["inbounds"][0]["port"] == c.hub_port and started[0]["inbounds"][0]["protocol"] == "vless"
+
+
+def test_hub_has_refuse_user(monkeypatch):
+    """Вход хаба при запуске — с пользователем отказа: правил у него нет, xray отдаёт его blackhole (первый
+    outbound базового конфига)."""
+    c = XrayCore("xray", lambda kind, data: None, "secret")
+    started = []
+
+    def start(config, api_port):
+        started.append(config)
+        raise OSError("stop")
+
+    monkeypatch.setattr(c._xray, "start", start)
+    c._launch()
+    hub = next(ib for ib in started[0]["inbounds"] if ib["tag"] == xray_config.HUB_TAG)
+    assert hub["settings"]["clients"] == [{"id": loopback.user_id("secret", "refuse"), "email": "refuse"}]
+    assert started[0]["outbounds"][0]["protocol"] == "blackhole"

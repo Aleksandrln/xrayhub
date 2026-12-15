@@ -7,7 +7,7 @@ from typing import Protocol
 from engine.singbox import layout
 from engine.singbox.layout import Slot
 from engine.singbox.match import matches
-from .plan import DIRECT, Entry, Plan
+from .plan import BLOCK, DIRECT, Entry, Plan
 
 
 class _ConnApi(Protocol):
@@ -44,9 +44,14 @@ class Reconnect:
         """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или порт, где ядро
         сменило сервер (switched). Цель соединения — по chains: direct или порт правила его слота в old (правило
         ушло — по _gone). Цель по new — _target_of; не проверить (нет пути процесса) — правило слота, если оно
-        не изменилось, иначе соединение закрывается."""
+        не изменилось, иначе соединение закрывается. Сеанс отказа UDP (layout.REFUSE) закрывается, если по new
+        соединение не блокируется: следующий пакет идёт по правилам (снова отказ — новый сеанс)."""
         for c in api.connections().get("connections") or []:
             chains = c.get("chains") or []
+            if chains[:1] == [layout.REFUSE]:
+                if _target_of(new, c.get("metadata") or {}) != BLOCK:
+                    api.disconnect(c["id"])
+                continue
             if (slot := old.layout.slot_of(chains)) is None:
                 continue
             e = old.entries.get(slot)

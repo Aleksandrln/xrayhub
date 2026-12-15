@@ -520,6 +520,8 @@ tray = "Close to tray"
 tray_hint = "The close button hides the window, ports keep working. Exit from the tray icon menu"
 block_unknown = "Refuse programs XrayHub has not seen yet"
 block_unknown_hint = "Routing: a connection that would go to “Everything else” is refused until XrayHub sees the program (a fraction of a second after start), so a child process of a rule's app cannot bypass the rule. A program without its own rule may get a connection error right after start and reconnect"
+revive_udp = "UDP recovers after unblocking"
+revive_udp_hint = "Routing: blocked UDP goes to xray and is dropped there, so after “Block” is lifted the program works again without a restart. Off: a UDP socket that was refused stays silent while the program keeps sending to it. While a program sends to blocked UDP, CPU load is higher"
 save = "Save"
 saved = "Saved · {version}"
 

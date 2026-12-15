@@ -1,7 +1,8 @@
 """План маршрутизации в работающем sing-box — без перезапуска.
 
 Правка условий — запись файла rule-set (sing-box перечитывает сам), смена цели — Clash API (selector) и пользователи
-хаба xray (до применения плана). Открытые соединения, путь которых изменился, закрывает Reconnect.
+хаба xray (до применения плана). Открытые соединения, путь которых изменился, закрывает Reconnect; сеансы отказа UDP
+(layout.REFUSE) программы, ставшей известной, — known.
 
 При переходе сначала заполняются новые слоты, потом очищаются старые: трафик правила всегда идёт по прежнему
 или по новому плану, мимо обоих не проходит.
@@ -13,7 +14,9 @@ from pathlib import Path
 from typing import Protocol
 
 from engine.singbox import layout
-from engine.singbox.layout import KNOWN, OTHERS, Slot, allow_tag, block_tag
+from engine.singbox.layout import KNOWN, OTHERS, REVIVE, Slot, allow_tag, block_tag
+from engine.singbox.match import process_name
+from engine.singbox.rules import MATCH_ALL
 from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
 from .reconnect import Reconnect
@@ -39,12 +42,14 @@ class LiveRules:
         self._selected: dict[Slot, str] = {}  # слот → выбранный outbound selector; нет — неизвестен
         self._rewritten = False  # файл rule-set изменился в текущем apply
         self._known: list[dict] = ANY_PROCESS  # условия KNOWN: пишутся и в новый набор файлов (restart)
+        self._revive: list[dict] = []  # условия REVIVE: так же
         self._reconnect = Reconnect()
 
     def restart(self, plan: Plan) -> None:
         """Перед запуском sing-box с раскладкой plan: все файлы заново, выбор selector неизвестен."""
         self._files.open(plan.layout.gen)
         self._files.write(KNOWN, self._known)
+        self._files.write(REVIVE, self._revive)
         for s in plan.layout.keys:
             self._write(s, plan.entries.get(s))
         self._live, self._selected = plan, {}
@@ -73,12 +78,30 @@ class LiveRules:
             self._reconnect.close(prev, plan, api, switched)
         self._reconnect.applied(old, plan)
 
-    def known(self, conds: list[dict]) -> None:
-        """Условия KNOWN — известные программы (sing-box перечитает файл сам). Открытые соединения не трогает.
-        OSError — файл не записан (набора файлов ещё нет — запишет restart)."""
+    def known(self, conds: list[dict], api: _Api | None, added: set[str] | None) -> None:
+        """Условия KNOWN — известные программы (sing-box перечитает файл сам). added — имена exe, ставшие известными
+        (None — любая): их сеансы отказа UDP закрываются, когда sing-box перечитал файл, — следующий пакет идёт
+        по правилам. OSError — файл не записан (набора файлов ещё нет — запишет restart)."""
         self._known = conds
+        if not self._live:
+            return
+        self._files.write(KNOWN, conds)
+        if api and added != set() and self._refused(api, added):
+            time.sleep(_RELOAD)
+            for c in self._refused(api, added):
+                api.disconnect(c["id"])
+
+    def revive(self, on: bool) -> None:
+        """UDP «Блокировать» — в REFUSE (сеанс закроется при снятии блокировки) или reject. OSError — файл
+        не записан."""
+        self._revive = [MATCH_ALL] if on else []
         if self._live:
-            self._files.write(KNOWN, conds)
+            self._put(REVIVE, self._revive)
+
+    @staticmethod
+    def _refused(api: _Api, names: set[str] | None) -> list[dict]:
+        return [c for c in api.connections().get("connections") or [] if (c.get("chains") or [""])[0] == layout.REFUSE
+                and (names is None or process_name(c.get("metadata") or {}) in names)]
 
     def select(self, api: _Api) -> None:
         """sing-box запущен: selector всех слотов — по применённому плану."""

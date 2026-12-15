@@ -63,6 +63,7 @@ class Tun:
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
         self._stopped = False  # sing-box остановился или упал после прошлого pop_stopped
+        self._known: set[str] | None = None  # последние известные программы (set_known); None — любая
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
@@ -105,11 +106,12 @@ class Tun:
                                            self._ipv6)
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
-        self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()))
+        self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()), s.revive_udp)
 
-    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int]) -> None:
+    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int], revive: bool) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         try:
+            self._live.revive(revive)
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
                 self._layout = plan.layout
@@ -129,14 +131,18 @@ class Tun:
 
     def set_known(self, names: list[str] | None) -> None:
         """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
-        неизвестным выключен)."""
+        неизвестным выключен). Из одного потока (Children, под его блокировкой). Сеансы отказа UDP ставших
+        известными закрываются (LiveRules.known)."""
         conds = ANY_PROCESS if names is None else [singbox_rules.names_rule(names)] if names else []
-        self._pool.submit(self._set_known, conds)
+        new = None if names is None else set(names)
+        added = None if new is None else set() if self._known is None else new - self._known
+        self._known = new
+        self._pool.submit(self._set_known, conds, added)
 
-    def _set_known(self, conds: list[dict]) -> None:
+    def _set_known(self, conds: list[dict], added: set[str] | None) -> None:
         try:
-            self._live.known(conds)
-        except OSError as e:
+            self._live.known(conds, self.api, added)
+        except (OSError, ClashError) as e:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def _select(self) -> None:

@@ -73,6 +73,7 @@ export global Prefs {
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
     in-out property <bool> block-unknown;
+    in-out property <bool> revive-udp;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
     in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
@@ -228,6 +229,11 @@ export component SettingsPage inherits Rectangle {
                     label: T.settings.block_unknown;
                     hint: T.settings.block_unknown_hint;
                     checked <=> Prefs.block-unknown;
+                }
+                SwitchField {
+                    label: T.settings.revive_udp;
+                    hint: T.settings.revive_udp_hint;
+                    checked <=> Prefs.revive-udp;
                 }
                 Field {
                     label: T.settings.probe_url;

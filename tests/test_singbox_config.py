@@ -11,6 +11,13 @@ def _cfg(**kw):
     return singbox_config.config(_LAY, ["xray.exe", "sing-box.exe"], 9090, "s3cr3t", **kw)
 
 
+def _blocked(tag):
+    """Блокировка: UDP при непустом revive-udp — в refuse (сеанс закроется при снятии), остальное — reject."""
+    return [{"type": "logical", "mode": "and", "action": "route", "outbound": "refuse",
+             "rules": [{"rule_set": tag}, {"network": ["udp"]}, {"rule_set": "revive-udp"}]},
+            {"rule_set": tag, "action": "reject"}]
+
+
 def test_fixed_rule_order_and_slots():
     c = _cfg()
     rules = c["route"]["rules"]
@@ -18,19 +25,17 @@ def test_fixed_rule_order_and_slots():
     assert rules[1] == {"protocol": "dns", "action": "hijack-dns"}
     assert rules[2]["outbound"] == DIRECT and len(rules[2]["process_path_regex"]) == 2
     assert rules[3:] == [
-        {"rule_set": "slot-0-block", "action": "reject"},
-        {"rule_set": "slot-0", "action": "route", "outbound": "sel-g1-0"},
-        {"rule_set": "slot-1-block", "action": "reject"},
-        {"rule_set": "slot-1", "action": "route", "outbound": "sel-g1-1"},
+        *_blocked("slot-0-block"), {"rule_set": "slot-0", "action": "route", "outbound": "sel-g1-0"},
+        *_blocked("slot-1-block"), {"rule_set": "slot-1", "action": "route", "outbound": "sel-g1-1"},
         {"type": "logical", "mode": "and", "action": "route", "outbound": "refuse",   # неизвестная программа:
          "rules": [{"process_path_regex": [".+"]}, {"rule_set": "known", "invert": True}, {"network": ["udp"]}]},
         {"type": "logical", "mode": "and", "action": "reject",   # отказ, не «Все остальные»
          "rules": [{"process_path_regex": [".+"]}, {"rule_set": "known", "invert": True}]},
-        {"rule_set": "slot-others-block", "action": "reject"}]
+        *_blocked("slot-others-block")]
     assert c["route"]["final"] == "sel-g1-others" and c["route"]["find_process"]
     assert [r["path"] for r in c["route"]["rule_set"]] == [
         "rules/g1/slot-0-block.json", "rules/g1/slot-0.json", "rules/g1/slot-1-block.json", "rules/g1/slot-1.json",
-        "rules/g1/slot-others-block.json", "rules/g1/known.json"]
+        "rules/g1/slot-others-block.json", "rules/g1/known.json", "rules/g1/revive-udp.json"]
     assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
     assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
     assert len(c["inbounds"][0]["address"]) == 2
@@ -44,6 +49,8 @@ def test_slot_outbounds():
                          "refuse"]
     assert obs["xr-g1-1"] == {"type": "vless", "tag": "xr-g1-1", "server": "127.0.0.1", "server_port": 20001,
                               "uuid": loopback.user_id("hubpw", "slot-1"), "packet_encoding": "xudp"}
+    assert obs["refuse"] == {"type": "vless", "tag": "refuse", "server": "127.0.0.1", "server_port": 20001,
+                             "uuid": loopback.user_id("hubpw", loopback.REFUSE_USER), "packet_encoding": "xudp"}
     assert obs["sel-g1-others"] == {"type": "selector", "tag": "sel-g1-others",
                                     "outbounds": ["xr-g1-others", DIRECT], "default": "xr-g1-others",
                                     "interrupt_exist_connections": False}

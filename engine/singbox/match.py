@@ -37,6 +37,11 @@ def _ip_in(ip: str, cidrs: list[str]) -> Verdict:
     return any(addr in ipaddress.ip_network(c, strict=False) for c in cidrs)
 
 
+def process_name(meta: dict) -> str:
+    """Имя exe соединения в нижнем регистре; '' — процесс не найден."""
+    return re.split(r"[\\/:]", _PATH_USER.sub("", meta.get("processPath") or ""))[-1].lower()
+
+
 def _process(patterns: list[str], meta: dict) -> Verdict:
     path = _PATH_USER.sub("", meta.get("processPath") or "")
     return any(re.search(p, path) for p in patterns) if path else None

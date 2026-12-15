@@ -98,8 +98,9 @@ def test_restart_writes_all_files(rules):
     r.restart(plan)
     assert [f.name for f in folder.iterdir()] == [plan.layout.gen]  # набор прежней раскладки удалён
     files = {f.stem: json.loads(f.read_text())["rules"] for f in (folder / plan.layout.gen).iterdir()}
-    assert len(files) == 2 * 16 + 2
+    assert len(files) == 2 * 16 + 3
     assert files["known"] == ANY_PROCESS                      # задержка новых программ выключена
+    assert files["revive-udp"] == []                          # UDP блокировок — reject
     assert files["slot-1"] and not files["slot-1-block"] and files["slot-3-block"] and not files["slot-3"]
     assert files["slot-others-block"] == [MATCH_ALL]
     r.select(api)
@@ -245,6 +246,50 @@ def test_reconnect_unknown_process(rules):
     api.conns = api.conns[:1]
     r.apply(r.plan([Route(10900, ["a.exe"], id="a"), Route(10900, domains=["b.com"], id="b")], _others()), api)
     assert [x[1] for x in log if x[0] == "close"] == ["c1"]
+
+
+def _refused(cid, **meta):
+    return {"id": cid, "chains": ["refuse"], "metadata": {"network": "udp", **meta}}
+
+
+def test_reconnect_refused_udp(rules):
+    """Сеанс отказа UDP закрывается, если по новому плану соединение не блокируется."""
+    r, log, api, _ = rules
+    plan = r.plan([Route(BLOCK, ["a.exe"], id="a")], _others(BLOCK))
+    r.restart(plan)
+    api.conns = [_refused("ra", processPath="/x/a.exe"), _refused("rc", processPath="/x/c.exe")]
+    r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(BLOCK)), api)   # с a.exe блокировка снята
+    assert [x[1] for x in log if x[0] == "close"] == ["ra"]
+    log.clear()
+    r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(DIRECT)), api)  # «Все остальные» — напрямую
+    assert sorted(x[1] for x in log if x[0] == "close") == ["ra", "rc"]
+
+
+def test_known_closes_refused(rules):
+    """Программа стала известной — её сеансы отказа UDP закрываются; None — известна любая."""
+    r, log, api, _ = rules
+    r.restart(r.plan([], _others()))
+    api.conns = [_refused("ra", processPath="C:\\x\\A.exe"), _refused("rb", processPath="/x/b.exe (root)"),
+                 _refused("rs", processPath=":System"), _conn("cc", DIRECT, "g", OTHERS, **_C)]
+    r.live.known([singbox_rules.names_rule(["a.exe", "system"])], api, {"a.exe", "system"})
+    assert [x[1] for x in log if x[0] == "close"] == ["ra", "rs"]
+    log.clear()
+    r.live.known([], api, set())
+    assert not [x for x in log if x[0] == "close"]
+    r.live.known(ANY_PROCESS, api, None)
+    assert [x[1] for x in log if x[0] == "close"] == ["ra", "rb", "rs"]
+
+
+def test_revive_file(rules):
+    """revive: UDP блокировок — в REFUSE (файл подходит под любое соединение) или reject (пусто); и после restart."""
+    r, log, *_ = rules
+    r.live.revive(True)
+    plan = r.plan([], _others())
+    r.restart(plan)
+    assert ("write", "revive-udp", 1) in log
+    log.clear()
+    r.live.revive(False)
+    assert log == [("write", "revive-udp", 0)]
 
 
 @pytest.mark.parametrize("conds, meta, verdict", [
