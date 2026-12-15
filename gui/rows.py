@@ -42,4 +42,3 @@ def new_group_item(on_new: Callable[[], None], panel: bool = True) -> Item:
 def rule_choice(r: Rule | None) -> tuple[str, str]:
     """Цель правила для окна цели: (действие, id группы); без правила — ничего не выбрано."""
     return (r.action, r.group_id if r.action == GROUP else "") if r else ("", "")
-

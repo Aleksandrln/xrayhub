@@ -268,7 +268,6 @@ stopped = "off"
 [rules]
 title = "Rules"
 add = "+ Rule"
-add_site = "+ Rule for sites"
 search = "Search by app"
 sites_search = "Search by host, IP, port"
 not_found = "Nothing found"

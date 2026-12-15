@@ -70,8 +70,7 @@ class RuleList(list[Rule]):
         return next((r for r in self if _has(r, exe)), None)
 
     def own(self, exe: str) -> Rule | None:
-        """Своё правило приложения exe: первое, под которое оно подходит, если в нём один exe и других условий
-        нет."""
+        """Своё правило приложения exe: правило, под которое оно подходит, если exe в нём один."""
         r = self.for_app(exe)
         return r if r and r.single_app else None
 
@@ -101,13 +100,13 @@ class RuleList(list[Rule]):
     def _claim(self, rule: Rule) -> None:
         """Exe правила приложений — только у него: из других правил убираются, опустевшие удаляются."""
         exes = {app_name(p) for p in rule.processes}
-        emptied = []
+        emptied = set()
         for r in self.apps:
             if r is not rule:
                 r.processes = [p for p in r.processes if app_name(p) not in exes]
                 if not r.processes:
-                    emptied.append(r)
-        self[:] = [r for r in self if all(r is not e for e in emptied)]
+                    emptied.add(r.id)
+        self.delete(emptied)
 
     def duplicate(self, rule_id: str) -> Rule | None:
         """Копия с новым id сразу после исходного; списки копируются, чтобы правка копии не меняла исходное."""

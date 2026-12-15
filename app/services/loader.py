@@ -154,9 +154,11 @@ class Loader:
         if answer.errors:
             self._post_event(Event.LOG, T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
         if pins.pinned:
-            self._post_event(Event.LOG, T.subs.pinned.format(name=sub.name, n=len(pins.pinned), names=_names(pins.pinned)))
+            self._post_event(Event.LOG, T.subs.pinned.format(name=sub.name, n=len(pins.pinned),
+                                                             names=_names(pins.pinned)))
         if pins.failed:
-            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(pins.failed), names=_names(pins.failed)))
+            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(pins.failed),
+                                                               names=_names(pins.failed)))
         if pins.changed:
             self._post_event(Event.ERROR, T.subs.pin_changed.format(name=sub.name, names=_names(pins.changed)))
         if answer.servers:

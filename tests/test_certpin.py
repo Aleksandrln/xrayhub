@@ -19,7 +19,8 @@ LINK = "vless://u@{host}:{port}?type=ws&security=tls&sni=test.local&allowInsecur
 def test_untrusted_sha256(tmp_path):
     cert, key = tmp_path / "c.pem", tmp_path / "k.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-                    "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=test.local"], check=True, capture_output=True)
+                    "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=test.local"],
+                   check=True, capture_output=True)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     srv = socket.create_server(("127.0.0.1", 0))

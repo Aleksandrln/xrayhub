@@ -118,7 +118,7 @@ class RuleDialog:
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)
             return
-        if action == _NEW and self._server:
+        if action == _NEW:
             name = rule.name or _apps_title(rule.processes)
             rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, name, auto_port=True).id)
         self._layer.close()

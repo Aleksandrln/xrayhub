@@ -48,7 +48,7 @@ class Apps:
         """«+» и «Добавить приложения…»: окно нового правила с действием «эта группа»."""
         if self._win.ctrl.store.groups.get(group_id):
             self._win.close_menu()
-            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True)
+            self._win.dialogs.rule(self._on_rule_save, Rule(action=GROUP, group_id=group_id), new=True)
 
     def _move_item(self, rule_ids: list[str], skip: str) -> Item:
         """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая группа…»
@@ -184,9 +184,6 @@ class Apps:
 
     def _on_rule_save(self, rule: Rule) -> None:
         self._win.ctrl.rules.save(rule)
-
-    def _on_apps_save(self, rule: Rule) -> None:
-        self._win.ctrl.rules.add_apps(rule)
 
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""
