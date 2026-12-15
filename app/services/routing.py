@@ -43,8 +43,10 @@ class Routing:
         ready = self._tun.ready(s)
         if self._tun.pop_stopped() or not ready:
             self._planner.new_layout()
-        specs = [Spec(r.id, tuple(r.processes), s.children and r.children)
-                 for r in self._store.rules if r.processes and self._store.rule_on(r)] if ready else []
+        apps = [r for r in self._store.rules if r.processes] if ready else []
+        on = {r.id for r in apps if self._store.rule_on(r)}
+        specs = ([Spec(r.id, tuple(r.processes), s.children and r.children) for r in apps if r.id in on] +
+                 [Spec(r.id, tuple(r.processes), False) for r in apps if r.id not in on])
         self._inherited = self._children.update(specs, ready and s.block_unknown, s.process_poll)
         plan = self._make_plan() if ready else None
         port_rules = self._rules_for_ports()

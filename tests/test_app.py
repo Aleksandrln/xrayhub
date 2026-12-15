@@ -301,7 +301,8 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
 
 
 def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
-    """Правило выключенной группы не действует и потомков не забирает: решает предок выше."""
+    """Своё правило, даже недействующее (выключено или его группа), отменяет наследование: процесс и его потомки
+    идут по «Все остальные»."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     c.store.settings.children = True
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
@@ -310,9 +311,20 @@ def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
     c.groups.power(g, False)
     c._children._step()
+
+    def regex() -> list[str]:
+        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
+        return e.rules[0]["process_path_regex"]
+
     c.routing.sync()
-    (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
-    assert e.rules[0]["process_path_regex"] == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.groups.power(g, True)
+    c.store.rules[1].enabled = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.store.rules.delete({c.store.rules[1].id})
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
 
 
 def test_others_through_group(tmp_path, monkeypatch):

@@ -41,6 +41,8 @@ def test_inherit():
         "steam.exe", "game.exe", "helper.exe", "curl.exe", "sub.exe", "elevated.exe", "other.exe"}
     path_rule = [Spec("el", ("C:\\x\\elevated.exe",), False), *SPECS]  # правило с путём: без пути не подходит
     assert ("steam", "elevated.exe") in _inherit(path_rule, TREE)
+    off = [*SPECS, Spec("off", ("game.exe",), False)]  # своё недействующее правило: game и его потомки — сами
+    assert _inherit(off, TREE).keys() == {("steam", "elevated.exe")}
 
 
 def _children(monkeypatch, tree: dict) -> tuple[Children, list, list]:
