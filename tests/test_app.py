@@ -1,6 +1,5 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
 import json
-from dataclasses import asdict
 import platform
 import threading
 
@@ -859,7 +858,7 @@ def test_move_apps(tmp_path, monkeypatch):
     assert c.store.rules.of(manual) == [discord]
 
 
-def test_add_apps(tmp_path, monkeypatch):
+def test_new_app_rule_takes_exes(tmp_path, monkeypatch):
     """«+» группы — новое правило приложений в конце: его exe уходят из других правил, опустевшие удаляются."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)
@@ -869,13 +868,13 @@ def test_add_apps(tmp_path, monkeypatch):
     web, tg, chat = c.store.rules
     c.apps.move_to_server([chat.id], y)
     new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
-    c.rules.add_apps(new)
+    c.rules.save(new)
     bound = c.store.rules.bound
     assert c.store.rules == [web, chat, new] and chat.processes == ["slack.exe"]
     assert bound("telegram.exe") is new and bound("zoom.exe") is new and bound("slack.exe") is chat
     assert c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
     steam = Rule("", ["steam.exe", "slack.exe"], action=GROUP, group_id=g.id)
-    c.rules.add_apps(steam)                                      # chat опустело — удалено, его группа y тоже
+    c.rules.save(steam)                                          # chat опустело — удалено, его группа y тоже
     assert c.store.rules == [web, new, steam] and c.store.server_group(y) is None
     assert c.store.rules.apps_in(g) == [new, steam]
 

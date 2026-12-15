@@ -82,7 +82,8 @@ def test_subscription_url():
 
 def test_tls_pin_and_insecure():
     base = "vless://u@h.com:443?type=ws&security=tls&sni=h.com"
-    servers, _ = parse_text(f"{base}&pcs=AB%3ACD&vcn=h.com#a\n{base}&allowInsecure=1#b\n{base}&allowInsecure=1&pcs=AB#c")
+    links = [f"{base}&pcs=AB%3ACD&vcn=h.com#a", f"{base}&allowInsecure=1#b", f"{base}&allowInsecure=1&pcs=AB#c"]
+    servers, _ = parse_text("\n".join(links))
     tls = servers[0].outbound["streamSettings"]["tlsSettings"]
     assert tls["pinnedPeerCertSha256"] == "AB:CD" and tls["verifyPeerCertByName"] == "h.com"
     assert [s.name for s in servers if s.insecure_tls()] == ["b"]

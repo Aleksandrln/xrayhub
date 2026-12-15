@@ -76,6 +76,12 @@ export global Dialogs {
     callback picker-picked(string);
     callback confirmed();
     callback target-picked(string);
+
+    // закрыть окно цели и панель серверов рядом с ним
+    public function close-target() {
+        target = "";
+        Side.shown = false;
+    }
     callback info-copy(int);
     callback backup-browse();
 }
@@ -450,10 +456,7 @@ component TargetForm inherits Card {
         alignment: end;
         Button {
             text: T.dialog.cancel;
-            clicked => {
-                Dialogs.target = "";
-                Side.shown = false;
-            }
+            clicked => { Dialogs.close-target(); }
         }
     }
 }
@@ -676,17 +679,13 @@ export component DialogLayer inherits Rectangle {
         }
         key-pressed(e) => {
             if (e.text == Key.Escape) {
-                Dialogs.target = "";
-                Side.shown = false;
+                Dialogs.close-target();
                 return accept;
             }
             reject
         }
         Veil {
-            clicked => {
-                Dialogs.target = "";
-                Side.shown = false;
-            }
+            clicked => { Dialogs.close-target(); }
         }
         TargetForm { }
     }

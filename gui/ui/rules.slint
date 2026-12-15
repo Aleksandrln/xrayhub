@@ -123,11 +123,11 @@ component RouteButton inherits Rectangle {
 // Строка правила в карточке: двойной щелчок — правка, правый щелчок и «···» — меню.
 component RuleLine inherits Rectangle {
     in property <RuleRow> r;
-    in property <bool> top-line: true;  // разделитель сверху
+    in property <bool> top-line;  // разделитель сверху: строка не первая в карточке
     property <bool> on: Menu.shown && Rules.menu-rule == root.r.id;
     height: RuleColumns.row;
     background: root.on ? Theme.active : area.has-hover ? Theme.hover : transparent;
-    if root.top-line: Rectangle {  // разделитель между строками
+    if root.top-line: Rectangle {
         y: 0;
         height: 1px;
         background: Theme.badge;
@@ -399,7 +399,6 @@ export component RulesPage inherits Rectangle {
     in property <string> hint: root.sites ? T.rules.sites_hint : T.rules.apps_hint;  // пояснение под поиском
     property <[RuleRow]> rows: root.sites ? Rules.sites : Rules.apps;
     property <string> empty: root.sites ? Rules.sites-empty : Rules.apps-empty;
-    property <string> add-text: root.sites ? T.rules.add_site : T.rules.add;
     background: Theme.bg;
     VerticalLayout {
         padding: 16px;
@@ -412,7 +411,7 @@ export component RulesPage inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Button {
-                text: root.add-text;
+                text: T.rules.add;
                 primary: true;
                 clicked => { Rules.add(root.sites ? "site" : "app"); }
             }

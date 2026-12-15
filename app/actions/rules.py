@@ -34,6 +34,7 @@ class Rules:
         return ""
 
     def save(self, rule: Rule) -> None:
+        """Новое или изменённое правило (RuleList.put): exe правила приложений уходят из других правил."""
         self._store.rules.put(rule)
         self._changes.rules()
 
@@ -109,8 +110,3 @@ class Rules:
         if path:
             self._store.remember_apps(path)
         return rule
-
-    def add_apps(self, rule: Rule) -> None:
-        """Новое правило приложений («+» группы): его exe уходят из других правил (RuleList.put)."""
-        self._store.rules.put(rule)
-        self._changes.rules()
