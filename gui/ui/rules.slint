@@ -17,7 +17,8 @@ export struct RuleRow {
     hue: int,
     title: string,
     path: string,
-    enabled: bool,
+    enabled: bool,  // переключатель: Rule.enabled
+    active: bool,  // правило действует: включено и группа не выключена; нет — значок и имя серые
     target: string,
     detail: string,
     detail_tone: string,
@@ -156,7 +157,7 @@ component RuleLine inherits Rectangle {
         AppTile {
             letter: root.r.letter;
             hue: root.r.hue;
-            dim: !root.r.enabled;
+            dim: !root.r.active;
         }
         VerticalLayout {
             alignment: center;
@@ -165,7 +166,7 @@ component RuleLine inherits Rectangle {
                 text: root.r.title;
                 font-size: Theme.body;
                 font-weight: 600;
-                color: root.r.enabled ? Theme.text : Theme.muted;
+                color: root.r.active ? Theme.text : Theme.muted;
                 overflow: elide;
             }
             if root.r.path != "": Text {

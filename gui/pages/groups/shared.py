@@ -28,13 +28,15 @@ def address(g: Group) -> str:
     return loopback.addr(g.port) if g.port else T.groups.no_port
 
 
-def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
+def _chip(r: Rule, name: str, hint: list[str], checked: bool, group_on: bool) -> dict:
+    """Серый (off) — правило выключено или выключена группа."""
     return {"key": r.id, "name": name, "letter": "*" if r.id == OTHERS else name[:1].upper(),
-            "hue": app_hue(name), "checked": checked, "count": "", "exe": "", "stay": "", "off": not r.enabled,
+            "hue": app_hue(name), "checked": checked, "count": "", "exe": "", "stay": "",
+            "off": not (r.enabled and group_on),
             "hint": "\n".join(hint)}
 
 
-def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
+def _rule_chip(r: Rule, checked: bool, group_on: bool, fate: str = "") -> dict:
     """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
     правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
     в подсказке — куда идёт его трафик (fate, present.off_fate; "" — без неё). Свёрнутая группа — такие чипы,
@@ -42,15 +44,15 @@ def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     off = [T.groups.app_disabled.format(fate=fate)] * bool(fate and not r.enabled)
     exes = [exe_name(p) for p in r.processes]
     if len(exes) < 2:
-        return _chip(r, rule_title(r), off, checked)
-    return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked) | {"count": str(len(exes))}
+        return _chip(r, rule_title(r), off, checked, group_on)
+    return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked, group_on) | {"count": str(len(exes))}
 
 
-def _exe_chips(r: Rule, checked: bool) -> list[dict]:
+def _exe_chips(r: Rule, checked: bool, group_on: bool) -> list[dict]:
     """Чипы exe правила в раскрытой группе, без подсказки (куда идёт трафик выключенного — note подложки): exe —
     перетаскивается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
-    return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
+    return [_chip(r, exe_name(p), [], checked, group_on) | {"exe": p, "stay": stay} for p in r.processes]
 
 
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, fate: str = "") -> dict:
@@ -58,12 +60,12 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
     нескольких exe — чип на каждый exe на кусках общей подложки (head — чип правила без подсказки, first/last —
     края подложки, у last note — куда идёт трафик выключенного), за ними остальные. Раскрыто не больше _APPS_MAX
     чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора — все. fate — куда
-    идёт трафик выключенных правил (present.off_fate); у выключенной группы выключены все — не показывается. gone —
+    идёт трафик выключенных правил (present.off_fate); у выключенной группы все чипы серые, fate не показывается. gone —
     имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
     fate = fate if g.enabled else ""
     checked = {r.id: r.id in (picked or ()) for r in rules}
-    heads = {r.id: _rule_chip(r, checked[r.id], fate) for r in rules}
+    heads = {r.id: _rule_chip(r, checked[r.id], g.enabled, fate) for r in rules}
     total = sum(max(1, len(r.processes)) for r in rules)
     cut = picked is None and total > _APPS_MAX
     shown, n = [], 0
@@ -81,7 +83,7 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             continue
         head = heads[r.id] | {"hint": ""}
         note = T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""
-        apps = _exe_chips(r, checked[r.id])
+        apps = _exe_chips(r, checked[r.id], g.enabled)
         flow += [{"app": a, "head": head, "framed": True, "first": i == 0, "last": i == len(apps) - 1, "note": note}
                  for i, a in enumerate(apps)]
     return {"chips": list(heads.values())[:2],

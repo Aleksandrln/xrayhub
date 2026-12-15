@@ -9,7 +9,6 @@ from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
-from gui.pages.rules import _off_group
 from gui.present import off_fate, rule_speeds
 
 
@@ -24,13 +23,16 @@ def test_rule_speeds_by_selector():
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 
-def test_off_group():
+def test_rule_on():
+    """Правило действует: включено и его группа не выключена; группы нет — действует (on_port_down)."""
+    store = Store()
     on, off = Group("on", enabled=True), Group("off", enabled=False)
-    store = SimpleNamespace(groups=SimpleNamespace(get={on.id: on, off.id: off}.get))
-    assert _off_group(store, Rule(action=GROUP, group_id=off.id)) is off
-    assert _off_group(store, Rule(action=GROUP, group_id=on.id)) is None
-    assert _off_group(store, Rule(action=GROUP, group_id="gone")) is None
-    assert _off_group(store, Rule(action=BLOCK, group_id=off.id)) is None
+    store.groups[:] = [on, off]
+    assert not store.rule_on(Rule(action=GROUP, group_id=off.id))
+    assert store.rule_on(Rule(action=GROUP, group_id=on.id))
+    assert not store.rule_on(Rule(action=GROUP, group_id=on.id, enabled=False))
+    assert store.rule_on(Rule(action=GROUP, group_id="gone"))
+    assert store.rule_on(Rule(action=BLOCK, group_id=off.id))
 
 
 
@@ -63,18 +65,19 @@ def test_traffic_cells():
 
 
 def test_chips():
-    on = _rule_chip(Rule(processes=["a.exe"]), False)
+    on = _rule_chip(Rule(processes=["a.exe"]), False, True)
     assert (on["off"], on["hint"], on["count"], on["exe"]) == (False, "", "", "")
+    assert _rule_chip(Rule(processes=["a.exe"]), False, False)["off"]  # выключенная группа — серый
     many = Rule(processes=["a.exe", "b.exe"], enabled=False)
-    off = _rule_chip(many, False, "fate")
+    off = _rule_chip(many, False, True, "fate")
     assert off["off"] and off["hint"] == f"{T.groups.app_disabled.format(fate='fate')}\na.exe, b.exe"
     assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
-    a, b = _exe_chips(many, False)
+    a, b = _exe_chips(many, False, True)
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
     assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
     assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
-    assert _rule_chip(many, False)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
-    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
+    assert _rule_chip(many, False, True)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
+    named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False, True)
     assert (named["name"], named["count"]) == ("Moba", "2")
 
 

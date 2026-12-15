@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, OTHERS, Group, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import is_site
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
@@ -53,12 +53,6 @@ def _target_key(store: Store, r: Rule) -> str:
     if r.action != GROUP:
         return r.action
     return f"g:{r.group_id}" if store.groups.get(r.group_id) else _GONE
-
-
-def _off_group(store: Store, r: Rule) -> Group | None:
-    """Выключенная группа — цель правила: переключатель правила показан выключенным."""
-    g = store.groups.get(r.group_id) if r.action == GROUP else None
-    return g if g and not g.enabled else None
 
 
 class RulesPage:
@@ -122,7 +116,8 @@ class RulesPage:
         store = self._win.ctrl.store
         letter = str(number) if number else title[:1].upper()
         return t | {"id": r.id, "key": _target_key(store, r), "letter": letter, "hue": app_hue(title),
-                    "title": title, "path": path, "enabled": r.enabled and not _off_group(store, r),
+                    "title": title, "path": path, "enabled": r.enabled,
+                    "active": store.rule_on(r),
                     "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
