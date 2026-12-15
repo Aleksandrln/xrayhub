@@ -18,6 +18,7 @@ from . import winapi
 
 HOST = "127.0.0.1"
 MAX_PORT = 65535
+REFUSE_USER = "refuse"  # пользователь хаба xray: его трафик — outbound refuse (отказ UDP sing-box, сеанс держится)
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
 

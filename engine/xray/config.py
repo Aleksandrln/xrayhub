@@ -29,6 +29,7 @@ from common.texts import T
 
 _OBS_PREFIX = "obs-"
 HUB_TAG = "hub"
+_REFUSE_RULE = {"ruleTag": "refuse", "inboundTag": [HUB_TAG], "user": [loopback.REFUSE_USER], "outboundTag": "refuse"}
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
 _TEMPLATE_PATH = paths.ASSETS / "xray.toml"
@@ -194,20 +195,30 @@ def hub_inbound(port: int, users: list[str], secret: str) -> dict:
     return ib
 
 
-def base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:
+def _base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFAULT_PROBE_URL) -> dict:
     return _render(_TEMPLATES["base"], api_port=api_port, loglevel=loglevel, probe_url=probe_url,
                    obs_prefix=_OBS_PREFIX)
+
+
+def hub_config(api_port: int, hub_port: int, secret: str, loglevel: str = "warning",
+               probe_url: str = DEFAULT_PROBE_URL) -> dict:
+    """Основной процесс при запуске: вход хаба с пользователем отказа (loopback.REFUSE_USER) и его правило —
+    в outbound refuse; routing правило сохраняет."""
+    c = _base_config(api_port, loglevel, probe_url)
+    c["inbounds"].append(hub_inbound(hub_port, [loopback.REFUSE_USER], secret))
+    c["routing"]["rules"] = [dict(_REFUSE_RULE)]
+    return c
 
 
 def routing(fragments: list[Fragment], users: dict[str, int], port_rules: list[PortRule] = ()) -> dict:
     """Правила и балансировщики основного процесса: горячая перенастройка заменяет ими routing целиком. users —
     пользователь хаба → порт группы; правила порта — для входа hub и его пользователей, у порта без пользователей
-    правил нет. port_rules — первыми, для передних процессов портов."""
+    правил нет. port_rules — первыми, для передних процессов портов; перед ними — правило отказа (hub_config)."""
     by_port: dict[int, list[str]] = {}
     for u, p in sorted(users.items()):
         by_port.setdefault(p, []).append(u)
     fronts = [u for u, p in sorted(users.items()) if u == port_user(p)]
-    return {"rules": _front_rules(list(port_rules), fragments, fronts) +
+    return {"rules": [dict(_REFUSE_RULE)] + _front_rules(list(port_rules), fragments, fronts) +
                      [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
                       for f in fragments if f.port in by_port for r in f.routing_rules],
             "balancers": [b for f in fragments for b in f.balancers]}
@@ -245,7 +256,7 @@ def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: 
 
 def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) -> dict:
     """Отдельный временный процесс для пинга: у каждого сервера свой inbound на 127.0.0.1:Fragment.port."""
-    c = base_config(api_port=0, probe_url=probe_url)
+    c = _base_config(api_port=0, probe_url=probe_url)
     c.pop("api")
     c.pop("stats")
     c.pop("policy")

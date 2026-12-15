@@ -1,7 +1,8 @@
 """План маршрутизации в работающем sing-box — без перезапуска.
 
 Правка условий — запись файла rule-set (sing-box перечитывает сам), смена цели — Clash API (selector) и пользователи
-хаба xray (до применения плана). Открытые соединения, путь которых изменился, закрывает Reconnect.
+хаба xray (до применения плана). Открытые соединения, путь которых изменился, закрывает Reconnect, сеансы отказа UDP
+(layout.REFUSE), отказ которых снят, — _close_refused.
 
 При переходе сначала заполняются новые слоты, потом очищаются старые: трафик правила всегда идёт по прежнему
 или по новому плану, мимо обоих не проходит.
@@ -9,16 +10,26 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
 from engine.singbox import layout
-from engine.singbox.layout import OTHERS, Slot, allow_tag, block_tag
+from engine.singbox.layout import KNOWN, OTHERS, REVIVE, Slot, allow_tag, block_tag
+from engine.singbox.match import process_name
+from engine.singbox.rules import MATCH_ALL, names_rule
 from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
-from .reconnect import Reconnect
+from .reconnect import Reconnect, refused, unblocked
 
-_RELOAD = 1.0  # с: sing-box перечитывает изменённый файл rule-set (~0,5 с); соединения закрываются после
+# с после записи rule-set: sing-box перечитывает его через ~0,1–0,2 с (100 мс без изменений и разбор), соединения
+# закрываются после: сеансы отказа UDP — на _REFUSED_AT и снова на _RELOAD, остальные — на _RELOAD.
+_REFUSED_AT, _RELOAD = 0.3, 1.0
+
+
+def _known_rules(names: list[str] | None) -> list[dict]:
+    """Условия KNOWN; None — отказ неизвестным выключен: подходит любая программа."""
+    return [{"process_path_regex": [".*"]}] if names is None else [names_rule(names)] if names else []
 
 
 class _Api(Protocol):
@@ -37,11 +48,15 @@ class LiveRules:
         self._live: Plan | None = None    # применённый
         self._selected: dict[Slot, str] = {}  # слот → выбранный outbound selector; нет — неизвестен
         self._rewritten = False  # файл rule-set изменился в текущем apply
+        self._known: list[str] | None = None  # имена exe для KNOWN, None — любая; пишутся и в новый набор (restart)
+        self._revive: list[dict] = []  # условия REVIVE: так же
         self._reconnect = Reconnect()
 
     def restart(self, plan: Plan) -> None:
         """Перед запуском sing-box с раскладкой plan: все файлы заново, выбор selector неизвестен."""
         self._files.open(plan.layout.gen)
+        self._files.write(KNOWN, _known_rules(self._known))
+        self._files.write(REVIVE, self._revive)
         for s in plan.layout.keys:
             self._write(s, plan.entries.get(s))
         self._live, self._selected = plan, {}
@@ -66,9 +81,42 @@ class LiveRules:
                 self._select(api, s, e)
         if api and prev and (prev.entries != plan.entries or switched):
             if self._rewritten:
-                time.sleep(_RELOAD)
+                self._close_refused(api, unblocked(plan))
             self._reconnect.close(prev, plan, api, switched)
         self._reconnect.applied(old, plan)
+
+    def known(self, names: list[str] | None, api: _Api | None) -> None:
+        """Известные программы (имена exe в нижнем регистре; None — любая, отказ неизвестным выключен) → KNOWN.
+        Сеансы отказа UDP ставших известными закрываются. OSError — файл не записан (набора файлов ещё нет —
+        запишет restart)."""
+        old, self._known = self._known, names
+        if not self._live:
+            return
+        self._files.write(KNOWN, _known_rules(names))
+        if names is None:
+            lifted = lambda _m: True  # noqa: E731 — отказ выключен: снят со всех
+        elif old is None or not (added := set(names) - set(old)):
+            return  # отказ только что включён или новых известных нет: снимать нечего
+        else:
+            lifted = lambda m: process_name(m) in added  # noqa: E731
+        if api and refused(api, lifted):  # сеансов отказа обычно нет: пул tun не ждёт
+            self._close_refused(api, lifted)
+
+    def revive(self, on: bool) -> None:
+        """UDP «Блокировать» — в REFUSE (сеанс закроется при снятии блокировки) или reject. OSError — файл
+        не записан."""
+        self._revive = [MATCH_ALL] if on else []
+        if self._live:
+            self._put(REVIVE, self._revive)
+
+    @staticmethod
+    def _close_refused(api: _Api, lifted: Callable[[dict], bool]) -> None:
+        """Закрыть сеансы отказа UDP, отказ которых снят (lifted по metadata), на _REFUSED_AT и снова на _RELOAD:
+        sing-box не успел перечитать файл — пакет снова в отказе. Следующий пакет того же сокета идёт по правилам."""
+        for wait in (_REFUSED_AT, _RELOAD - _REFUSED_AT):
+            time.sleep(wait)
+            for conn_id in refused(api, lifted):
+                api.disconnect(conn_id)
 
     def select(self, api: _Api) -> None:
         """sing-box запущен: selector всех слотов — по применённому плану."""

@@ -104,11 +104,12 @@ class Tun:
                                            self._ipv6)
             if self.status.state == State.STOPPED:
                 self._warn_conflicts(s.singbox_path)
-        self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()))
+        self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()), s.revive_udp)
 
-    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int]) -> None:
+    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int], revive: bool) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         try:
+            self._live.revive(revive)
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
                 self._layout = plan.layout
@@ -125,6 +126,17 @@ class Tun:
         if problem:
             self.status = Status(State.FAILED, problem)
             self._post_event(Event.TUN)
+
+    def set_known(self, names: list[str] | None) -> None:
+        """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
+        неизвестным выключен). Сеансы отказа UDP ставших известными закрываются (LiveRules.known)."""
+        self._pool.submit(self._set_known, names)
+
+    def _set_known(self, names: list[str] | None) -> None:
+        try:
+            self._live.known(names, self.api)
+        except (OSError, ClashError) as e:
+            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def _select(self) -> None:
         if api := self.api:

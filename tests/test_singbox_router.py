@@ -191,9 +191,9 @@ def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):
     events, off = [], []
     t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: events.append(e), lambda: off.append(1))
     try:
-        t._apply(_config(), None, "", "")
-        t._apply(_config(), None, "", "")   # уже стоявшая в очереди: UAC не спрашивается
-        t._apply(None, None, "", "")        # маршрутизация выключена
+        t._apply(_config(), None, "", set(), False)
+        t._apply(_config(), None, "", set(), False)   # уже стоявшая в очереди: UAC не спрашивается
+        t._apply(None, None, "", set(), False)          # маршрутизация выключена
         assert off == [1] and t.status == Status(State.FAILED, T.singbox.uac_denied)
     finally:
         t.close()

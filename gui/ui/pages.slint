@@ -72,6 +72,10 @@ export global Prefs {
     in-out property <string> probe-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
+    in-out property <bool> children;
+    in-out property <bool> block-unknown;
+    in-out property <string> process-poll;
+    in-out property <bool> revive-udp;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
     in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
@@ -222,6 +226,26 @@ export component SettingsPage inherits Rectangle {
                         note: T.settings.ports_note;
                         TextLine { text <=> Prefs.first-port; }
                     }
+                }
+                SwitchField {
+                    label: T.settings.children;
+                    hint: T.settings.children_hint;
+                    checked <=> Prefs.children;
+                }
+                SwitchField {
+                    label: T.settings.block_unknown;
+                    hint: T.settings.block_unknown_hint;
+                    checked <=> Prefs.block-unknown;
+                }
+                Field {
+                    label: T.settings.process_poll;
+                    hint: T.settings.process_poll_hint;
+                    TextLine { text <=> Prefs.process-poll; }
+                }
+                SwitchField {
+                    label: T.settings.revive_udp;
+                    hint: T.settings.revive_udp_hint;
+                    checked <=> Prefs.revive-udp;
                 }
                 Field {
                     label: T.settings.probe_url;

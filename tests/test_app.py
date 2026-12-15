@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
-from app.services import ports, tun
+from app.services import children, ports, tun
 from app.services import conns
 from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
@@ -220,6 +220,8 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
     monkeypatch.setattr(tun.processes, "running", lambda: [])
+    monkeypatch.setattr(children.Children, "_poll", lambda self: None)   # опрос дерева — тест вызывает _step
+    monkeypatch.setattr(children.processes, "tree", lambda: {})
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
@@ -272,6 +274,57 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c) == [BLOCK]
     c.rules.save(Rule("ports only", domains=["x.com"], via_tun=False, via_ports=True))       # не для TUN
     assert _verdicts(c) == [BLOCK]
+
+
+def test_children_follow_parent_rule(tmp_path, monkeypatch):
+    """Потомок без своего правила — в условиях правила предка (имя exe), пока включены настройка и флажок у правила."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.settings.children = True
+    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
+                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c._children._step()
+
+    def regex() -> list[str]:
+        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
+        return e.rules[0]["process_path_regex"]
+
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
+    c.store.rules[0].children = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.store.rules[0].children = True
+    c.store.settings.children = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+
+
+def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
+    """Своё правило, даже недействующее (выключено или его группа), отменяет наследование: процесс и его потомки
+    идут по «Все остальные»."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.settings.children = True
+    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
+                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
+    c.groups.power(g, False)
+    c._children._step()
+
+    def regex() -> list[str]:
+        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
+        return e.rules[0]["process_path_regex"]
+
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.groups.power(g, True)
+    c.store.rules[1].enabled = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.store.rules.delete({c.store.rules[1].id})
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
 
 
 def test_others_through_group(tmp_path, monkeypatch):
@@ -459,7 +512,11 @@ def test_rules_merge_split(tmp_path, monkeypatch):
               Rule("", ["d.exe"], enabled=False), Rule("", ["b.exe"], action=BLOCK)):
         c.rules.save(r)
     site, a, cc, *_ = rules
-    assert rules.mergeable(cc.id) == [a] and not rules.mergeable(site.id) and not rules.mergeable(rules.others.id)
+    assert rules.mergeable(cc.id, True) == [a] and not rules.mergeable(site.id, True)
+    assert not rules.mergeable(rules.others.id, True)
+    a.children = False
+    assert rules.mergeable(cc.id, True) == [] and rules.mergeable(cc.id, False) == [a]  # флажок скрыт — не мешает
+    a.children = True
     c.rules.merge(cc.id, {a.id, site.id})
     assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules
     c.rules.split(cc.id)

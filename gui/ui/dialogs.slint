@@ -30,6 +30,8 @@ export global Dialogs {
     in property <bool> rule-site;  // правило адресов и сетей (хосты, IP, порты), иначе приложений
     in-out property <string> procs;
     in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
+    in-out property <bool> rule-children;  // правило приложений действует и на запущенные ими процессы
+    in property <bool> children-on;  // Settings.children: без неё флажок rule-children скрыт, значение хранится
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
@@ -385,6 +387,19 @@ component RuleForm inherits Card {
                     text: T.rule_dialog.running;
                     clicked => { Dialogs.running(); }
                 }
+            }
+        }
+        if Dialogs.children-on: VerticalLayout {
+            spacing: 4px;
+            CheckBox {
+                text: T.rule_dialog.children;
+                checked <=> Dialogs.rule-children;
+            }
+            Text {
+                text: T.rule_dialog.children_hint;
+                font-size: Theme.small;
+                color: Theme.grey;
+                wrap: word-wrap;
             }
         }
     }

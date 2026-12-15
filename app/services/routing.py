@@ -1,11 +1,13 @@
 """Маршрутизация по приложениям: правила store → план (engine.routing.plan) → пользователи хаба xray (Ports)
-и sing-box (Tun); правила адресов и сетей с via_ports — ещё и правила портов в xray (Ports)."""
+и sing-box (Tun); правила адресов и сетей с via_ports — ещё и правила портов в xray (Ports). Правило приложений
+с children получает и имена exe потомков его приложений (Children)."""
 from __future__ import annotations
 
 from engine.routing.plan import Plan, Planner, Route, port_rule
 from engine.xray.config import PortRule
 from app.state.models import GROUP, Rule
 from app.state.store import Store
+from .children import Children, Spec
 from .ports import Ports
 from .tun import Tun
 
@@ -15,9 +17,10 @@ class Routing:
     хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в порт, хаб отклоняет).
     rule_of и targets — из GUI, по последнему плану."""
 
-    def __init__(self, store: Store, ports: Ports, tun: Tun) -> None:
-        self._store, self._ports, self._tun = store, ports, tun
+    def __init__(self, store: Store, ports: Ports, tun: Tun, children: Children) -> None:
+        self._store, self._ports, self._tun, self._children = store, ports, tun, children
         self._planner = Planner()
+        self._inherited: dict[str, list[str]] = {}  # id правила → имена exe потомков (Children.update)
 
     @property
     def targets(self) -> dict[str, int | str]:
@@ -34,11 +37,16 @@ class Routing:
         """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —
         плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
         не подхватится. План и правила портов считаются до применения портов; сервер группы не поднялся (xray
-        не принял) — пересчитываются. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются."""
+        не принял) — пересчитываются. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются.
+        Имена потомков — по последнему опросу Children: появился или ушёл потомок — он снова вызывает sync."""
         s = self._store.settings
         ready = self._tun.ready(s)
         if self._tun.pop_stopped() or not ready:
             self._planner.new_layout()
+        apps = [(r, self._store.rule_on(r)) for r in self._store.rules if r.processes] if ready else []
+        specs = [Spec(r.id, tuple(r.processes), on and s.children and r.children)
+                 for r, on in sorted(apps, key=lambda a: not a[1])]  # недействующие — в конце
+        self._inherited = self._children.update(specs, ready and s.block_unknown, s.process_poll)
         plan = self._make_plan() if ready else None
         port_rules = self._rules_for_ports()
         self._ports.set_app_users(plan.app_rules if plan else {})
@@ -53,7 +61,9 @@ class Routing:
         self._tun.update(s, plan, switched)
 
     def _as_routes(self, rules: list[Rule]) -> list[Route]:
-        return [Route(self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.id) for r in rules]
+        inherited = self._inherited
+        return [Route(self._target(r), r.processes + inherited.get(r.id, []), r.domains, r.ip_cidr, r.ports, r.id)
+                for r in rules]
 
     def _make_plan(self) -> Plan:
         """Правила приложений и правила адресов и сетей с via_tun."""

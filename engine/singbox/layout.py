@@ -13,6 +13,9 @@ from dataclasses import dataclass
 DIRECT = "direct"  # outbound direct
 OTHERS = "others"  # слот «Все остальные»
 RULES_DIR = "rules"  # каталог файлов rule-set рядом с конфигом sing-box
+KNOWN = "known"  # rule-set известных программ: остальным вместо «Все остальные» — отказ (Settings.block_unknown)
+REFUSE = "refuse"  # outbound VLESS в хаб xray с loopback.REFUSE_USER: отказ UDP, сеанс держится (config._refuse)
+REVIVE = "revive-udp"  # rule-set: UDP «Блокировать» — в REFUSE (Settings.revive_udp); пусто — reject
 
 type Slot = int | str  # номер слота или OTHERS
 
