@@ -430,9 +430,9 @@ def test_rules_add():
 
 
 def test_rules_switch_group(tmp_path, monkeypatch):
-    """Выключение всех правил группы её не выключает (порт может быть нужен не только правилам); кнопка группы
-    правил не меняет: правила выключенной группы пропускаются, как выключенные; включение правила включает его
-    группу."""
+    """Правило и группа включаются независимо: выключение всех правил группу не выключает (порт может быть нужен
+    не только правилам), кнопка группы правил не меняет, включение правила группу не включает; правила выключенной
+    группы пропускаются, как выключенные."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
@@ -447,8 +447,8 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     c.groups.set_enabled(g.id, True)
     assert (g.enabled, a.enabled, b.enabled) == (True, True, False) and a.id in c.routing.targets
     c.groups.set_enabled(g.id, False)
-    c.rules.set_enabled(b.id, True)                             # включение правила включает группу
-    assert (g.enabled, a.enabled, b.enabled) == (True, True, True)
+    c.rules.set_enabled(b.id, True)                             # группа остаётся выключенной
+    assert (g.enabled, a.enabled, b.enabled) == (False, True, True) and b.id not in c.routing.targets
 
 
 def test_rules_merge_split(tmp_path, monkeypatch):

@@ -18,6 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
+from .groups.shared import set_rule_enabled
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -140,22 +141,7 @@ class RulesPage:
             self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        """Выключение правила выключенной группы (строка серая) — вопрос: «Да» включает группу, «Нет» выключает
-        правило."""
-        store = self._win.ctrl.store
-        if on or not (r := store.rules.get(rule_id)) or not r.enabled or store.rule_on(r):
-            self._win.ctrl.rules.set_enabled(rule_id, on)
-            return
-        g = store.groups.get(r.group_id)
-        self._win.confirm(T.rules.group_off_title.format(group=group_title(g)),
-                          T.rules.group_off_ask.format(name=rule_title(r)),
-                          lambda: self._on_group_on(g.id), lambda: self._on_rule_off(rule_id))
-
-    def _on_group_on(self, group_id: str) -> None:
-        self._win.ctrl.groups.set_enabled(group_id, True)
-
-    def _on_rule_off(self, rule_id: str) -> None:
-        self._win.ctrl.rules.set_enabled(rule_id, False)
+        set_rule_enabled(self._win, rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):

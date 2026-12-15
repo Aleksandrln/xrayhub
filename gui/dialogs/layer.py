@@ -31,7 +31,6 @@ class Dialogs:
         self._g.can_browse = winapi.IS_WINDOWS
         self._ok: Callable[[], None] = self.close      # «OK» открытого диалога
         self._yes: Callable[[], None] | None = None    # подтверждение
-        self._no: Callable[[], None] | None = None     # «Нет» вопроса
         self._panel = ServerPanel(win)
         self._picker = AppPicker(win)
         self._rule = RuleDialog(win, self, self._picker)
@@ -39,7 +38,7 @@ class Dialogs:
         self._details = InfoDialog(win, self)
         self._backup = BackupDialog(win, self)
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
-                 confirmed=self._on_confirmed, declined=self._on_declined)
+                 confirmed=self._on_confirmed)
 
     def open(self, kind: str, title: str, ok_text: str, on_ok: Callable[[], None]) -> None:
         g = self._g
@@ -144,24 +143,16 @@ class Dialogs:
 
     # --- подтверждение ---
 
-    def confirm(self, title: str, text: str, on_yes: Callable[[], None],
-                on_no: Callable[[], None] | None = None) -> None:
-        """Подтверждение: «Удалить», «Отмена»; с on_no — вопрос: «Да», «Нет», «Отмена» (Esc, щелчок мимо)."""
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         g = self._g
-        self._yes, self._no = on_yes, on_no
-        g.confirm_title, g.confirm_ok = title, T.dialog.yes if on_no else T.dialog.delete
-        g.confirm_no = T.dialog.no if on_no else ""
+        self._yes = on_yes
+        g.confirm_title, g.confirm_ok = title, T.dialog.delete
         g.confirm = text
 
     def _on_confirmed(self) -> None:
         self._g.confirm = ""
         if self._yes:
             self._yes()
-
-    def _on_declined(self) -> None:
-        self._g.confirm = ""
-        if self._no:
-            self._no()
 
     # --- кнопки диалога ---
 

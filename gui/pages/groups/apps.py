@@ -12,7 +12,7 @@ from gui.rows import new_group_item
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
-from .shared import address, group_items, undo_move
+from .shared import address, group_items, set_rule_enabled, undo_move
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -77,7 +77,7 @@ class Apps:
         ]
 
     def _on_rule_enable(self, rule_id: str, on: bool) -> None:
-        self._win.ctrl.rules.set_enabled(rule_id, on)
+        set_rule_enabled(self._win, rule_id, on)
 
     def _moved(self, change: MoveChange, target: Group | None) -> None:
         """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора

@@ -122,9 +122,8 @@ class MainWindow:
     def close_menu(self) -> None:
         self._menu.close()
 
-    def confirm(self, title: str, text: str, on_yes: Callable[[], None],
-                on_no: Callable[[], None] | None = None) -> None:
-        self.dialogs.confirm(title, text, on_yes, on_no)
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
+        self.dialogs.confirm(title, text, on_yes)
 
     def background[R](self, work: Callable[[], R], then: Callable[[R], None]) -> None:
         """work — в пуле окна, then(результат) — в потоке интерфейса на такте опроса."""

@@ -1,5 +1,5 @@
-"""Общее для карточек, меню групп и списка серверов: адрес порта, поля приложений, пункты групп в меню, тосты
-с отменой."""
+"""Общее для карточек, меню групп, списка серверов и правил: адрес порта, поля приложений, пункты групп в меню,
+тосты с отменой, переключатель правила."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -145,3 +145,17 @@ def _on_undo_move(win: MainWindow, change: MoveChange) -> None:
 def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
     """Тост переноса или удаления приложения с «Вернуть»."""
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
+
+
+def _on_group_on(win: MainWindow, group_id: str) -> None:
+    win.ctrl.groups.set_enabled(group_id, True)
+
+
+def set_rule_enabled(win: MainWindow, rule_id: str, on: bool) -> None:
+    """Переключатель правила — только правило. Включённое в выключенной группе не действует: тост с «Включить
+    группу»."""
+    store = win.ctrl.store
+    win.ctrl.rules.set_enabled(rule_id, on)
+    if on and (r := store.rules.get(rule_id)) and not store.rule_on(r) and (g := store.groups.get(r.group_id)):
+        win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
+                  (T.rules.group_on, lambda: _on_group_on(win, g.id)))
