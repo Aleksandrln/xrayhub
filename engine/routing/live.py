@@ -21,7 +21,10 @@ from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
 from .reconnect import Reconnect
 
-_RELOAD = 1.0  # с: sing-box перечитывает изменённый файл rule-set (~0,5 с); соединения закрываются после
+# с после записи rule-set: sing-box перечитывает его через ~0,1–0,2 с (100 мс без изменений и разбор), соединения
+# закрываются после. Сеансы отказа UDP — на _REFUSED_AT и снова на _RELOAD (не успел — сеанс снова в отказе),
+# остальные — на _RELOAD.
+_REFUSED_AT, _RELOAD = 0.3, 1.0
 ANY_PROCESS = [{"process_path_regex": [".*"]}]  # KNOWN, когда отказ неизвестным выключен: известна любая
 
 
@@ -74,22 +77,25 @@ class LiveRules:
                 self._select(api, s, e)
         if api and prev and (prev.entries != plan.entries or switched):
             if self._rewritten:
-                time.sleep(_RELOAD)
+                time.sleep(_REFUSED_AT)
+                self._reconnect.refused(plan, api)
+                time.sleep(_RELOAD - _REFUSED_AT)
             self._reconnect.close(prev, plan, api, switched)
         self._reconnect.applied(old, plan)
 
     def known(self, conds: list[dict], api: _Api | None, added: set[str] | None) -> None:
         """Условия KNOWN — известные программы (sing-box перечитает файл сам). added — имена exe, ставшие известными
-        (None — любая): их сеансы отказа UDP закрываются, когда sing-box перечитал файл, — следующий пакет идёт
-        по правилам. OSError — файл не записан (набора файлов ещё нет — запишет restart)."""
+        (None — любая): их сеансы отказа UDP закрываются, когда sing-box перечитал файл (_REFUSED_AT и _RELOAD), —
+        следующий пакет идёт по правилам. OSError — файл не записан (набора файлов ещё нет — запишет restart)."""
         self._known = conds
         if not self._live:
             return
         self._files.write(KNOWN, conds)
         if api and added != set() and self._refused(api, added):
-            time.sleep(_RELOAD)
-            for c in self._refused(api, added):
-                api.disconnect(c["id"])
+            for wait in (_REFUSED_AT, _RELOAD - _REFUSED_AT):
+                time.sleep(wait)
+                for c in self._refused(api, added):
+                    api.disconnect(c["id"])
 
     def revive(self, on: bool) -> None:
         """UDP «Блокировать» — в REFUSE (сеанс закроется при снятии блокировки) или reject. OSError — файл

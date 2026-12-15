@@ -40,17 +40,24 @@ class Reconnect:
         """Новая раскладка: прежних соединений в ней нет."""
         self._gone = {}
 
+    @staticmethod
+    def refused(new: Plan, api: _ConnApi, conns: list[dict] | None = None) -> None:
+        """Закрыть сеансы отказа UDP (layout.REFUSE), которые по new не блокируются: следующий пакет идёт
+        по правилам (снова отказ — новый сеанс). conns — уже прочитанные соединения."""
+        for c in api.connections().get("connections") or [] if conns is None else conns:
+            if (c.get("chains") or [""])[0] == layout.REFUSE and _target_of(new, c.get("metadata") or {}) != BLOCK:
+                api.disconnect(c["id"])
+
     def close(self, old: Plan, new: Plan, api: _ConnApi, switched: set[int] | frozenset[int]) -> None:
         """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или порт, где ядро
-        сменило сервер (switched). Цель соединения — по chains: direct или порт правила его слота в old (правило
-        ушло — по _gone). Цель по new — _target_of; не проверить (нет пути процесса) — правило слота, если оно
-        не изменилось, иначе соединение закрывается. Сеанс отказа UDP (layout.REFUSE) закрывается, если по new
-        соединение не блокируется: следующий пакет идёт по правилам (снова отказ — новый сеанс)."""
-        for c in api.connections().get("connections") or []:
+        сменило сервер (switched), и сеансы отказа, которые по new не блокируются (refused). Цель соединения —
+        по chains: direct или порт правила его слота в old (правило ушло — по _gone). Цель по new — _target_of;
+        не проверить (нет пути процесса) — правило слота, если оно не изменилось, иначе соединение закрывается."""
+        conns = api.connections().get("connections") or []
+        self.refused(new, api, conns)
+        for c in conns:
             chains = c.get("chains") or []
             if chains[:1] == [layout.REFUSE]:
-                if _target_of(new, c.get("metadata") or {}) != BLOCK:
-                    api.disconnect(c["id"])
                 continue
             if (slot := old.layout.slot_of(chains)) is None:
                 continue

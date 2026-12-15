@@ -27,6 +27,7 @@ class _Api:
 
     def disconnect(self, conn_id: str = "") -> None:
         self.log.append(("close", conn_id))
+        self.conns = [c for c in self.conns if c.get("id") != conn_id]
 
 
 class _Rules:
@@ -44,6 +45,7 @@ class _Rules:
 @pytest.fixture
 def rules(tmp_path, monkeypatch):
     """Planner, LiveRules и журнал шагов: запись файла (тег, условия) и выбор selector (слот, xr/direct)."""
+    monkeypatch.setattr(live, "_REFUSED_AT", 0)
     monkeypatch.setattr(live, "_RELOAD", 0)
     r, log = _Rules(tmp_path / "rules"), []
     files = r.live._files
@@ -261,19 +263,41 @@ def test_reconnect_refused_udp(rules):
     r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(BLOCK)), api)   # с a.exe блокировка снята
     assert [x[1] for x in log if x[0] == "close"] == ["ra"]
     log.clear()
+    api.conns.append(_refused("ra", processPath="/x/a.exe"))
     r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(DIRECT)), api)  # «Все остальные» — напрямую
     assert sorted(x[1] for x in log if x[0] == "close") == ["ra", "rc"]
+
+
+def test_refused_closed_twice(rules, monkeypatch):
+    """sing-box перечитал файл позже первого закрытия — пакет снова в отказе, новый сеанс закрывается на _RELOAD."""
+    r, log, api, _ = rules
+    r.restart(r.plan([Route(BLOCK, ["a.exe"], id="a")], _others()))
+    api.conns = [_refused("r1", processPath="/x/a.exe")]
+    late = iter([[_refused("r2", processPath="/x/a.exe")]])
+    monkeypatch.setattr(live.time, "sleep", lambda _s: api.conns or api.conns.extend(next(late, [])))
+    r.apply(r.plan([Route(DIRECT, ["a.exe"], id="a")], _others()), api)
+    assert [x[1] for x in log if x[0] == "close"] == ["r1", "r2"]
+    log.clear()
+    api.conns = [_refused("r3", processPath="/x/a.exe")]
+    late = iter([[_refused("r4", processPath="/x/a.exe")]])
+    r.live.known([singbox_rules.names_rule(["a.exe"])], api, {"a.exe"})
+    assert [x[1] for x in log if x[0] == "close"] == ["r3", "r4"]
 
 
 def test_known_closes_refused(rules):
     """Программа стала известной — её сеансы отказа UDP закрываются; None — известна любая."""
     r, log, api, _ = rules
     r.restart(r.plan([], _others()))
-    api.conns = [_refused("ra", processPath="C:\\x\\A.exe"), _refused("rb", processPath="/x/b.exe (root)"),
-                 _refused("rs", processPath=":System"), _conn("cc", DIRECT, "g", OTHERS, **_C)]
+
+    def conns() -> list[dict]:
+        return [_refused("ra", processPath="C:\\x\\A.exe"), _refused("rb", processPath="/x/b.exe (root)"),
+                _refused("rs", processPath=":System"), _conn("cc", DIRECT, "g", OTHERS, **_C)]
+
+    api.conns = conns()
     r.live.known([singbox_rules.names_rule(["a.exe", "system"])], api, {"a.exe", "system"})
     assert [x[1] for x in log if x[0] == "close"] == ["ra", "rs"]
     log.clear()
+    api.conns = conns()
     r.live.known([], api, set())
     assert not [x for x in log if x[0] == "close"]
     r.live.known(ANY_PROCESS, api, None)
