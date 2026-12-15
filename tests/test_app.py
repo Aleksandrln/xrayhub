@@ -429,8 +429,9 @@ def test_rules_add():
 
 
 def test_rules_switch_group(tmp_path, monkeypatch):
-    """Выключение последнего включённого правила группы выключает её, включение правила — включает её и только
-    это правило; кнопка группы включает и выключает все её правила."""
+    """Выключение всех правил группы её не выключает (порт может быть нужен не только правилам), включение
+    правила выключенной группы — включает её и только это правило; кнопка группы включает и выключает все её
+    правила."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
@@ -438,7 +439,8 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     c.rules.set_enabled(a.id, False)
     assert g.enabled
     c.rules.set_enabled(b.id, False)
-    assert not g.enabled and g.port == 10808
+    assert g.enabled and g.port == 10808
+    c.groups.power(g, False)
     c.rules.set_enabled(a.id, True)                             # включается только это правило
     assert g.enabled and (a.enabled, b.enabled) == (True, False)
     c.groups.set_enabled(g.id, False)                           # кнопка группы — все её правила
