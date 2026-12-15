@@ -1,4 +1,4 @@
-"""Панель серверов — боковой список (gui/side.py) у меню, диалога или кнопки: «Все серверы…», «Выбрать VPN»,
+"""Панель серверов — боковой список (gui/side.py) у меню, диалога или кнопки: «Новая группа…», «Выбрать VPN»,
 выбор сервера и свободного сервера группы."""
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from gui.kit.menu import Fold, Item, MenuItem
 from common.texts import T
 from gui.kit.theme import split_flag
 from gui.present import source_title
-from .rows import server_entry
+from gui.rows import server_entry
 
 if TYPE_CHECKING:
     from gui.window import MainWindow

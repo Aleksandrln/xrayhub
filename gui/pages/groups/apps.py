@@ -8,6 +8,7 @@ from app.actions.apps import MoveChange
 from app.state.models import GROUP, OTHERS, Group, Rule
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
+from gui.rows import new_group_item
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
@@ -59,7 +60,7 @@ class Apps:
     def _group_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
         """Группы под query; «Новая группа…» поиском не скрывается."""
         return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query), "-",
-                Item(T.groups.new_group, lambda: self._on_move_panel(rule_ids), "plus")]
+                new_group_item(lambda: self._on_move_panel(rule_ids), panel=False)]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
         """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор

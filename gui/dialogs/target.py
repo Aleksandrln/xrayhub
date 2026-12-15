@@ -1,105 +1,49 @@
-"""Диалог «Через»: куда идёт приложение или «Все остальные» — группа, сервер (группа только этого сервера,
-Apps.move_to_server), напрямую или блок."""
+"""Окно цели правила («Через», «Действие» окна правила) поверх страницы или диалога: группы, «Новая группа…» —
+панель серверов рядом, «Напрямую», «Блокировать». Выбор закрывает окно."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.state.models import GROUP, OTHERS, Rule
+from app.state.models import GROUP
 from common.parser.models import Server
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, ItemList, Label, MenuItem
 from common.texts import T
-from gui.kit.theme import GREEN, GREY, split_flag
-from gui.present import action_name, group_title, rule_title, source_title
-from .rows import fastest, server_entry
+from gui.kit.theme import GREY
+from gui.present import action_name
+from gui.rows import group_entry, new_group_item
 from .servers import ServerPanel
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
-    from .layer import Dialogs
-
-_FAST_TARGETS = 3  # быстрых по пингу серверов без поиска
-
-
-def _ignore(*_args: object) -> None:
-    pass
 
 
 class TargetDialog:
-    def __init__(self, win: MainWindow, layer: Dialogs, panel: ServerPanel) -> None:
+    def __init__(self, win: MainWindow, panel: ServerPanel) -> None:
         self._win = win
         self._g = win.ui.Dialogs
-        self._layer = layer
         self._panel = panel
         self._list = ItemList(self._g, "target_")
-        self._rule = Rule()
-        self._group: Callable[[str, str], None] = _ignore
-        self._server: Callable[[str, Server], None] = _ignore
-        self._action: Callable[[str, str], None] = _ignore
-        win.bind(self._g, target_picked=self._list.on_pick, target_searched=self._list.on_search)
+        win.bind(self._g, target_picked=self._list.on_pick)
 
-    def open(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
-             on_action: Callable[[str, str], None]) -> None:
-        self._rule = rule
-        self._group, self._server, self._action = on_group, on_server, on_action
-        self._list.show(self._items)
-        title = T.target.title_others if rule.id == OTHERS else T.target.title.format(app=rule_title(rule))
-        self._layer.open("target", title, "", self._layer.close)
-
-    def _items(self, query: str) -> list[MenuItem]:
-        """Без поиска: группы, _FAST_TARGETS быстрых по пингу серверов и «Все серверы…» (панель по подпискам);
-        с поиском — группы по имени и серверам и подходящие серверы. Серверы групп только из них не повторяются."""
-        ctrl, store, r = self._win.ctrl, self._win.ctrl.store, self._rule
-        q = query.strip().lower()
-        current = store.groups.get(r.group_id) if r.action == GROUP else None
-        items: list[MenuItem] = []
-
-        groups = [g for g in store.groups if not q or q in group_title(g).lower()
-                  or any(q in s.name.lower() for s in store.catalog.servers_of(g))]
-        if groups:
-            items.append(Label(T.target.groups))
-        for g in groups:
-            srv = store.catalog.resolve(g)
-            detail = split_flag(srv.name)[1] if srv else T.status.empty
-            if not g.enabled:
-                detail = f"{detail} · {T.status.off}"
-            items.append(Item(group_title(g), lambda g=g: self._on_group(g.id), detail=detail,
-                              right=f":{g.port}" if g.port else "", right_tone=GREY,
-                              dot=GREEN if ctrl.ports.group_up(g) else GREY, checked=g is current))
-
-        taken = {(g.refs[0].sub_id, g.refs[0].server_id) for g in store.groups if len(g.refs) == 1}
-        if q:
-            extra = [s for sid in store.catalog.sources() for s in store.catalog.servers_in(sid)
-                     if q in s.name.lower() and (s.source, s.id) not in taken]
-        else:
-            extra = fastest(ctrl, _FAST_TARGETS, lambda s: (s.source, s.id) in taken)
-        if extra or not q:
-            items.append(Label(T.target.server))
-        items += [Item(**server_entry(ctrl, srv, source_title(ctrl, srv.source)),
-                       action=lambda srv=srv: self._on_server(srv)) for srv in extra]
-        if not q:
-            items.append(Item(T.target.all_servers, self._on_all_servers, "server", panel=True))
-        return items + [
+    def open(self, title: str, current: tuple[str, str], on_group: Callable[[str], None],
+             on_server: Callable[[Server], None], on_action: Callable[[str], None]) -> None:
+        """current — (действие, id группы), см. rows.rule_choice; on_server — сервер из «Новая группа…»."""
+        groups = self._win.ctrl.store.groups
+        items: list[MenuItem] = [
+            bool(groups) and Label(T.target.groups),
+            *(Item(**group_entry(self._win.ctrl, g), action=lambda g=g: self._on_pick(on_group, g.id),
+                   checked=current == (GROUP, g.id)) for g in groups),
+            new_group_item(lambda: self._panel.open({}, lambda s: self._on_pick(on_server, s))),
             "-",
-            Item(action_name(DIRECT), lambda: self._on_action(DIRECT), dot=GREY, checked=r.action == DIRECT),
-            Item(action_name(BLOCK), lambda: self._on_action(BLOCK), dot=GREY, checked=r.action == BLOCK),
+            *(Item(action_name(a), lambda a=a: self._on_pick(on_action, a), dot=GREY, checked=current[0] == a)
+              for a in (DIRECT, BLOCK)),
         ]
+        self._list.show(items)
+        self._g.target = title
 
-    # --- обработчики ---
-
-    def _on_all_servers(self) -> None:
-        """Панель у «Все серверы…»."""
-        self._panel.open({}, self._on_server)
-
-    def _on_group(self, group_id: str) -> None:
-        self._layer.close()
-        self._group(self._rule.id, group_id)
-
-    def _on_server(self, server: Server) -> None:
-        self._layer.close()
-        self._server(self._rule.id, server)
-
-    def _on_action(self, action: str) -> None:
-        self._layer.close()
-        self._action(self._rule.id, action)
+    def _on_pick[V](self, then: Callable[[V], None], value: V) -> None:
+        self._g.target = ""
+        self._panel.close()
+        then(value)

@@ -1,5 +1,6 @@
-"""Диалог правила: приложений (exe из запущенных или файл) или адресов и сетей (хосты, IP, порты); действие; «Новая
-группа…» — группа с выбранным сервером и свободным портом, создаётся включённой при сохранении."""
+"""Диалог правила: приложений (exe из запущенных или файл) или адресов и сетей (хосты, IP, порты); действие — окно
+цели поверх (как «Через»); «Новая группа…» — группа с сервером из панели рядом и свободным портом, создаётся
+включённой при сохранении."""
 from __future__ import annotations
 
 import re
@@ -8,8 +9,6 @@ from dataclasses import replace
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
-import slint
-
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
 from app.state.rules import app_name, is_site
@@ -17,7 +16,8 @@ from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
 from gui.kit.flags import flag
 from gui.kit.theme import split_flag
-from gui.present import action_name, group_choice, host_text, rule_target, rule_title
+from gui.present import action_name, group_title, host_text, rule_target, rule_title
+from gui.rows import rule_choice
 from .picker import AppPicker
 
 _NEW = "new"  # действие «Новая группа…»
@@ -53,8 +53,9 @@ class RuleDialog:
         self._site = False  # правило адресов и сетей, иначе приложений
         self._rule_id = ""  # правило в окне: его exe не считаются занятыми
         self._server: Server | None = None  # сервер новой группы
+        self._choice = ("", "")  # (действие, id группы); "" — не выбрано
         win.bind(self._g, browse=self._on_browse, running=self._on_running, procs_edited=self._on_procs_edited,
-                 new_server_pick=self._on_new_server_pick)
+                 action_pick=self._on_action_pick)
 
     def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
              site: bool = False) -> None:
@@ -69,20 +70,15 @@ class RuleDialog:
         g.domains = ", ".join(host_text(d) for d in r.domains)
         g.ip, g.ports = ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
         g.rule_tun, g.rule_ports = r.via_tun, r.via_ports
-        groups = ctrl.store.groups
-        choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups] + [(_NEW, "")]  # (action, group_id)
-        g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups]
-                                    + [T.rule_dialog.new_group])
-        g.action_new, g.new_group = len(choices) - 1, ""
-        self._show_server(None)
-        current = (r.action, r.group_id if r.action == GROUP else "")
-        g.action = choices.index(current) if current in choices else -1
+        self._server = None
+        known = r.action in (DIRECT, BLOCK) or r.action == GROUP and ctrl.store.groups.get(r.group_id) is not None
+        self._choose(rule_choice(r if known else None))
         self._on_procs_edited()
         edit = rule is not None and not new
         title = (T.rule_dialog.title_edit if edit else T.rule_dialog.title_site if self._site
                  else T.rule_dialog.title_app)
         self._layer.open("rule", title,
-                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, choices, on_save))
+                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, on_save))
 
     def _add_process(self, name: str) -> None:
         lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]
@@ -105,12 +101,12 @@ class RuleDialog:
 
     # --- обработчики ---
 
-    def _on_ok(self, r: Rule, choices: list[tuple[str, str]], on_save: Callable[[Rule], None]) -> None:
+    def _on_ok(self, r: Rule, on_save: Callable[[Rule], None]) -> None:
         g = self._g
-        if not 0 <= g.action < len(choices):
+        action, group_id = self._choice
+        if not action:
             self._layer.error(T.rule_dialog.no_action)
             return
-        action, group_id = choices[g.action]
         ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
         site = self._site
@@ -122,23 +118,41 @@ class RuleDialog:
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)
             return
-        if action == _NEW:
-            if not self._server:
-                self._layer.error(T.rule_dialog.no_server)
-                return
-            name = g.new_group.strip() or rule.name or _apps_title(rule.processes)
+        if action == _NEW and self._server:
+            name = rule.name or _apps_title(rule.processes)
             rule = replace(rule, action=GROUP, group_id=ctrl.groups.new(self._server, name, auto_port=True).id)
         self._layer.close()
         on_save(rule)
 
-    def _show_server(self, server: Server | None) -> None:
-        self._server = server
-        cc, name = split_flag(server.name) if server else ("", "")
-        self._g.new_server, self._g.new_flag, self._g.new_has_flag = name or (server.name if server else ""), \
-            flag(cc), bool(cc)
+    def _choose(self, choice: tuple[str, str]) -> None:
+        """Действие на кнопке: имя и порт группы, «Напрямую», «Блокировать», флаг и «Новая группа · сервер»."""
+        self._choice = choice
+        action, group_id = choice
+        group = self._win.ctrl.store.groups.get(group_id) if action == GROUP else None
+        srv = self._server if action == _NEW else None
+        cc, name = split_flag(srv.name) if srv else ("", "")
+        g = self._g
+        g.action_text = (group_title(group) if group else T.rule_dialog.new_group.format(server=name or srv.name)
+                         if srv else action_name(action) if action else "")
+        g.action_port = f":{group.port}" if group and group.port else ""
+        g.action_flag, g.action_has_flag = flag(cc), bool(cc)
 
-    def _on_new_server_pick(self) -> None:
-        self._layer.server(self._show_server)
+    def _on_action_pick(self) -> None:
+        g = self._g
+        name = g.rule_name.strip() or ("" if self._site else _apps_title(_proc_lines(g.procs)))
+        self._layer.target(T.target.title.format(app=name) if name else T.rule_dialog.action, self._choice,
+                           self._on_action_group, self._on_new_server, self._on_action)
+
+    def _on_action_group(self, group_id: str) -> None:
+        self._choose((GROUP, group_id))
+
+    def _on_action(self, action: str) -> None:
+        self._choose((action, ""))
+
+    def _on_new_server(self, server: Server) -> None:
+        """Сервер из «Новая группа…» — сервер новой группы."""
+        self._server = server
+        self._choose((_NEW, ""))
 
     def _on_browse(self) -> None:
         self._win.pick_exe(T.rule_dialog.title_app, self._on_picked_exe)
@@ -147,9 +161,8 @@ class RuleDialog:
         self._add_process(PureWindowsPath(path).name)
 
     def _on_procs_edited(self) -> None:
-        """Под полем — exe, которые перейдут из других правил. new_apps — подсказка имени новой группы."""
+        """Под полем — exe, которые перейдут из других правил."""
         self._g.procs_note = "" if self._site else self._taken()
-        self._g.new_apps = _apps_title(_proc_lines(self._g.procs))
 
     def _on_running(self) -> None:
         self._picker.open(self._on_running_picked)

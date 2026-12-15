@@ -240,19 +240,18 @@ def test_servers_sort_click_cycle():
 
 
 def test_rule_dialog_new_group_name():
-    """«Новая группа…» в окне правила: пустое имя — название правила, без него — приложения без .exe, без них — ""
+    """«Новая группа…» в окне правила: имя — название правила, без него — приложения без .exe, без них — ""
     (имя сервера, server_group)."""
     created = []
     groups = SimpleNamespace(new=lambda server, name, auto_port: created.append(name) or SimpleNamespace(id="g"))
     ctrl = SimpleNamespace(rules=SimpleNamespace(check=lambda r: ""), groups=groups)
     layer = SimpleNamespace(close=lambda: None, error=created.append)
-    page = SimpleNamespace(_win=SimpleNamespace(ctrl=ctrl), _layer=layer, _server=object(), _site=False)
-    page._g = g = SimpleNamespace(action=0, ports="", domains="", ip="", new_group="", rule_tun=True,
-                                  rule_ports=False)
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=ctrl), _layer=layer, _server=object(), _site=False,
+                           _choice=(rule._NEW, ""))
+    page._g = g = SimpleNamespace(ports="", domains="", ip="", rule_tun=True, rule_ports=False)
     saved = []
-    for g.rule_name, g.procs, g.new_group in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe", ""),
-                                              ("Игры", "steam.exe", ""), ("Игры", "steam.exe", " Моя "),
-                                              ("", "", "")]:
-        rule.RuleDialog._on_ok(page, Rule(), [(rule._NEW, "")], saved.append)
-    assert created == ["Claude, steam", "Игры", "Моя", ""]
+    for g.rule_name, g.procs in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe"), (" Игры ", "steam.exe"),
+                                 ("", "")]:
+        rule.RuleDialog._on_ok(page, Rule(), saved.append)
+    assert created == ["Claude, steam", "Игры", ""]
     assert all(r.action == GROUP and r.group_id == "g" for r in saved)

@@ -100,11 +100,6 @@ def action_name(action: str) -> str:
     return T.rules.block if action == BLOCK else T.rules.direct
 
 
-def group_choice(g: Group) -> str:
-    """Группа в списке действий правила."""
-    return T.rule_dialog.group_choice.format(group=group_title(g), port=g.port or T.groups.no_port)
-
-
 def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 

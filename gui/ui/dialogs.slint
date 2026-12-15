@@ -1,8 +1,9 @@
-// Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — выбор приложения и подтверждение.
+// Модальные диалоги поверх окна. Открытый диалог — Dialogs.open; поверх него — цель правила, выбор приложения и
+// подтверждение.
 // Короткие диалоги (сведения, архив настроек, подтверждение) — Modal: 320px (архив — 460px, сведения — 620px),
 // кнопки в подвале. Щелчок мимо — отмена у них, «Через» и выбора
 // приложения (списки), у форм и архива (поле пути) — нет.
-import { Button, CheckBox, ComboBox } from "std-widgets.slint";
+import { Button, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme, Icon, IconButton, Pic, TextLine, PromptLine, TextBox } from "theme.slint";
 import { ListRow, ItemList, Side } from "list.slint";
@@ -14,7 +15,7 @@ export struct InfoRow {
 }
 
 export global Dialogs {
-    in-out property <string> open;  // sub, rule, target, info, backup; "" — закрыт
+    in-out property <string> open;  // sub, rule, info, backup; "" — закрыт
     in property <string> title;
     in property <string> ok-text;
     in-out property <string> error;
@@ -34,16 +35,12 @@ export global Dialogs {
     in-out property <string> ports;
     in-out property <bool> rule-tun;  // правило адресов и сетей действует на трафик TUN
     in-out property <bool> rule-ports;  // и на трафик портов групп
-    in property <[string]> actions;  // Direct, Block, группы, «Новая группа…»
-    in-out property <int> action;
-    in property <int> action-new;  // номер пункта «Новая группа…»: под списком — сервер и название
-    in-out property <string> new-group;  // "" — название правила, иначе приложения (new-apps), иначе сервер
-    in property <string> new-apps;  // имена exe правила без .exe
-    in property <string> new-server;  // имя выбранного сервера новой группы, "" — не выбран
-    in property <image> new-flag;
-    in property <bool> new-has-flag;
-    // цель правила
-    in-out property <string> target-query;
+    in property <string> action-text;  // выбранное действие: группа, «Напрямую», «Блокировать», «Новая группа · сервер»
+    in property <string> action-port;  // ":порт" выбранной группы
+    in property <image> action-flag;  // флаг сервера новой группы
+    in property <bool> action-has-flag;
+    // цель правила: заголовок, "" — закрыто
+    in-out property <string> target;
     in property <[ListRow]> target-items;
 
     in property <[InfoRow]> info-rows;
@@ -74,11 +71,10 @@ export global Dialogs {
     callback browse();
     callback running();
     callback procs-edited();
-    callback new-server-pick();  // список серверов — под кнопкой (Side.*)
+    callback action-pick();
     callback picker-searched(string);
     callback picker-picked(string);
     callback confirmed();
-    callback target-searched(string);
     callback target-picked(string);
     callback info-copy(int);
     callback backup-browse();
@@ -241,8 +237,8 @@ component Field inherits VerticalLayout {
     }
 }
 
-// Сервер новой группы в окне правила: флаг, имя или приглашение, ▾; список — под кнопкой.
-component ServerButton inherits Rectangle {
+// Действие в окне правила: флаг, текст или приглашение, порт, ▾; щелчок — окно цели.
+component ActionButton inherits Rectangle {
     height: 32px;
     border-radius: 6px;
     border-width: 1px;
@@ -252,29 +248,30 @@ component ServerButton inherits Rectangle {
         padding-left: 10px;
         padding-right: 8px;
         spacing: 8px;
-        if Dialogs.new-has-flag: Pic {
-            source: Dialogs.new-flag;
+        if Dialogs.action-has-flag: Pic {
+            source: Dialogs.action-flag;
             w: 20px;
             h: 14px;
         }
         Text {
             horizontal-stretch: 1;
-            text: Dialogs.new-server != "" ? Dialogs.new-server : T.rule_dialog.new_group_pick;
+            text: Dialogs.action-text != "" ? Dialogs.action-text : T.rule_dialog.no_action;
             font-size: Theme.body;
-            color: Dialogs.new-server != "" ? Theme.text : Theme.muted;
+            color: Dialogs.action-text != "" ? Theme.text : Theme.muted;
             vertical-alignment: center;
             overflow: elide;
+        }
+        if Dialogs.action-port != "": Text {
+            text: Dialogs.action-port;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
         }
         Icon { source: @image-url("icons/caret.svg"); size: 14px; }
     }
     area := TouchArea {
         mouse-cursor: pointer;
-        clicked => {
-            Side.x = root.absolute-position.x;
-            Side.left = root.absolute-position.x + root.width;
-            Side.y = root.absolute-position.y + root.height + 4px;
-            Dialogs.new-server-pick();
-        }
+        clicked => { Dialogs.action-pick(); }
     }
 }
 
@@ -424,56 +421,39 @@ component RuleForm inherits Card {
     }
     Field {
         label: T.rule_dialog.action;
-        ComboBox {
-            model: Dialogs.actions;
-            current-index <=> Dialogs.action;
-        }
-    }
-    if Dialogs.action == Dialogs.action-new: HorizontalLayout {
-        spacing: 12px;
-        Field {
-            label: T.rule_dialog.new_group_server;
-            hint: T.rule_dialog.new_group_server_hint;
-            ServerButton { }
-        }
-        Field {
-            label: T.rule_dialog.new_group_name;
-            hint: T.rule_dialog.new_group_hint;
-            PromptLine {
-                text <=> Dialogs.new-group;
-                placeholder: Dialogs.rule-name != "" ? Dialogs.rule-name
-                    : Dialogs.new-apps != "" ? Dialogs.new-apps : Dialogs.new-server;
-            }
-        }
+        ActionButton { }
     }
     Buttons { }
 }
 
+// Цель правила («Через», «Действие» окна правила): группы, «Новая группа…» — панель серверов справа, «Напрямую»,
+// «Блокировать».
 component TargetForm inherits Card {
-    title: Dialogs.title;
+    title: Dialogs.target;
     card-width: 400px;
     ItemList {
         height: 458px;
         items: Dialogs.target-items;
-        search: true;
-        placeholder: T.target.search;
-        query <=> Dialogs.target-query;
         beside: Side.shown;
+        hover-open: true;
         list-background: Theme.card;
         picked(e, top) => {
-            // панель «Все серверы…» открывается справа от строки
+            // панель «Новая группа…» открывается справа от строки
             Side.x = self.absolute-position.x + self.width + 8px;
             Side.left = self.absolute-position.x - 8px;
             Side.y = top;
             Dialogs.target-picked(e.id);
         }
-        searched(text) => { Dialogs.target-searched(text); }
+        side-closed => { Side.shown = false; }
     }
     HorizontalLayout {
         alignment: end;
         Button {
             text: T.dialog.cancel;
-            clicked => { Dialogs.cancel(); }
+            clicked => {
+                Dialogs.target = "";
+                Side.shown = false;
+            }
         }
     }
 }
@@ -659,6 +639,13 @@ component Confirm inherits Modal {
 // Слой диалогов на всё окно. Esc закрывает верхний диалог.
 export component DialogLayer inherits Rectangle {
     if Dialogs.open != "": FocusScope {
+        // фокус был в окне поверх: без него Esc не дошёл бы до диалога
+        property <bool> covered: Dialogs.target != "" || Dialogs.picker || Dialogs.confirm != "";
+        changed covered => {
+            if !self.covered {
+                self.focus();
+            }
+        }
         key-pressed(e) => {
             if (e.text == Key.Escape) {
                 Dialogs.cancel();
@@ -672,12 +659,36 @@ export component DialogLayer inherits Rectangle {
         }
         if Dialogs.open == "sub": SubscriptionForm { }
         if Dialogs.open == "rule": RuleForm { }
-        if Dialogs.open == "target": TargetForm { }
         if Dialogs.open == "info": FocusScope {
             init => { self.focus(); }
             InfoForm { }
         }
         if Dialogs.open == "backup": BackupForm { }
+    }
+    if Dialogs.target != "": FocusScope {
+        init => { self.focus(); }
+        // фокус был в поиске панели серверов: без него Esc не дошёл бы до окна
+        property <bool> side: Side.shown;
+        changed side => {
+            if !self.side {
+                self.focus();
+            }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Dialogs.target = "";
+                Side.shown = false;
+                return accept;
+            }
+            reject
+        }
+        Veil {
+            clicked => {
+                Dialogs.target = "";
+                Side.shown = false;
+            }
+        }
+        TargetForm { }
     }
     if Dialogs.picker: FocusScope {
         key-pressed(e) => {

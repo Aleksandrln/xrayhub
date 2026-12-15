@@ -12,8 +12,9 @@ from common import loopback
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T
-from gui.kit.theme import GREEN, GREY, YELLOW, app_hue, plain, split_flag
-from gui.present import apps_text, exe_name, group_title, rule_title
+from gui.kit.theme import GREEN, YELLOW, app_hue, plain, split_flag
+from gui.present import exe_name, group_title, rule_title
+from gui.rows import group_entry
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -90,19 +91,10 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             "drop": T.groups.drop_to.format(server=group_title(g)), "drop_port": f":{g.port}" if g.port else ""}
 
 
-def _group_entry(ctrl: Controller, g: Group) -> dict:
-    """Поля пункта группы: точка состояния, имя, «рабочий сервер · :порт · N приложений»."""
-    srv = ctrl.store.catalog.resolve(g)
-    detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
-              apps_text(len(ctrl.store.rules.apps_in(g))))
-    return {"text": plain(group_title(g)), "dot": GREEN if ctrl.ports.group_up(g) else GREY,
-            "detail": plain(" · ".join(x for x in detail if x))}
-
-
 def group_items(ctrl: Controller, skip: str, on_pick: Callable[[Group], None], query: str = "") -> list[MenuItem]:
     """Группы, кроме skip, подходящие под query."""
     q = query.strip().lower()
-    return [Item(**_group_entry(ctrl, g), action=lambda g=g: on_pick(g))
+    return [Item(**group_entry(ctrl, g), action=lambda g=g: on_pick(g))
             for g in ctrl.store.groups if g.id != skip and q in group_title(g).lower()]
 
 
@@ -117,7 +109,7 @@ def pin_items(ctrl: Controller, server: Server, on_pin: Callable[[Group], None],
     for g in ctrl.store.groups:
         if g is skip:
             continue
-        entry = _group_entry(ctrl, g) | {"selected": g.id == ctrl.store.selected}
+        entry = group_entry(ctrl, g) | {"selected": g.id == ctrl.store.selected}
         if ctrl.store.catalog.ref_of(g, server):
             rank, entry = 3, entry | {"hint": T.groups.copy_has}
         else:
