@@ -277,11 +277,10 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
 
 
 def test_children_follow_parent_rule(tmp_path, monkeypatch):
-    """Потомок без своего правила — в условиях правила предка (путь exe), пока флажок у правила включён."""
+    """Потомок без своего правила — в условиях правила предка (имя exe), пока флажок у правила включён."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    game = "/opt/games/game"
-    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "/usr/bin/steam", 10),
-                                                             11: children.Node(10, game, 11)})
+    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
+                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
     c._children._step()
 
@@ -290,7 +289,7 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
         return e.rules[0]["process_path_regex"]
 
     c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)^/opt/games/game$"]
+    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
     c.store.rules[0].children = False
     c.routing.sync()
     assert regex() == ["(?i)(^|[\\\\/])steam$"]

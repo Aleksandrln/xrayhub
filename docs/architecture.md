@@ -17,7 +17,7 @@
 | `common/paths.py` | каталоги файлов программы рядом с кодом: `ROOT` (в сборке — `_internal\`), `ASSETS`, `LOCALES`, `CONFIG` (`deploy/config`: `version.txt`, `cores.toml`) |
 | `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
 | `common/applog.py` | файл лога: строки «Лога», необработанные исключения, стеки при аварийном завершении, stderr без консоли |
-| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI и MachineGuid (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |
+| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI и MachineGuid (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32, список процессов (`NtQuerySystemInformation`) |
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, дерево процессов, владельцы сокетов, строка запуска |
 | `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
@@ -46,7 +46,7 @@
 | `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; группа сервера, удаление подписки и группы, групп под приложения без правил |
 | `app/services/ports.py` | `Ports`: порты групп → фрагменты для `XrayCore` и передние процессы (`Fronts`), пользователи хаба, состояние ядра и портов |
 | `app/services/routing.py` | `Routing`: правила и группы → план (`Planner`) → пользователи хаба в xray (`Ports`) и sing-box (`Tun`); правило соединения и цели правил для GUI |
-| `app/services/children.py` | `Children`: потомки приложений правил по дереву процессов → пути их exe в условиях правила предка |
+| `app/services/children.py` | `Children`: потомки приложений правил по дереву процессов → имена их exe в условиях правила предка |
 | `app/services/tun.py` | `Tun`: процесс sing-box (`Router` или `RemoteRouter`), его конфиг и план в нём (`LiveRules`), конфликтующие программы |
 | `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID |
 | `app/services/updates.py` | `Updates`: последний релиз GitHub, MSI языка установки со сверкой SHA-256, команда установки |

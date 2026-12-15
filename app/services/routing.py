@@ -1,6 +1,6 @@
 """Маршрутизация по приложениям: правила store → план (engine.routing.plan) → пользователи хаба xray (Ports)
 и sing-box (Tun); правила адресов и сетей с via_ports — ещё и правила портов в xray (Ports). Правило приложений
-с children получает и пути exe потомков его приложений (Children)."""
+с children получает и имена exe потомков его приложений (Children)."""
 from __future__ import annotations
 
 from engine.routing.plan import Plan, Planner, Route, port_rule
@@ -20,7 +20,7 @@ class Routing:
     def __init__(self, store: Store, ports: Ports, tun: Tun, children: Children) -> None:
         self._store, self._ports, self._tun, self._children = store, ports, tun, children
         self._planner = Planner()
-        self._inherited: dict[str, list[str]] = {}  # id правила → пути exe потомков (Children.update)
+        self._inherited: dict[str, list[str]] = {}  # id правила → имена exe потомков (Children.update)
 
     @property
     def targets(self) -> dict[str, int | str]:
@@ -38,7 +38,7 @@ class Routing:
         плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
         не подхватится. План и правила портов считаются до применения портов; сервер группы не поднялся (xray
         не принял) — пересчитываются. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются.
-        Пути потомков — по последнему опросу Children: появился или ушёл потомок — он снова вызывает sync."""
+        Имена потомков — по последнему опросу Children: появился или ушёл потомок — он снова вызывает sync."""
         s = self._store.settings
         ready = self._tun.ready(s)
         if self._tun.pop_stopped() or not ready:

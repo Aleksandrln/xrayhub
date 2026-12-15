@@ -1,4 +1,4 @@
-"""Процессы ОС через psutil: запущенные, владельцы сокетов, строка запуска. Работает и вне Windows."""
+"""Процессы ОС через psutil: запущенные, дерево процессов, владельцы сокетов, строка запуска. Работает и вне Windows."""
 from __future__ import annotations
 
 import ipaddress
@@ -7,16 +7,22 @@ import socket
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import psutil
+
+from . import winapi
+
+_paths: dict[tuple[int, float], str] = {}  # tree в Windows: (pid, время запуска) → путь, читается раз на процесс
 
 
 @dataclass(frozen=True)
 class Node:
-    """Процесс в дереве: родитель, путь exe (пусто — нет доступа), время запуска (PID завершившегося родителя
-    может достаться другому процессу — он запущен позже потомка)."""
+    """Процесс в дереве: родитель, имя exe, путь (пусто — нет доступа), время запуска (PID завершившегося родителя
+    может достаться другому процессу — он запущен позже потомка; единицы — свои у каждой ОС)."""
     ppid: int
-    exe: str
+    name: str
+    path: str
     started: float
 
 
@@ -25,11 +31,30 @@ def running() -> list[tuple[str, str]]:
     return [(p.info["name"], p.info["exe"] or "") for p in psutil.process_iter(["name", "exe"]) if p.info["name"]]
 
 
+def _image_path(pid: int) -> str:
+    try:
+        return psutil.Process(pid).exe()
+    except psutil.Error:
+        return ""
+
+
 def tree() -> dict[int, Node]:
-    """Запущенные процессы: pid → Node. psutil хранит объекты процессов между вызовами process_iter, родитель, путь
-    и время запуска читаются у процесса один раз."""
-    return {p.pid: Node(p.info["ppid"] or 0, p.info["exe"] or "", p.info["create_time"] or 0.0)
-            for p in psutil.process_iter(["ppid", "exe", "create_time"])}
+    """Запущенные процессы: pid → Node. В Windows — одним системным вызовом (winapi.process_list), путь — только
+    у нового процесса; вне Windows — psutil."""
+    if not winapi.IS_WINDOWS:
+        return {p.pid: Node(p.info["ppid"] or 0, Path(p.info["exe"]).name if p.info["exe"] else p.info["name"] or "",
+                            p.info["exe"] or "", p.info["create_time"] or 0.0)
+                for p in psutil.process_iter(["ppid", "name", "exe", "create_time"])}
+    out, seen = {}, set()
+    for pid, ppid, name, started in winapi.process_list():
+        key = (pid, started)
+        if key not in _paths:
+            _paths[key] = _image_path(pid) if name else ""
+        seen.add(key)
+        out[pid] = Node(ppid, name, _paths[key], started)
+    for key in _paths.keys() - seen:
+        del _paths[key]
+    return out
 
 
 def socket_owners() -> dict[tuple[str, str, int], int]:

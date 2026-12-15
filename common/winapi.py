@@ -99,9 +99,16 @@ if IS_WINDOWS:
             ("nFileExtension", w.WORD), ("lpstrDefExt", w.LPCWSTR), ("lCustData", w.LPARAM), ("lpfnHook", w.LPVOID),
             ("lpTemplateName", w.LPCWSTR), ("pvReserved", w.LPVOID), ("dwReserved", w.DWORD), ("FlagsEx", w.DWORD)]
 
+    _ntdll = ctypes.WinDLL("ntdll")
+    _ntdll.NtQuerySystemInformation.restype = ctypes.c_long  # NTSTATUS: < 0 — ошибка
+    _ntdll.NtQuerySystemInformation.argtypes = (ctypes.c_int, w.LPVOID, w.ULONG, ctypes.POINTER(w.ULONG))
+
     _comdlg32 = ctypes.WinDLL("comdlg32")
     _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
     _comdlg32.GetSaveFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
+
+_SYSTEM_PROCESS_INFORMATION = 5
+_STATUS_INFO_LENGTH_MISMATCH = 0xC0000004 - (1 << 32)
 
 _job = None
 _mutex = None
@@ -159,6 +166,40 @@ def ui_language() -> str:
     buf = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
     # LANGID — это LCID с порядком сортировки по умолчанию
     return buf.value if _k32.LCIDToLocaleName(_k32.GetUserDefaultUILanguage(), buf, len(buf), 0) else ""
+
+
+def _process_entries(buf: bytes, base: int) -> list[tuple[int, int, str, int]]:
+    """Записи SYSTEM_PROCESS_INFORMATION (x64) из буфера по адресу base: (pid, pid родителя, имя exe, время
+    запуска FILETIME). Имя — UNICODE_STRING с указателем внутрь того же буфера."""
+    out, off = [], 0
+    while True:
+        step, = struct.unpack_from("<I", buf, off)
+        started, = struct.unpack_from("<q", buf, off + 32)
+        size, = struct.unpack_from("<H", buf, off + 56)
+        name_at, = struct.unpack_from("<Q", buf, off + 64)
+        pid, ppid = struct.unpack_from("<QQ", buf, off + 80)
+        name = buf[name_at - base:name_at - base + size].decode("utf-16-le") if name_at else ""
+        out.append((pid, ppid, name, started))
+        if not step:
+            return out
+        off += step
+
+
+def process_list() -> list[tuple[int, int, str, int]]:
+    """Все процессы одним вызовом NtQuerySystemInformation: (pid, pid родителя, имя exe, время запуска). Доступ
+    к процессам не нужен, поэтому видны и запущенные с правами выше. Вне Windows — пусто."""
+    if not IS_WINDOWS:
+        return []
+    size = 1 << 19
+    while True:
+        buf, need = ctypes.create_string_buffer(size), w.ULONG()
+        status = _ntdll.NtQuerySystemInformation(_SYSTEM_PROCESS_INFORMATION, buf, size, ctypes.byref(need))
+        if status == _STATUS_INFO_LENGTH_MISMATCH:
+            size = max(size * 2, need.value + (1 << 16))  # процессы могли добавиться между вызовами
+            continue
+        if status < 0:
+            raise OSError(f"NtQuerySystemInformation: 0x{status & 0xFFFFFFFF:08X}")
+        return _process_entries(buf.raw, ctypes.addressof(buf))
 
 
 def is_admin() -> bool:
