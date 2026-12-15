@@ -23,8 +23,9 @@ def process_rule(procs: list[str]) -> dict:
 
 def names_rule(names: list[str]) -> dict:
     """Непустой список имён exe — одним выражением (без учёта регистра): sing-box проверяет его у каждого
-    соединения, сотни отдельных выражений были бы медленнее."""
-    return {"process_path_regex": [f"(?i)(^|[\\\\/])({'|'.join(re.escape(n) for n in names)})$"]}
+    соединения, сотни отдельных выражений были бы медленнее. Перед именем — начало, разделитель пути или «:»:
+    процесс System (PID 4) sing-box в Windows называет «:System»."""
+    return {"process_path_regex": [f"(?i)(^|[\\\\/:])({'|'.join(re.escape(n) for n in names)})$"]}
 
 
 def _one_port(s: str) -> int:

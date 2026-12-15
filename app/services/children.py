@@ -1,7 +1,7 @@
 """Дочерние процессы приложений правил и известные программы. sing-box сравнивает только имя или путь exe соединения,
 о родителе не знает: потомок без своего правила попадает в правило предка именем своего exe в условиях
 (Route.processes). С Settings.block_unknown программа, которой нет среди известных, вместо «Все остальные» получает
-отказ, пока опрос её не застанет (engine/singbox/config._unknown_rule)."""
+отказ, пока опрос её не застанет (engine/singbox/config._unknown_rules)."""
 from __future__ import annotations
 
 import re
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 _EVERY = 0.2  # с: опрос дерева процессов (в Windows — один системный вызов)
 _KNOWN_FOR = 600.0  # с: завершившаяся программа ещё столько известна — короткие утилиты (git, curl) не ждут каждый раз
+_SETTLE = 1.0  # с: потомок известен через столько после передачи в правило (update) — sing-box перечитал слот (~0,5 с)
 
 type _Key = tuple[int, float]  # процесс: pid и время запуска
 
@@ -79,9 +80,10 @@ class Children:
     снова и снова (git у IDE), идёт по правилу с тех пор, как опрос его застал. Первые соединения нового потомка, до
     опроса, идут по другим правилам (их закрывает Reconnect); с hold вместо «Все остальные» — отказ.
 
-    Известные — запущенные и завершившиеся за _KNOWN_FOR, кроме потомков в правилах: потомок идёт по правилу предка,
-    когда sing-box перечитал его слот, а до того — отказ, а не «Все остальные». Сбой опроса известных не расширяет:
-    новые программы остаются без сети, ошибка — событие error."""
+    Известные — запущенные и завершившиеся за _KNOWN_FOR, кроме потомков, переданных в правило меньше _SETTLE назад
+    или ещё не переданных: до того, как sing-box перечитал слот правила, потомку — отказ, а не «Все остальные»; потом
+    его соединения не под условия правила (домены, адреса, порты) идут дальше, как у предка. Сбой опроса известных не
+    расширяет: новые программы остаются без сети, ошибка — событие error."""
 
     def __init__(self, on_change: Callable[[], None], on_known: Callable[[list[str] | None], None],
                  post_event: PostEvent) -> None:
@@ -91,6 +93,7 @@ class Children:
         self._tree: dict[int, Node] = {}
         self._seen: dict[tuple[str, str], set[_Key]] = {}
         self._rule_names: dict[str, list[str]] = {}  # id правила → имена exe потомков: последний набор
+        self._given: dict[str, float] = {}  # имя потомка → когда update передал его в правило (time.monotonic)
         self._gone: dict[str, float] = {}  # имя завершившейся программы → когда пропала (time.monotonic)
         self._known: list[str] | None = None  # последний набор on_known; None — известна любая
         self._failed = False  # опрос не удался, ошибка показана
@@ -117,6 +120,8 @@ class Children:
                 self._watch = threading.Thread(target=self._poll, name="children", daemon=True)
                 self._watch.start()
             self._rule_names = self._by_rule()
+            now = time.monotonic()
+            self._given = {n: self._given.get(n, now) for names in self._rule_names.values() for n in names}
             self._send_known()
             return self._rule_names
 
@@ -167,7 +172,8 @@ class Children:
         в том порядке, в каком посчитаны (on_known только ставит запись в очередь)."""
         known = None
         if self._hold:
-            inherited = {name for _, name in self._seen}
+            now = time.monotonic()
+            inherited = {name for _, name in self._seen if now - self._given.get(name, now) < _SETTLE}
             running = {n.name.lower() for n in self._tree.values() if n.name}
             known = sorted((running | self._gone.keys()) - inherited)
         if known != self._known:

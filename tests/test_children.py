@@ -1,12 +1,14 @@
 """Потомки приложений правил: какому правилу достаётся имя exe потомка и сколько оно в нём держится; снимок процессов
 Windows."""
 import ctypes
+import re
 import struct
 
 from app.services import children
 from app.services.children import Children, Spec, _inherit
 from common import winapi
 from common.processes import Node
+from engine.singbox import rules
 
 STEAM = "C:\\Apps\\Steam\\steam.exe"
 
@@ -68,24 +70,40 @@ def test_children_poll(monkeypatch):
 
 
 def test_known_programs(monkeypatch):
-    """Известные — запущенные и недавно завершившиеся, кроме потомков в правилах (их пропускает слот правила)."""
+    """Известные — запущенные и недавно завершившиеся, кроме потомков, ещё не переданных в правило (их пропустит слот)."""
     tree = dict(TREE)
+    clock = [1000.0]
+    monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
     ch, _, known = _children(monkeypatch, tree)
     ch.update(SPECS, True)
     assert known == [["curl.exe", "explorer.exe", "late.exe", "other.exe", "steam.exe", "sub.exe"]]
-    clock = [1000.0]
-    monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
     del tree[20], tree[15]                                    # other.exe и late.exe вышли — пока известны
     ch._step()
     assert len(known) == 1
     clock[0] += children._KNOWN_FOR + 1
     ch._step()
-    assert known[-1] == ["curl.exe", "explorer.exe", "steam.exe", "sub.exe"]
-    del tree[10]                                              # steam вышел: потомки — обычные программы
-    ch._step()
-    assert {"game.exe", "helper.exe", "elevated.exe"} <= set(known[-1])
+    assert known[-1] == ["curl.exe", "elevated.exe", "explorer.exe", "game.exe", "helper.exe", "steam.exe", "sub.exe"]
     ch.update(SPECS, False)
     assert known[-1] is None                                  # выключено — известна любая
+
+
+def test_given_child_becomes_known(monkeypatch):
+    """Потомок, переданный в правило, через _SETTLE известен: его соединения не под условия правила не получают отказ."""
+    clock = [1000.0]
+    monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
+    ch, _, known = _children(monkeypatch, dict(TREE))
+    ch.update(SPECS, True)
+    assert "game.exe" not in known[-1]
+    clock[0] += children._SETTLE
+    ch._step()
+    assert {"game.exe", "helper.exe", "elevated.exe"} <= set(known[-1])
+
+
+def test_known_names_regex():
+    """Имя — после начала, разделителя пути или «:» (процесс System в Windows — «:System»)."""
+    pat = re.compile(rules.names_rule(["system", "a.exe"])["process_path_regex"][0])
+    assert all(pat.search(p) for p in (":System", "C:\\x\\A.exe", "/usr/bin/a.exe", "a.exe"))
+    assert not any(pat.search(p) for p in ("C:\\x\\ba.exe", "subsystem"))
 
 
 def test_poll_failure_keeps_known(monkeypatch):
