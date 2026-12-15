@@ -430,8 +430,8 @@ def test_rules_add():
 
 def test_rules_switch_group(tmp_path, monkeypatch):
     """Выключение всех правил группы её не выключает (порт может быть нужен не только правилам), включение
-    правила выключенной группы — включает её и только это правило; кнопка группы включает и выключает все её
-    правила."""
+    правила выключенной группы — включает её и только это правило; кнопка группы выключает правила и включает
+    те, что были включены."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
@@ -440,13 +440,18 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     assert g.enabled
     c.rules.set_enabled(b.id, False)
     assert g.enabled and g.port == 10808
-    c.groups.power(g, False)
-    c.rules.set_enabled(a.id, True)                             # включается только это правило
-    assert g.enabled and (a.enabled, b.enabled) == (True, False)
-    c.groups.set_enabled(g.id, False)                           # кнопка группы — все её правила
+    c.rules.set_enabled(a.id, True)
+    c.groups.set_enabled(g.id, False)                           # кнопка группы выключает все её правила
     assert not g.enabled and not a.enabled and not b.enabled
+    c.groups.set_enabled(g.id, False)                           # повторное выключение запомненное не стирает
+    c.groups.set_enabled(g.id, True)                            # включаются только бывшие включёнными
+    assert g.enabled and (a.enabled, b.enabled) == (True, False)
+    c.groups.set_enabled(g.id, False)
+    c.rules.set_enabled(b.id, True)                             # включается только это правило
+    assert g.enabled and (a.enabled, b.enabled) == (False, True)
+    c.groups.set_enabled(g.id, False)
     c.groups.set_enabled(g.id, True)
-    assert g.enabled and a.enabled and b.enabled
+    assert g.enabled and (a.enabled, b.enabled) == (False, True)
 
 
 def test_rules_merge_split(tmp_path, monkeypatch):

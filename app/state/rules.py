@@ -130,12 +130,12 @@ class RuleList(list[Rule]):
         return True
 
     def mergeable(self, rule_id: str) -> list[Rule]:
-        """Правила приложений, которые можно объединить с этим: цель и включённость те же."""
+        """Правила приложений, которые можно объединить с этим: цель, включённость и resume те же."""
         r = self.get(rule_id)
         if r not in self or is_site(r):
             return []
-        key = (r.action, r.group_id, r.enabled)
-        return [x for x in self.apps if x is not r and (x.action, x.group_id, x.enabled) == key]
+        key = (r.action, r.group_id, r.enabled, r.resume)
+        return [x for x in self.apps if x is not r and (x.action, x.group_id, x.enabled, x.resume) == key]
 
     def merge(self, rule_id: str, other_ids: set[str]) -> bool:
         """Приложения правил other_ids (из mergeable) — в это правило; оно встаёт на место верхнего из них,

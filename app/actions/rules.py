@@ -63,14 +63,16 @@ class Rules:
             self._changes.rules()
 
     def set_enabled(self, rule_id: str, on: bool) -> None:
-        """Включение правила включает его выключенную группу. Выключение правил группу не выключает: её порт может
-        использоваться не только правилами."""
+        """Включение правила включает его выключенную группу и только это правило: запомненные кнопкой питания
+        (Rule.resume) забываются. Выключение правил группу не выключает: её порт может использоваться не только
+        правилами."""
         if not (r := self._store.rules.get(rule_id)):
             return
-        r.enabled = on
+        r.enabled, r.resume = on, False
         g = self._store.groups.get(r.group_id) if r.action == GROUP else None
-        if g and on and not g.enabled:
-            self._groups.power(g, True)
+        if g and on and not g.enabled and self._groups.power(g, True):
+            for x in self._store.rules.of(g):
+                x.resume = False
         self._changes.rules()
 
     def route_to_group(self, rule_id: str, group_id: str) -> None:
