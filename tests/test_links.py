@@ -78,3 +78,50 @@ def test_subscription_url():
     assert subscription_url("https://1.2.3.4:8443") is None
     assert subscription_url("happ://crypt4/abc") is None
     assert subscription_url(VLESS_REALITY) is None
+
+
+def test_tls_pin_and_insecure():
+    base = "vless://u@h.com:443?type=ws&security=tls&sni=h.com"
+    servers, _ = parse_text(f"{base}&pcs=AB%3ACD&vcn=h.com#a\n{base}&allowInsecure=1#b\n{base}&allowInsecure=1&pcs=AB#c")
+    tls = servers[0].outbound["streamSettings"]["tlsSettings"]
+    assert tls["pinnedPeerCertSha256"] == "AB:CD" and tls["verifyPeerCertByName"] == "h.com"
+    assert [s.name for s in servers if s.insecure_tls()] == ["b"]
+    assert servers[1].insecure_tls()[0][1:] == ("h.com", 443)
+
+
+def test_allow_insecure_dropped_from_fragment():
+    ob = {"protocol": "vless", "settings": {"vnext": [{"address": "h.com", "port": 8443}]},
+          "streamSettings": {"security": "tls", "tlsSettings": {"allowInsecure": True}}}
+    s = parse_text(json.dumps({"remarks": "j", "outbounds": [ob]}))[0][0]
+    assert s.insecure_tls() == [({"allowInsecure": True}, "h.com", 8443)]
+    f = xray_config.fragment(s, 10808, 1)
+    assert f.outbounds[0]["streamSettings"]["tlsSettings"] == {}
+    assert s.config["outbounds"][0]["streamSettings"]["tlsSettings"] == {"allowInsecure": True}
+
+
+def test_hysteria2():
+    s = _parse_link("hy2://user%3Apass@h.com:443,20000-30000/?sni=s.com&obfs=salamander&obfs-password=x"
+                    "&pinSHA256=AB#hy")
+    assert (s.name, s.protocol, s.address, s.port) == ("hy", "hysteria", "h.com", 443)
+    ss = s.outbound["streamSettings"]
+    assert ss["hysteriaSettings"] == {"version": 2, "auth": "user:pass"}
+    assert ss["tlsSettings"] == {"serverName": "s.com", "pinnedPeerCertSha256": "AB"}
+    assert ss["finalmask"]["udp"][0] == {"type": "salamander", "settings": {"password": "x"}}
+    assert _parse_link("hysteria2://a@[::1]#v6").port == 443
+
+
+def test_wireguard():
+    s = _parse_link("wireguard://cJxy%2Bk%3D@h.com:51820?publickey=2aX5%2F%3D&address=10.0.0.2%2F32,fd00::2%2F128"
+                    "&reserved=1,2,3&mtu=1280#wg")
+    assert (s.address, s.port, s.label) == ("h.com", 51820, "WIREGUARD")
+    assert s.outbound["settings"] == {"secretKey": "cJxy+k=", "address": ["10.0.0.2/32", "fd00::2/128"],
+                                      "peers": [{"publicKey": "2aX5/=", "endpoint": "h.com:51820"}],
+                                      "mtu": 1280, "reserved": [1, 2, 3]}
+    j = parse_text(json.dumps({"outbounds": [{"protocol": "wireguard", "settings": s.outbound["settings"]}]}))[0][0]
+    assert (j.address, j.port) == ("h.com", 51820)
+
+
+def test_masque_json():
+    ob = {"protocol": "masque", "settings": {"address": "h.com", "port": 443}}
+    s = parse_text(json.dumps({"outbounds": [{"protocol": "freedom"}, ob]}))[0][0]
+    assert (s.protocol, s.address, s.port) == ("masque", "h.com", 443)
