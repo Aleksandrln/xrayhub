@@ -21,6 +21,12 @@ def process_rule(procs: list[str]) -> dict:
     return {"process_path_regex": [_process_regex(p) for p in procs]}
 
 
+def names_rule(names: list[str]) -> dict:
+    """Непустой список имён exe — одним выражением (без учёта регистра): sing-box проверяет его у каждого
+    соединения, сотни отдельных выражений были бы медленнее."""
+    return {"process_path_regex": [f"(?i)(^|[\\\\/])({'|'.join(re.escape(n) for n in names)})$"]}
+
+
 def _one_port(s: str) -> int:
     if not s.isdigit() or not 1 <= int(s) <= loopback.MAX_PORT:
         raise ValueError(T.singbox.bad_port.format(port=s))

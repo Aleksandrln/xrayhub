@@ -5,7 +5,7 @@ import json
 import pytest
 
 from engine.routing import live, plan as routing
-from engine.routing.live import LiveRules
+from engine.routing.live import ANY_PROCESS, LiveRules
 from engine.routing.plan import BLOCK, DIRECT, Planner, Route
 from engine.singbox import match, rules as singbox_rules
 from engine.singbox.layout import OTHERS
@@ -98,7 +98,8 @@ def test_restart_writes_all_files(rules):
     r.restart(plan)
     assert [f.name for f in folder.iterdir()] == [plan.layout.gen]  # набор прежней раскладки удалён
     files = {f.stem: json.loads(f.read_text())["rules"] for f in (folder / plan.layout.gen).iterdir()}
-    assert len(files) == 2 * 16 + 1
+    assert len(files) == 2 * 16 + 2
+    assert files["known"] == ANY_PROCESS                      # задержка новых программ выключена
     assert files["slot-1"] and not files["slot-1-block"] and files["slot-3-block"] and not files["slot-3"]
     assert files["slot-others-block"] == [MATCH_ALL]
     r.select(api)

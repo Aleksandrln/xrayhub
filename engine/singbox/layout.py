@@ -13,6 +13,7 @@ from dataclasses import dataclass
 DIRECT = "direct"  # outbound direct
 OTHERS = "others"  # слот «Все остальные»
 RULES_DIR = "rules"  # каталог файлов rule-set рядом с конфигом sing-box
+KNOWN = "known"  # rule-set известных программ: остальным вместо «Все остальные» — отказ (Settings.block_unknown)
 
 type Slot = int | str  # номер слота или OTHERS
 

@@ -22,11 +22,13 @@ def test_fixed_rule_order_and_slots():
         {"rule_set": "slot-0", "action": "route", "outbound": "sel-g1-0"},
         {"rule_set": "slot-1-block", "action": "reject"},
         {"rule_set": "slot-1", "action": "route", "outbound": "sel-g1-1"},
+        {"type": "logical", "mode": "and", "action": "reject",   # неизвестная программа — отказ, не «Все остальные»
+         "rules": [{"process_path_regex": [".+"]}, {"rule_set": "known", "invert": True}]},
         {"rule_set": "slot-others-block", "action": "reject"}]
     assert c["route"]["final"] == "sel-g1-others" and c["route"]["find_process"]
     assert [r["path"] for r in c["route"]["rule_set"]] == [
         "rules/g1/slot-0-block.json", "rules/g1/slot-0.json", "rules/g1/slot-1-block.json", "rules/g1/slot-1.json",
-        "rules/g1/slot-others-block.json"]
+        "rules/g1/slot-others-block.json", "rules/g1/known.json"]
     assert c["experimental"]["clash_api"] == {"external_controller": "127.0.0.1:9090", "secret": "s3cr3t"}
     assert c["inbounds"][0]["auto_route"] and c["inbounds"][0]["strict_route"]
     assert len(c["inbounds"][0]["address"]) == 2

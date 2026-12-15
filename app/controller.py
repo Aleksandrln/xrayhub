@@ -54,7 +54,8 @@ class Controller:
             s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
-        self._children = Children(self._resync_routing)   # потомок приложения правила запущен или завершён
+        # потомок приложения правила запущен или завершён — маршрутизация; известные программы — sing-box
+        self._children = Children(self._resync_routing, self.tun.set_known, self.post_event)
         self.routing = Routing(store, self.ports, self.tun, self._children)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)

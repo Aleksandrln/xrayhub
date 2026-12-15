@@ -69,6 +69,7 @@ class Settings(_Record):
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
+    block_unknown: bool = False  # TUN: вместо «Все остальные» — отказ программе, которую ещё не видел Children
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска
 

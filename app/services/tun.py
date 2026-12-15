@@ -11,9 +11,10 @@ from common.events import Event
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
-from engine.routing.live import LiveRules
+from engine.routing.live import ANY_PROCESS, LiveRules
 from engine.routing.plan import Plan
 from engine.singbox import config as singbox_config
+from engine.singbox import rules as singbox_rules
 from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
@@ -125,6 +126,18 @@ class Tun:
         if problem:
             self.status = Status(State.FAILED, problem)
             self._post_event(Event.TUN)
+
+    def set_known(self, names: list[str] | None) -> None:
+        """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
+        неизвестным выключен)."""
+        conds = ANY_PROCESS if names is None else [singbox_rules.names_rule(names)] if names else []
+        self._pool.submit(self._set_known, conds)
+
+    def _set_known(self, conds: list[dict]) -> None:
+        try:
+            self._live.known(conds)
+        except OSError as e:
+            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def _select(self) -> None:
         if api := self.api:

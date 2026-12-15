@@ -13,12 +13,13 @@ from pathlib import Path
 from typing import Protocol
 
 from engine.singbox import layout
-from engine.singbox.layout import OTHERS, Slot, allow_tag, block_tag
+from engine.singbox.layout import KNOWN, OTHERS, Slot, allow_tag, block_tag
 from engine.singbox.rulesets import RuleSetFiles
 from .plan import BLOCK, DIRECT, Entry, Plan
 from .reconnect import Reconnect
 
 _RELOAD = 1.0  # с: sing-box перечитывает изменённый файл rule-set (~0,5 с); соединения закрываются после
+ANY_PROCESS = [{"process_path_regex": [".*"]}]  # KNOWN, когда отказ неизвестным выключен: известна любая
 
 
 class _Api(Protocol):
@@ -37,11 +38,13 @@ class LiveRules:
         self._live: Plan | None = None    # применённый
         self._selected: dict[Slot, str] = {}  # слот → выбранный outbound selector; нет — неизвестен
         self._rewritten = False  # файл rule-set изменился в текущем apply
+        self._known: list[dict] = ANY_PROCESS  # условия KNOWN: пишутся и в новый набор файлов (restart)
         self._reconnect = Reconnect()
 
     def restart(self, plan: Plan) -> None:
         """Перед запуском sing-box с раскладкой plan: все файлы заново, выбор selector неизвестен."""
         self._files.open(plan.layout.gen)
+        self._files.write(KNOWN, self._known)
         for s in plan.layout.keys:
             self._write(s, plan.entries.get(s))
         self._live, self._selected = plan, {}
@@ -69,6 +72,13 @@ class LiveRules:
                 time.sleep(_RELOAD)
             self._reconnect.close(prev, plan, api, switched)
         self._reconnect.applied(old, plan)
+
+    def known(self, conds: list[dict]) -> None:
+        """Условия KNOWN — известные программы (sing-box перечитает файл сам). Открытые соединения не трогает.
+        OSError — файл не записан (набора файлов ещё нет — запишет restart)."""
+        self._known = conds
+        if self._live:
+            self._files.write(KNOWN, conds)
 
     def select(self, api: _Api) -> None:
         """sing-box запущен: selector всех слотов — по применённому плану."""

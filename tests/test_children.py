@@ -41,24 +41,65 @@ def test_inherit():
     assert ("steam", "elevated.exe") in _inherit(path_rule, TREE)
 
 
-def test_children_poll(monkeypatch):
-    tree = dict(TREE)
+def _children(monkeypatch, tree: dict) -> tuple[Children, list, list]:
+    """Children без своего потока: опрос — _step; on_change и on_known копятся в списках."""
     monkeypatch.setattr(children.processes, "tree", lambda: dict(tree))
     monkeypatch.setattr(Children, "_poll", lambda self: None)
-    ch = Children(lambda: None)
+    changes, known = [], []
+    return Children(lambda: changes.append(1), known.append, lambda *e: None), changes, known
+
+
+def test_children_poll(monkeypatch):
+    tree = dict(TREE)
+    ch, _, known = _children(monkeypatch, tree)
     inherited = {"steam": ["elevated.exe", "game.exe", "helper.exe"]}
-    assert ch.update(SPECS) == {} and ch._step()
-    assert ch.update(SPECS) == inherited and not ch._step()
+    assert ch.update(SPECS, False) == inherited and not ch._step()   # дерева нет — читается сразу
+    assert known == []                                               # задержка выключена — on_known не нужен
     del tree[11], tree[12]                                   # игра вышла, steam работает — имя остаётся
     assert not ch._step()
     tree[11] = _node(10, "C:\\Games\\Game.exe", 40)
     del tree[10]                                             # steam вышел
-    assert ch._step() and ch.update(SPECS) == {}
+    assert ch._step() and ch.update(SPECS, False) == {}
     tree.update({k: TREE[k] for k in (10, 11, 12)})
     ch._step()
     game = [Spec("game", ("game.exe",), True)]
-    assert ch.update(game + SPECS) == {"game": ["helper.exe"], "steam": ["elevated.exe"]}  # своё правило — сразу
-    assert ch.update([]) == {}
+    assert ch.update(game + SPECS, False) == {"game": ["helper.exe"], "steam": ["elevated.exe"]}  # своё правило
+    assert ch.update([], False) == {}
+
+
+def test_known_programs(monkeypatch):
+    """Известные — запущенные и недавно завершившиеся, кроме потомков в правилах (их пропускает слот правила)."""
+    tree = dict(TREE)
+    ch, _, known = _children(monkeypatch, tree)
+    ch.update(SPECS, True)
+    assert known == [["curl.exe", "explorer.exe", "late.exe", "other.exe", "steam.exe", "sub.exe"]]
+    clock = [1000.0]
+    monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
+    del tree[20], tree[15]                                    # other.exe и late.exe вышли — пока известны
+    ch._step()
+    assert len(known) == 1
+    clock[0] += children._KNOWN_FOR + 1
+    ch._step()
+    assert known[-1] == ["curl.exe", "explorer.exe", "steam.exe", "sub.exe"]
+    del tree[10]                                              # steam вышел: потомки — обычные программы
+    ch._step()
+    assert {"game.exe", "helper.exe", "elevated.exe"} <= set(known[-1])
+    ch.update(SPECS, False)
+    assert known[-1] is None                                  # выключено — известна любая
+
+
+def test_poll_failure_keeps_known(monkeypatch):
+    """Сбой опроса: известные не меняются (новые программы без сети), ошибка — один раз, опрос продолжается."""
+    poll = Children._poll
+    ch, _, known = _children(monkeypatch, dict(TREE))
+    events = []
+    ch._post_event = lambda *e: events.append(e)
+    ch.update([], True)
+    monkeypatch.setattr(children.processes, "tree", lambda: 1 / 0)
+    waits = []
+    monkeypatch.setattr(ch._wake, "wait", lambda t: waits.append(t) if len(waits) < 3 else ch.close())
+    poll(ch)
+    assert len(known) == 1 and len(events) == 1 and len(waits) == 3
 
 
 def test_process_entries():
