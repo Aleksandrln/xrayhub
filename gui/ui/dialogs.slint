@@ -32,6 +32,8 @@ export global Dialogs {
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
+    in-out property <bool> rule-tun;  // правило адресов и сетей действует на трафик TUN
+    in-out property <bool> rule-ports;  // и на трафик портов групп
     in property <[string]> actions;  // Direct, Block, группы, «Новая группа…»
     in-out property <int> action;
     in property <int> action-new;  // номер пункта «Новая группа…»: под списком — сервер и название
@@ -401,6 +403,22 @@ component RuleForm inherits Card {
                 label: T.rule_dialog.ports;
                 hint: T.rule_dialog.ports_hint;
                 TextLine { text <=> Dialogs.ports; }
+            }
+        }
+        Field {
+            label: T.rule_dialog.via;
+            hint: T.rule_dialog.via_hint;
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                CheckBox {
+                    text: T.rule_dialog.via_tun;
+                    checked <=> Dialogs.rule-tun;
+                }
+                CheckBox {
+                    text: T.rule_dialog.via_ports;
+                    checked <=> Dialogs.rule-ports;
+                }
             }
         }
     }

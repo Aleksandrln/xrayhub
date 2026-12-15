@@ -36,6 +36,11 @@ def _note(text: str) -> list[dict]:
             for s in text.splitlines() if s]
 
 
+def _via(r: Rule) -> str:
+    """Где действует правило адресов и сетей."""
+    return T.rules.via_both if r.via_tun and r.via_ports else T.rules.via_ports if r.via_ports else T.rules.via_tun
+
+
 def _fits(r: Rule, query: str) -> bool:
     """Поиск: имя правила, приложения, хосты, адреса, порты."""
     return any(query in str(x).lower() for x in (rule_title(r), *r.processes, *map(host_text, r.domains), *r.ip_cidr,
@@ -110,7 +115,7 @@ class RulesPage:
         t = rule_target(self._win.ctrl, r)
         title = rule_title(r)
         if number:
-            path = rule_conditions(r) if r.name else ""
+            path = " · ".join(x for x in (rule_conditions(r) if r.name else "", _via(r)) if x)
         else:  # пути и имена exe — если заголовок не они сами
             path = _short(r.processes) if r.name or any(exe_name(p) != p for p in r.processes) else ""
         store = self._win.ctrl.store

@@ -56,8 +56,9 @@ class _Core:
     def active(self):
         return set(self.live)
 
-    def apply(self, frags, users):
+    def apply(self, frags, users, port_rules=()):
         self.applied.append((dict(frags), dict(users)))
+        self.port_rules = list(port_rules)
         self.live = dict(frags)
         if self._on_apply:
             self._on_apply(frags)
@@ -268,6 +269,8 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.store.rules[0].group_id = g.id
     c.groups.remove(g.id)                                       # приложения группы — в «Все остальные»
     assert [r.name for r in c.store.rules] == ["torrent", "off"]
+    assert _verdicts(c) == [BLOCK]
+    c.rules.save(Rule("ports only", domains=["x.com"], via_tun=False, via_ports=True))       # не для TUN
     assert _verdicts(c) == [BLOCK]
 
 
@@ -1001,6 +1004,21 @@ def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
     c.sync()
     assert len(core.applied) == 2 and core.applied[-1][1] == {"port-10808": 10808}
     assert _verdicts(c) == [BLOCK]
+
+
+def test_port_rules_without_tun(tmp_path, monkeypatch):
+    """Правила адресов и сетей с via_ports — правила портов в xray, при выключенной маршрутизации тоже; цель —
+    по состоянию группы."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    c.store.settings.routing_enabled = False
+    core, _ = _Core(c.ports), _Fronts(c.ports)
+    c.rules.save(Rule("hosts", domains=["x.com"], ports=["443"], action=GROUP, group_id=g.id, via_ports=True))
+    c.rules.save(Rule("ip", ip_cidr=["10.0.0.0/8"], action=BLOCK, via_tun=False, via_ports=True))
+    c.rules.save(Rule("tun", domains=["z.com"], action=BLOCK))
+    c.rules.save(Rule("app", ["a.exe"], action=DIRECT, via_ports=True))
+    assert c.routing._planner.current is None
+    assert [(r.match, r.target) for r in core.port_rules] == [
+        ({"domain": ["domain:x.com"], "port": "443"}, 10808), ({"ip": ["10.0.0.0/8"]}, BLOCK)]
 
 
 def test_ping_all_once(tmp_path, monkeypatch):
