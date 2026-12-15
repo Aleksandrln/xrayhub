@@ -25,7 +25,11 @@ from .reconnect import Reconnect, refused, unblocked
 # с после записи rule-set: sing-box перечитывает его через ~0,1–0,2 с (100 мс без изменений и разбор), соединения
 # закрываются после: сеансы отказа UDP — на _REFUSED_AT и снова на _RELOAD, остальные — на _RELOAD.
 _REFUSED_AT, _RELOAD = 0.3, 1.0
-_ANY_PROCESS = [{"process_path_regex": [".*"]}]  # KNOWN, когда отказ неизвестным выключен: известна любая
+
+
+def _known_rules(names: list[str] | None) -> list[dict]:
+    """Условия KNOWN; None — отказ неизвестным выключен: подходит любая программа."""
+    return [{"process_path_regex": [".*"]}] if names is None else [names_rule(names)] if names else []
 
 
 class _Api(Protocol):
@@ -44,15 +48,14 @@ class LiveRules:
         self._live: Plan | None = None    # применённый
         self._selected: dict[Slot, str] = {}  # слот → выбранный outbound selector; нет — неизвестен
         self._rewritten = False  # файл rule-set изменился в текущем apply
-        self._known: list[dict] = _ANY_PROCESS  # условия KNOWN: пишутся и в новый набор файлов (restart)
-        self._known_names: set[str] | None = None  # имена exe из KNOWN; None — известна любая
+        self._known: list[str] | None = None  # имена exe для KNOWN, None — любая; пишутся и в новый набор (restart)
         self._revive: list[dict] = []  # условия REVIVE: так же
         self._reconnect = Reconnect()
 
     def restart(self, plan: Plan) -> None:
         """Перед запуском sing-box с раскладкой plan: все файлы заново, выбор selector неизвестен."""
         self._files.open(plan.layout.gen)
-        self._files.write(KNOWN, self._known)
+        self._files.write(KNOWN, _known_rules(self._known))
         self._files.write(REVIVE, self._revive)
         for s in plan.layout.keys:
             self._write(s, plan.entries.get(s))
@@ -86,15 +89,13 @@ class LiveRules:
         """Известные программы (имена exe в нижнем регистре; None — любая, отказ неизвестным выключен) → KNOWN.
         Сеансы отказа UDP ставших известными закрываются. OSError — файл не записан (набора файлов ещё нет —
         запишет restart)."""
-        new = None if names is None else set(names)
-        old, self._known_names = self._known_names, new
-        self._known = _ANY_PROCESS if names is None else [names_rule(names)] if names else []
+        old, self._known = self._known, names
         if not self._live:
             return
-        self._files.write(KNOWN, self._known)
-        if new is None:
+        self._files.write(KNOWN, _known_rules(names))
+        if names is None:
             lifted = lambda _m: True  # noqa: E731 — отказ выключен: снят со всех
-        elif old is None or not (added := new - old):
+        elif old is None or not (added := set(names) - set(old)):
             return  # отказ только что включён или новых известных нет: снимать нечего
         else:
             lifted = lambda m: process_name(m) in added  # noqa: E731
