@@ -9,7 +9,8 @@ XrayHub; в TUN идут только 1.1.1.1 (TCP, curl) и 162.159.200.123 (UD
 Маршрутизацию в запущенном XrayHub выключить. Права администратора (TUN) скрипт запросит сам. Результат — в окне
 и в check_xrayhub.txt рядом со скриптом.
     python scripts\\check_xrayhub.py [--singbox C:\\путь\\sing-box.exe] [--xray C:\\путь\\xray.exe]
-sing-box.exe и xray.exe без пути ищутся в корне XrayHub, в bin\\<имя>\\, lib\\<имя>-*\\ и в PATH.
+sing-box.exe и xray.exe без пути ищутся, как в XrayHub (корень, bin\\<имя>\\, core\\, PATH; sing-box — и рядом
+с xray), затем в lib\\<имя>-*\\.
 """
 import argparse
 import copy
@@ -49,11 +50,12 @@ def mark(ok: bool) -> str:
     return "OK  " if ok else "НЕТ "
 
 
-def find_exe(arg: str, name: str) -> str:
+def find_exe(arg: str, name: str, near: str = "") -> str:
+    """Путь из аргумента, иначе — как ищет XrayHub (engine.exes.find_exe), затем lib\\<name>-*\\."""
+    from engine import exes
     if arg:
         return arg
-    found = [ROOT / f"{name}.exe", ROOT / "bin" / name / f"{name}.exe", *sorted(ROOT.glob(f"lib/{name}-*/{name}.exe"))]
-    return next((str(p) for p in found if p.is_file()), shutil.which(f"{name}.exe") or "")
+    return exes.find_exe(name, near) or next((str(p) for p in sorted(ROOT.glob(f"lib/{name}-*/{name}.exe"))), "")
 
 
 def elevate() -> None:
@@ -339,7 +341,8 @@ def main() -> None:
     if not ctypes.windll.shell32.IsUserAnAdmin():
         elevate()
         return
-    args.singbox, args.xray = find_exe(args.singbox, "sing-box"), find_exe(args.xray, "xray")
+    args.xray = find_exe(args.xray, "xray")
+    args.singbox = find_exe(args.singbox, "sing-box", args.xray)
     for name, path in (("sing-box", args.singbox), ("xray", args.xray)):
         if not Path(path).is_file():
             out(f"Не найден {name}.exe ({path or 'путь не задан'}): укажите --{name.replace('-', '')}")
