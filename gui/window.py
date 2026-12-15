@@ -172,10 +172,25 @@ class MainWindow:
     def page(self) -> str:
         return self.ui.Status.page
 
+    def on_screen(self, page: str) -> bool:
+        """Страница открыта и окно не скрыто в трей. Скрытые страницы не обновляются: смена текста в них — тоже
+        перерисовка (docs/gui.md, «Перерисовка»)."""
+        return self.visible and self.page() == page
+
     def _nav(self, key: str) -> None:
         self.ui.Status.page = key
         self._about.play(key == "about")
-        if key == "conns":
+        self._show_page()
+
+    def _show_page(self) -> None:
+        """Открытая страница — по текущему состоянию: скрытой она не обновлялась."""
+        key = self.page()
+        if key == "subs":
+            self.groups.refresh()
+        elif key in ("rules", "sites"):
+            self._rules.refresh()
+        elif key == "conns":
+            self._conns.show()
             self._conns.poll()
 
     def show_rules(self, group_id: str) -> None:
@@ -202,7 +217,7 @@ class MainWindow:
         self.ui.show()
         self.visible = True
         self._about.play(self.page() == "about")
-        self.later(self.groups.refresh)  # скрытым окном таймер панели групп её не обновлял
+        self.later(self._show_page)
         slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
 
     def run(self) -> None:

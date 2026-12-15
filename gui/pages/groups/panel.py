@@ -12,7 +12,7 @@ import slint
 from app.state.models import Group
 from common.texts import T
 from gui.kit.theme import ACCENT, GREY, MUTED, RED, YELLOW, fmt_clock
-from gui.kit.ui import SEARCH_PAUSE
+from gui.kit.ui import SEARCH_PAUSE, Rows
 from gui.present import group_status
 from .apps import Apps
 from .cards import Cards
@@ -48,13 +48,18 @@ class GroupsPanel:
         win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
                  toggle=self._on_toggle, all_apps=self._on_all_apps,
                  search_edited=self._on_search, reset_volume=self._on_reset_volume)
+        self._traffic = Rows()  # ячейки TrafficBox плашки
+        g.traffic = self._traffic
         self._search_timer = slint.Timer()
         self._timer = slint.Timer()
         self._timer.start(slint.TimerMode.Repeated, timedelta(seconds=1), self._on_tick)
 
     def refresh(self) -> None:
-        """Карточки по store и поиску: интерфейс получает только изменённые."""
+        """Карточки по store и поиску: интерфейс получает только изменённые. Панель не на экране — только начало
+        работы групп (время работы после показа верное), карточки — при показе (MainWindow._show_page)."""
         self._counters.track(self._win.ctrl)
+        if not self._win.on_screen("subs"):
+            return
         ctrl, ui = self._win.ctrl, self._win.ui.Groups
         groups = ctrl.store.groups
         shown = [g for g in groups if _matches(ctrl, g, self._group_query)] if self._group_query else list(groups)
@@ -97,18 +102,13 @@ class GroupsPanel:
         stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
         up, down = sum(s.up for s in stats), sum(s.down for s in stats)
         sent, got = self._counters.total
-        ui.traffic = slint.ListModel(traffic_cells((up, down) if stats else None, (sent, got))
-                                     if stats or sent or got else [])
+        self._traffic.show(traffic_cells((up, down) if stats else None, (sent, got)) if stats or sent or got else [])
 
     # --- обработчики ---
 
     def _on_tick(self) -> None:
-        """Таймеры плашки и карточек; состояния групп обновляют события контроллера. Окно скрыто (в трее) —
-        только начало работы групп: время работы после показа окна верное."""
-        if self._win.visible:
-            self.refresh()
-        else:
-            self._counters.track(self._win.ctrl)
+        """Таймеры плашки и карточек; состояния групп обновляют события контроллера."""
+        self.refresh()
 
     def add_traffic(self, ports: dict[int, PortStats]) -> None:
         """Объём за интервал из события ядра "stats" (Ports.stats)."""

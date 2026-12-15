@@ -78,7 +78,10 @@ class RulesPage:
         self.refresh()
 
     def refresh(self) -> None:
-        """Состояние sing-box, куда сейчас идёт трафик каждого приложения и его скорость."""
+        """Состояние sing-box, куда сейчас идёт трафик каждого приложения и его скорость. Страница не на экране —
+        ничего: её обновит показ (MainWindow._show_page)."""
+        if not (self._win.on_screen("rules") or self._win.on_screen("sites")):
+            return
         ctrl, g = self._win.ctrl, self._win.ui.Rules
         g.routing = ctrl.store.settings.routing_enabled
         g.status, g.status_tone = tun_status(ctrl)
