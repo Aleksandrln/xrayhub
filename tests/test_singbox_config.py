@@ -22,7 +22,9 @@ def test_fixed_rule_order_and_slots():
         {"rule_set": "slot-0", "action": "route", "outbound": "sel-g1-0"},
         {"rule_set": "slot-1-block", "action": "reject"},
         {"rule_set": "slot-1", "action": "route", "outbound": "sel-g1-1"},
-        {"type": "logical", "mode": "and", "action": "reject",   # неизвестная программа — отказ, не «Все остальные»
+        {"type": "logical", "mode": "and", "action": "route", "outbound": "refuse",   # неизвестная программа:
+         "rules": [{"process_path_regex": [".+"]}, {"rule_set": "known", "invert": True}, {"network": ["udp"]}]},
+        {"type": "logical", "mode": "and", "action": "reject",   # отказ, не «Все остальные»
          "rules": [{"process_path_regex": [".+"]}, {"rule_set": "known", "invert": True}]},
         {"rule_set": "slot-others-block", "action": "reject"}]
     assert c["route"]["final"] == "sel-g1-others" and c["route"]["find_process"]
@@ -38,7 +40,8 @@ def test_fixed_rule_order_and_slots():
 def test_slot_outbounds():
     """xr — VLESS в хаб с пользователем слота; selector начинает с xr (пользователя без порта хаб отклоняет)."""
     obs = {o["tag"]: o for o in _cfg()["outbounds"]}
-    assert list(obs) == ["xr-g1-0", "sel-g1-0", "xr-g1-1", "sel-g1-1", "xr-g1-others", "sel-g1-others", DIRECT]
+    assert list(obs) == ["xr-g1-0", "sel-g1-0", "xr-g1-1", "sel-g1-1", "xr-g1-others", "sel-g1-others", DIRECT,
+                         "refuse"]
     assert obs["xr-g1-1"] == {"type": "vless", "tag": "xr-g1-1", "server": "127.0.0.1", "server_port": 20001,
                               "uuid": loopback.user_id("hubpw", "slot-1"), "packet_encoding": "xudp"}
     assert obs["sel-g1-others"] == {"type": "selector", "tag": "sel-g1-others",
