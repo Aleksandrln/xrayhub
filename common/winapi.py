@@ -112,6 +112,7 @@ _STATUS_INFO_LENGTH_MISMATCH = 0xC0000004 - (1 << 32)
 
 _job = None
 _mutex = None
+_proc_buf = None  # буфер process_list: на каждый опрос не выделяется заново
 _app_windows: list[int] = []  # окна процесса, видимые при последнем style_windows
 _paint_procs: dict[int, int] = {}  # окно → его прежняя оконная процедура (on_paint_request)
 _paint_hook = None                 # оконная процедура on_paint_request: ctypes держит её, пока живы окна
@@ -168,7 +169,7 @@ def ui_language() -> str:
     return buf.value if _k32.LCIDToLocaleName(_k32.GetUserDefaultUILanguage(), buf, len(buf), 0) else ""
 
 
-def _process_entries(buf: bytes, base: int) -> list[tuple[int, int, str, int]]:
+def _process_entries(buf: bytes | memoryview, base: int) -> list[tuple[int, int, str, int]]:
     """Записи SYSTEM_PROCESS_INFORMATION (x64) из буфера по адресу base: (pid, pid родителя, имя exe, время
     запуска FILETIME). Имя — UNICODE_STRING с указателем внутрь того же буфера."""
     out, off = [], 0
@@ -178,7 +179,7 @@ def _process_entries(buf: bytes, base: int) -> list[tuple[int, int, str, int]]:
         size, = struct.unpack_from("<H", buf, off + 56)
         name_at, = struct.unpack_from("<Q", buf, off + 64)
         pid, ppid = struct.unpack_from("<QQ", buf, off + 80)
-        name = buf[name_at - base:name_at - base + size].decode("utf-16-le") if name_at else ""
+        name = bytes(buf[name_at - base:name_at - base + size]).decode("utf-16-le") if name_at else ""
         out.append((pid, ppid, name, started))
         if not step:
             return out
@@ -187,19 +188,21 @@ def _process_entries(buf: bytes, base: int) -> list[tuple[int, int, str, int]]:
 
 def process_list() -> list[tuple[int, int, str, int]]:
     """Все процессы одним вызовом NtQuerySystemInformation: (pid, pid родителя, имя exe, время запуска). Доступ
-    к процессам не нужен, поэтому видны и запущенные с правами выше. Вне Windows — пусто."""
+    к процессам не нужен, поэтому видны и запущенные с правами выше. Вне Windows — пусто. Из одного потока."""
+    global _proc_buf
     if not IS_WINDOWS:
         return []
-    size = 1 << 19
+    if _proc_buf is None:
+        _proc_buf = ctypes.create_string_buffer(1 << 19)
     while True:
-        buf, need = ctypes.create_string_buffer(size), w.ULONG()
-        status = _ntdll.NtQuerySystemInformation(_SYSTEM_PROCESS_INFORMATION, buf, size, ctypes.byref(need))
+        size, need = len(_proc_buf), w.ULONG()
+        status = _ntdll.NtQuerySystemInformation(_SYSTEM_PROCESS_INFORMATION, _proc_buf, size, ctypes.byref(need))
         if status == _STATUS_INFO_LENGTH_MISMATCH:
-            size = max(size * 2, need.value + (1 << 16))  # процессы могли добавиться между вызовами
+            _proc_buf = ctypes.create_string_buffer(max(size * 2, need.value + (1 << 16)))  # процессы добавились
             continue
         if status < 0:
             raise OSError(f"NtQuerySystemInformation: 0x{status & 0xFFFFFFFF:08X}")
-        return _process_entries(buf.raw, ctypes.addressof(buf))
+        return _process_entries(memoryview(_proc_buf).cast("B"), ctypes.addressof(_proc_buf))
 
 
 def is_admin() -> bool:

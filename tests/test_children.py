@@ -43,7 +43,7 @@ def test_inherit():
 
 def test_children_poll(monkeypatch):
     tree = dict(TREE)
-    monkeypatch.setattr(children.processes, "tree", lambda: tree)
+    monkeypatch.setattr(children.processes, "tree", lambda: dict(tree))
     monkeypatch.setattr(Children, "_poll", lambda self: None)
     ch = Children(lambda: None)
     inherited = {"steam": ["elevated.exe", "game.exe", "helper.exe"]}

@@ -45,8 +45,15 @@ def _inherit(specs: list[Spec], tree: dict[int, Node]) -> dict[tuple[str, str], 
     ближайший предок с правилом: без children у его правила потомки не наследуют."""
     compiled = [(s, [re.compile(p) for p in rules.process_rule(list(s.processes))["process_path_regex"]])
                 for s in specs]
-    owners = {pid: next((s for s, pats in compiled if n.name and any(p.search(n.path or n.name) for p in pats)), None)
-              for pid, n in tree.items()}
+    by_exe: dict[str, Spec | None] = {}  # путь (имя) → правило: копий одного exe много
+
+    def owner(n: Node) -> Spec | None:
+        exe = n.path or n.name
+        if exe not in by_exe:
+            by_exe[exe] = next((s for s, pats in compiled if exe and any(p.search(exe) for p in pats)), None)
+        return by_exe[exe]
+
+    owners = {pid: owner(n) for pid, n in tree.items()}
     out: dict[tuple[str, str], set[_Key]] = {}
     for pid, n in tree.items():
         if n.name and not owners[pid] and (anc := _ancestor(pid, tree, owners)) and (spec := owners[anc]).children:
@@ -122,7 +129,7 @@ class Children:
             return False
         tree = processes.tree()
         with self._lock:
-            if self._closed:
+            if self._closed or tree == self._tree:  # процессы те же — разбирать нечего (почти каждый опрос)
                 return False
             self._tree = tree
             self._merge(_inherit(self._specs, tree))
