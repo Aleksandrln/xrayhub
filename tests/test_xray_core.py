@@ -70,7 +70,7 @@ def test_switch_server(running):
     assert calls["remove_outbounds"] == ["px-1-1"]
     routing = calls["set_routing"]["routing"]
     assert [(r["ruleTag"], r["inboundTag"], r["user"]) for r in routing["rules"]] == [
-        ("r-1-3-0", ["hub"], ["port-1"]), ("r-2-2-0", ["hub"], ["port-2"])]
+        ("refuse", ["hub"], ["refuse"]), ("r-1-3-0", ["hub"], ["port-1"]), ("r-2-2-0", ["hub"], ["port-2"])]
     assert [b["tag"] for b in routing["balancers"]] == ["bl-2-2"]
     assert c.active == {1, 2} and events == [("port", {"port": 1, "ok": True, "error": ""})]
 
@@ -83,7 +83,7 @@ def test_users_added_before_rules_removed_after(running):
     ib = dict(api.calls)["add_users"]
     assert ib["tag"] == "hub" and ib["port"] == c.hub_port and [u["email"] for u in ib["settings"]["clients"]] == [
         "slot-1"]
-    assert dict(api.calls)["set_routing"]["routing"]["rules"][1]["user"] == ["port-2", "slot-1"]
+    assert dict(api.calls)["set_routing"]["routing"]["rules"][2]["user"] == ["port-2", "slot-1"]
     api.calls.clear()
     c.apply(dict(c._live), dict(_USERS))
     assert [(n, a) for n, a in api.calls if a][-1] == ("remove_users", ("hub", ["slot-1"]))
@@ -201,8 +201,7 @@ def test_busy_hub_port_moves(running, monkeypatch):
 
 
 def test_hub_has_refuse_user(monkeypatch):
-    """Вход хаба при запуске — с пользователем отказа: правил у него нет, xray отдаёт его blackhole (первый
-    outbound базового конфига)."""
+    """Вход хаба при запуске — с пользователем отказа, правило ведёт его в outbound refuse."""
     c = XrayCore("xray", lambda kind, data: None, "secret")
     started = []
 
@@ -214,4 +213,7 @@ def test_hub_has_refuse_user(monkeypatch):
     c._launch()
     hub = next(ib for ib in started[0]["inbounds"] if ib["tag"] == xray_config.HUB_TAG)
     assert hub["settings"]["clients"] == [{"id": loopback.user_id("secret", "refuse"), "email": "refuse"}]
-    assert started[0]["outbounds"][0]["protocol"] == "blackhole"
+    assert started[0]["routing"]["rules"] == [{"ruleTag": "refuse", "inboundTag": ["hub"], "user": ["refuse"],
+                                               "outboundTag": "refuse"}]
+    refuse = next(o for o in started[0]["outbounds"] if o["tag"] == "refuse")
+    assert refuse["settings"]["finalRules"] == [{"action": "block"}] and refuse["settings"]["redirect"]

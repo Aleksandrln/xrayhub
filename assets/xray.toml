@@ -51,6 +51,15 @@ tag = "direct"
 protocol = "freedom"
 settings.finalRules = [{ action = "allow" }]
 
+# refuse — отказ UDP sing-box (пользователь хаба loopback.REFUSE_USER, правило добавляет код): блок finalRules держит
+# соединение 30–90 с, отбрасывая данные, — сеанс не пересоздаётся на каждый пакет. redirect — назначение-IP: домен
+# freedom перед блоком резолвил бы (DNS-запрос заблокированного домена).
+[[base.outbounds]]
+tag = "refuse"
+protocol = "freedom"
+settings.redirect = "127.0.0.1:9"
+settings.finalRules = [{ action = "block" }]
+
 # Правила и балансировщики — только фрагменты портов: горячая перенастройка заменяет их
 # целиком (adrules без -append). Проверяется при загрузке.
 [base.routing]

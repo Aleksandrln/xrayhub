@@ -145,8 +145,7 @@ class XrayCore:
         if not loopback.port_free(self.hub_port):
             self.hub_port = loopback.free_port()
             self._notify(CoreEvent.HUB, {"port": self.hub_port})
-        config = xray_config.base_config(api_port, self._loglevel, self._probe_url)
-        config["inbounds"].append(xray_config.hub_inbound(self.hub_port, [loopback.REFUSE_USER], self._secret))
+        config = xray_config.hub_config(api_port, self.hub_port, self._secret, self._loglevel, self._probe_url)
         try:
             self._xray.start(config, api_port)
         except OSError as e:

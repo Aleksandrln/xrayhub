@@ -11,7 +11,7 @@ DNS — FakeIP (_Dns): домен резолвится по маршруту п�
 Отказ решается после установки соединения: отказ pre-match sing-tun запоминает для потока (адрес и порт программы
 и назначения), пока по нему идут пакеты, — UDP-сокет программы оставался бы глухим и после снятия отказа. TCP
 pre-match останавливает sniff, reject — сброс, новое подключение проверяется заново. UDP pre-match идёт по первому
-пакету через все правила; route в REFUSE (VLESS, не L3) его останавливает. REFUSE — хаб xray, там blackhole: сеанс
+пакету через все правила; route в REFUSE (VLESS, не L3) его останавливает. REFUSE — хаб xray, там отказ (outbound refuse): сеанс
 держится, пакеты отбрасываются; снятый отказ — сеанс закрывает engine.routing (Reconnect, LiveRules.known).
 """
 from __future__ import annotations
@@ -62,8 +62,8 @@ def _rule_set(lay: Layout, tag: str) -> dict:
 
 
 def _refuse(lay: Layout) -> dict:
-    """VLESS в хаб с пользователем loopback.REFUSE_USER: у него нет правил, xray отдаёт его первому outbound —
-    blackhole. UDP там отбрасывается, сеанс держится, пока идут пакеты (в 26.11.9 — до 30–90 с тишины)."""
+    """VLESS в хаб с пользователем loopback.REFUSE_USER: xray ведёт его в outbound refuse (freedom с блоком):
+    UDP отбрасывается, сеанс держится 30–90 с."""
     return {"type": "vless", "tag": REFUSE, "server": loopback.HOST, "server_port": lay.upstream_port,
             "uuid": loopback.user_id(lay.upstream_secret, loopback.REFUSE_USER), "packet_encoding": "xudp"}
 
