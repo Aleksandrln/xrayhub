@@ -295,6 +295,20 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     assert regex() == ["(?i)(^|[\\\\/])steam$"]
 
 
+def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
+    """Правило выключенной группы не действует и потомков не забирает: решает предок выше."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
+                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
+    c.groups.power(g, False)
+    c._children._step()
+    c.routing.sync()
+    (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
+    assert e.rules[0]["process_path_regex"] == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
+
+
 def test_others_through_group(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     others = c.store.rules.others

@@ -135,7 +135,12 @@ class Tun:
         известными закрываются (LiveRules.known)."""
         conds = ANY_PROCESS if names is None else [singbox_rules.names_rule(names)] if names else []
         new = None if names is None else set(names)
-        added = None if new is None else set() if self._known is None else new - self._known
+        if new is None:
+            added = None  # отказ выключен: закрыть все сеансы отказа
+        elif self._known is None:
+            added = set()  # только что включён: закрывать нечего
+        else:
+            added = new - self._known
         self._known = new
         self._pool.submit(self._set_known, conds, added)
 
