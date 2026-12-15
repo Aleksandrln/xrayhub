@@ -781,6 +781,17 @@ def test_server_groups(tmp_path, monkeypatch):
     assert c.store.groups.get(gz.id) is gz
 
 
+def test_server_group_prefers_enabled(tmp_path, monkeypatch):
+    """«Через» → сервер: из групп только этого сервера — включённая, иначе первая."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    first, second = c.groups.new(x), c.groups.new(x)
+    assert c.store.groups[:2] == [second, first]
+    c.groups.power(second, False)
+    assert c.store.server_group(x) is first
+    c.groups.power(first, False)
+    assert c.store.server_group(x) is second
+
+
 def test_move_to_server_swaps_own_group(tmp_path, monkeypatch):
     """«Через» → сервер из группы с auto_port одного сервера, где только это приложение: в ней меняется сервер, имя
     и порт остаются, и при готовой группе сервера; «Вернуть» возвращает сервер; в группе есть другие приложения —

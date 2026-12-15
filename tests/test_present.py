@@ -9,7 +9,7 @@ from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
-from gui.present import off_fate, rule_speeds
+from gui.present import action_name, off_fate, rule_speeds, rule_target
 
 
 def test_rule_speeds_by_selector():
@@ -120,3 +120,22 @@ def test_off_fate():
     assert off_fate(ctrl) == T.groups.off_block
     store.settings.on_port_down = "direct"
     assert off_fate(ctrl) == T.groups.off_direct
+
+
+def test_rule_target_off_group():
+    """Выключенная группа: правило пропускается — трафик как у «Все остальные» (off_fate); сами «Все остальные»
+    через неё и группа, у которой не поднят порт, — on_port_down."""
+    store = Store()
+    g = Group("США", port=1, enabled=False)
+    store.groups[:] = [g]
+    store.settings.on_port_down = BLOCK
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: False))
+    others, rule = store.rules.others, Rule(processes=["a.exe"], action=GROUP, group_id=g.id)
+    others.action, others.group_id = GROUP, g.id
+
+    def detail(r: Rule) -> str:
+        return rule_target(ctrl, r)["detail"].rsplit(" · ", 1)[-1]
+
+    assert detail(rule) == off_fate(ctrl) and detail(others) == action_name(BLOCK)
+    g.enabled = True
+    assert detail(rule) == detail(others) == action_name(BLOCK)

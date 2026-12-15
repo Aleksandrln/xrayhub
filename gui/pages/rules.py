@@ -18,7 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
-from .groups.shared import set_rule_enabled
+from .groups.shared import set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -152,9 +152,11 @@ class RulesPage:
 
     def _on_route_group(self, rule_id: str, group_id: str) -> None:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
+        warn_group_off(self._win, rule_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
         self._win.ctrl.apps.move_to_server([rule_id], server)
+        warn_group_off(self._win, rule_id)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.rules.route_direct(rule_id, action)
@@ -165,6 +167,7 @@ class RulesPage:
 
     def _on_save(self, rule: Rule) -> None:
         self._win.ctrl.rules.save(rule)
+        warn_group_off(self._win, rule.id)
 
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)

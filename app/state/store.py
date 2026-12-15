@@ -139,9 +139,10 @@ class Store:
         return self.groups.get(self.selected)
 
     def server_group(self, server: Server) -> Group | None:
-        """Первая группа, в которой только этот сервер: «Через» → сервер переводит приложение в неё."""
-        return next((g for g in self.groups if len(refs := g.refs) == 1
-                     and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)), None)
+        """Группа, в которой только этот сервер, включённая — первой: «Через» → сервер переводит приложение в неё."""
+        found = [g for g in self.groups if len(refs := g.refs) == 1
+                 and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)]
+        return next((g for g in found if g.enabled), found[0] if found else None)
 
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""

@@ -26,6 +26,7 @@ from .side import SideList
 from .pages.about import AboutPage
 from .pages.connections import ConnectionsPage
 from .pages.groups.panel import GroupsPanel
+from .pages.groups.shared import warn_group_off
 from .pages.log import LogPage
 from .pages.rules import RulesPage
 from .pages.servers import ServersPage
@@ -364,6 +365,7 @@ class MainWindow:
             _, rule_id, kind, value = action
             if kind == "group":
                 self.ctrl.rules.route_to_group(rule_id, value)
+                warn_group_off(self, rule_id)
             else:
                 self.ctrl.rules.route_direct(rule_id, value)
         elif action == "show":

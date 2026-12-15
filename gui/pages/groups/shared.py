@@ -151,11 +151,19 @@ def _on_group_on(win: MainWindow, group_id: str) -> None:
     win.ctrl.groups.set_enabled(group_id, True)
 
 
-def set_rule_enabled(win: MainWindow, rule_id: str, on: bool) -> None:
-    """Переключатель правила — только правило. Включённое в выключенной группе не действует: тост с «Включить
-    группу»."""
+def warn_group_off(win: MainWindow, *rule_ids: str) -> None:
+    """Включённое правило в выключенной группе не действует (Store.rule_on): тост с «Включить группу». После
+    любой команды, которая включает правило или меняет его цель на группу."""
     store = win.ctrl.store
+    for rule_id in rule_ids:
+        if (r := store.rules.get(rule_id)) and r.enabled and not store.rule_on(r) \
+                and (g := store.groups.get(r.group_id)):
+            win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
+                      (T.rules.group_on, lambda: _on_group_on(win, g.id)))
+            return
+
+
+def set_rule_enabled(win: MainWindow, rule_id: str, on: bool) -> None:
+    """Переключатель правила — только правило (Rules.set_enabled)."""
     win.ctrl.rules.set_enabled(rule_id, on)
-    if on and (r := store.rules.get(rule_id)) and not store.rule_on(r) and (g := store.groups.get(r.group_id)):
-        win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
-                  (T.rules.group_on, lambda: _on_group_on(win, g.id)))
+    warn_group_off(win, rule_id)
