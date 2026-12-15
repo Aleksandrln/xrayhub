@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
-from app.services import ports, tun
+from app.services import children, ports, tun
 from app.services import conns
 from app.services.conns import Connections, Proc, _Traffic, _Totals
 from app.services.loader import _parse_answer
@@ -220,6 +220,8 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     c.store.settings.routing_enabled = True
     c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
     monkeypatch.setattr(tun.processes, "running", lambda: [])
+    monkeypatch.setattr(children.Children, "_poll", lambda self: None)   # опрос дерева — тест вызывает _step
+    monkeypatch.setattr(children.processes, "tree", lambda: {})
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
@@ -272,6 +274,26 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c) == [BLOCK]
     c.rules.save(Rule("ports only", domains=["x.com"], via_tun=False, via_ports=True))       # не для TUN
     assert _verdicts(c) == [BLOCK]
+
+
+def test_children_follow_parent_rule(tmp_path, monkeypatch):
+    """Потомок без своего правила — в условиях правила предка (путь exe), пока флажок у правила включён."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    game = "/opt/games/game"
+    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "/usr/bin/steam", 10),
+                                                             11: children.Node(10, game, 11)})
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c._children._step()
+
+    def regex() -> list[str]:
+        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
+        return e.rules[0]["process_path_regex"]
+
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)^/opt/games/game$"]
+    c.store.rules[0].children = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
 
 
 def test_others_through_group(tmp_path, monkeypatch):

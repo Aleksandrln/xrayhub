@@ -1,9 +1,9 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
-Controller — оркестр: создаёт службы (ports, tun, routing, pings, conns, загрузка подписок) и команды GUI по областям
-(subs, groups, apps, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой службы свой пул
-потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние служб из
-своего потока.
+Controller — оркестр: создаёт службы (ports, tun, routing, children, pings, conns, загрузка подписок) и команды GUI
+по областям (subs, groups, apps, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой
+службы свой пул потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние
+служб из своего потока.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from .actions.groups import Groups
 from .actions.probe import Probe
 from .actions.rules import Rules
 from .actions.subs import Subscriptions
+from .services.children import Children
 from .services.conns import Connections
 from .services.loader import Loader
 from .services.ports import Ports
@@ -53,7 +54,8 @@ class Controller:
             s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
-        self.routing = Routing(store, self.ports, self.tun)
+        self._children = Children(self._resync_routing)   # потомок приложения правила запущен или завершён
+        self.routing = Routing(store, self.ports, self.tun, self._children)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
@@ -190,7 +192,7 @@ class Controller:
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self._ops, self._loader, self.pings, self.conns, self.updates):
+        for part in (self._children, self._ops, self._loader, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

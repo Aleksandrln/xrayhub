@@ -6,13 +6,30 @@ import shlex
 import socket
 import subprocess
 import sys
+from dataclasses import dataclass
 
 import psutil
+
+
+@dataclass(frozen=True)
+class Node:
+    """Процесс в дереве: родитель, путь exe (пусто — нет доступа), время запуска (PID завершившегося родителя
+    может достаться другому процессу — он запущен позже потомка)."""
+    ppid: int
+    exe: str
+    started: float
 
 
 def running() -> list[tuple[str, str]]:
     """Запущенные процессы: (имя exe, полный путь). Путь пустой, если к процессу нет доступа."""
     return [(p.info["name"], p.info["exe"] or "") for p in psutil.process_iter(["name", "exe"]) if p.info["name"]]
+
+
+def tree() -> dict[int, Node]:
+    """Запущенные процессы: pid → Node. psutil хранит объекты процессов между вызовами process_iter, родитель, путь
+    и время запуска читаются у процесса один раз."""
+    return {p.pid: Node(p.info["ppid"] or 0, p.info["exe"] or "", p.info["create_time"] or 0.0)
+            for p in psutil.process_iter(["ppid", "exe", "create_time"])}
 
 
 def socket_owners() -> dict[tuple[str, str, int], int]:
