@@ -12,7 +12,7 @@ from typing import NamedTuple
 from common.parser.models import Server
 from .catalog import MANUAL, Catalog
 from .groups import GroupList
-from .models import Group, Rule, Settings, Subscription, View
+from .models import GROUP, Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
@@ -127,6 +127,12 @@ class Store:
             path = p if p.lower() != name else ""
             if path or name not in self.apps:
                 self.apps[name] = path
+
+    def rule_on(self, r: Rule) -> bool:
+        """Правило действует: включено и его группа не выключена. Правило выключенной группы пропускается, как
+        выключенное; группы нет — действует (Settings.on_port_down)."""
+        g = self.groups.get(r.group_id) if r.action == GROUP else None
+        return r.enabled and not (g and not g.enabled)
 
     def selected_group(self) -> Group | None:
         """Выбранная группа или None."""

@@ -165,7 +165,8 @@ def off_fate(ctrl: Controller) -> str:
 
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
     """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему порт
-    не работает и что вместо него (запасное действие)."""
+    не работает и что вместо него: у выключенной группы — как у «Все остальные» (off_fate), иначе запасное
+    действие."""
     out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY, "dot_tone": GREY}
     if rule.action != GROUP:
         return out
@@ -182,5 +183,6 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
         detail = " · ".join(x for x in (name, ping, f":{g.port}") if x)
         return out | {"detail": detail, "dot_tone": GREEN}
     status, tone = group_status(ctrl, g)
-    return out | {"detail": T.rules.down_state.format(status=status, action=fallback), "detail_tone": tone,
+    action = fallback if g.enabled or rule.id == OTHERS else off_fate(ctrl)
+    return out | {"detail": T.rules.down_state.format(status=status, action=action), "detail_tone": tone,
                   "dot_tone": tone}

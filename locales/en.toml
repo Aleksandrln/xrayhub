@@ -272,7 +272,7 @@ search = "Search by app"
 sites_search = "Search by host, IP, port"
 not_found = "Nothing found"
 fallback_title = "If the proxy is down"
-fallback_hint = "For all rules: the group is off, has no port, its port did not come up or the group was deleted"
+fallback_hint = "For all rules: the group has no port, its port did not come up or the group was deleted; for “Everything else”, also when it is off"
 empty = "No rules"
 apps_hint = """A rule sends all of an app's traffic through a group, directly, or blocks it. Whatever does not match goes to \
 “Everything else”."""
