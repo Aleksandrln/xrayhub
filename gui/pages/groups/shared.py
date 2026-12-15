@@ -94,7 +94,7 @@ def _group_entry(ctrl: Controller, g: Group) -> dict:
     """Поля пункта группы: точка состояния, имя, «рабочий сервер · :порт · N приложений»."""
     srv = ctrl.store.catalog.resolve(g)
     detail = (split_flag(srv.name)[1] if srv else T.status.empty, f":{g.port}" if g.port else "",
-              apps_text(len(ctrl.store.rules.of(g))))
+              apps_text(len(ctrl.store.rules.apps_in(g))))
     return {"text": plain(group_title(g)), "dot": GREEN if ctrl.ports.group_up(g) else GREY,
             "detail": plain(" · ".join(x for x in detail if x))}
 

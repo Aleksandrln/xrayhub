@@ -40,14 +40,14 @@ class Apps:
         """Отмеченные в режиме выбора: правила, ушедшие из групп, снимаются, без групп режим выключается."""
         if self._picked is not None:
             store = self._win.ctrl.store
-            self._picked = {r.id for g in groups for r in store.rules.of(g)} & self._picked if groups else None
+            self._picked = {r.id for g in groups for r in store.rules.apps_in(g)} & self._picked if groups else None
         return self._picked
 
     def on_add(self, group_id: str) -> None:
         """«+» и «Добавить приложения…»: окно нового правила с действием «эта группа»."""
         if self._win.ctrl.store.groups.get(group_id):
             self._win.close_menu()
-            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True, apps=True)
+            self._win.dialogs.rule(self._on_apps_save, Rule(action=GROUP, group_id=group_id), new=True)
 
     def _move_item(self, rule_ids: list[str], skip: str) -> Item:
         """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая группа…»

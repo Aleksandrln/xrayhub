@@ -65,6 +65,7 @@ class MainWindow:
         self._log = LogPage(self)
         SettingsPage(self)
         self._about = AboutPage(self)
+        self.ui.Status.sites = ctrl.store.settings.debug
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.servers.rebuild()
@@ -241,7 +242,7 @@ class MainWindow:
             action()
 
     def _on_nav(self, key: str) -> None:
-        if key == "rules":
+        if key in ("rules", "sites"):
             self._rules.show_group("")
         self._nav(key)
 
