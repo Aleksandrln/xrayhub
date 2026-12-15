@@ -4,6 +4,7 @@
 отказ, пока опрос её не застанет (engine/singbox/config._unknown_rules)."""
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -20,7 +21,6 @@ from engine.singbox import rules
 if TYPE_CHECKING:
     from app.controller import PostEvent
 
-_EVERY = 0.2  # с: опрос дерева процессов (в Windows — один системный вызов)
 _KNOWN_FOR = 600.0  # с: завершившаяся программа ещё столько известна — короткие утилиты (git, curl) не ждут каждый раз
 _SETTLE = 1.0  # с: потомок известен через столько после передачи в правило (update): sing-box перечитал слот, с запасом
 
@@ -73,8 +73,9 @@ def _inherit(specs: list[Spec], tree: dict[int, Node]) -> dict[tuple[str, str], 
 
 
 class Children:
-    """Свой поток опрашивает дерево процессов, пока есть правило с children или включён отказ неизвестным (hold).
-    Новый набор имён потомков — on_change (пересчитать маршрутизацию), известных программ — on_known.
+    """Свой поток опрашивает дерево процессов раз в every с (Settings.process_poll), пока есть правило с children
+    или включён отказ неизвестным (hold). Новый набор имён потомков — on_change (пересчитать маршрутизацию),
+    известных программ — on_known. Процессы те же и сроки (_SETTLE, _KNOWN_FOR) не подошли — опрос ничего не считает.
 
     Имя потомка остаётся в правиле, пока жив предок, при котором его видели: короткий потомок, которого запускают
     снова и снова (git у IDE), идёт по правилу сразу. Соединения нового потомка до опроса идут по другим правилам
@@ -89,22 +90,24 @@ class Children:
         self._on_change, self._on_known, self._post_event = on_change, on_known, post_event
         self._specs: list[Spec] = []
         self._hold = False
+        self._every = 2.0  # с: опрос
         self._tree: dict[int, Node] = {}
         self._seen: dict[tuple[str, str], set[_Key]] = {}
         self._rule_names: dict[str, list[str]] = {}  # id правила → имена exe потомков: последний набор
         self._given: dict[str, float] = {}  # имя потомка → когда update передал его в правило (time.monotonic)
         self._gone: dict[str, float] = {}  # имя завершившейся программы → когда пропала (time.monotonic)
         self._known: list[str] | None = None  # последний набор on_known; None — известна любая
+        self._due = math.inf  # time.monotonic: подходит срок _SETTLE или _KNOWN_FOR — known пересчитать
         self._failed = False  # опрос не удался, ошибка показана
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._watch: threading.Thread | None = None
         self._closed = False
 
-    def update(self, specs: list[Spec], hold: bool) -> dict[str, list[str]]:
-        """Правила (пусто — маршрутизация выключена) и отказ неизвестным (hold) → имена exe потомков по id правила.
-        Другие правила — заново по последнему опросу, следующий опрос — сразу. Опроса ещё не было — дерево читается
-        здесь: иначе до первого опроса известных нет."""
+    def update(self, specs: list[Spec], hold: bool, every: float) -> dict[str, list[str]]:
+        """Правила (пусто — маршрутизация выключена), отказ неизвестным (hold) и интервал опроса → имена exe потомков
+        по id правила. Другие правила — заново по последнему опросу, следующий опрос — сразу. Опроса ещё не было —
+        дерево читается здесь: иначе до первого опроса известных нет."""
         if (hold or any(s.children for s in specs)) and not self._tree:
             tree = processes.tree()
             with self._lock:
@@ -113,6 +116,9 @@ class Children:
             if specs != self._specs:
                 self._specs, self._seen = specs, {}
                 self._merge(_inherit(specs, self._tree) if self._inheriting() else {})
+                self._wake.set()
+            if every != self._every:
+                self._every = every
                 self._wake.set()
             self._hold = hold
             if self._watching() and not (self._watch and self._watch.is_alive()):
@@ -169,19 +175,22 @@ class Children:
     def _send_known(self) -> None:
         """Известные сейчас, если набор другой, — on_known. Под блокировкой: наборы из update и опроса уходят
         в том порядке, в каком посчитаны (on_known только ставит запись в очередь)."""
-        known = None
+        known, self._due = None, math.inf
         if self._hold:
             now = time.monotonic()
-            inherited = {name for _, name in self._seen if now - self._given.get(name, now) < _SETTLE}
+            settle = {name: self._given.get(name, now) + _SETTLE for _, name in self._seen}
+            inherited = {name for name, at in settle.items() if at > now}
             running = {n.name.lower() for n in self._tree.values() if n.name}
             known = sorted((running | self._gone.keys()) - inherited)
+            self._due = min([*(settle[n] for n in inherited), *(at + _KNOWN_FOR for at in self._gone.values())],
+                            default=math.inf)
         if known != self._known:
             self._known = known
             self._on_known(known)
 
     def _poll(self) -> None:
         while not self._closed:
-            self._wake.wait(_EVERY)
+            self._wake.wait(self._every)
             self._wake.clear()
             try:
                 changed = self._step()
@@ -202,10 +211,10 @@ class Children:
             return False
         tree, now = processes.tree(), time.monotonic()
         with self._lock:
-            if self._closed:
+            if self._closed or tree is self._tree and now < self._due:  # почти всегда
                 return False
-            changed = self._refresh(tree, now) if tree != self._tree else False  # то же дерево — почти всегда
-            expired = [name for name, at in self._gone.items() if now - at > _KNOWN_FOR]
+            changed = self._refresh(tree, now) if tree is not self._tree else False
+            expired = [name for name, at in self._gone.items() if now - at >= _KNOWN_FOR]
             for name in expired:
                 del self._gone[name]
             self._send_known()

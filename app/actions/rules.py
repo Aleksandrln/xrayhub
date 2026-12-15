@@ -52,7 +52,7 @@ class Rules:
 
     def merge(self, rule_id: str, other_ids: set[str]) -> None:
         """«Сгруппировать с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
-        if self._store.rules.merge(rule_id, other_ids):
+        if self._store.rules.merge(rule_id, other_ids, self._store.settings.children):
             self._changes.rules()
 
     def split(self, rule_id: str) -> None:

@@ -129,19 +129,23 @@ class RuleList(list[Rule]):
         self.insert(self.index(other) + after, r)
         return True
 
-    def mergeable(self, rule_id: str) -> list[Rule]:
-        """Правила приложений, которые можно объединить с этим: цель, включённость и дочерние процессы те же."""
+    def mergeable(self, rule_id: str, children: bool) -> list[Rule]:
+        """Правила приложений, которые можно объединить с этим: цель и включённость те же, с children
+        (Settings.children) — и флажок дочерних процессов."""
         r = self.get(rule_id)
         if r not in self or is_site(r):
             return []
-        key = (r.action, r.group_id, r.enabled, r.children)
-        return [x for x in self.apps if x is not r and (x.action, x.group_id, x.enabled, x.children) == key]
 
-    def merge(self, rule_id: str, other_ids: set[str]) -> bool:
+        def key(x: Rule) -> tuple:
+            return x.action, x.group_id, x.enabled, x.children if children else None
+
+        return [x for x in self.apps if x is not r and key(x) == key(r)]
+
+    def merge(self, rule_id: str, other_ids: set[str], children: bool) -> bool:
         """Приложения правил other_ids (из mergeable) — в это правило; оно встаёт на место верхнего из них,
         остальные удаляются. False — объединять нечего."""
         r = self.get(rule_id)
-        others = [x for x in self.mergeable(rule_id) if x.id in other_ids]
+        others = [x for x in self.mergeable(rule_id, children) if x.id in other_ids]
         if not others:
             return False
         at = min(self.index(x) for x in [r, *others])

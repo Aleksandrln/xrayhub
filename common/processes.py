@@ -6,6 +6,7 @@ import shlex
 import socket
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,8 @@ import psutil
 from . import winapi
 
 _paths: dict[tuple[int, float], str] = {}  # tree в Windows: (pid, время запуска) → путь, читается раз на процесс
+_snapshot: tuple[list, dict] = ([], {})  # tree: последний снимок и его дерево
+_tree_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -40,21 +43,32 @@ def _image_path(pid: int) -> str:
 
 def tree() -> dict[int, Node]:
     """Запущенные процессы: pid → Node. В Windows — одним системным вызовом (winapi.process_list), путь — только
-    у нового процесса; вне Windows — psutil."""
-    if not winapi.IS_WINDOWS:
-        return {p.pid: Node(p.info["ppid"] or 0, Path(p.info["exe"]).name if p.info["exe"] else p.info["name"] or "",
-                            p.info["exe"] or "", p.info["create_time"] or 0.0)
-                for p in psutil.process_iter(["ppid", "name", "exe", "create_time"])}
-    out, seen = {}, set()
-    for pid, ppid, name, started in winapi.process_list():
-        key = (pid, started)
-        if key not in _paths:
-            _paths[key] = _image_path(pid) if name else ""
-        seen.add(key)
-        out[pid] = Node(ppid, name, _paths[key], started)
-    for key in _paths.keys() - seen:
-        del _paths[key]
-    return out
+    у нового процесса; вне Windows — psutil. Процессы те же — прежний объект: сравнивать с ним через is."""
+    global _snapshot
+    with _tree_lock:
+        if winapi.IS_WINDOWS:
+            rows = winapi.process_list()
+        else:
+            rows = [(p.pid, p.info["ppid"] or 0, p.info["name"] or "", p.info["create_time"] or 0.0,
+                     p.info["exe"] or "") for p in psutil.process_iter(["ppid", "name", "exe", "create_time"])]
+        if rows == _snapshot[0]:
+            return _snapshot[1]
+        out = {}
+        if winapi.IS_WINDOWS:
+            seen = set()
+            for pid, ppid, name, started in rows:
+                key = (pid, started)
+                if key not in _paths:
+                    _paths[key] = _image_path(pid) if name else ""
+                seen.add(key)
+                out[pid] = Node(ppid, name, _paths[key], started)
+            for key in _paths.keys() - seen:
+                del _paths[key]
+        else:
+            out = {pid: Node(ppid, Path(exe).name if exe else name, exe, started)
+                   for pid, ppid, name, started, exe in rows}
+        _snapshot = rows, out
+        return out
 
 
 def socket_owners() -> dict[tuple[str, str, int], int]:

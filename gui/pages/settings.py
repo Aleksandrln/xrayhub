@@ -33,6 +33,15 @@ def _exe_filter(name: str) -> tuple[str, list[tuple[str, str]]]:
     return exe, [(name, exe), (T.settings.all_files, "*.*")]
 
 
+def _poll_seconds(text: str) -> float:
+    """Интервал опроса процессов 0,1–60 с (запятая или точка) или 0."""
+    try:
+        sec = float(text.strip().replace(",", "."))
+    except ValueError:
+        return 0
+    return sec if 0.1 <= sec <= 60 else 0
+
+
 def _port_number(text: str) -> int:
     """Номер порта 1–MAX_PORT или 0."""
     text = text.strip()
@@ -70,7 +79,8 @@ class SettingsPage:
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
-        p.loglevel, p.tray, p.block_unknown, p.revive_udp = s.loglevel, s.close_to_tray, s.block_unknown, s.revive_udp
+        p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
+        p.process_poll, p.revive_udp = f"{s.process_poll:g}", s.revive_udp
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
     # --- обработчики ---
@@ -96,13 +106,16 @@ class SettingsPage:
         if not clash_port:
             win.toast(T.settings.clash_port_error)
             return
+        if not (poll := _poll_seconds(p.process_poll)):
+            win.toast(T.settings.process_poll_error)
+            return
         ctrl = win.ctrl
         old = ctrl.store.settings
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port, block_unknown=p.block_unknown,
-            revive_udp=p.revive_udp))
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
+            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp))
         win.background(ctrl.check_cores, self._on_checked)
 
     def _on_apply_language(self) -> None:

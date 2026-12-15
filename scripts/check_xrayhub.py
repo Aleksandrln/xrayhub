@@ -199,6 +199,11 @@ def run(args) -> None:
     s = store.settings
     s.routing_enabled, s.singbox_path, s.xray_path = True, args.singbox, args.xray
     s.clash_api_port, s.clash_api_secret = API, SECRET
+    s.children = True
+    if args.poll:
+        s.process_poll = args.poll
+    poll = s.process_poll
+    out(f"Опрос процессов — раз в {poll:g} с")
     closing = threading.Event()  # после проверок: ошибки очереди tun при остановке не показываются
 
     def events(kind, *a) -> None:
@@ -303,22 +308,23 @@ def run(args) -> None:
             done.set()
             return r
 
-        code, sec, http = child(names[1], 3)
+        retries = int(poll) + 3
+        code, sec, http = child(names[1], retries)
         got = seen.get(names[1])
-        out(f"   {mark(code != 0)}отказ неизвестным включён: потомок с 3 повторами — код {code}, {sec:.2f} с "
+        out(f"   {mark(code != 0)}отказ неизвестным включён: потомок с {retries} повторами — код {code}, {sec:.2f} с "
             "(ждём не 0: отказ, а не «Все остальные», затем «Блокировать» правила)")
         out(f"   {mark(got is not None)}имя потомка в правиле через "
-            f"{'— не попало' if got is None else f'{got:.2f} с'} после запуска (ждём < 0,5 с)")
+            f"{'— не попало' if got is None else f'{got:.2f} с'} после запуска (ждём < {poll + 0.5:g} с)")
         rule.action, store.rules.others.action = DIRECT, BLOCK
         settle()
         code, sec, http = curl(work / names[1])
         out(f"   {mark(code == 0)}правило «Напрямую», «Все остальные» — «Блокировать»: тот же потомок снова — "
             f"код {code}, "
             f"{sec:.2f} с (ждём 0: имя в правиле, пока жив родитель)")
-        code, sec, http = child(names[2], 3)
+        code, sec, http = child(names[2], retries)
         got = seen.get(names[2])
         out(f"   {mark(code == 0)}новый потомок с повторами — код {code}, {sec:.2f} с, имя в правиле через "
-            f"{'—' if got is None else f'{got:.2f} с'} (ждём 0 за ~1–2 с: первая попытка — отказ, повтор — по правилу)")
+            f"{'—' if got is None else f'{got:.2f} с'} (ждём 0 за ~{poll + 1:g} с: пока потомок не в правиле — отказ, повтор — по правилу)")
         out("\nВ xray.log «blocked by a finalrule» — отказ UDP в xray; sing-box.log — рядом с config.json.")
     finally:
         closing.set()
@@ -333,6 +339,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--singbox", default="")
     ap.add_argument("--xray", default="")
+    ap.add_argument("--poll", type=float, default=0, help="опрос процессов, с (по умолчанию — как в XrayHub)")
     args = ap.parse_args()
     out(f"Результат пишется и в {RESULT}")
     if not (ROOT / "app" / "services" / "children.py").is_file():

@@ -69,7 +69,9 @@ class Settings(_Record):
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят
+    children: bool = False  # TUN: правило приложений с Rule.children — и для их потомков (Children)
     block_unknown: bool = False  # TUN: вместо «Все остальные» — отказ программе, которую ещё не видел Children
+    process_poll: float = 2.0  # с: опрос процессов (Children) для children и block_unknown
     revive_udp: bool = False  # TUN: UDP «Блокировать» — в отказ xray, сеанс закрывается после снятия
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска

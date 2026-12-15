@@ -277,8 +277,9 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
 
 
 def test_children_follow_parent_rule(tmp_path, monkeypatch):
-    """Потомок без своего правила — в условиях правила предка (имя exe), пока флажок у правила включён."""
+    """Потомок без своего правила — в условиях правила предка (имя exe), пока включены настройка и флажок у правила."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.settings.children = True
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
@@ -293,11 +294,16 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     c.store.rules[0].children = False
     c.routing.sync()
     assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    c.store.rules[0].children = True
+    c.store.settings.children = False
+    c.routing.sync()
+    assert regex() == ["(?i)(^|[\\\\/])steam$"]
 
 
 def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     """Правило выключенной группы не действует и потомков не забирает: решает предок выше."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.settings.children = True
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
@@ -494,7 +500,11 @@ def test_rules_merge_split(tmp_path, monkeypatch):
               Rule("", ["d.exe"], enabled=False), Rule("", ["b.exe"], action=BLOCK)):
         c.rules.save(r)
     site, a, cc, *_ = rules
-    assert rules.mergeable(cc.id) == [a] and not rules.mergeable(site.id) and not rules.mergeable(rules.others.id)
+    assert rules.mergeable(cc.id, True) == [a] and not rules.mergeable(site.id, True)
+    assert not rules.mergeable(rules.others.id, True)
+    a.children = False
+    assert rules.mergeable(cc.id, True) == [] and rules.mergeable(cc.id, False) == [a]  # флажок скрыт — не мешает
+    a.children = True
     c.rules.merge(cc.id, {a.id, site.id})
     assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules
     c.rules.split(cc.id)
