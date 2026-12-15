@@ -1,5 +1,5 @@
 """Слой диалогов: открыт один диалог (`Dialogs.open`), кнопка «OK» и Esc идут в его обработчики; поверх —
-панель серверов, выбор запущенного приложения и подтверждение. Здесь же диалог подписки; правило, «Через»,
+панель серверов, окно цели правила, выбор запущенного приложения и подтверждение. Здесь же диалог подписки; правило,
 «Сведения» и архив настроек — в своих модулях."""
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class Dialogs:
         self._panel = ServerPanel(win)
         self._picker = AppPicker(win)
         self._rule = RuleDialog(win, self, self._picker)
-        self._target = TargetDialog(win, self, self._panel)
+        self._target = TargetDialog(win, self._panel)
         self._details = InfoDialog(win, self)
         self._backup = BackupDialog(win, self)
         win.bind(self._g, ok=self._on_ok, cancel=self._on_cancel, generate_hwid=self._on_generate_hwid,
@@ -135,11 +135,11 @@ class Dialogs:
         нового правила; site — новое правило адресов и сетей, иначе приложений (у rule с условиями — по ним)."""
         self._rule.open(on_save, rule, new, site)
 
-    def target(self, rule: Rule, on_group: Callable[[str, str], None], on_server: Callable[[str, Server], None],
-               on_action: Callable[[str, str], None]) -> None:
-        """Цель правила: группа (on_group(id правила, id группы)), сервер — группа только этого сервера
-        (on_server(id правила, сервер)), DIRECT или BLOCK (on_action(id правила, действие))."""
-        self._target.open(rule, on_group, on_server, on_action)
+    def target(self, title: str, current: tuple[str, str], on_group: Callable[[str], None],
+               on_server: Callable[[Server], None], on_action: Callable[[str], None]) -> None:
+        """Окно цели правила поверх страницы или диалога: current — (действие, id группы), см. rows.rule_choice;
+        on_server — сервер из «Новая группа…»."""
+        self._target.open(title, current, on_group, on_server, on_action)
 
     # --- подтверждение ---
 

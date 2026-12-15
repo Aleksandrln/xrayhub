@@ -19,6 +19,7 @@ from gui.kit.menu import Item, MenuItem
 from common.texts import T, plural
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
+from gui.rows import rule_choice
 from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
 
 if TYPE_CHECKING:
@@ -319,10 +320,11 @@ class ConnectionsPage:
 
     def _on_route_app(self, exe: str, path: str) -> None:
         """«Через» для своего правила приложения; его нет — оно создаётся при выборе цели (Rules.app_rule)."""
-        rule = self.ctrl.store.rules.own(exe) or Rule(processes=[exe], action="")
-        self._win.dialogs.target(rule, lambda _id, group_id: self._on_app_group(exe, path, group_id),
-                                 lambda _id, server: self._on_app_server(exe, path, server),
-                                 lambda _id, action: self._on_app_action(exe, path, action))
+        rule = self.ctrl.store.rules.own(exe)
+        self._win.dialogs.target(T.target.title.format(app=rule_title(rule) if rule else exe), rule_choice(rule),
+                                 lambda group_id: self._on_app_group(exe, path, group_id),
+                                 lambda server: self._on_app_server(exe, path, server),
+                                 lambda action: self._on_app_action(exe, path, action))
 
     def _on_app_group(self, exe: str, path: str, group_id: str) -> None:
         self.ctrl.rules.route_to_group(self.ctrl.rules.app_rule(exe, path).id, group_id)

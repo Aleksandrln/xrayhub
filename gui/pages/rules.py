@@ -8,13 +8,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, Group, Rule
+from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.rules import is_site
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
 from gui.kit.theme import app_hue, fmt_speed
 from gui.kit.ui import Rows
+from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
 
@@ -148,7 +149,10 @@ class RulesPage:
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):
-            self._win.dialogs.target(rule, self._on_route_group, self._on_route_server, self._on_route_action)
+            title = T.target.title_others if rule.id == OTHERS else T.target.title.format(app=rule_title(rule))
+            self._win.dialogs.target(title, rule_choice(rule), lambda gid: self._on_route_group(rule_id, gid),
+                                     lambda s: self._on_route_server(rule_id, s),
+                                     lambda a: self._on_route_action(rule_id, a))
 
     def _on_route_group(self, rule_id: str, group_id: str) -> None:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
