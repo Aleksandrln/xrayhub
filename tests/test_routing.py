@@ -5,7 +5,7 @@ import json
 import pytest
 
 from engine.routing import live, plan as routing
-from engine.routing.live import ANY_PROCESS, LiveRules
+from engine.routing.live import LiveRules
 from engine.routing.plan import BLOCK, DIRECT, Planner, Route
 from engine.singbox import match, rules as singbox_rules
 from engine.singbox.layout import OTHERS
@@ -101,7 +101,7 @@ def test_restart_writes_all_files(rules):
     assert [f.name for f in folder.iterdir()] == [plan.layout.gen]  # набор прежней раскладки удалён
     files = {f.stem: json.loads(f.read_text())["rules"] for f in (folder / plan.layout.gen).iterdir()}
     assert len(files) == 2 * 16 + 3
-    assert files["known"] == ANY_PROCESS                      # задержка новых программ выключена
+    assert files["known"] == [{"process_path_regex": [".*"]}]  # отказ неизвестным выключен
     assert files["revive-udp"] == []                          # UDP блокировок — reject
     assert files["slot-1"] and not files["slot-1-block"] and files["slot-3-block"] and not files["slot-3"]
     assert files["slot-others-block"] == [MATCH_ALL]
@@ -280,7 +280,8 @@ def test_refused_closed_twice(rules, monkeypatch):
     log.clear()
     api.conns = [_refused("r3", processPath="/x/a.exe")]
     late = iter([[_refused("r4", processPath="/x/a.exe")]])
-    r.live.known([singbox_rules.names_rule(["a.exe"])], api, {"a.exe"})
+    r.live.known([], api)
+    r.live.known(["a.exe"], api)
     assert [x[1] for x in log if x[0] == "close"] == ["r3", "r4"]
 
 
@@ -294,13 +295,16 @@ def test_known_closes_refused(rules):
                 _refused("rs", processPath=":System"), _conn("cc", DIRECT, "g", OTHERS, **_C)]
 
     api.conns = conns()
-    r.live.known([singbox_rules.names_rule(["a.exe", "system"])], api, {"a.exe", "system"})
+    r.live.known([], api)                                     # отказ включён: снимать нечего
+    r.live.known(["a.exe", "system"], api)
     assert [x[1] for x in log if x[0] == "close"] == ["ra", "rs"]
+    assert r.live._files._written["known"] == [singbox_rules.names_rule(["a.exe", "system"])]
     log.clear()
     api.conns = conns()
-    r.live.known([], api, set())
+    r.live.known(["system"], api)                             # новых известных нет
     assert not [x for x in log if x[0] == "close"]
-    r.live.known(ANY_PROCESS, api, None)
+    r.live.known(None, api)
+    assert r.live._files._written["known"] == [{"process_path_regex": [".*"]}]
     assert [x[1] for x in log if x[0] == "close"] == ["ra", "rb", "rs"]
 
 

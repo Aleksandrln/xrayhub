@@ -11,10 +11,9 @@ from common.events import Event
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
-from engine.routing.live import ANY_PROCESS, LiveRules
+from engine.routing.live import LiveRules
 from engine.routing.plan import Plan
 from engine.singbox import config as singbox_config
-from engine.singbox import rules as singbox_rules
 from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
@@ -63,7 +62,6 @@ class Tun:
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
         self._stopped = False  # sing-box остановился или упал после прошлого pop_stopped
-        self._known: set[str] | None = None  # последние известные программы (set_known); None — любая
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
@@ -131,22 +129,12 @@ class Tun:
 
     def set_known(self, names: list[str] | None) -> None:
         """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
-        неизвестным выключен). Из одного потока (Children, под его блокировкой). Сеансы отказа UDP ставших
-        известными закрываются (LiveRules.known)."""
-        conds = ANY_PROCESS if names is None else [singbox_rules.names_rule(names)] if names else []
-        new = None if names is None else set(names)
-        if new is None:
-            added = None  # отказ выключен: закрыть все сеансы отказа
-        elif self._known is None:
-            added = set()  # только что включён: закрывать нечего
-        else:
-            added = new - self._known
-        self._known = new
-        self._pool.submit(self._set_known, conds, added)
+        неизвестным выключен). Сеансы отказа UDP ставших известными закрываются (LiveRules.known)."""
+        self._pool.submit(self._set_known, names)
 
-    def _set_known(self, conds: list[dict], added: set[str] | None) -> None:
+    def _set_known(self, names: list[str] | None) -> None:
         try:
-            self._live.known(conds, self.api, added)
+            self._live.known(names, self.api)
         except (OSError, ClashError) as e:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 

@@ -2,6 +2,7 @@
 плану."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from engine.singbox import layout
@@ -29,6 +30,17 @@ def _target_of(plan: Plan, meta: dict) -> int | str | None:
     return None
 
 
+def unblocked(plan: Plan) -> Callable[[dict], bool]:
+    """Соединение (metadata) по plan не блокируется."""
+    return lambda meta: _target_of(plan, meta) != BLOCK
+
+
+def refused(api: _ConnApi, lifted: Callable[[dict], bool]) -> list[str]:
+    """id сеансов отказа UDP (layout.REFUSE), отказ которых снят: lifted по metadata."""
+    return [c["id"] for c in api.connections().get("connections") or []
+            if (c.get("chains") or [""])[0] == layout.REFUSE and lifted(c.get("metadata") or {})]
+
+
 class Reconnect:
     """Из потока LiveRules. Помнит цели слотов, правила которых ушли: открытые соединения слота, оставшиеся на этой
     цели («Все остальные» туда же), проверяются и при следующих переходах."""
@@ -40,25 +52,13 @@ class Reconnect:
         """Новая раскладка: прежних соединений в ней нет."""
         self._gone = {}
 
-    @staticmethod
-    def refused(new: Plan, api: _ConnApi, conns: list[dict] | None = None) -> None:
-        """Закрыть сеансы отказа UDP (layout.REFUSE), которые по new не блокируются: следующий пакет идёт
-        по правилам (снова отказ — новый сеанс). conns — уже прочитанные соединения."""
-        for c in api.connections().get("connections") or [] if conns is None else conns:
-            if (c.get("chains") or [""])[0] == layout.REFUSE and _target_of(new, c.get("metadata") or {}) != BLOCK:
-                api.disconnect(c["id"])
-
     def close(self, old: Plan, new: Plan, api: _ConnApi, switched: set[int] | frozenset[int]) -> None:
         """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или порт, где ядро
-        сменило сервер (switched), и сеансы отказа, которые по new не блокируются (refused). Цель соединения —
-        по chains: direct или порт правила его слота в old (правило ушло — по _gone). Цель по new — _target_of;
-        не проверить (нет пути процесса) — правило слота, если оно не изменилось, иначе соединение закрывается."""
-        conns = api.connections().get("connections") or []
-        self.refused(new, api, conns)
-        for c in conns:
+        сменило сервер (switched). Цель соединения — по chains: direct или порт правила его слота в old (правило
+        ушло — по _gone; сеанс отказа UDP — не слот, его закрывает LiveRules). Цель по new — _target_of; не проверить
+        (нет пути процесса) — правило слота, если оно не изменилось, иначе соединение закрывается."""
+        for c in api.connections().get("connections") or []:
             chains = c.get("chains") or []
-            if chains[:1] == [layout.REFUSE]:
-                continue
             if (slot := old.layout.slot_of(chains)) is None:
                 continue
             e = old.entries.get(slot)

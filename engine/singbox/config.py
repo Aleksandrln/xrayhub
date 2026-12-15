@@ -67,22 +67,26 @@ def _refuse(lay: Layout) -> dict:
             "uuid": loopback.user_id(lay.upstream_secret, loopback.REFUSE_USER), "packet_encoding": "xudp"}
 
 
+def _all_of(conds: list[dict], **action: str) -> dict:
+    return conds[0] | action if len(conds) == 1 else {"type": "logical", "mode": "and", "rules": conds, **action}
+
+
+def _refusal(conds: list[dict], udp_if: tuple[dict, ...] = ()) -> list[dict]:
+    """Отказ соединению под conds: UDP (и udp_if) — в REFUSE, остальное — reject."""
+    return [_all_of([*conds, {"network": ["udp"]}, *udp_if], action="route", outbound=REFUSE),
+            _all_of(conds, action="reject")]
+
+
 def _block_rules(tag: str) -> list[dict]:
-    """Отказ по rule-set tag: UDP при непустом REVIVE — в REFUSE, остальное — reject."""
-    udp = [{"rule_set": tag}, {"network": ["udp"]}, {"rule_set": REVIVE}]
-    return [{"type": "logical", "mode": "and", "rules": udp, "action": "route", "outbound": REFUSE},
-            {"rule_set": tag, "action": "reject"}]
+    """Отказ по rule-set tag; UDP в REFUSE — при непустом REVIVE."""
+    return _refusal([{"rule_set": tag}], ({"rule_set": REVIVE},))
 
 
 def _unknown_rules() -> list[dict]:
-    """Соединение, не подошедшее ни под одно правило, от программы, которой нет в KNOWN, — отказ (UDP — всегда
-    в REFUSE): только что запущенный потомок приложения правила не уходит в «Все остальные», пока XrayHub не занёс
-    его в правило предка. Процесс не найден (process_path пуст) — не трогается. Настройка выключена — KNOWN подходит
-    под любую программу."""
-    unknown = [{"process_path_regex": [".+"]}, {"rule_set": KNOWN, "invert": True}]
-    return [{"type": "logical", "mode": "and", "rules": [*unknown, {"network": ["udp"]}],
-             "action": "route", "outbound": REFUSE},
-            {"type": "logical", "mode": "and", "rules": unknown, "action": "reject"}]
+    """Соединение, не подошедшее ни под одно правило, от программы, которой нет в KNOWN, — отказ: только что
+    запущенный потомок приложения правила не уходит в «Все остальные», пока XrayHub не занёс его в правило предка.
+    Процесс не найден (process_path пуст) — не трогается. Настройка выключена — KNOWN подходит под любую программу."""
+    return _refusal([{"process_path_regex": [".+"]}, {"rule_set": KNOWN, "invert": True}])
 
 
 class _Tun:
