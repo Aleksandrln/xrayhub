@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, OTHERS, Group, Rule
+from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import is_site
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
@@ -18,6 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
+from .groups.shared import set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -53,12 +54,6 @@ def _target_key(store: Store, r: Rule) -> str:
     if r.action != GROUP:
         return r.action
     return f"g:{r.group_id}" if store.groups.get(r.group_id) else _GONE
-
-
-def _off_group(store: Store, r: Rule) -> Group | None:
-    """Выключенная группа — цель правила: переключатель правила показан выключенным."""
-    g = store.groups.get(r.group_id) if r.action == GROUP else None
-    return g if g and not g.enabled else None
 
 
 class RulesPage:
@@ -122,7 +117,8 @@ class RulesPage:
         store = self._win.ctrl.store
         letter = str(number) if number else title[:1].upper()
         return t | {"id": r.id, "key": _target_key(store, r), "letter": letter, "hue": app_hue(title),
-                    "title": title, "path": path, "enabled": r.enabled and not _off_group(store, r),
+                    "title": title, "path": path, "enabled": r.enabled,
+                    "active": store.rule_on(r),
                     "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
@@ -145,7 +141,7 @@ class RulesPage:
             self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        self._win.ctrl.rules.set_enabled(rule_id, on)
+        set_rule_enabled(self._win, rule_id, on)
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):
@@ -156,9 +152,11 @@ class RulesPage:
 
     def _on_route_group(self, rule_id: str, group_id: str) -> None:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
+        warn_group_off(self._win, rule_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
         self._win.ctrl.apps.move_to_server([rule_id], server)
+        warn_group_off(self._win, rule_id)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:
         self._win.ctrl.rules.route_direct(rule_id, action)
@@ -169,6 +167,7 @@ class RulesPage:
 
     def _on_save(self, rule: Rule) -> None:
         self._win.ctrl.rules.save(rule)
+        warn_group_off(self._win, rule.id)
 
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)

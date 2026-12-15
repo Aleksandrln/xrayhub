@@ -21,6 +21,7 @@ from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
+from .groups.shared import warn_group_off
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -327,12 +328,15 @@ class ConnectionsPage:
                                  lambda action: self._on_app_action(exe, path, action))
 
     def _on_app_group(self, exe: str, path: str, group_id: str) -> None:
-        self.ctrl.rules.route_to_group(self.ctrl.rules.app_rule(exe, path).id, group_id)
+        rule = self.ctrl.rules.app_rule(exe, path)
+        self.ctrl.rules.route_to_group(rule.id, group_id)
+        warn_group_off(self._win, rule.id)
 
     def _on_app_server(self, exe: str, path: str, server: Server) -> None:
         rule = self.ctrl.rules.app_rule(exe, path)
         if not self.ctrl.apps.move_to_server([rule.id], server):  # уже там — сохранить включение правила
             self.ctrl.rules.set_enabled(rule.id, True)
+        warn_group_off(self._win, rule.id)
 
     def _on_app_action(self, exe: str, path: str, action: str) -> None:
         self.ctrl.rules.route_direct(self.ctrl.rules.app_rule(exe, path).id, action)
@@ -346,6 +350,7 @@ class ConnectionsPage:
 
     def _on_rule_saved(self, rule: Rule) -> None:
         self.ctrl.rules.save(rule)
+        warn_group_off(self._win, rule.id)
 
     def _on_host_rule(self, conn_id: str) -> None:
         """Новое правило адресов и сетей: хост соединения, действие не выбрано; встаёт первым (Rules.add_site_first)."""
@@ -361,3 +366,4 @@ class ConnectionsPage:
 
     def _on_host_rule_saved(self, rule: Rule) -> None:
         self.ctrl.rules.add_site_first(rule)
+        warn_group_off(self._win, rule.id)

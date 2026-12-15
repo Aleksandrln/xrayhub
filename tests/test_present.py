@@ -9,8 +9,7 @@ from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
-from gui.pages.rules import _off_group
-from gui.present import off_fate, rule_speeds
+from gui.present import action_name, off_fate, rule_speeds, rule_target
 
 
 def test_rule_speeds_by_selector():
@@ -24,13 +23,16 @@ def test_rule_speeds_by_selector():
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
 
 
-def test_off_group():
+def test_rule_on():
+    """Правило действует: включено и его группа не выключена; группы нет — действует (on_port_down)."""
     on, off = Group("on", enabled=True), Group("off", enabled=False)
-    store = SimpleNamespace(groups=SimpleNamespace(get={on.id: on, off.id: off}.get))
-    assert _off_group(store, Rule(action=GROUP, group_id=off.id)) is off
-    assert _off_group(store, Rule(action=GROUP, group_id=on.id)) is None
-    assert _off_group(store, Rule(action=GROUP, group_id="gone")) is None
-    assert _off_group(store, Rule(action=BLOCK, group_id=off.id)) is None
+    store = Store()
+    store.groups[:] = [on, off]
+    assert not store.rule_on(Rule(action=GROUP, group_id=off.id))
+    assert store.rule_on(Rule(action=GROUP, group_id=on.id))
+    assert not store.rule_on(Rule(action=GROUP, group_id=on.id, enabled=False))
+    assert store.rule_on(Rule(action=GROUP, group_id="gone"))
+    assert store.rule_on(Rule(action=BLOCK, group_id=off.id))
 
 
 
@@ -97,6 +99,8 @@ def test_apps_row():
     rows = [apps_row(Group("g", enabled=on), [big], None, True, "fate")["flow"] for on in (True, False)]
     assert rows[0][-1]["note"] == T.groups.rule_off.format(fate="fate") and rows[1][-1]["note"] == ""  # выключенная
     assert rows[0][0]["head"]["hint"] == ""
+    chips = [apps_row(Group("g", enabled=on), [one], None, False)["chips"][0]["off"] for on in (True, False)]
+    assert chips == [False, True] and all(s["app"]["off"] for s in rows[1])  # выключенная группа — все серые
     assert len(apps_row(Group("g"), [one, big, two], set(), True)["flow"]) == 13  # режим выбора — все
 
 
@@ -116,3 +120,22 @@ def test_off_fate():
     assert off_fate(ctrl) == T.groups.off_block
     store.settings.on_port_down = "direct"
     assert off_fate(ctrl) == T.groups.off_direct
+
+
+def test_rule_target_off_group():
+    """Выключенная группа: правило пропускается — трафик как у «Все остальные» (off_fate); сами «Все остальные»
+    через неё и группа, у которой не поднят порт, — on_port_down."""
+    store = Store()
+    g = Group("США", port=1, enabled=False)
+    store.groups[:] = [g]
+    store.settings.on_port_down = BLOCK
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: False))
+    others, rule = store.rules.others, Rule(processes=["a.exe"], action=GROUP, group_id=g.id)
+    others.action, others.group_id = GROUP, g.id
+
+    def detail(r: Rule) -> str:
+        return rule_target(ctrl, r)["detail"].rsplit(" · ", 1)[-1]
+
+    assert detail(rule) == off_fate(ctrl) and detail(others) == action_name(BLOCK)
+    g.enabled = True
+    assert detail(rule) == detail(others) == action_name(BLOCK)

@@ -238,13 +238,11 @@ class Groups:
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:
-        """Кнопка питания группы: порт (power) и все правила группы — включаются и выключаются вместе с ней."""
-        if not (g := self._store.groups.get(group_id)):
-            return
-        if self.power(g, on):
-            for r in self._store.rules.of(g):
-                r.enabled = on
-        self._changes.rules()
+        """Кнопка питания группы — только порт (power), как set_all: Rule.enabled не меняется, правила выключенной
+        группы пропускаются (Store.rule_on)."""
+        if g := self._store.groups.get(group_id):
+            self.power(g, on)
+            self._changes.groups()
 
     def power(self, g: Group, on: bool) -> bool:
         """Только порт группы, без правил и без сохранения; False — не включилась: нет рабочего сервера. Включение

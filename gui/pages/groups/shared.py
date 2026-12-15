@@ -1,5 +1,5 @@
-"""Общее для карточек, меню групп и списка серверов: адрес порта, поля приложений, пункты групп в меню, тосты
-с отменой."""
+"""Общее для карточек, меню групп, списка серверов и правил: адрес порта, поля приложений, пункты групп в меню,
+тосты с отменой, переключатель правила."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -58,12 +58,12 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
     нескольких exe — чип на каждый exe на кусках общей подложки (head — чип правила без подсказки, first/last —
     края подложки, у last note — куда идёт трафик выключенного), за ними остальные. Раскрыто не больше _APPS_MAX
     чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора — все. fate — куда
-    идёт трафик выключенных правил (present.off_fate); у выключенной группы выключены все — не показывается. gone —
+    идёт трафик выключенных правил (present.off_fate); у выключенной группы все чипы серые, fate не показывается. gone —
     имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
     перетаскивания: «→ группа», за ним drop_port."""
-    fate = fate if g.enabled else ""
+    fate, dim = (fate, {}) if g.enabled else ("", {"off": True})
     checked = {r.id: r.id in (picked or ()) for r in rules}
-    heads = {r.id: _rule_chip(r, checked[r.id], fate) for r in rules}
+    heads = {r.id: _rule_chip(r, checked[r.id], fate) | dim for r in rules}
     total = sum(max(1, len(r.processes)) for r in rules)
     cut = picked is None and total > _APPS_MAX
     shown, n = [], 0
@@ -81,7 +81,7 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
             continue
         head = heads[r.id] | {"hint": ""}
         note = T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""
-        apps = _exe_chips(r, checked[r.id])
+        apps = [a | dim for a in _exe_chips(r, checked[r.id])]
         flow += [{"app": a, "head": head, "framed": True, "first": i == 0, "last": i == len(apps) - 1, "note": note}
                  for i, a in enumerate(apps)]
     return {"chips": list(heads.values())[:2],
@@ -145,3 +145,25 @@ def _on_undo_move(win: MainWindow, change: MoveChange) -> None:
 def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
     """Тост переноса или удаления приложения с «Вернуть»."""
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
+
+
+def _on_group_on(win: MainWindow, group_id: str) -> None:
+    win.ctrl.groups.set_enabled(group_id, True)
+
+
+def warn_group_off(win: MainWindow, *rule_ids: str) -> None:
+    """Включённое правило в выключенной группе не действует (Store.rule_on): тост с «Включить группу». После
+    любой команды, которая включает правило или меняет его цель на группу."""
+    store = win.ctrl.store
+    for rule_id in rule_ids:
+        if (r := store.rules.get(rule_id)) and r.enabled and not store.rule_on(r) \
+                and (g := store.groups.get(r.group_id)):
+            win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
+                      (T.rules.group_on, lambda: _on_group_on(win, g.id)))
+            return
+
+
+def set_rule_enabled(win: MainWindow, rule_id: str, on: bool) -> None:
+    """Переключатель правила — только правило (Rules.set_enabled)."""
+    win.ctrl.rules.set_enabled(rule_id, on)
+    warn_group_off(win, rule_id)

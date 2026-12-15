@@ -259,9 +259,10 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c)[0] == DIRECT
 
     del c.ports.errors[10808]
-    c.groups.power(g, False)                                                             # порт выключен
+    c.groups.power(g, False)                            # группа выключена — правило пропускается, как выключенное
     c.routing.sync()
-    assert _verdicts(c)[0] == DIRECT
+    assert _verdicts(c) == [BLOCK]
+    c.groups.power(g, True)
     c.store.rules[0].group_id = "nope"                                                  # группы нет
     c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
@@ -429,22 +430,25 @@ def test_rules_add():
 
 
 def test_rules_switch_group(tmp_path, monkeypatch):
-    """Выключение последнего включённого правила группы выключает её, включение правила — включает её и только
-    это правило; кнопка группы включает и выключает все её правила."""
+    """Правило и группа включаются независимо: выключение всех правил группу не выключает (порт может быть нужен
+    не только правилам), кнопка группы правил не меняет, включение правила группу не включает; правила выключенной
+    группы пропускаются, как выключенные."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
     c.rules.save(b)
     c.rules.set_enabled(a.id, False)
-    assert g.enabled
     c.rules.set_enabled(b.id, False)
-    assert not g.enabled and g.port == 10808
-    c.rules.set_enabled(a.id, True)                             # включается только это правило
-    assert g.enabled and (a.enabled, b.enabled) == (True, False)
-    c.groups.set_enabled(g.id, False)                           # кнопка группы — все её правила
-    assert not g.enabled and not a.enabled and not b.enabled
+    assert g.enabled and g.port == 10808
+    c.rules.set_enabled(a.id, True)
+    assert c.routing.targets.keys() >= {a.id} and b.id not in c.routing.targets
+    c.groups.set_enabled(g.id, False)                           # правила выключенной группы пропускаются
+    assert (g.enabled, a.enabled, b.enabled) == (False, True, False) and a.id not in c.routing.targets
     c.groups.set_enabled(g.id, True)
-    assert g.enabled and a.enabled and b.enabled
+    assert (g.enabled, a.enabled, b.enabled) == (True, True, False) and a.id in c.routing.targets
+    c.groups.set_enabled(g.id, False)
+    c.rules.set_enabled(b.id, True)                             # группа остаётся выключенной
+    assert (g.enabled, a.enabled, b.enabled) == (False, True, True) and b.id not in c.routing.targets
 
 
 def test_rules_merge_split(tmp_path, monkeypatch):
@@ -775,6 +779,17 @@ def test_server_groups(tmp_path, monkeypatch):
     assert c.groups.set_port(gz.id, 10900) == "" and not gz.auto_port  # порт задан вручную — группа остаётся
     c.rules.route_direct(tg.id, DIRECT)
     assert c.store.groups.get(gz.id) is gz
+
+
+def test_server_group_prefers_enabled(tmp_path, monkeypatch):
+    """«Через» → сервер: из групп только этого сервера — включённая, иначе первая."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    first, second = c.groups.new(x), c.groups.new(x)
+    assert c.store.groups[:2] == [second, first]
+    c.groups.power(second, False)
+    assert c.store.server_group(x) is first
+    c.groups.power(first, False)
+    assert c.store.server_group(x) is second
 
 
 def test_move_to_server_swaps_own_group(tmp_path, monkeypatch):

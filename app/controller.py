@@ -65,7 +65,7 @@ class Controller:
         self.subs = Subscriptions(store, changes, self._loader)
         self.groups = Groups(store, changes)
         self.apps = Apps(store, changes, self.ports)
-        self.rules = Rules(store, changes, self.groups)
+        self.rules = Rules(store, changes)
         self.probe = Probe(store, changes, self.pings, self.ports)
         self.backup = Backup(store, changes, self.subs, self.update_settings)
 

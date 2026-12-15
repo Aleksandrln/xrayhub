@@ -58,14 +58,14 @@ class Routing:
     def _make_plan(self) -> Plan:
         """Правила приложений и правила адресов и сетей с via_tun."""
         rules = self._store.rules
-        on = [r for r in rules if r.enabled and (r.processes or r.via_tun)]
+        on = [r for r in rules if self._store.rule_on(r) and (r.processes or r.via_tun)]
         return self._planner.plan(self._as_routes(on), Route(self._target(rules.others), id=rules.others.id),
                                   self._ports.hub_port, self._ports.secret)
 
     def _rules_for_ports(self) -> list[PortRule]:
         """Правила адресов и сетей с via_ports — правила портов групп в xray, без TUN тоже. Открытые соединения
         портов правка не закрывает."""
-        on = [r for r in self._store.rules if r.enabled and not r.processes and r.via_ports]
+        on = [r for r in self._store.rules if self._store.rule_on(r) and not r.processes and r.via_ports]
         return [pr for r in self._as_routes(on) if (pr := port_rule(r))]
 
     def _target(self, rule: Rule) -> int | str:

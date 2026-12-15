@@ -12,7 +12,7 @@ from typing import NamedTuple
 from common.parser.models import Server
 from .catalog import MANUAL, Catalog
 from .groups import GroupList
-from .models import Group, Rule, Settings, Subscription, View
+from .models import GROUP, Group, Rule, Settings, Subscription, View
 from .rules import RuleList, app_name
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
@@ -128,14 +128,21 @@ class Store:
             if path or name not in self.apps:
                 self.apps[name] = path
 
+    def rule_on(self, r: Rule) -> bool:
+        """Правило действует: включено и его группа не выключена. Правило выключенной группы пропускается, как
+        выключенное; группы нет — действует (Settings.on_port_down)."""
+        g = self.groups.get(r.group_id) if r.action == GROUP else None
+        return r.enabled and (g is None or g.enabled)
+
     def selected_group(self) -> Group | None:
         """Выбранная группа или None."""
         return self.groups.get(self.selected)
 
     def server_group(self, server: Server) -> Group | None:
-        """Первая группа, в которой только этот сервер: «Через» → сервер переводит приложение в неё."""
-        return next((g for g in self.groups if len(refs := g.refs) == 1
-                     and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)), None)
+        """Группа, в которой только этот сервер, включённая — первой: «Через» → сервер переводит приложение в неё."""
+        found = [g for g in self.groups if len(refs := g.refs) == 1
+                 and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)]
+        return next((g for g in found if g.enabled), found[0] if found else None)
 
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""
