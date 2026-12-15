@@ -6,10 +6,10 @@
 XrayHub; в TUN идут только 1.1.1.1 (TCP, curl) и 162.159.200.123 (UDP, NTP time.cloudflare.com), остальной трафик
 компьютера не трогается.
 
-Положить в корень XrayHub (ветка с этими функциями), маршрутизацию в запущенном XrayHub выключить. Права
-администратора (TUN) скрипт запросит сам. Результат — в окне и в check_xrayhub.txt рядом со скриптом.
-    python check_xrayhub.py [--singbox C:\\путь\\sing-box.exe] [--xray C:\\путь\\xray.exe]
-sing-box.exe и xray.exe без пути ищутся рядом со скриптом, в bin\\<имя>\\, lib\\<имя>-*\\ и в PATH.
+Маршрутизацию в запущенном XrayHub выключить. Права администратора (TUN) скрипт запросит сам. Результат — в окне
+и в check_xrayhub.txt рядом со скриптом.
+    python scripts\\check_xrayhub.py [--singbox C:\\путь\\sing-box.exe] [--xray C:\\путь\\xray.exe]
+sing-box.exe и xray.exe без пути ищутся в корне XrayHub, в bin\\<имя>\\, lib\\<имя>-*\\ и в PATH.
 """
 import argparse
 import copy
@@ -28,7 +28,8 @@ from pathlib import Path
 import psutil
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+ROOT = HERE.parent  # корень XrayHub: код проекта и ядра
+sys.path.insert(0, str(ROOT))
 
 TCP_TARGET, UDP_TARGET = "1.1.1.1", "162.159.200.123"
 URL = f"http://{TCP_TARGET}/"
@@ -51,7 +52,7 @@ def mark(ok: bool) -> str:
 def find_exe(arg: str, name: str) -> str:
     if arg:
         return arg
-    found = [HERE / f"{name}.exe", HERE / "bin" / name / f"{name}.exe", *sorted(HERE.glob(f"lib/{name}-*/{name}.exe"))]
+    found = [ROOT / f"{name}.exe", ROOT / "bin" / name / f"{name}.exe", *sorted(ROOT.glob(f"lib/{name}-*/{name}.exe"))]
     return next((str(p) for p in found if p.is_file()), shutil.which(f"{name}.exe") or "")
 
 
@@ -144,11 +145,11 @@ class Ports:
 
 
 class Udp:
-    """Один UDP-сокет шлёт запрос NTP каждые 0,2 с; answers — моменты ответов (perf_counter)."""
+    """Один UDP-сокет шлёт запрос NTP раз в 0,1–0,2 с; answers — моменты ответов (perf_counter)."""
 
     def __init__(self) -> None:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.settimeout(0.2)
+        self.sock.settimeout(0.1)
         self.answers: list[float] = []
         self.stop = False
         threading.Thread(target=self._run, daemon=True).start()
@@ -162,7 +163,7 @@ class Udp:
                 self.answers.append(time.perf_counter())
             except OSError:
                 pass
-            time.sleep(0.2)
+            time.sleep(0.1)
 
     def since(self, t: float) -> float | None:
         return next((a - t for a in self.answers if a >= t), None)
@@ -250,8 +251,9 @@ def run(args) -> None:
         settle(0)
         time.sleep(4)
         first = udp.since(t)
-        out(f"   {mark(first is not None and first < 3)}снятие блокировки: тот же сокет — "
-            f"{'ответов нет за 4 с' if first is None else f'первый ответ через {first:.2f} с'} (ждём ~1–2 с)")
+        out(f"   {mark(first is not None and first < 0.8)}снятие блокировки: тот же сокет — "
+            f"{'ответов нет за 4 с' if first is None else f'первый ответ через {first:.2f} с'} "
+            "(ждём ~0,3–0,6 с; 1–1,2 с — sing-box перечитал файл позже 0,3 с)")
         udp.stop = True
 
         out("\n2. То же, настройка выключена (контроль)")
@@ -331,8 +333,8 @@ def main() -> None:
     ap.add_argument("--xray", default="")
     args = ap.parse_args()
     out(f"Результат пишется и в {RESULT}")
-    if not (HERE / "app" / "services" / "children.py").is_file():
-        out(f"Скрипт должен лежать в корне XrayHub: рядом нет app\\services\\children.py ({HERE})")
+    if not (ROOT / "app" / "services" / "children.py").is_file():
+        out(f"Скрипт должен лежать в scripts\\ XrayHub: нет {ROOT}\\app\\services\\children.py")
         return
     if not ctypes.windll.shell32.IsUserAnAdmin():
         elevate()

@@ -9,7 +9,8 @@
 check_tun_drop.txt рядом со скриптом; окно закрывается по Enter.
     python check_tun_drop.py [C:\\путь\\к\\sing-box.exe] [--xray C:\\путь\\к\\xray.exe] [--stack mixed|system|gvisor]
     python check_tun_drop.py [sing-box.exe] --first-rule [--method drop|default]
-sing-box.exe и xray.exe без пути ищутся рядом со скриптом, в bin\\<имя>\\, lib\\<имя>-*\\ и в PATH.
+sing-box.exe и xray.exe без пути ищутся рядом со скриптом и в корне XrayHub (каталог выше), в bin\\<имя>\\,
+lib\\<имя>-*\\ и в PATH.
 
 В TUN идёт только 1.1.1.1 (route_address), остальной трафик компьютера не трогается. Клиенты — curl.exe Windows (TCP)
 и сам скрипт (UDP: DNS-запросы к 1.1.1.1:53 из одного сокета); отказ — только им, пока их имён нет в rule-set «known».
@@ -95,11 +96,12 @@ def wait_reload(known: Path, names: list[str]) -> float:
 
 
 def find_exe(arg: str, name: str) -> str:
-    """Путь из аргумента, иначе <name>.exe рядом со скриптом, в bin\\<name>, lib\\<name>-*, в PATH."""
+    """Путь из аргумента, иначе <name>.exe рядом со скриптом и каталогом выше, в bin\\<name>, lib\\<name>-*, в PATH."""
     if arg:
         return arg
     here = Path(__file__).resolve().parent
-    found = [here / f"{name}.exe", here / "bin" / name / f"{name}.exe", *sorted(here.glob(f"lib/{name}-*/{name}.exe"))]
+    found = [p for d in (here, here.parent) for p in (d / f"{name}.exe", d / "bin" / name / f"{name}.exe",
+                                                       *sorted(d.glob(f"lib/{name}-*/{name}.exe")))]
     return next((str(p) for p in found if p.is_file()), shutil.which(f"{name}.exe") or "")
 
 
