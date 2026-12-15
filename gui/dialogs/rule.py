@@ -68,6 +68,7 @@ class RuleDialog:
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
         g.domains = ", ".join(host_text(d) for d in r.domains)
         g.ip, g.ports = ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
+        g.rule_tun, g.rule_ports = r.via_tun, r.via_ports
         groups = ctrl.store.groups
         choices = [(DIRECT, ""), (BLOCK, "")] + [(GROUP, x.id) for x in groups] + [(_NEW, "")]  # (action, group_id)
         g.actions = slint.ListModel([action_name(DIRECT), action_name(BLOCK)] + [group_choice(x) for x in groups]
@@ -115,7 +116,8 @@ class RuleDialog:
         site = self._site
         rule = replace(r, name=g.rule_name.strip(), processes=[] if site else _proc_lines(g.procs),
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
-                       ports=ports if site else [], action=action, group_id=group_id)
+                       ports=ports if site else [], action=action, group_id=group_id,
+                       via_tun=g.rule_tun or not site, via_ports=g.rule_ports and site)
         ctrl = self._win.ctrl
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)

@@ -174,7 +174,8 @@ class View(_Record):
 class Rule(_Record):
     """Правило маршрутизации: приложения (processes, других условий нет) или адреса и сети (хосты, IP, порты — AND,
     значения внутри списка — OR). action: GROUP (порт группы group_id), DIRECT или BLOCK; группа не работает —
-    Settings.on_port_down."""
+    Settings.on_port_down. Правило адресов и сетей действует на трафик TUN (via_tun) и портов групп (via_ports);
+    правило приложений — только TUN: приложение видит только sing-box."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
@@ -183,6 +184,8 @@ class Rule(_Record):
     action: str = DIRECT
     group_id: str = ""
     enabled: bool = True
+    via_tun: bool = True
+    via_ports: bool = False
     id: str = field(default_factory=new_id)
 
     @property

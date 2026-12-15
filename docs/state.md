@@ -79,8 +79,8 @@ groups[]:  name, port (0 — нет порта), enabled,
 Ref:       sub_id, server_id, key ("протокол|адрес|порт|пользователь"), name
 settings:  … on_port_down ("direct" | "block") — вместо неработающей группы правила, routing_enabled, debug — страница «Адреса и сети» и строка «Лога» о времени запуска (в интерфейсе нет) …
 view:      вид окна: grouping, sort, alive — список серверов
-rules[]:   name, processes[] | (domains[], ip_cidr[], ports[]), enabled, id,
-           action ("group" | "direct" | "block"), group_id
+rules[]:   name, processes[] | (domains[], ip_cidr[], ports[], via_tun, via_ports — где действует: TUN,
+           порты групп), enabled, id, action ("group" | "direct" | "block"), group_id
 selected:  id выбранной группы
 collapsed: свёрнутые разделы списка серверов: id подписки или «группировка:ключ»
 apps:      известные приложения: {имя exe в нижнем регистре: путь или ""}
