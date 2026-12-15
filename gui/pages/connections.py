@@ -178,7 +178,10 @@ class ConnectionsPage:
         self.ctrl.poll_connections(procs=self._win.page() == "conns")
 
     def show(self) -> None:
-        """Данные контроллера → список. Меняются только изменённые строки."""
+        """Данные контроллера → список. Меняются только изменённые строки. Страница не на экране и «Сведения»
+        закрыты — ничего: опрос со страниц правил меняет время и скорость в строках."""
+        if not (self._win.on_screen("conns") or self._info_id):
+            return
         ctrl, g = self.ctrl, self._win.ui.Conns
         now = time.time()
         conns = [_Conn(ctrl, c, now) for c in ctrl.conns.items]
