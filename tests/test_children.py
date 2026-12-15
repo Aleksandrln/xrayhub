@@ -70,7 +70,7 @@ def test_children_poll(monkeypatch):
 
 
 def test_known_programs(monkeypatch):
-    """Известные — запущенные и недавно завершившиеся, кроме потомков, ещё не переданных в правило (их пропустит слот)."""
+    """Известные — запущенные и недавно завершившиеся, кроме потомков, ещё не переданных в правило."""
     tree = dict(TREE)
     clock = [1000.0]
     monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
@@ -88,7 +88,7 @@ def test_known_programs(monkeypatch):
 
 
 def test_given_child_becomes_known(monkeypatch):
-    """Потомок, переданный в правило, через _SETTLE известен: его соединения не под условия правила не получают отказ."""
+    """Потомок, переданный в правило, через _SETTLE известен: соединения не под условия правила — без отказа."""
     clock = [1000.0]
     monkeypatch.setattr(children.time, "monotonic", lambda: clock[0])
     ch, _, known = _children(monkeypatch, dict(TREE))
