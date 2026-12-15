@@ -125,6 +125,9 @@ class MainWindow:
     def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
         self.dialogs.confirm(title, text, on_yes)
 
+    def ask(self, title: str, text: str, on_yes: Callable[[], None], on_no: Callable[[], None]) -> None:
+        self.dialogs.ask(title, text, on_yes, on_no)
+
     def background[R](self, work: Callable[[], R], then: Callable[[R], None]) -> None:
         """work — в пуле окна, then(результат) — в потоке интерфейса на такте опроса."""
         self._pool.submit(lambda: self._calls.put((then, work())))

@@ -65,6 +65,8 @@ export global Dialogs {
     in property <string> confirm-title;
     in-out property <string> confirm;  // текст; "" — закрыто
     in property <string> confirm-ok;
+    in property <string> confirm-kind;
+    in property <string> confirm-no;  // кнопка «Нет»: вопрос «да, нет, отмена»; "" — только подтверждение
     callback ok();
     callback cancel();
     callback generate-hwid();
@@ -75,6 +77,7 @@ export global Dialogs {
     callback picker-searched(string);
     callback picker-picked(string);
     callback confirmed();
+    callback declined();
     callback target-picked(string);
 
     // закрыть окно цели и панель серверов рядом с ним
@@ -129,14 +132,17 @@ component FlatButton inherits Rectangle {
     }
 }
 
-// Короткий диалог: заголовок, содержимое, подвал с кнопками «Отмена» и ok-text (ok-kind — вид кнопки).
+// Короткий диалог: заголовок, содержимое, подвал с кнопками «Отмена», no-text ("" — нет кнопки) и ok-text
+// (ok-kind — вид кнопки).
 component Modal inherits Rectangle {
     in property <string> title;
     in property <string> ok-text;
     in property <string> ok-kind;
+    in property <string> no-text;
     in property <string> cancel-text: T.dialog.cancel;
     in property <length> card-width: 320px;
     callback ok();
+    callback no();
     callback cancel();
     width: card-width;
     height: body.preferred-height;
@@ -187,6 +193,13 @@ component Modal inherits Rectangle {
                     FlatButton {
                         text: root.cancel-text;
                         clicked => { root.cancel(); }
+                    }
+                }
+                if root.no-text != "": VerticalLayout {
+                    alignment: center;
+                    FlatButton {
+                        text: root.no-text;
+                        clicked => { root.no(); }
                     }
                 }
                 VerticalLayout {
@@ -628,8 +641,10 @@ component BackupForm inherits Modal {
 component Confirm inherits Modal {
     title: Dialogs.confirm-title;
     ok-text: Dialogs.confirm-ok;
-    ok-kind: "danger";
+    ok-kind: Dialogs.confirm-kind;
+    no-text: Dialogs.confirm-no;
     ok => { Dialogs.confirmed(); }
+    no => { Dialogs.declined(); }
     cancel => { Dialogs.confirm = ""; }
     Text {
         text: Dialogs.confirm;

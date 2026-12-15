@@ -140,7 +140,24 @@ class RulesPage:
             self._win.dialogs.rule(self._on_save, rule)
 
     def _on_toggle(self, rule_id: str, on: bool) -> None:
-        self._win.ctrl.rules.set_enabled(rule_id, on)
+        """Включённое правило выключенной группы (строка серая, переключатель включён) — вопрос: «Да» включает
+        группу, «Нет» выключает правило."""
+        ctrl = self._win.ctrl
+        r = ctrl.store.rules.get(rule_id)
+        g = ctrl.store.groups.get(r.group_id) if r and r.action == GROUP else None
+        if on or not (r and r.enabled and g and not g.enabled):
+            ctrl.rules.set_enabled(rule_id, on)
+            return
+        self._win.ask(T.rules.group_off_title.format(group=group_title(g)),
+                      T.rules.group_off_ask.format(name=rule_title(r)),
+                      lambda: self._on_group_on(g.id), lambda: self._on_rule_off(rule_id))
+
+    def _on_group_on(self, group_id: str) -> None:
+        self._win.ctrl.groups.set_enabled(group_id, True)
+        self.refresh()  # группу без сервера не включить
+
+    def _on_rule_off(self, rule_id: str) -> None:
+        self._win.ctrl.rules.set_enabled(rule_id, False)
 
     def _on_route(self, rule_id: str) -> None:
         if rule := self._win.ctrl.store.rules.get(rule_id):
