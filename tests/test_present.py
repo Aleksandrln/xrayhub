@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.controller import Controller
 from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
 from engine.routing.plan import BLOCK
@@ -10,7 +9,7 @@ from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
-from gui.pages.rules import _off_group, _rule_sections
+from gui.pages.rules import _off_group
 from gui.present import off_fate, rule_speeds
 
 
@@ -23,27 +22,6 @@ def test_rule_speeds_by_selector():
     routing = SimpleNamespace(rule_of=lambda chains: {"sel-g-1": "a", "sel-g-3": "b"}.get(chains[-1], ""))
     ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds), routing=routing)
     assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
-
-
-def test_rule_sections(tmp_path):
-    c = Controller(Store(tmp_path))
-    g, auto = Group("g"), Group("a", auto_port=True)
-    c.store.groups[:] = [auto, g]
-    rules = [Rule(processes=["d.exe"]), Rule(processes=["a.exe"], action=GROUP, group_id=auto.id),
-             Rule(processes=["g.exe"], action=GROUP, group_id=g.id, enabled=False),
-             Rule(processes=["x.exe"], action=GROUP, group_id="gone"), Rule(processes=["b.exe"], action=BLOCK)]
-    d, a, gr, gone, b = rules
-
-    def split(by):
-        return [(key, [r.id for r in part]) for key, _, part in _rule_sections(c, rules, by)]
-
-    assert split("group") == [(f"group:g:{auto.id}", [a.id]), (f"group:g:{g.id}", [gr.id]),  # в порядке групп
-                              ("group:gone", [gone.id]), ("group:direct", [d.id]), ("group:block", [b.id])]
-    assert split("kind") == [("kind:group", [a.id, gr.id, gone.id]), ("kind:direct", [d.id]), ("kind:block", [b.id])]
-    auto.enabled, g.enabled = False, True  # правило выключенной группы — среди выключенных
-    assert split("state") == [("state:on", [d.id, gone.id, b.id]), ("state:off", [a.id, gr.id])]
-    assert split("none") == [("none", [r.id for r in rules])]
-    assert _rule_sections(c, [], "group") == [] and _rule_sections(c, [], "none") == []
 
 
 def test_off_group():

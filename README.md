@@ -82,7 +82,7 @@ flowchart LR
 ```
 
 - TUN требует прав администратора, XrayHub — нет: через UAC запрашивается только посредник sing-box, один раз за сеанс.
-- Proxifier, Happ, Hiddify и другой sing-box в режиме TUN мешают перехвату — XrayHub предупреждает о них на странице «Правила».
+- Proxifier, Happ, Hiddify и другой sing-box в режиме TUN мешают перехвату — XrayHub предупреждает о них на страницах правил.
 - DNS — FakeIP: домен резолвит сервер прокси, маршрут DNS следует за приложением.
 
 Подробно — [docs/engine.md](docs/engine.md).

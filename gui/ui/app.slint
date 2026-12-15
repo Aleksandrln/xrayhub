@@ -17,6 +17,7 @@ export global Status {
     in property <string> tun;
     in property <string> tun_tone;
     in property <bool> routing;
+    in property <bool> sites;  // страница «Адреса и сети»: Settings.debug
     in-out property <string> page: "subs";
     in property <string> toast;
     in property <string> toast_tone;
@@ -33,12 +34,14 @@ component NavItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     property <bool> on: Status.page == key;
-    height: 58px;
+    min-height: 58px;
     border-radius: 8px;
     background: on ? Theme.badge : area.has-hover ? Theme.hover : transparent;
     VerticalLayout {
         alignment: center;
         spacing: 4px;
+        padding-top: 6px;
+        padding-bottom: 6px;
         HorizontalLayout {
             alignment: center;
             Icon {
@@ -51,7 +54,7 @@ component NavItem inherits Rectangle {
             text: root.text;
             font-size: Theme.small;
             color: root.on ? Theme.text : Theme.muted;
-            horizontal-alignment: center;
+            horizontal-alignment: center;  // подпись в две строки — через \n в тексте
         }
     }
     area := TouchArea {
@@ -259,6 +262,11 @@ export component MainWindow inherits Window {
                         text: T.nav.subs;
                         icon: @image-url("icons/subs.svg");
                     }
+                    if Status.sites: NavItem {
+                        key: "sites";
+                        text: T.nav.sites;
+                        icon: @image-url("icons/globe.svg");
+                    }
                     NavItem {
                         key: "rules";
                         text: T.nav.rules;
@@ -297,7 +305,14 @@ export component MainWindow inherits Window {
                         GroupsPanel { width: 440px; }
                     }
                 }
-                RulesPage { visible: Status.page == "rules"; }
+                RulesPage {
+                    visible: Status.page == "rules";
+                    hint: Status.sites ? T.rules.apps_hint_sites : T.rules.apps_hint;
+                }
+                if Status.sites: RulesPage {
+                    visible: Status.page == "sites";
+                    sites: true;
+                }
                 ConnectionsPage { visible: Status.page == "conns"; }
                 log := LogPage { visible: Status.page == "log"; }
                 SettingsPage { visible: Status.page == "settings"; }
