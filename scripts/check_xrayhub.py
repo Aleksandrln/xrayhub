@@ -1,5 +1,5 @@
-"""Проверка на Windows кодом XrayHub: «UDP оживает после снятия блокировки» и дочерний процесс при «Отказе
-программам, которых XrayHub ещё не видел».
+"""Проверка на Windows кодом XrayHub: «Восстанавливать UDP после разблокировки» и дочерний процесс при «Блокировать
+соединения до определения программы».
 
 Работают настоящие Routing, Children (дерево процессов Windows), Tun и LiveRules; правила — в Store во временном
 каталоге (state.json пользователя не читается). sing-box и хаб xray скрипт запускает сам, с конфигами из кода
@@ -203,7 +203,7 @@ def run(args) -> None:
     if args.poll:
         s.process_poll = args.poll
     poll = s.process_poll
-    out(f"Опрос процессов — раз в {poll:g} с")
+    out(f"Интервал проверки процессов — {poll:g} с")
     closing = threading.Event()  # после проверок: ошибки очереди tun при остановке не показываются
 
     def events(kind, *a) -> None:
@@ -242,7 +242,7 @@ def run(args) -> None:
         s.revive_udp = True
         settle(0.5)
         out(f"Логи: {work}; правило «check» — {PYTHON}\n")
-        out("1. «UDP оживает после снятия блокировки» включено")
+        out("1. «Восстанавливать UDP после разблокировки» включено")
         udp = Udp()
         time.sleep(2)
         out(f"   {mark(len(udp.answers) > 0)}правило «Напрямую»: ответов NTP за 2 с — {len(udp.answers)} (ждём > 0)")
