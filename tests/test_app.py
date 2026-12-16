@@ -300,6 +300,21 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     assert regex() == ["(?i)(^|[\\\\/])steam$"]
 
 
+def test_block_unknown_needs_children(tmp_path, monkeypatch):
+    """Отказ неизвестным — только пока действует правило с «Включая дочерние процессы»."""
+    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c.store.settings.block_unknown = True
+    monkeypatch.setattr(children.processes, "tree", lambda: {})
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    assert not c._children._hold                                                 # настройка children выключена
+    c.store.settings.children = True
+    c.routing.sync()
+    assert c._children._hold
+    c.store.rules[0].children = False
+    c.routing.sync()
+    assert not c._children._hold
+
+
 def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     """Своё правило, даже недействующее (выключено или его группа), отменяет наследование: процесс и его потомки
     идут по «Все остальные»."""

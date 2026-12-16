@@ -131,7 +131,7 @@ def test_poll_failure_keeps_known(monkeypatch):
     ch, _, known = _children(monkeypatch, dict(TREE))
     events = []
     ch._post_event = lambda *e: events.append(e)
-    ch.update([], True, 2.0)
+    ch.update(SPECS, True, 2.0)
     monkeypatch.setattr(children.processes, "tree", lambda: 1 / 0)
     waits = []
     monkeypatch.setattr(ch._wake, "wait", lambda t: waits.append(t) if len(waits) < 3 else ch.close())

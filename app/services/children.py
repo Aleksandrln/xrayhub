@@ -1,7 +1,7 @@
 """Дочерние процессы приложений правил и известные программы. sing-box сравнивает только имя или путь exe соединения,
 о родителе не знает: потомок без своего правила попадает в правило предка именем своего exe в условиях
-(Route.processes). С Settings.block_unknown программа, которой нет среди известных, вместо «Все остальные» получает
-отказ, пока опрос её не застанет (engine/singbox/config._unknown_rules)."""
+(Route.processes). С Settings.block_unknown, пока действует правило с children, программа, которой нет среди
+известных, вместо «Все остальные» получает отказ, пока опрос её не застанет (engine/singbox/config._unknown_rules)."""
 from __future__ import annotations
 
 import math
@@ -74,9 +74,9 @@ def _inherit(specs: list[Spec], tree: dict[int, Node]) -> dict[tuple[str, str], 
 
 
 class Children:
-    """Свой поток опрашивает дерево процессов раз в every с (Settings.process_poll), пока есть правило с children
-    или включён отказ неизвестным (hold). Новый набор имён потомков — on_change (пересчитать маршрутизацию),
-    известных программ — on_known. Процессы те же и сроки (_SETTLE, _KNOWN_FOR) не подошли — опрос ничего не считает.
+    """Свой поток опрашивает дерево процессов раз в every с (Settings.process_poll), пока есть правило с children.
+    Новый набор имён потомков — on_change (пересчитать маршрутизацию), известных программ — on_known. Процессы те же
+    и сроки (_SETTLE, _KNOWN_FOR) не подошли — опрос ничего не считает.
 
     Имя потомка остаётся в правиле, пока жив предок, при котором его видели: короткий потомок, которого запускают
     снова и снова (git у IDE), идёт по правилу сразу. Соединения нового потомка до опроса идут по другим правилам
@@ -108,8 +108,9 @@ class Children:
     def update(self, specs: list[Spec], hold: bool, every: float) -> dict[str, list[str]]:
         """Правила (пусто — маршрутизация выключена), отказ неизвестным (hold) и интервал опроса → имена exe потомков
         по id правила. Другие правила — заново по последнему опросу, следующий опрос — сразу. Опроса ещё не было —
-        дерево читается здесь: иначе до первого опроса известных нет."""
-        if (hold or any(s.children for s in specs)) and not self._tree:
+        дерево читается здесь: иначе до первого опроса известных нет. Отказ действует, только пока есть правило
+        с children: без наследования он лишь задержал бы новую программу."""
+        if any(s.children for s in specs) and not self._tree:
             tree = processes.tree()
             with self._lock:
                 self._refresh(tree, time.monotonic())
@@ -121,8 +122,8 @@ class Children:
             if every != self._every:
                 self._every = every
                 self._wake.set()
-            self._hold = hold
-            if self._watching() and not (self._watch and self._watch.is_alive()):
+            self._hold = hold and self._inheriting()
+            if self._inheriting() and not (self._watch and self._watch.is_alive()):
                 self._watch = threading.Thread(target=self._poll, name="children", daemon=True)
                 self._watch.start()
             self._rule_names = self._by_rule()
@@ -137,9 +138,6 @@ class Children:
 
     def _inheriting(self) -> bool:
         return any(s.children for s in self._specs)
-
-    def _watching(self) -> bool:
-        return self._hold or self._inheriting()
 
     def _merge(self, found: dict[tuple[str, str], set[_Key]]) -> None:
         """Найденное — к прежнему; предок завершился — имя уходит."""
@@ -206,7 +204,7 @@ class Children:
 
     def _step(self) -> bool:
         """Опрос дерева; True — набор имён потомков изменился (до следующего update не сообщается снова)."""
-        if not self._watching():
+        if not self._inheriting():
             with self._lock:
                 self._tree, self._gone = {}, {}
             return False
