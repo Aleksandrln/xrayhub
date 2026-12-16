@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, PageTitle, TextLine, IconButton, Dot } from "theme.slint";
+import { Theme, Hint, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -129,6 +129,31 @@ component Field inherits VerticalLayout {
     }
 }
 
+// Подпись и короткое поле в одной строке, подсказка — под ними.
+component RowField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 4px;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 12px;
+        Text {
+            text: root.label;
+            font-size: Theme.body;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        @children
+    }
+    if root.hint != "": Text {
+        width: root.width;  // без явной ширины высота переноса занижена — текст вылезает за карточку
+        text: root.hint;
+        font-size: Theme.small;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
 component SwitchField inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
@@ -154,164 +179,238 @@ component SwitchField inherits HorizontalLayout {
     }
 }
 
+// Раздел настроек: заголовок и карточка с полями; в строке карточки тянутся по высоте большей.
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 6px;
+    Text {
+        vertical-stretch: 0;
+        text: root.title;
+        font-size: Theme.title;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.card;
+        border-radius: 8px;
+        VerticalLayout {
+            alignment: start;
+            padding: 16px;
+            spacing: 14px;
+            @children
+        }
+    }
+}
+
 // Форма — вне раскладки страницы: её ширина не ограничивает ширину окна.
 export component SettingsPage inherits Rectangle {
     background: Theme.bg;
-    VerticalLayout {
-        x: 16px;
-        y: 16px;
-        width: root.width - 32px;
-        height: self.preferred-height;
-        spacing: 12px;
-        PageTitle { text: T.settings.title; }
-        Rectangle {
-            background: Theme.card;
-            border-radius: 8px;
-            VerticalLayout {
-                padding: 16px;
-                spacing: 14px;
-                Field {
-                    label: T.settings.language;
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 6px;
-                        ComboBox {
-                            width: 240px;
-                            model: Prefs.languages;
-                            current-index <=> Prefs.language;
-                        }
-                        if Prefs.language != Prefs.saved-language: IconButton {
-                            icon: @image-url("icons/check.svg");
-                            tint: Theme.accent;
-                            hint: T.settings.language_apply;
-                            anchor: false;
-                            clicked => { Prefs.apply-language(); }
-                        }
-                    }
-                }
-                Field {
-                    label: T.settings.xray;
-                    hint: T.settings.xray_hint;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        TextLine { text <=> Prefs.xray; }
-                        if Prefs.can-browse: Button {
-                            text: T.settings.browse;
-                            clicked => { Prefs.browse-xray(); }
-                        }
-                    }
-                }
-                Field {
-                    label: T.settings.singbox;
-                    hint: T.settings.singbox_hint;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        TextLine { text <=> Prefs.singbox; }
-                        if Prefs.can-browse: Button {
-                            text: T.settings.browse;
-                            clicked => { Prefs.browse-singbox(); }
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 16px;
+    // «Общие» — узкие, «Ядра» (пути) — остаток; второй ряд — поровну
+    property <length> half: (root.width - 32px - 16px) / 2;
+    // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа.
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: self.width;
+        content-height: form.preferred-height + 32px;
+        form := VerticalLayout {
+            x: 16px;
+            y: 16px;
+            width: root.width - 32px;
+            height: self.preferred-height;
+            spacing: 16px;
+            PageTitle { text: T.settings.title; }
+            HorizontalLayout {
+                spacing: 16px;
+                Section {
+                    width: 380px;
+                    title: T.settings.general;
                     Field {
-                        label: T.settings.clash_port;
-                        hint: T.settings.clash_port_hint;
-                        TextLine { text <=> Prefs.clash-port; }
+                        label: T.settings.language;
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+                            ComboBox {
+                                width: 240px;
+                                model: Prefs.languages;
+                                current-index <=> Prefs.language;
+                            }
+                            if Prefs.language != Prefs.saved-language: IconButton {
+                                icon: @image-url("icons/check.svg");
+                                tint: Theme.accent;
+                                hint: T.settings.language_apply;
+                                anchor: false;
+                                clicked => { Prefs.apply-language(); }
+                            }
+                        }
+                    }
+                    SwitchField {
+                        label: T.settings.tray;
+                        hint: T.settings.tray_hint;
+                        checked <=> Prefs.tray;
                     }
                     Field {
-                        label: T.settings.first_port;
-                        hint: T.settings.first_port_hint;
-                        note: T.settings.ports_note;
-                        TextLine { text <=> Prefs.first-port; }
-                    }
-                }
-                SwitchField {
-                    label: T.settings.children;
-                    hint: T.settings.children_hint;
-                    checked <=> Prefs.children;
-                }
-                SwitchField {
-                    label: T.settings.block_unknown;
-                    hint: T.settings.block_unknown_hint;
-                    checked <=> Prefs.block-unknown;
-                }
-                Field {
-                    label: T.settings.process_poll;
-                    hint: T.settings.process_poll_hint;
-                    TextLine { text <=> Prefs.process-poll; }
-                }
-                SwitchField {
-                    label: T.settings.revive_udp;
-                    hint: T.settings.revive_udp_hint;
-                    checked <=> Prefs.revive-udp;
-                }
-                Field {
-                    label: T.settings.probe_url;
-                    hint: T.settings.probe_url_hint;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        TextLine { text <=> Prefs.probe-url; }
-                        Button {
-                            text: T.settings.check_url;
-                            clicked => { Prefs.check-url(); }
-                        }
-                    }
-                    for line in Prefs.check-lines: HorizontalLayout {
-                        spacing: 8px;
-                        height: 20px;
-                        Dot { tint: Theme.tone(line.tone); }
-                        Text {
-                            text: line.text;
-                            font-size: Theme.small;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
+                        label: T.settings.loglevel;
+                        HorizontalLayout {
+                            alignment: start;
+                            ComboBox {
+                                width: 160px;
+                                model: ["debug", "info", "warning", "error", "none"];
+                                current-value <=> Prefs.loglevel;
+                            }
                         }
                     }
                 }
-                Field {
-                    label: T.settings.loglevel;
-                    HorizontalLayout {
-                        alignment: start;
-                        ComboBox {
-                            width: 160px;
-                            model: ["debug", "info", "warning", "error", "none"];
-                            current-value <=> Prefs.loglevel;
+                Section {
+                    horizontal-stretch: 1;
+                    title: T.settings.cores;
+                    Field {
+                        label: T.settings.xray;
+                        hint: T.settings.xray_hint;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            TextLine { text <=> Prefs.xray; }
+                            if Prefs.can-browse: Button {
+                                text: T.settings.browse;
+                                clicked => { Prefs.browse-xray(); }
+                            }
+                        }
+                    }
+                    Field {
+                        label: T.settings.singbox;
+                        hint: T.settings.singbox_hint;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            TextLine { text <=> Prefs.singbox; }
+                            if Prefs.can-browse: Button {
+                                text: T.settings.browse;
+                                clicked => { Prefs.browse-singbox(); }
+                            }
                         }
                     }
                 }
-                SwitchField {
-                    label: T.settings.lan;
-                    hint: T.settings.lan_hint;
-                    checked <=> Prefs.lan;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Section {
+                    width: root.half;
+                    title: T.settings.ports;
+                    HorizontalLayout {  // поровну; alignment — поле ввода не тянется за соседней подсказкой
+                        spacing: 16px;
+                        Field {
+                            width: (root.half - 48px) / 2;
+                            alignment: start;
+                            label: T.settings.first_port;
+                            hint: T.settings.first_port_hint;
+                            note: T.settings.ports_note;
+                            HorizontalLayout {
+                                alignment: start;
+                                TextLine {
+                                    width: 160px;
+                                    text <=> Prefs.first-port;
+                                }
+                            }
+                        }
+                        Field {
+                            width: (root.half - 48px) / 2;
+                            alignment: start;
+                            label: T.settings.clash_port;
+                            hint: T.settings.clash_port_hint;
+                            HorizontalLayout {
+                                alignment: start;
+                                TextLine {
+                                    width: 160px;
+                                    text <=> Prefs.clash-port;
+                                }
+                            }
+                        }
+                    }
+                    SwitchField {
+                        label: T.settings.lan;
+                        hint: T.settings.lan_hint;
+                        checked <=> Prefs.lan;
+                    }
+                    Field {
+                        label: T.settings.probe_url;
+                        hint: T.settings.probe_url_hint;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            TextLine { text <=> Prefs.probe-url; }
+                            Button {
+                                text: T.settings.check_url;
+                                clicked => { Prefs.check-url(); }
+                            }
+                        }
+                        for line in Prefs.check-lines: HorizontalLayout {
+                            spacing: 8px;
+                            height: 20px;
+                            Dot { tint: Theme.tone(line.tone); }
+                            Text {
+                                text: line.text;
+                                font-size: Theme.small;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
                 }
-                SwitchField {
-                    label: T.settings.tray;
-                    hint: T.settings.tray_hint;
-                    checked <=> Prefs.tray;
+                Section {
+                    width: root.half;
+                    title: T.settings.routing;
+                    SwitchField {
+                        label: T.settings.revive_udp;
+                        hint: T.settings.revive_udp_hint;
+                        checked <=> Prefs.revive-udp;
+                    }
+                    SwitchField {
+                        label: T.settings.children;
+                        hint: T.settings.children_hint;
+                        checked <=> Prefs.children;
+                    }
+                    // действуют при «Применять правила к дочерним процессам»; без отступа — docs/gui.md
+                    if Prefs.children: SwitchField {
+                        label: T.settings.block_unknown;
+                        hint: T.settings.block_unknown_hint;
+                        checked <=> Prefs.block-unknown;
+                    }
+                    if Prefs.children: RowField {
+                        label: T.settings.process_poll;
+                        hint: T.settings.process_poll_hint;
+                        TextLine {
+                            width: 80px;
+                            text <=> Prefs.process-poll;
+                        }
+                    }
+                }
+            }
+            // архив настроек — слева, сохранение формы — справа
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: T.backup.save;
+                    clicked => { Prefs.backup-save(); }
+                }
+                Button {
+                    text: T.backup.load;
+                    clicked => { Prefs.backup-load(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: T.settings.save;
+                    primary: true;
+                    clicked => { Prefs.save(); }
                 }
             }
         }
-        // архив настроек — слева, сохранение формы — справа
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: T.backup.save;
-                clicked => { Prefs.backup-save(); }
-            }
-            Button {
-                text: T.backup.load;
-                clicked => { Prefs.backup-load(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Button {
-                text: T.settings.save;
-                primary: true;
-                clicked => { Prefs.save(); }
-            }
-        }
+    }
+    ScrollThumb {
+        x: root.width - self.width;
+        height: root.height;
+        content-height: flick.content-height;
+        visible-height: flick.height;
+        content-y <=> flick.content-y;
     }
 }
 
