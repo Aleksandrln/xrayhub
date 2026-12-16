@@ -143,10 +143,11 @@ class Dialogs:
 
     # --- подтверждение ---
 
-    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None], ok: str = "") -> None:
+        """ok — подпись кнопки согласия, пусто — «Удалить»."""
         g = self._g
         self._yes = on_yes
-        g.confirm_title, g.confirm_ok = title, T.dialog.delete
+        g.confirm_title, g.confirm_ok = title, ok or T.dialog.delete
         g.confirm = text
 
     def _on_confirmed(self) -> None:

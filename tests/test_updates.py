@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import http.server
 import json
+import sys
 import threading
 
 import pytest
@@ -91,7 +92,8 @@ def test_download(tmp_path, monkeypatch):
     u.download()
     assert u.state == updates.READY and ("update", False) in events
     cmd = u.install_command()
-    assert cmd[:2] == ["msiexec", "/i"] and cmd[-1] == "AUTOSTART=1"
+    assert cmd.startswith("cmd /d /c start \"\" /wait msiexec /i ") and " /qb-! /norestart AUTOSTART=1 & " in cmd
+    assert f'"{tmp_path / "dl" / src.name}"' in cmd and cmd.count(f'start "" "{sys.executable}"') == 2
     assert (tmp_path / "dl" / src.name).read_bytes() == src.read_bytes()
     u.release, u.state = updates._Release("0.2.0", "page", src.as_uri(), "0" * 64), updates.AVAILABLE
     u.download()

@@ -13,6 +13,7 @@ import slint
 from app.services import updates
 from common import paths, winapi
 from common.texts import T
+from engine.status import State
 from gui.kit.theme import ACCENT, GREEN, GREY, RED
 from gui.kit.ui import Rows
 from .universe import RADIUS, Universe
@@ -114,15 +115,23 @@ class AboutPage:
             self._updates.check(auto=True)
 
     def _on_update(self) -> None:
-        """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить."""
+        """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить.
+        sing-box работает — сначала предупреждение: до запуска новой версии TUN нет, приложения правил идут
+        напрямую."""
         u = self._updates
         r = u.release
         if u.state in (updates.AVAILABLE, updates.FAILED) and r and r.msi:
-            u.download()
+            if self._win.ctrl.tun.status.state == State.RUNNING:
+                self._win.confirm(T.update.routing_title, T.update.routing_ask, self._on_download, T.update.install)
+            else:
+                u.download()
         elif u.state == updates.AVAILABLE and r:
             winapi.open_file(r.page)
         else:
             u.check()
+
+    def _on_download(self) -> None:
+        self._updates.download()
 
     def _on_open_release(self) -> None:
         if self._updates.release:

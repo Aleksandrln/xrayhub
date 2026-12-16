@@ -32,8 +32,9 @@ def parse(argv: list[str]) -> Args | None:
     return Args(int(argv[i + 1]), argv[i + 2])
 
 
-def spawn(args: Args) -> bool:
-    """Посредник — этот же run.pyw под pythonw или собранный exe, через UAC. False — запуск отклонён."""
+def spawn(args: Args) -> int:
+    """Посредник — этот же run.pyw под pythonw или собранный exe, через UAC. Дескриптор процесса
+    (winapi.wait_process); 0 — запуск отклонён."""
     if getattr(sys, "frozen", False):  # PyInstaller: sys.executable — сам XrayHub.exe
         return winapi.run_as_admin(sys.executable, args.argv())
     return winapi.run_as_admin(_PYTHON, [str(_PROGRAM), *args.argv()])

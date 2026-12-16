@@ -45,7 +45,7 @@ class MainWindow:
         self.ui = ui.load(_UI).MainWindow()
         self.visible = False
         self._quitting = False
-        self.install: list[str] = []  # команда установки обновления: run.pyw запускает её после выхода
+        self.install = ""  # строка запуска установки обновления: run.pyw запускает её после выхода
         self._sys_stats: dict = {}
         self._tray_tip = ""
         self._calls: queue.Queue[tuple[Callable, object]] = queue.Queue()  # результаты фоновых действий окна
@@ -123,8 +123,8 @@ class MainWindow:
     def close_menu(self) -> None:
         self._menu.close()
 
-    def confirm(self, title: str, text: str, on_yes: Callable[[], None]) -> None:
-        self.dialogs.confirm(title, text, on_yes)
+    def confirm(self, title: str, text: str, on_yes: Callable[[], None], ok: str = "") -> None:
+        self.dialogs.confirm(title, text, on_yes, ok)
 
     def background[R](self, work: Callable[[], R], then: Callable[[R], None]) -> None:
         """work — в пуле окна, then(результат) — в потоке интерфейса на такте опроса."""

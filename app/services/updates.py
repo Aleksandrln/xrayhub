@@ -171,12 +171,16 @@ class Updates:
             self._shown = time.monotonic()
             self._post_event(Event.UPDATE, False)
 
-    def install_command(self) -> list[str]:
-        """msiexec для скачанного MSI: установка с полосой прогресса, AUTOSTART=1 — MSI запустит новую версию.
-        Запускать после выхода из программы (winapi.start_detached): MSI заменяет её файлы."""
+    def install_command(self) -> str:
+        """Строка запуска установки (cmd /c) скачанного MSI; пусто — не READY. Запускать после выхода из программы
+        (winapi.start_detached): MSI заменяет её файлы.
+        msiexec — полоса прогресса без «Отмена» (/qb-!), AUTOSTART=1 — MSI запустит новую версию. Код выхода не 0
+        и не 3010 (нужна перезагрузка) — установка не удалась, откат MSI вернул прежнюю версию: её запускает cmd."""
         if self.state != READY or not self._installer:
-            return []
-        return ["msiexec", "/i", str(self._installer), "/passive", "/norestart", "AUTOSTART=1"]
+            return ""
+        exe = f'start "" "{sys.executable}"'
+        return (f'cmd /d /c start "" /wait msiexec /i "{self._installer}" /qb-! /norestart AUTOSTART=1'
+                f' & (if errorlevel 1 if not errorlevel 3010 {exe}) & (if errorlevel 3011 {exe})')
 
     def _set(self, state: str, auto: bool = False) -> None:
         """Ошибка — ещё и строкой «Лога»: в карточке длинный текст обрезан."""

@@ -7,6 +7,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from ctypes import wintypes as w
 
@@ -27,10 +28,20 @@ if IS_WINDOWS:
     _k32.CreateMutexW.argtypes = (w.LPVOID, w.BOOL, w.LPCWSTR)
     _k32.GetUserDefaultUILanguage.restype = w.WORD
     _k32.LCIDToLocaleName.argtypes = (w.DWORD, w.LPWSTR, ctypes.c_int, w.DWORD)
+    _k32.WaitForSingleObject.restype = w.DWORD
+    _k32.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
+    _k32.CloseHandle.argtypes = (w.HANDLE,)
+
+    class _ShellExecuteInfo(ctypes.Structure):
+        """SHELLEXECUTEINFOW."""
+        _fields_ = [("cbSize", w.DWORD), ("fMask", w.ULONG), ("hwnd", w.HWND), ("lpVerb", w.LPCWSTR),
+                    ("lpFile", w.LPCWSTR), ("lpParameters", w.LPCWSTR), ("lpDirectory", w.LPCWSTR),
+                    ("nShow", ctypes.c_int), ("hInstApp", w.HINSTANCE), ("lpIDList", w.LPVOID),
+                    ("lpClass", w.LPCWSTR), ("hkeyClass", w.HKEY), ("dwHotKey", w.DWORD), ("hIcon", w.HANDLE),
+                    ("hProcess", w.HANDLE)]
 
     _shell32 = ctypes.WinDLL("shell32")
-    _shell32.ShellExecuteW.restype = ctypes.c_ssize_t  # HINSTANCE: > 32 — успех
-    _shell32.ShellExecuteW.argtypes = (w.HWND, w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, ctypes.c_int)
+    _shell32.ShellExecuteExW.argtypes = (ctypes.POINTER(_ShellExecuteInfo),)
     _shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = (w.LPCWSTR,)
     _shell32.ExtractIconExW.restype = w.UINT
     _shell32.ExtractIconExW.argtypes = (w.LPCWSTR, ctypes.c_int, ctypes.POINTER(w.HICON), ctypes.POINTER(w.HICON),
@@ -209,13 +220,28 @@ def is_admin() -> bool:
     return bool(_shell32.IsUserAnAdmin()) if IS_WINDOWS else os.geteuid() == 0
 
 
-def run_as_admin(exe: str, args: list[str]) -> bool:
-    """Запустить программу с правами администратора (запрос UAC), без окна. False — пользователь
-    отказал или не Windows. Процесс не привязывается к Job Object: чужой токен не позволяет."""
+def run_as_admin(exe: str, args: list[str]) -> int:
+    """Запустить программу с правами администратора (запрос UAC), без окна. Дескриптор процесса (wait_process);
+    0 — пользователь отказал или не Windows. Процесс не привязывается к Job Object: чужой токен не позволяет."""
     if not IS_WINDOWS:
-        return False
-    params = subprocess.list2cmdline(args)
-    return _shell32.ShellExecuteW(None, "runas", exe, params, os.getcwd(), 0) > 32  # SW_HIDE
+        return 0
+    info = _ShellExecuteInfo(cbSize=ctypes.sizeof(_ShellExecuteInfo), fMask=0x40,  # SEE_MASK_NOCLOSEPROCESS
+                             lpVerb="runas", lpFile=exe, lpParameters=subprocess.list2cmdline(args),
+                             lpDirectory=os.getcwd(), nShow=0)  # SW_HIDE
+    if not _shell32.ShellExecuteExW(ctypes.byref(info)):
+        return 0
+    return info.hProcess or 0
+
+
+def wait_process(handle: int, timeout: float) -> bool:
+    """Дождаться завершения процесса по дескриптору run_as_admin и закрыть дескриптор. False — не завершился за
+    timeout (с)."""
+    if not (IS_WINDOWS and handle):
+        return True
+    try:
+        return _k32.WaitForSingleObject(handle, int(timeout * 1000)) == 0  # WAIT_OBJECT_0
+    finally:
+        _k32.CloseHandle(handle)
 
 
 def installed() -> tuple[str, str]:
@@ -243,12 +269,13 @@ def machine_guid() -> str:
         return ""
 
 
-def start_detached(args: list[str]) -> None:
-    """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime); вне Windows — ничего.
+def start_detached(command: str) -> None:
+    """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime), рабочий каталог — %TEMP%
+    (не держит каталог программы); вне Windows — ничего. command — строка запуска как есть (для cmd /c).
     OSError — не запустился."""
     if IS_WINDOWS:
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(args, creationflags=flags, close_fds=True)
+        subprocess.Popen(command, cwd=tempfile.gettempdir(), creationflags=flags, close_fds=True)
 
 
 def open_file(path: str) -> None:
