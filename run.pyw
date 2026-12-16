@@ -72,11 +72,15 @@ def _main() -> None:
     finally:
         ctrl.close()
         applog.write(T.app.quit)
-    if win.install:  # обновление: MSI заменяет файлы программы, поэтому — после остановки ядер и посредника
+    if win.install:  # обновление: MSI заменяет файлы программы, поэтому — после остановки ядер и выхода посредника
         try:
             winapi.start_detached(win.install)
         except OSError as e:
             winapi.message_box(T.app.name, T.update.start_failed.format(error=e), error=True)
+            return
+        # Сразу: обычный выход ждёт задач пулов (запрос — до десятков секунд), а пока процесс жив, его файлы заняты
+        # и запущенная MSI новая версия упрётся в mutex единственного экземпляра. state.json и лог уже записаны.
+        os._exit(0)
 
 
 if __name__ == "__main__":

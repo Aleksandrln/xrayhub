@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from common import loopback, texts
+from common import loopback, texts, winapi
 from common.loopback import JsonLines
 from common.runtime import helper
 from common.texts import T
@@ -25,6 +25,7 @@ from .program import ClashApi
 from .router import Router
 
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
+_EXIT_TIMEOUT = 5      # с: close ждёт выхода посредника — до тех пор он держит файлы программы
 
 
 def main(args: helper.Args) -> None:
@@ -65,11 +66,14 @@ class RemoteRouter:
     """Интерфейс `Router`, а sing-box — в посреднике с правами администратора.
 
     Посредник запускается через UAC (`helper.spawn`) и живёт, пока не вызван `close`: повторный запуск
-    sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`."""
+    sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`;
+    после `close` — никогда (задача, начатая до выхода, не запросит UAC снова)."""
 
     def __init__(self, exe: str, config_path: Path, on_event: Callable[[CoreEvent, dict], None]) -> None:
         self._exe, self._path, self._on_event = exe, config_path, on_event
         self._link: JsonLines | None = None
+        self._handle = 0   # дескриптор процесса посредника (winapi.wait_process)
+        self._closed = False
         self._lock = threading.RLock()
         self._config: dict | None = None
         self._state = State.STOPPED
@@ -98,11 +102,14 @@ class RemoteRouter:
         self.apply(None)
 
     def close(self) -> None:
-        """Остановить sing-box и завершить посредник."""
+        """Остановить sing-box и дождаться выхода посредника: после close файлы программы свободны (обновление)."""
         with self._lock:
+            self._closed = True
             if self._link:
                 self._send({"apply": None, "lang": texts.current()})
                 self._drop()
+            process, self._handle = self._handle, 0
+        winapi.wait_process(process, _EXIT_TIMEOUT)
 
     # --- внутреннее ---
 
@@ -117,6 +124,8 @@ class RemoteRouter:
         self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
 
     def _connect(self) -> bool:
+        if self._closed:
+            return False
         if self.declined:
             self._set_state(State.FAILED, T.singbox.uac_denied)
             return False
@@ -124,7 +133,9 @@ class RemoteRouter:
         with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
             self._set_state(State.STARTING)
-            if not helper.spawn(helper.Args(srv.getsockname()[1], token)):
+            winapi.wait_process(self._handle, 0)   # дескриптор прежнего посредника: только закрыть
+            self._handle = helper.spawn(helper.Args(srv.getsockname()[1], token))
+            if not self._handle:
                 self.declined = True
                 self._set_state(State.FAILED, T.singbox.uac_denied)
                 return False

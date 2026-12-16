@@ -479,6 +479,8 @@ download_failed = "Could not download the update: {error}"
 fallback = "Update: request went {way}, failed — {errors}"
 bad_hash = "The update file does not match the release SHA-256"
 start_failed = "Could not start the installer: {error}"
+routing_title = "Update with routing on?"
+routing_ask = "Routing turns off during the installation: apps from the rules will go direct, with your IP, until the new version starts sing-box. Without administrator rights it will ask for UAC again."
 
 [settings]
 title = "Settings"
