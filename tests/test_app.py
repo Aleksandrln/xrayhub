@@ -550,22 +550,23 @@ def test_traffic_speed():
 
 def test_conn_procs(monkeypatch):
     """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз. Родитель
-    и предки — по дереву процессов."""
-    calls = []
+    и предки — по дереву процессов, только с parents."""
+    calls, trees = [], []
     monkeypatch.setattr(conns.processes, "socket_owners",
                         lambda: calls.append(1) or {("tcp", "172.19.0.1", 5): 7, ("udp", "", 6): 8})
-    monkeypatch.setattr(conns.processes, "tree", lambda: {7: Node(3, "git.exe", "", 5), 3: Node(1, "cmd.exe", "", 2),
-                                                          1: Node(0, "explorer.exe", "", 1)})
+    monkeypatch.setattr(conns.processes, "tree", lambda: trees.append(1) or {
+        7: Node(3, "git.exe", "", 5), 3: Node(1, "cmd.exe", "", 2), 1: Node(0, "explorer.exe", "", 1)})
     monkeypatch.setattr(conns.processes, "command_line", lambda pid: f"cmd{pid}")
     c = Connections(lambda *a: None)
     items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
              {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},
              {"id": "c", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "9"}}]
     assert c._find_procs(items, False) == {} and not calls                  # не на странице «Соединения»
-    c.procs = c._find_procs(items, True)
+    assert c._find_procs(items, True)["a"] == Proc(7, "cmd7") and not trees    # наследования нет — без предков
+    c.procs = c._find_procs(items, True, True)
     git = Proc(7, "cmd7", "cmd.exe", ((3, 2), (1, 1)))
     assert c.procs == {"a": git, "b": Proc(8, "cmd8"), "c": Proc()}
-    assert c._find_procs(items[:2], True) == {"a": git, "b": Proc(8, "cmd8")} and len(calls) == 1
+    assert c._find_procs(items[:2], True) == {"a": git, "b": Proc(8, "cmd8")} and len(calls) == 2 and trees == [1]
     c.close()
 
 

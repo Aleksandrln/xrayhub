@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.services.children import BY_NAME
+from app.services.children import BY_NAME, Origin
 from app.services.conns import Proc
 from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
@@ -21,7 +21,8 @@ from common.texts import T, plural
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
-from gui.present import CORES, apps_text, conn_origin, conn_out, conn_rule, conn_rule_title, exe_name, rule_title
+from gui.present import (CORES, apps_text, conn_origin, conn_out, conn_rule, conn_rule_mark, conn_rule_title,
+                          exe_name, rule_title)
 from .groups.shared import warn_group_off
 
 if TYPE_CHECKING:
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _REFRESH = timedelta(milliseconds=1500)
+_NO_ORIGIN = Origin()
 _FRACTION = re.compile(r"(\.\d{6})\d+")  # наносекунды в start: fromisoformat понимает не больше 6 знаков
 # Сортировка: ключ → (ключ соединения, по убыванию). Разделы: name — по имени, total и speed — по сумме
 # соединений, остальные — по первому соединению; ядра XrayHub — последними.
@@ -82,9 +84,9 @@ def _distinct(values: list[str]) -> str:
 class _Conn:
     """Соединение для таблицы: поля строки и ключи сортировки."""
 
-    def __init__(self, ctrl: Controller, c: dict, now: float, origins: dict[str, str]) -> None:
+    def __init__(self, ctrl: Controller, c: dict, now: float, origin: Origin) -> None:
         meta = c.get("metadata") or {}
-        self.raw = c
+        self.ctrl, self.raw = ctrl, c
         self.id = c.get("id", "")
         self.path = meta.get("processPath", "")
         self.domain, self.ip = meta.get("host", ""), meta.get("destinationIP", "")
@@ -92,17 +94,19 @@ class _Conn:
         self.app = CORES if self.rule_id == CORES else exe_name(self.path).lower()
         rule = ctrl.store.rules.get(self.rule_id) if self.rule_id not in ("", CORES) else None
         self.proc = ctrl.conns.procs.get(self.id) or Proc()
-        # потомок или совпадение по имени exe (Children.origin); найденное не меняется — берётся из origins
-        self.origin = origins.get(self.id) or (
-            ctrl.routing.origin(self.rule_id, self.app, self.proc.parents) if rule and self.proc.parents else "")
-        self.rule_name = conn_rule_title(self.rule_id, rule, "")  # заголовок раздела — без пометки
-        self.rule = conn_rule_title(self.rule_id, rule, self.origin)
+        self.app_rule = bool(rule and rule.processes)  # правило приложений: только в нём бывают потомки
+        self.rule_name = conn_rule_title(self.rule_id, rule)  # заголовок раздела — без пометки
+        self.set_origin(origin)
         self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
         self.up, self.down = c.get("upload", 0), c.get("download", 0)
         speed = ctrl.conns.speeds.get(self.id)
         self.up_speed, self.down_speed = (speed.up, speed.down) if speed else (0.0, 0.0)
         self.started = _started(c.get("start", ""))
         self.age = now - self.started if self.started else 0.0
+
+    def set_origin(self, origin: Origin) -> None:
+        self.origin = origin
+        self.rule = conn_rule_mark(self.rule_name, origin.kind)
 
     def fits(self, query: str) -> bool:
         return any(query in x.lower() for x in (self.path, self.host, self.out, self.rule, self.proc.cmdline))
@@ -124,7 +128,7 @@ class _Conn:
             (T.conn_info.network, " · ".join(x for x in (meta.get("network"), meta.get("type")) if x)),
             (T.conn_info.out, self.out),
             (T.conn_info.rule, self.rule),
-            (T.conn_info.inherit, conn_origin(self.origin, exe_name(self.path))),
+            (T.conn_info.inherit, conn_origin(self.ctrl, self.origin, exe_name(self.path))),
             (T.conn_info.chain, " → ".join(c.get("chains") or [])),
             (T.conn_info.sing_rule, " ".join(x for x in (c.get("rule", ""), c.get("rulePayload", "")) if x)),
             (T.conn_info.traffic, T.conns.up.format(size=fmt_bytes(self.up)) + "  "
@@ -138,7 +142,7 @@ class _Conn:
     def row(self) -> dict:
         pid = T.conns.pid.format(pid=self.proc.pid) if self.proc.pid else ""
         return _conn_row(key=self.id, host=self.host, detail=" · ".join(x for x in (pid, self.proc.cmdline) if x),
-                    out=self.out, rule=self.rule, rule_warn=self.origin == BY_NAME, routable=self.app != CORES,
+                    out=self.out, rule=self.rule, rule_warn=self.origin.kind == BY_NAME, routable=self.app != CORES,
                     up=T.conns.up.format(size=fmt_bytes(self.up)), down=T.conns.down.format(size=fmt_bytes(self.down)),
                     speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)) if self.age else "")
 
@@ -167,7 +171,7 @@ class ConnectionsPage:
         self._collapsed = {CORES}  # свёрнутые разделы, до выхода из приложения
         self._shown: dict[str, list[str]] = {}  # ключ приложения → id его соединений, прошедших поиск
         self._conns: dict[str, _Conn] = {}  # id → соединение последнего показа (меню)
-        self._origins: dict[str, str] = {}  # id → _Conn.origin, если найден
+        self._origins: dict[str, Origin] = {}  # id соединения → Origin: один раз, когда найден его процесс
         self._info_id = ""  # id соединения в открытых «Сведениях»
         self._info_items: list[tuple[str, str]] = []
         g = win.ui.Conns
@@ -193,9 +197,14 @@ class ConnectionsPage:
             return
         ctrl, g = self.ctrl, self._win.ui.Conns
         now = time.time()
-        conns = [_Conn(ctrl, c, now, self._origins) for c in ctrl.conns.items]
+        procs, origins, conns, new = ctrl.conns.procs, self._origins, [], []
+        for item in ctrl.conns.items:
+            c = _Conn(ctrl, item, now, origins.get(item.get("id", ""), _NO_ORIGIN))
+            conns.append(c)
+            if c.id not in origins and c.id in procs:
+                new.append(c)
         self._conns = {c.id: c for c in conns}
-        self._origins = {c.id: c.origin for c in conns if c.origin}
+        self._find_origins(new)
         apps = {c.app for c in conns}
         g.summary = "" if ctrl.tun.api is None else T.conns.summary.format(
             conns=_conns_text(len(conns)), apps=apps_text(len(apps - {CORES})),
@@ -222,6 +231,17 @@ class ConnectionsPage:
         self._rows.show(rows)
         self._update_info()
 
+    def _find_origins(self, new: list[_Conn]) -> None:
+        """Origin соединений, у которых только что нашёлся процесс, — одним вызовом Routing.origins (без предков или
+        правила приложений — без вызова); дальше из _origins, пока соединение есть."""
+        if len(self._origins) > len(self._conns):
+            self._origins = {k: o for k, o in self._origins.items() if k in self._conns}
+        ask = [c for c in new if c.app_rule and c.proc.parents]
+        found = self.ctrl.routing.origins([(c.rule_id, c.app, c.proc.parents) for c in ask]) if ask else []
+        for c, origin in zip(ask, found):
+            c.set_origin(origin)
+        self._origins.update((c.id, c.origin) for c in new)
+
     def _update_info(self) -> None:
         """Открытые «Сведения» — по новому опросу; соединение закрыто — последние значения и пометка."""
         if self._info_id and self._win.dialogs.showing() != "info":
@@ -240,7 +260,7 @@ class ConnectionsPage:
                     count=_conns_text(len(part)), collapsed=app in self._collapsed,
                     host=", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
                     out=_distinct([c.out for c in part]), rule=_distinct([c.rule_name for c in part]),
-                    routable=app != CORES, rule_warn=any(c.origin == BY_NAME for c in part),
+                    routable=app != CORES, rule_warn=any(c.origin.kind == BY_NAME for c in part),
                     up=T.conns.up.format(size=fmt_bytes(up)), down=T.conns.down.format(size=fmt_bytes(down)),
                     speed=_speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)))
 

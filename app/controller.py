@@ -181,8 +181,8 @@ class Controller:
     # --- соединения (Clash API) ---
 
     def poll_connections(self, procs: bool = False) -> None:
-        """procs — искать процессы соединений (страница «Соединения»)."""
-        self.conns.poll(self.tun.api, procs)
+        """procs — искать процессы соединений (страница «Соединения»), с предками — пока действует наследование."""
+        self.conns.poll(self.tun.api, procs, procs and self._children.inheriting())
 
     def disconnect(self, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""

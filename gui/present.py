@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.services.children import BY_NAME, INHERITED
+from app.services.children import BY_NAME, INHERITED, Origin
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.routing.plan import BLOCK, DIRECT
@@ -129,24 +129,29 @@ def conn_rule(ctrl: Controller, c: dict) -> str:
     return CORES if chains == [DIRECT] else ctrl.routing.rule_of(chains)
 
 
-def conn_rule_title(rule_id: str, rule: Rule | None, origin: str) -> str:
-    """Правило соединения в таблице: ядра XrayHub, «—» без правила; потомок или совпадение по имени exe
-    (Children.origin) — с пометкой."""
+def conn_rule_title(rule_id: str, rule: Rule | None) -> str:
+    """Правило соединения в таблице: ядра XrayHub, «—» без правила."""
     if rule_id == CORES:
         return T.conns.cores_rule
-    if not rule:
-        return "—"
-    title = rule_title(rule)
-    if origin == INHERITED:
+    return rule_title(rule) if rule else "—"
+
+
+def conn_rule_mark(title: str, kind: str) -> str:
+    """Название правила с пометкой Origin.kind: потомок или совпадение по имени exe."""
+    if kind == INHERITED:
         return T.conns.inherited.format(rule=title)
-    return T.conns.by_name.format(rule=title) if origin == BY_NAME else title
+    return T.conns.by_name.format(rule=title) if kind == BY_NAME else title
 
 
-def conn_origin(origin: str, app: str) -> str:
+def conn_origin(ctrl: Controller, origin: Origin, app: str) -> str:
     """Строка «Наследование» в «Сведениях» соединения процесса app (имя exe); не унаследован — пусто."""
-    if origin == INHERITED:
+    if origin.kind == INHERITED:
         return T.conn_info.inherited
-    return T.conn_info.by_name.format(app=app) if origin == BY_NAME else ""
+    if origin.kind != BY_NAME:
+        return ""
+    if parent := ctrl.store.rules.get(origin.by_parent):
+        return T.conn_info.by_name_rule.format(app=app, rule=rule_title(parent))
+    return T.conn_info.by_name.format(app=app)
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:
