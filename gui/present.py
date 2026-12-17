@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.services.children import BY_NAME, INHERITED, Origin
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.routing.plan import BLOCK, DIRECT
@@ -127,41 +126,6 @@ def conn_rule(ctrl: Controller, c: dict) -> str:
     CORES — ядра XrayHub (их правило — общий direct без selector)."""
     chains = c.get("chains") or []
     return CORES if chains == [DIRECT] else ctrl.routing.rule_of(chains)
-
-
-def conn_rule_title(rule_id: str, rule: Rule | None) -> str:
-    """Правило соединения в таблице: ядра XrayHub, «—» без правила."""
-    if rule_id == CORES:
-        return T.conns.cores_rule
-    return rule_title(rule) if rule else "—"
-
-
-def conn_rule_mark(title: str, kind: str) -> str:
-    """Название правила с пометкой Origin.kind: потомок или совпадение по имени exe."""
-    if kind == INHERITED:
-        return T.conns.inherited.format(rule=title)
-    return T.conns.by_name.format(rule=title) if kind == BY_NAME else title
-
-
-def conn_origin(ctrl: Controller, origin: Origin, app: str) -> str:
-    """Строка «Наследование» в «Сведениях» соединения процесса app (имя exe); не унаследован — пусто."""
-    if origin.kind == INHERITED:
-        return T.conn_info.inherited
-    if origin.kind != BY_NAME:
-        return ""
-    if parent := ctrl.store.rules.get(origin.by_parent):
-        return T.conn_info.by_name_rule.format(app=app, rule=rule_title(parent))
-    return T.conn_info.by_name.format(app=app)
-
-
-def conn_launched(ctrl: Controller, origin: Origin, parent: str) -> str:
-    """Рядом с хостом соединения, попавшего в правило по имени: кто запустил процесс — правило родителя
-    (Origin.by_parent) или exe родителя; иначе пусто."""
-    if origin.kind != BY_NAME:
-        return ""
-    by_parent = ctrl.store.rules.get(origin.by_parent)
-    who = rule_title(by_parent) if by_parent else parent
-    return T.conns.launched.format(app=who) if who else ""
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:

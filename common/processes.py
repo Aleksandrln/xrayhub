@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,18 +72,17 @@ def tree() -> dict[int, Node]:
         return out
 
 
-def lineage(tree: dict[int, Node], pid: int) -> tuple[tuple[int, float], ...]:
-    """Предки процесса из tree от родителя вверх: (pid, время запуска). Родитель, запущенный позже потомка, — чужой
-    процесс с освободившимся PID: цепочка на нём обрывается. pid нет в tree — пусто."""
-    out, seen, node = [], {pid}, tree.get(pid)
+def ancestors(tree: dict[int, Node], pid: int) -> Iterator[tuple[int, Node]]:
+    """Предки процесса из tree от родителя вверх: (pid, Node). Родитель, запущенный позже потомка, — чужой процесс
+    с освободившимся PID: цепочка на нём обрывается. pid нет в tree — пусто."""
+    seen, node = {pid}, tree.get(pid)
     while node and (ppid := node.ppid) in tree and ppid not in seen:
         parent = tree[ppid]
         if parent.started > node.started:
-            break
-        out.append((ppid, parent.started))
+            return
+        yield ppid, parent
         seen.add(ppid)
         node = parent
-    return tuple(out)
 
 
 def socket_owners() -> dict[tuple[str, str, int], int]:

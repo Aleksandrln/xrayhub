@@ -50,10 +50,14 @@ def test_inherit():
     assert _found(off).keys() == {("steam", "elevated.exe")}
 
 
-def test_lineage():
+def _parents(tree: dict, pid: int) -> tuple:
+    return tuple((p, n.started) for p, n in processes.ancestors(tree, pid))
+
+
+def test_ancestors():
     """Предки от родителя вверх; на родителе, запущенном позже потомка, цепочка обрывается."""
-    assert processes.lineage(TREE, 12) == ((11, 11), (10, 10), (1, 1))
-    assert processes.lineage(TREE, 15) == () and processes.lineage(TREE, 99) == ()
+    assert _parents(TREE, 12) == ((11, 11), (10, 10), (1, 1))
+    assert _parents(TREE, 15) == () and _parents(TREE, 99) == ()
 
 
 def test_origin(monkeypatch):
@@ -63,20 +67,19 @@ def test_origin(monkeypatch):
             40: _node(1, "C:\\Apps\\launcher.exe", 40), 41: _node(40, "C:\\Games\\Game.exe", 41)}
     ch, _, _ = _children(monkeypatch, tree)
     ch.update([*SPECS, Spec("launcher", ("launcher.exe",), True)], False, 2.0)
-    by_name = Origin(BY_NAME)
+    inherited, by_name = Origin(INHERITED), Origin(BY_NAME)
 
-    def origin(*proc):
-        return ch.origins([proc])[0]
+    def origin(name: str, pid: int) -> Origin:
+        return ch.origins([("steam", name, _parents(tree, pid))])[0]
 
-    assert origin("steam", "game.exe", processes.lineage(tree, 11)) == Origin(INHERITED)
-    assert origin("steam", "helper.exe", processes.lineage(tree, 12)) == Origin(INHERITED)   # внук
-    assert origin("steam", "game.exe", processes.lineage(tree, 30)) == by_name      # other.exe без правила
-    assert origin("steam", "game.exe", processes.lineage(tree, 31)) == by_name      # curl: правило без children
-    assert origin("steam", "game.exe", processes.lineage(tree, 41)) == Origin(BY_NAME, "launcher")
-    assert origin("steam", "game.exe", ()) == Origin()                              # предки неизвестны
-    assert origin("steam", "steam.exe", processes.lineage(tree, 17)) == Origin()    # не унаследованное имя
-    assert ch.origins([("steam", "game.exe", processes.lineage(tree, i)) for i in (11, 30)]) == [Origin(INHERITED),
-                                                                                                by_name]
+    assert origin("game.exe", 11) == inherited
+    assert origin("helper.exe", 12) == inherited                    # внук
+    assert origin("game.exe", 30) == by_name                        # other.exe без правила
+    assert origin("game.exe", 31) == by_name                        # curl: правило без children
+    assert origin("game.exe", 41) == Origin(BY_NAME, "launcher")
+    assert origin("game.exe", 99) == Origin()                       # предки неизвестны
+    assert origin("steam.exe", 17) == Origin()                      # не унаследованное имя
+    assert ch.origins([("steam", "game.exe", _parents(tree, i)) for i in (11, 30)]) == [inherited, by_name]
 
 
 def _children(monkeypatch, tree: dict) -> tuple[Children, list, list]:

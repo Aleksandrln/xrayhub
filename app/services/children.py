@@ -47,21 +47,6 @@ class Origin:
     by_parent: str = ""
 
 
-def _ancestor(pid: int, tree: dict[int, Node], owners: dict[int, Spec | None]) -> int:
-    """Ближайший предок со своим правилом; 0 — нет. Родитель, запущенный позже потомка, — чужой процесс
-    с освободившимся PID: цепочка на нём обрывается."""
-    seen, node = {pid}, tree[pid]
-    while (ppid := node.ppid) in tree and ppid not in seen:
-        parent = tree[ppid]
-        if parent.started > node.started:
-            return 0
-        if owners[ppid]:
-            return ppid
-        seen.add(ppid)
-        node = parent
-    return 0
-
-
 def _inherit(specs: list[Spec], tree: dict[int, Node]) -> tuple[dict[tuple[str, str], set[_Key]], dict[_Key, Spec]]:
     """Потомки без своего правила: (id правила, имя exe в нижнем регистре) → предки с этим правилом; и процессы
     со своим правилом → правило. Правило процесса — первое, под которое подходит путь exe (как в sing-box; пути
@@ -85,8 +70,13 @@ def _inherit(specs: list[Spec], tree: dict[int, Node]) -> tuple[dict[tuple[str, 
         owners[pid] = spec
     out: dict[tuple[str, str], set[_Key]] = {}
     for pid, n in tree.items():
-        if n.name and not owners[pid] and (anc := _ancestor(pid, tree, owners)) and (spec := owners[anc]).children:
-            out.setdefault((spec.rule_id, n.name.lower()), set()).add((anc, tree[anc].started))
+        if not n.name or owners[pid]:
+            continue
+        for anc, a in processes.ancestors(tree, pid):
+            if spec := owners[anc]:
+                if spec.children:
+                    out.setdefault((spec.rule_id, n.name.lower()), set()).add((anc, a.started))
+                break
     return out, owned
 
 
@@ -135,7 +125,8 @@ class Children:
         with self._lock:
             if specs != self._specs:
                 self._specs, self._seen = specs, {}
-                self._merge(*(_inherit(specs, self._tree) if self.inheriting() else ({}, {})))
+                found, owned = _inherit(specs, self._tree) if self.inheriting() else ({}, {})
+                self._merge(found, owned)
                 self._wake.set()
             if every != self._every:
                 self._every = every
@@ -156,7 +147,7 @@ class Children:
 
     def origins(self, procs: list[tuple[str, str, tuple[_Key, ...]]]) -> list[Origin]:
         """Как процессы попали в правила, пакетом под одной блокировкой: (id правила, имя exe в нижнем регистре,
-        предки — processes.lineage) → Origin. Решает ближайший предок со своим правилом, как в _inherit."""
+        предки от родителя вверх) → Origin. Решает ближайший предок со своим правилом, как в _inherit."""
         with self._lock:
             return [self._origin(*p) for p in procs]
 
@@ -164,9 +155,8 @@ class Children:
         if not parents or (rule_id, name) not in self._seen:
             return Origin()
         spec = next((s for k in parents if (s := self._owned.get(k))), None)
-        if spec and spec.children and spec.rule_id == rule_id:
-            return Origin(INHERITED)
-        return Origin(BY_NAME, spec.rule_id if spec and spec.children else "")
+        by_parent = spec.rule_id if spec and spec.children else ""
+        return Origin(INHERITED) if by_parent == rule_id else Origin(BY_NAME, by_parent)
 
     def inheriting(self) -> bool:
         """Есть действующее правило с children: только тогда опрашивается дерево и нужны предки процессов."""

@@ -284,7 +284,7 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
-    c._children._step()
+    c.children._step()
 
     def regex() -> list[str]:
         (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
@@ -307,13 +307,13 @@ def test_block_unknown_needs_children(tmp_path, monkeypatch):
     c.store.settings.block_unknown = True
     monkeypatch.setattr(children.processes, "tree", lambda: {})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
-    assert not c._children._hold                                                 # настройка children выключена
+    assert not c.children._hold                                                 # настройка children выключена
     c.store.settings.children = True
     c.routing.sync()
-    assert c._children._hold
+    assert c.children._hold
     c.store.rules[0].children = False
     c.routing.sync()
-    assert not c._children._hold
+    assert not c.children._hold
 
 
 def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
@@ -326,7 +326,7 @@ def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
     c.groups.power(g, False)
-    c._children._step()
+    c.children._step()
 
     def regex() -> list[str]:
         (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]

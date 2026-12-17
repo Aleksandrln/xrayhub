@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Proc:
     """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт), имя exe родителя
-    и предки (processes.lineage) — пусто, если их не искали или процесс завершился раньше, чем его нашли."""
+    и предки от родителя вверх (pid, время запуска) — пусто, если их не искали или процесс завершился раньше."""
     pid: int = 0
     cmdline: str = ""
     parent: str = ""
@@ -62,7 +62,7 @@ class Connections:
 
     def poll(self, api: ClashApi | None, procs: bool = False, parents: bool = False) -> None:
         """procs — искать процессы новых соединений: нужно только странице «Соединения»; parents — ещё и их предков
-        (Children.origin): только пока есть правило с дочерними процессами."""
+        (Children.origins): только пока есть правило с дочерними процессами."""
         if not api:
             self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
             self._post_event(Event.CONNS)
@@ -117,8 +117,9 @@ class Connections:
             pid = owners.get((net, addr, port)) or owners.get((net, "", port)) or 0
             if pid and pid not in cmds:
                 cmds[pid] = processes.command_line(pid)
-            chain = processes.lineage(tree, pid) if pid else ()
-            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""), tree[chain[0][0]].name if chain else "", chain)
+            chain = list(processes.ancestors(tree, pid)) if pid else []
+            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""), chain[0][1].name if chain else "",
+                                          tuple((p, n.started) for p, n in chain))
         return known
 
     def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:
