@@ -18,9 +18,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Proc:
-    """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт)."""
+    """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт), имя exe родителя
+    и предки (processes.lineage) — пусто, если процесс завершился раньше, чем его нашли."""
     pid: int = 0
     cmdline: str = ""
+    parent: str = ""
+    parents: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -95,13 +98,13 @@ class Connections:
 
     def _find_procs(self, items: list[dict], find: bool) -> dict[str, Proc]:
         """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
-        читаются, только когда find и появились новые соединения; строка запуска — одна на PID, пока у него есть
-        соединения. Без find — только уже найденные."""
+        и дерево процессов читаются, только когда find и появились новые соединения; строка запуска — одна на PID,
+        пока у него есть соединения. Без find — только уже найденные."""
         known = {c.get("id", ""): self.procs[c.get("id", "")] for c in items if c.get("id", "") in self.procs}
         new = [c for c in items if c.get("id", "") not in known]
         if not (find and new):
             return known
-        owners = processes.socket_owners()
+        owners, tree = processes.socket_owners(), processes.tree()
         cmds = {p.pid: p.cmdline for p in known.values() if p.pid}
         for c in new:
             meta = c.get("metadata") or {}
@@ -113,7 +116,9 @@ class Connections:
             pid = owners.get((net, addr, port)) or owners.get((net, "", port)) or 0
             if pid and pid not in cmds:
                 cmds[pid] = processes.command_line(pid)
-            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""))
+            parents = processes.lineage(tree, pid) if pid else ()
+            parent = tree[parents[0][0]].name if parents else ""
+            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""), parent, parents)
         return known
 
     def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:

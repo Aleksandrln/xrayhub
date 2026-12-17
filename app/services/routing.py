@@ -15,7 +15,7 @@ from .tun import Tun
 class Routing:
     """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от серверов групп в ядре, пользователи
     хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в порт, хаб отклоняет).
-    rule_of и targets — из GUI, по последнему плану."""
+    rule_of и targets — из GUI, по последнему плану; origin — по последнему опросу Children."""
 
     def __init__(self, store: Store, ports: Ports, tun: Tun, children: Children) -> None:
         self._store, self._ports, self._tun, self._children = store, ports, tun, children
@@ -32,6 +32,10 @@ class Routing:
         """id правила соединения по chains Clash API; '' — не правило."""
         e = plan.entry_of(chains) if (plan := self._planner.current) else None
         return e.rule_id if e else ""
+
+    def origin(self, rule_id: str, name: str, parents: tuple[tuple[int, float], ...]) -> str:
+        """Как процесс соединения попал в правило: Children.origin."""
+        return self._children.origin(rule_id, name, parents)
 
     def sync(self) -> None:
         """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —

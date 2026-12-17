@@ -20,6 +20,7 @@ export struct ConnRow {
     out: string,
     rule: string,
     routable: bool,  // правило можно назначить: не ядра XrayHub
+    rule_warn: bool,  // процесс в правиле только по имени exe: его запустила не программа правила
     up: string,
     down: string,
     speed: string,
@@ -81,6 +82,7 @@ component RuleCell inherits Rectangle {
         spacing: 4px;
         Cell {
             text: root.item.rule;
+            color: root.item.rule_warn ? Theme.yellow : Theme.muted;
             horizontal-stretch: 1;
         }
         if root.item.routable: Icon {
