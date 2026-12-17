@@ -21,8 +21,8 @@ from common.texts import T, plural
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
-from gui.present import (CORES, apps_text, conn_origin, conn_out, conn_rule, conn_rule_mark, conn_rule_title,
-                          exe_name, rule_title)
+from gui.present import (CORES, apps_text, conn_launched, conn_origin, conn_out, conn_rule, conn_rule_mark,
+                          conn_rule_title, exe_name, rule_title)
 from .groups.shared import warn_group_off
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ def _conn_row(**fields: object) -> dict:
     """Строка модели ConnRow: все поля структуры, заданы — fields."""
     return {"kind": "conn", "key": "", "letter": "", "hue": 0, "title": "", "count": "", "collapsed": False,
             "host": "", "detail": "", "out": "", "rule": "", "routable": False, "up": "", "down": "", "speed": "",
-            "time": "", "rule_warn": False, **fields}
+            "time": "", "rule_warn": False, "launched": "", **fields}
 
 
 def _distinct(values: list[str]) -> str:
@@ -142,7 +142,8 @@ class _Conn:
     def row(self) -> dict:
         pid = T.conns.pid.format(pid=self.proc.pid) if self.proc.pid else ""
         return _conn_row(key=self.id, host=self.host, detail=" · ".join(x for x in (pid, self.proc.cmdline) if x),
-                    out=self.out, rule=self.rule, rule_warn=self.origin.kind == BY_NAME, routable=self.app != CORES,
+                    out=self.out, rule=self.rule, rule_warn=self.origin.kind == BY_NAME,
+                    launched=conn_launched(self.ctrl, self.origin, self.proc.parent), routable=self.app != CORES,
                     up=T.conns.up.format(size=fmt_bytes(self.up)), down=T.conns.down.format(size=fmt_bytes(self.down)),
                     speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)) if self.age else "")
 

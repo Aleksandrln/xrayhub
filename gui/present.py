@@ -154,6 +154,16 @@ def conn_origin(ctrl: Controller, origin: Origin, app: str) -> str:
     return T.conn_info.by_name.format(app=app)
 
 
+def conn_launched(ctrl: Controller, origin: Origin, parent: str) -> str:
+    """Рядом с хостом соединения, попавшего в правило по имени: кто запустил процесс — правило родителя
+    (Origin.by_parent) или exe родителя; иначе пусто."""
+    if origin.kind != BY_NAME:
+        return ""
+    by_parent = ctrl.store.rules.get(origin.by_parent)
+    who = rule_title(by_parent) if by_parent else parent
+    return T.conns.launched.format(app=who) if who else ""
+
+
 def conn_out(ctrl: Controller, rule_id: str) -> str:
     """Выход соединения правила rule_id — текущая цель правила: группа порта, «Напрямую» или порт, если группы
     с ним нет. Соединение, открытое до смены цели, остаётся на прежней."""
