@@ -5,8 +5,8 @@ import re
 import struct
 
 from app.services import children
-from app.services.children import Children, Spec, _inherit
-from common import winapi
+from app.services.children import BY_NAME, INHERITED, Children, Origin, Spec, _inherit
+from common import processes, winapi
 from common.processes import Node
 from engine.singbox import rules
 
@@ -32,17 +32,54 @@ TREE = {
 SPECS = [Spec("steam", ("steam.exe",), True), Spec("curl", ("curl.exe",), False)]
 
 
+def _found(specs: list[Spec]) -> dict:
+    return _inherit(specs, TREE)[0]
+
+
 def test_inherit():
-    assert _inherit(SPECS, TREE) == {("steam", n): {(10, 10)} for n in ("game.exe", "helper.exe", "elevated.exe")}
-    assert _inherit([Spec("steam", ("STEAM.EXE",), False)], TREE) == {}
-    assert _inherit([Spec("steam", (STEAM,), True)], TREE).keys() == {
+    assert _inherit(SPECS, TREE) == ({("steam", n): {(10, 10)} for n in ("game.exe", "helper.exe", "elevated.exe")},
+                                     {(10, 10): SPECS[0], (13, 13): SPECS[1], (17, 17): SPECS[0]})
+    assert _found([Spec("steam", ("STEAM.EXE",), False)]) == {}
+    assert _found([Spec("steam", (STEAM,), True)]).keys() == {
         ("steam", n) for n in ("game.exe", "helper.exe", "curl.exe", "sub.exe", "elevated.exe")}
-    assert {n for _, n in _inherit([Spec("all", ("explorer.exe",), True)], TREE)} == {
+    assert {n for _, n in _found([Spec("all", ("explorer.exe",), True)])} == {
         "steam.exe", "game.exe", "helper.exe", "curl.exe", "sub.exe", "elevated.exe", "other.exe"}
     path_rule = [Spec("el", ("C:\\x\\elevated.exe",), False), *SPECS]  # правило с путём: без пути не подходит
-    assert ("steam", "elevated.exe") in _inherit(path_rule, TREE)
+    assert ("steam", "elevated.exe") in _found(path_rule)
     off = [*SPECS, Spec("off", ("game.exe",), False)]  # своё недействующее правило: game и его потомки — сами
-    assert _inherit(off, TREE).keys() == {("steam", "elevated.exe")}
+    assert _found(off).keys() == {("steam", "elevated.exe")}
+
+
+def _parents(tree: dict, pid: int) -> tuple:
+    return tuple((p, n.started) for p, n in processes.ancestors(tree, pid))
+
+
+def test_ancestors():
+    """Предки от родителя вверх; на родителе, запущенном позже потомка, цепочка обрывается."""
+    assert _parents(TREE, 12) == ((11, 11), (10, 10), (1, 1))
+    assert _parents(TREE, 15) == () and _parents(TREE, 99) == ()
+
+
+def test_origin(monkeypatch):
+    """Потомок предка с правилом — INHERITED; тот же exe, запущенный другим процессом, — BY_NAME, с правилом
+    родителя, если у того children: имя есть в двух правилах, sing-box получил его в верхнем."""
+    tree = {**TREE, 30: _node(20, "C:\\Other\\Game.exe", 31), 31: _node(13, "C:\\Tools\\game.exe", 32),
+            40: _node(1, "C:\\Apps\\launcher.exe", 40), 41: _node(40, "C:\\Games\\Game.exe", 41)}
+    ch, _, _ = _children(monkeypatch, tree)
+    ch.update([*SPECS, Spec("launcher", ("launcher.exe",), True)], False, 2.0)
+    inherited, by_name = Origin(INHERITED), Origin(BY_NAME)
+
+    def origin(name: str, pid: int) -> Origin:
+        return ch.origins([("steam", name, _parents(tree, pid))])[0]
+
+    assert origin("game.exe", 11) == inherited
+    assert origin("helper.exe", 12) == inherited                    # внук
+    assert origin("game.exe", 30) == by_name                        # other.exe без правила
+    assert origin("game.exe", 31) == by_name                        # curl: правило без children
+    assert origin("game.exe", 41) == Origin(BY_NAME, "launcher")
+    assert origin("game.exe", 99) == Origin()                       # предки неизвестны
+    assert origin("steam.exe", 17) == Origin()                      # не унаследованное имя
+    assert ch.origins([("steam", "game.exe", _parents(tree, i)) for i in (11, 30)]) == [inherited, by_name]
 
 
 def _children(monkeypatch, tree: dict) -> tuple[Children, list, list]:

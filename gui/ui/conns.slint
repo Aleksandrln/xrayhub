@@ -20,6 +20,8 @@ export struct ConnRow {
     out: string,
     rule: string,
     routable: bool,  // правило можно назначить: не ядра XrayHub
+    rule_warn: bool,  // процесс в правиле только по имени exe: его запустила не программа правила
+    launched: string,  // conn с rule_warn — кто запустил процесс: правило родителя или его exe
     up: string,
     down: string,
     speed: string,
@@ -81,6 +83,7 @@ component RuleCell inherits Rectangle {
         spacing: 4px;
         Cell {
             text: root.item.rule;
+            color: root.item.rule_warn ? Theme.red : Theme.muted;
             horizontal-stretch: 1;
         }
         if root.item.routable: Icon {
@@ -223,11 +226,23 @@ component ConnLine inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text {
-                text: root.item.host;
-                font-size: Theme.small;
-                color: Theme.text;
-                overflow: elide;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.item.host;
+                    font-size: Theme.small;
+                    color: Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 0;  // подпись — сразу за хостом
+                }
+                if root.item.launched != "": Text {
+                    text: root.item.launched;
+                    font-size: Theme.tiny;
+                    color: Theme.red;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
             }
             if root.item.detail != "": Text {
                 text: root.item.detail;

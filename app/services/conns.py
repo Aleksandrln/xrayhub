@@ -18,9 +18,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Proc:
-    """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт)."""
+    """Процесс соединения: PID и строка запуска (пусто — нет доступа или сокет уже закрыт), имя exe родителя
+    и предки от родителя вверх (pid, время запуска) — пусто, если их не искали или процесс завершился раньше."""
     pid: int = 0
     cmdline: str = ""
+    parent: str = ""
+    parents: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -57,24 +60,25 @@ class Connections:
         self._polling = False
         self._pool = ThreadPool("conns", 1, post_event)
 
-    def poll(self, api: ClashApi | None, procs: bool = False) -> None:
-        """procs — искать процессы новых соединений: нужно только странице «Соединения»."""
+    def poll(self, api: ClashApi | None, procs: bool = False, parents: bool = False) -> None:
+        """procs — искать процессы новых соединений: нужно только странице «Соединения»; parents — ещё и их предков
+        (Children.origins): только пока есть правило с дочерними процессами."""
         if not api:
             self.items, self.traffic, self.speeds, self.procs, self._prev = [], _Traffic(), {}, {}, None
             self._post_event(Event.CONNS)
             return
         if not self._polling:
             self._polling = True
-            self._pool.submit(self._poll, api, procs)
+            self._pool.submit(self._poll, api, procs, parents)
 
-    def _poll(self, api: ClashApi, procs: bool) -> None:
+    def _poll(self, api: ClashApi, procs: bool, parents: bool) -> None:
         try:
-            self._fetch(api, procs)
+            self._fetch(api, procs, parents)
         finally:
             self._polling = False
         self._post_event(Event.CONNS)
 
-    def _fetch(self, api: ClashApi, procs: bool) -> None:
+    def _fetch(self, api: ClashApi, procs: bool, parents: bool) -> None:
         try:
             data = api.connections()
         except ClashError as e:
@@ -90,18 +94,18 @@ class Connections:
                     _Totals(self._prev.at, o.get("upload", 0), o.get("download", 0)))
                     for c in items if (o := old.get(c.get("id")))}
             self._prev = now
-            self.procs = self._find_procs(items, procs)
+            self.procs = self._find_procs(items, procs, parents)
             self.items = items
 
-    def _find_procs(self, items: list[dict], find: bool) -> dict[str, Proc]:
+    def _find_procs(self, items: list[dict], find: bool, parents: bool = False) -> dict[str, Proc]:
         """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
-        читаются, только когда find и появились новые соединения; строка запуска — одна на PID, пока у него есть
-        соединения. Без find — только уже найденные."""
+        читаются, только когда find и появились новые соединения, дерево процессов — ещё и с parents; строка
+        запуска — одна на PID, пока у него есть соединения. Без find — только уже найденные."""
         known = {c.get("id", ""): self.procs[c.get("id", "")] for c in items if c.get("id", "") in self.procs}
         new = [c for c in items if c.get("id", "") not in known]
         if not (find and new):
             return known
-        owners = processes.socket_owners()
+        owners, tree = processes.socket_owners(), processes.tree() if parents else {}
         cmds = {p.pid: p.cmdline for p in known.values() if p.pid}
         for c in new:
             meta = c.get("metadata") or {}
@@ -113,7 +117,9 @@ class Connections:
             pid = owners.get((net, addr, port)) or owners.get((net, "", port)) or 0
             if pid and pid not in cmds:
                 cmds[pid] = processes.command_line(pid)
-            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""))
+            chain = list(processes.ancestors(tree, pid)) if pid else []
+            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""), chain[0][1].name if chain else "",
+                                          tuple((p, n.started) for p, n in chain))
         return known
 
     def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:

@@ -21,6 +21,7 @@ from app.state.store import Store
 from common import loopback
 from common.parser.models import Server
 from common.parser.parse import parse_text
+from common.processes import Node
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.plan import BLOCK, DIRECT
@@ -283,7 +284,7 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
-    c._children._step()
+    c.children._step()
 
     def regex() -> list[str]:
         (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
@@ -306,13 +307,13 @@ def test_block_unknown_needs_children(tmp_path, monkeypatch):
     c.store.settings.block_unknown = True
     monkeypatch.setattr(children.processes, "tree", lambda: {})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
-    assert not c._children._hold                                                 # настройка children выключена
+    assert not c.children._hold                                                 # настройка children выключена
     c.store.settings.children = True
     c.routing.sync()
-    assert c._children._hold
+    assert c.children._hold
     c.store.rules[0].children = False
     c.routing.sync()
-    assert not c._children._hold
+    assert not c.children._hold
 
 
 def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
@@ -325,7 +326,7 @@ def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     c.rules.save(Rule("steam", ["steam"], action=DIRECT))
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
     c.groups.power(g, False)
-    c._children._step()
+    c.children._step()
 
     def regex() -> list[str]:
         (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
@@ -548,19 +549,24 @@ def test_traffic_speed():
 
 
 def test_conn_procs(monkeypatch):
-    """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз."""
-    calls = []
+    """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз. Родитель
+    и предки — по дереву процессов, только с parents."""
+    calls, trees = [], []
     monkeypatch.setattr(conns.processes, "socket_owners",
                         lambda: calls.append(1) or {("tcp", "172.19.0.1", 5): 7, ("udp", "", 6): 8})
+    monkeypatch.setattr(conns.processes, "tree", lambda: trees.append(1) or {
+        7: Node(3, "git.exe", "", 5), 3: Node(1, "cmd.exe", "", 2), 1: Node(0, "explorer.exe", "", 1)})
     monkeypatch.setattr(conns.processes, "command_line", lambda pid: f"cmd{pid}")
     c = Connections(lambda *a: None)
     items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
              {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},
              {"id": "c", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "9"}}]
     assert c._find_procs(items, False) == {} and not calls                  # не на странице «Соединения»
-    c.procs = c._find_procs(items, True)
-    assert c.procs == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8"), "c": Proc()}
-    assert c._find_procs(items[:2], True) == {"a": Proc(7, "cmd7"), "b": Proc(8, "cmd8")} and len(calls) == 1
+    assert c._find_procs(items, True)["a"] == Proc(7, "cmd7") and not trees    # наследования нет — без предков
+    c.procs = c._find_procs(items, True, True)
+    git = Proc(7, "cmd7", "cmd.exe", ((3, 2), (1, 1)))
+    assert c.procs == {"a": git, "b": Proc(8, "cmd8"), "c": Proc()}
+    assert c._find_procs(items[:2], True) == {"a": git, "b": Proc(8, "cmd8")} and len(calls) == 2 and trees == [1]
     c.close()
 
 

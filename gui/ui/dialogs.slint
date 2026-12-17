@@ -525,7 +525,7 @@ component InfoForm inherits Modal {
                 font-family: Theme.mono;
                 color: Theme.text;
                 vertical-alignment: center;
-                wrap: char-wrap;
+                wrap: word-wrap;  // слово длиннее строки (путь, base64) Slint всё равно рвёт по символам
             }
             VerticalLayout {
                 alignment: center;

@@ -10,6 +10,8 @@
 | `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC |
 | `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
+| `common/parser/errors.py` | `LinkError` — ошибка разбора ссылки |
+| `common/certpin.py` | SHA-256 сертификата, которому система не доверяет: пин вместо удалённого в xray 26 `allowInsecure` (загрузка подписки) |
 | `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, GET через порт как HTTP-прокси (`proxied_get`, urllib3), UUID пользователя хаба xray (`user_id`), канал строк JSON (`JsonLines`) |
 | `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
 | `common/events.py` | `Event`: виды событий для окна (`Controller.events`) и их аргументы |
@@ -23,12 +25,12 @@
 | `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
 | `engine/backoff.py` | `Backoff`: паузы перед повторным запуском упавшего процесса ядра |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
-| `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray.api`), версия |
+| `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray api`, `docs/api.md`), версия |
 | `engine/xray/config.py` | базовый конфиг основного процесса, вход хаба, фрагменты «порт → сервер» и их правила по пользователям хаба, переход между наборами фрагментов (`transition`), конфиг переднего процесса порта, конфиг пинга; шаблоны — `assets/xray.toml` |
 | `engine/xray/core.py` | `XrayCore`: основной процесс `Xray` — серверы групп и хаб, пользователи хаба; watchdog, перезапуск, горячая перенастройка через API |
 | `engine/xray/front.py` | `Fronts`: передние процессы портов групп (mixed → хаб), перезапуск закрывает соединения порта; watchdog |
 | `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `engine/singbox/program.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`), версия |
+| `engine/singbox/program.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`, `docs/api.md`), версия |
 | `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, слоты правил раскладки (rule-set, selector, VLESS в хаб xray) |
 | `engine/singbox/layout.py` | `Layout`: слоты правил в конфиге, теги rule-set и selector, слот соединения по `chains` |
 | `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети |
@@ -46,11 +48,11 @@
 | `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; группа сервера, удаление подписки и группы, групп под приложения без правил |
 | `app/services/ports.py` | `Ports`: порты групп → фрагменты для `XrayCore` и передние процессы (`Fronts`), пользователи хаба, состояние ядра и портов |
 | `app/services/routing.py` | `Routing`: правила и группы → план (`Planner`) → пользователи хаба в xray (`Ports`) и sing-box (`Tun`); правило соединения и цели правил для GUI |
-| `app/services/children.py` | `Children`: потомки приложений правил по дереву процессов → имена их exe в условиях правила предка |
+| `app/services/children.py` | `Children`: потомки приложений правил по дереву процессов → имена их exe в условиях правила предка; потомок или совпадение по имени у процессов соединений (`origins`) |
 | `app/services/tun.py` | `Tun`: процесс sing-box (`Router` или `RemoteRouter`), его конфиг и план в нём (`LiveRules`), конфликтующие программы |
-| `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID |
+| `app/services/loader.py` | `Loader`: загрузка подписок, отказ панели по HWID, пин самоподписанных сертификатов |
 | `app/services/updates.py` | `Updates`: последний релиз GitHub, MSI языка установки со сверкой SHA-256, команда установки |
-| `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска) |
+| `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска; родитель и предки — пока действует наследование) |
 | `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |
 | `app/actions/subs.py` | `Subscriptions`: добавление, правка, удаление и загрузка подписок, удаление сервера, добавленного вручную |
 | `app/actions/groups.py` | `Groups`: клик по серверу и свободный слот (`FreeChange` — «Вернуть»), закрепление, замок, порт, включение, выбор группы; новая группа сервера (`server_group`), свободный порт (`free_port`) |
@@ -63,7 +65,7 @@
 
 ### GUI
 
-Разметка — `ui/*.slint`, логика — Python. Python заполняет глобалы разметки (`Servers`, `Groups`, `Rules`, `Conns`, `Log`, `Prefs`, `About`, `Dialogs`, `Status`, `Menu`, `Side`) данными и назначает их колбэкам свои обработчики. `kit/` — основа, от остального `gui` не зависит; `pages/` — логика страниц; в корне `gui/` — окно и общее для страниц.
+Разметка — `ui/*.slint`, логика — Python (глобалы разметки: `Servers`, `Groups`, `Rules`, `Conns`, `Log`, `Prefs`, `About`, `Dialogs`, `Status`, `Menu`, `Side`). `kit/` — основа, от остального `gui` не зависит; `pages/` — страницы; в корне `gui/` — окно и общее для страниц. Правила — `docs/gui.md`.
 
 | Модуль | Назначение |
 |---|---|
@@ -99,4 +101,3 @@
 | `kit/menu.py` | пункты списков (`Item`, `Label`, `Fold`), шапка меню `MenuHead`, `ItemList` — пункты → строки `ListRow`, действие по id строки, поиск, высота |
 | `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
 
-Обработчики событий — методы `on_*` (`_on_*`), назначаются через `MainWindow.bind`.

@@ -55,8 +55,8 @@ class Controller:
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
         self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
         # потомок приложения правила запущен или завершён — маршрутизация; известные программы — sing-box
-        self._children = Children(self._resync_routing, self.tun.set_known, self.post_event)
-        self.routing = Routing(store, self.ports, self.tun, self._children)
+        self.children = Children(self._resync_routing, self.tun.set_known, self.post_event)
+        self.routing = Routing(store, self.ports, self.tun, self.children)
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
@@ -181,8 +181,8 @@ class Controller:
     # --- соединения (Clash API) ---
 
     def poll_connections(self, procs: bool = False) -> None:
-        """procs — искать процессы соединений (страница «Соединения»)."""
-        self.conns.poll(self.tun.api, procs)
+        """procs — искать процессы соединений (страница «Соединения»), с предками — пока действует наследование."""
+        self.conns.poll(self.tun.api, procs, procs and self.children.inheriting())
 
     def disconnect(self, ids: list[str] | None = None) -> None:
         """Разорвать соединения по id; None — все."""
@@ -193,7 +193,7 @@ class Controller:
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self._children, self._ops, self._loader, self.pings, self.conns, self.updates):
+        for part in (self.children, self._ops, self._loader, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

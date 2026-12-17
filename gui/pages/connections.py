@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
+from app.services.children import BY_NAME, INHERITED, Origin
 from app.services.conns import Proc
 from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
@@ -28,13 +29,14 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _REFRESH = timedelta(milliseconds=1500)
+_NO_ORIGIN = Origin()
 _FRACTION = re.compile(r"(\.\d{6})\d+")  # наносекунды в start: fromisoformat понимает не больше 6 знаков
 # Сортировка: ключ → (ключ соединения, по убыванию). Разделы: name — по имени, total и speed — по сумме
 # соединений, остальные — по первому соединению; ядра XrayHub — последними.
 _SORTS = {
     "name": (lambda c: c.host, False),
     "out": (lambda c: (c.out, c.host), False),
-    "rule": (lambda c: (c.rule, c.host), False),
+    "rule": (lambda c: (c.rule.label, c.host), False),
     "total": (lambda c: c.up + c.down, True),
     "speed": (lambda c: c.up_speed + c.down_speed, True),
     "time": (lambda c: c.age, True),
@@ -69,8 +71,8 @@ def _speed(up: float, down: float) -> str:
 def _conn_row(**fields: object) -> dict:
     """Строка модели ConnRow: все поля структуры, заданы — fields."""
     return {"kind": "conn", "key": "", "letter": "", "hue": 0, "title": "", "count": "", "collapsed": False,
-            "host": "", "detail": "", "out": "", "rule": "", "routable": False, "up": "", "down": "", "speed": "",
-            "time": "", **fields}
+            "host": "", "detail": "", "out": "", "rule": "", "routable": False, "rule_warn": False,
+            "launched": "", "up": "", "down": "", "speed": "", "time": "", **fields}
 
 
 def _distinct(values: list[str]) -> str:
@@ -78,10 +80,46 @@ def _distinct(values: list[str]) -> str:
     return ", ".join(dict.fromkeys(values))
 
 
+class _ConnRule:
+    """Правило соединения в таблице и как процесс попал в него (Origin): потомок программы правила или exe с тем же
+    именем, запущенный другим процессом."""
+
+    def __init__(self, ctrl: Controller, rule_id: str, origin: Origin) -> None:
+        self._ctrl = ctrl
+        rule = ctrl.store.rules.get(rule_id) if rule_id not in ("", CORES) else None
+        self.apps = bool(rule and rule.processes)  # правило приложений: потомки бывают только у него
+        self.title = T.conns.cores_rule if rule_id == CORES else rule_title(rule) if rule else "—"  # без пометки
+        self.set_origin(origin)
+
+    def set_origin(self, origin: Origin) -> None:
+        self.origin, self.by_name = origin, origin.kind == BY_NAME
+        mark = {INHERITED: T.conns.inherited, BY_NAME: T.conns.by_name}.get(origin.kind)
+        self.label = mark.format(rule=self.title) if mark else self.title
+
+    def launched(self, parent: str) -> str:
+        """Подпись у хоста при совпадении по имени: кто запустил процесс — правило родителя или exe родителя."""
+        who = (self._parent_rule() or parent) if self.by_name else ""
+        return T.conns.launched.format(app=who) if who else ""
+
+    def inherit_info(self, app: str) -> str:
+        """Строка «Наследование» в «Сведениях»; app — имя exe процесса."""
+        if self.origin.kind == INHERITED:
+            return T.conn_info.inherited
+        if not self.by_name:
+            return ""
+        parent = self._parent_rule()
+        return T.conn_info.by_name_rule.format(app=app, rule=parent) if parent else T.conn_info.by_name.format(app=app)
+
+    def _parent_rule(self) -> str:
+        """Правило с children ближайшего предка со своим правилом (Origin.by_parent); нет — пусто."""
+        rule = self._ctrl.store.rules.get(self.origin.by_parent)
+        return rule_title(rule) if rule else ""
+
+
 class _Conn:
     """Соединение для таблицы: поля строки и ключи сортировки."""
 
-    def __init__(self, ctrl: Controller, c: dict, now: float) -> None:
+    def __init__(self, ctrl: Controller, c: dict, now: float, origin: Origin) -> None:
         meta = c.get("metadata") or {}
         self.raw = c
         self.id = c.get("id", "")
@@ -89,10 +127,9 @@ class _Conn:
         self.domain, self.ip = meta.get("host", ""), meta.get("destinationIP", "")
         self.rule_id = conn_rule(ctrl, c)
         self.app = CORES if self.rule_id == CORES else exe_name(self.path).lower()
-        rule = ctrl.store.rules.get(self.rule_id) if self.rule_id not in ("", CORES) else None
-        self.rule = T.conns.cores_rule if self.rule_id == CORES else rule_title(rule) if rule else "—"
-        self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
+        self.rule = _ConnRule(ctrl, self.rule_id, origin)
         self.proc = ctrl.conns.procs.get(self.id) or Proc()
+        self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
         self.up, self.down = c.get("upload", 0), c.get("download", 0)
         speed = ctrl.conns.speeds.get(self.id)
         self.up_speed, self.down_speed = (speed.up, speed.down) if speed else (0.0, 0.0)
@@ -100,7 +137,7 @@ class _Conn:
         self.age = now - self.started if self.started else 0.0
 
     def fits(self, query: str) -> bool:
-        return any(query in x.lower() for x in (self.path, self.host, self.out, self.rule, self.proc.cmdline))
+        return any(query in x.lower() for x in (self.path, self.host, self.out, self.rule.label, self.proc.cmdline))
 
     def info(self) -> list[tuple[str, str]]:
         """Строки «Сведений»: процесс, адреса, маршрут sing-box, трафик, время."""
@@ -111,12 +148,15 @@ class _Conn:
             (T.conn_info.path, self.path),
             (T.conn_info.pid, str(self.proc.pid) if self.proc.pid else ""),
             (T.conn_info.cmdline, self.proc.cmdline),
+            (T.conn_info.parent, T.conns.pid_of.format(app=self.proc.parent, pid=self.proc.parents[0][0])
+             if self.proc.parent else ""),
             (T.conn_info.host, meta.get("host", "")),
             (T.conn_info.dest, _endpoint(meta.get("destinationIP"), meta.get("destinationPort"))),
             (T.conn_info.source, _endpoint(meta.get("sourceIP"), meta.get("sourcePort"))),
             (T.conn_info.network, " · ".join(x for x in (meta.get("network"), meta.get("type")) if x)),
             (T.conn_info.out, self.out),
-            (T.conn_info.rule, self.rule),
+            (T.conn_info.rule, self.rule.label),
+            (T.conn_info.inherit, self.rule.inherit_info(exe_name(self.path))),
             (T.conn_info.chain, " → ".join(c.get("chains") or [])),
             (T.conn_info.sing_rule, " ".join(x for x in (c.get("rule", ""), c.get("rulePayload", "")) if x)),
             (T.conn_info.traffic, T.conns.up.format(size=fmt_bytes(self.up)) + "  "
@@ -130,7 +170,8 @@ class _Conn:
     def row(self) -> dict:
         pid = T.conns.pid.format(pid=self.proc.pid) if self.proc.pid else ""
         return _conn_row(key=self.id, host=self.host, detail=" · ".join(x for x in (pid, self.proc.cmdline) if x),
-                    out=self.out, rule=self.rule, routable=self.app != CORES,
+                    out=self.out, rule=self.rule.label, rule_warn=self.rule.by_name,
+                    launched=self.rule.launched(self.proc.parent), routable=self.app != CORES,
                     up=T.conns.up.format(size=fmt_bytes(self.up)), down=T.conns.down.format(size=fmt_bytes(self.down)),
                     speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)) if self.age else "")
 
@@ -159,6 +200,7 @@ class ConnectionsPage:
         self._collapsed = {CORES}  # свёрнутые разделы, до выхода из приложения
         self._shown: dict[str, list[str]] = {}  # ключ приложения → id его соединений, прошедших поиск
         self._conns: dict[str, _Conn] = {}  # id → соединение последнего показа (меню)
+        self._origins: dict[str, Origin] = {}  # id соединения → Origin: один раз, когда найден его процесс
         self._info_id = ""  # id соединения в открытых «Сведениях»
         self._info_items: list[tuple[str, str]] = []
         g = win.ui.Conns
@@ -184,8 +226,14 @@ class ConnectionsPage:
             return
         ctrl, g = self.ctrl, self._win.ui.Conns
         now = time.time()
-        conns = [_Conn(ctrl, c, now) for c in ctrl.conns.items]
+        procs, origins, conns, new = ctrl.conns.procs, self._origins, [], []
+        for item in ctrl.conns.items:
+            c = _Conn(ctrl, item, now, origins.get(item.get("id", ""), _NO_ORIGIN))
+            conns.append(c)
+            if c.id not in origins and c.id in procs:
+                new.append(c)
         self._conns = {c.id: c for c in conns}
+        self._find_origins(new)
         apps = {c.app for c in conns}
         g.summary = "" if ctrl.tun.api is None else T.conns.summary.format(
             conns=_conns_text(len(conns)), apps=apps_text(len(apps - {CORES})),
@@ -212,6 +260,17 @@ class ConnectionsPage:
         self._rows.show(rows)
         self._update_info()
 
+    def _find_origins(self, new: list[_Conn]) -> None:
+        """Origin соединений, у которых только что нашёлся процесс, — одним вызовом Children.origins (без предков или
+        правила приложений — без вызова); дальше из _origins, пока соединение есть."""
+        if len(self._origins) > len(self._conns):
+            self._origins = {k: o for k, o in self._origins.items() if k in self._conns}
+        ask = [c for c in new if c.rule.apps and c.proc.parents]
+        found = self.ctrl.children.origins([(c.rule_id, c.app, c.proc.parents) for c in ask]) if ask else []
+        for c, origin in zip(ask, found):
+            c.rule.set_origin(origin)
+        self._origins.update((c.id, c.rule.origin) for c in new)
+
     def _update_info(self) -> None:
         """Открытые «Сведения» — по новому опросу; соединение закрыто — последние значения и пометка."""
         if self._info_id and self._win.dialogs.showing() != "info":
@@ -229,7 +288,8 @@ class ConnectionsPage:
         return _conn_row(kind="head", key=app, letter=title[:1].upper(), hue=app_hue(title), title=title,
                     count=_conns_text(len(part)), collapsed=app in self._collapsed,
                     host=", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
-                    out=_distinct([c.out for c in part]), rule=_distinct([c.rule for c in part]), routable=app != CORES,
+                    out=_distinct([c.out for c in part]), rule=_distinct([c.rule.title for c in part]),
+                    routable=app != CORES, rule_warn=any(c.rule.by_name for c in part),
                     up=T.conns.up.format(size=fmt_bytes(up)), down=T.conns.down.format(size=fmt_bytes(down)),
                     speed=_speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)))
 
