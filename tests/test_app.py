@@ -304,7 +304,7 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
 def test_block_unknown_needs_children(tmp_path, monkeypatch):
     """Отказ неизвестным — только пока действует правило с «Включая дочерние процессы»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    c.store.settings.block_unknown = True
+    assert c.store.settings.block_unknown                                       # включено по умолчанию
     monkeypatch.setattr(children.processes, "tree", lambda: {})
     c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     assert not c.children._hold                                                 # настройка children выключена

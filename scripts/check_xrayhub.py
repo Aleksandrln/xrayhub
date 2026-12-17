@@ -199,7 +199,7 @@ def run(args) -> None:
     s = store.settings
     s.routing_enabled, s.singbox_path, s.xray_path = True, args.singbox, args.xray
     s.clash_api_port, s.clash_api_secret = API, SECRET
-    s.children = True
+    s.children, s.block_unknown = True, False
     if args.poll:
         s.process_poll = args.poll
     poll = s.process_poll
