@@ -236,7 +236,7 @@ def run(args) -> None:
     xcfg = xray_config.hub_config(loopback.free_port(), HUB, Ports.secret, "info")
     (work / "xray.json").write_text(json.dumps(xcfg, indent=1), "utf-8")
     xp = start(args.xray, ["run", "-c", str(work / "xray.json")], work / "xray.log")
-    rule = Rule("check", [PYTHON], action=DIRECT)
+    rule = Rule("check", [PYTHON], action=DIRECT, children=True)
     store.rules.put(rule)
     try:
         s.revive_udp = True
