@@ -128,6 +128,7 @@ deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\Xr
 | [docs/usage.md](docs/usage.md) | руководство пользователя |
 | [docs/architecture.md](docs/architecture.md) | пакеты и модули |
 | [docs/engine.md](docs/engine.md) | xray, sing-box, схема маршрутизации |
+| [docs/api.md](docs/api.md) | команды API xray, Clash API и файлы rule-set sing-box |
 | [docs/state.md](docs/state.md) | группы, правила, форматы `state.json` и архива |
 | [docs/gui.md](docs/gui.md) | интерфейс на Slint |
 | [docs/windows.md](docs/windows.md) | WinAPI, лог, сборка, MSI, выпуск |

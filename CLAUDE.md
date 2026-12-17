@@ -6,6 +6,7 @@
 
 Перед изменениями прочитать:
 - `docs/engine.md` — `engine/`, `common/runtime/`, `app/services/`, `assets/xray.toml`: xray, sing-box, проба задержки.
+- `docs/api.md` — `engine/xray/program.py`, `engine/xray/core.py`, `engine/singbox/`, `engine/routing/live.py`: команды API xray, Clash API и файлы rule-set sing-box, посредник с правами администратора.
 - `docs/state.md` — `app/state/`, `app/actions/`, формат state.json: группы, группы под приложения, правила, архив настроек.
 - `docs/gui.md` — `gui/`, `locales/`, `common/texts.py`: Slint, перерисовка, меню и диалоги, тексты и языки, оформление.
 - `docs/windows.md` — `common/winapi.py`, `common/wintray.py`, `common/processes.py`, `common/applog.py`, `gui/tray.py`, `deploy/`: сборка exe и MSI, версия, файл лога.
