@@ -95,6 +95,7 @@ class _Conn:
         # потомок или совпадение по имени exe (Children.origin); найденное не меняется — берётся из origins
         self.origin = origins.get(self.id) or (
             ctrl.routing.origin(self.rule_id, self.app, self.proc.parents) if rule and self.proc.parents else "")
+        self.rule_name = conn_rule_title(self.rule_id, rule, "")  # заголовок раздела — без пометки
         self.rule = conn_rule_title(self.rule_id, rule, self.origin)
         self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
         self.up, self.down = c.get("upload", 0), c.get("download", 0)
@@ -238,8 +239,8 @@ class ConnectionsPage:
         return _conn_row(kind="head", key=app, letter=title[:1].upper(), hue=app_hue(title), title=title,
                     count=_conns_text(len(part)), collapsed=app in self._collapsed,
                     host=", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
-                    out=_distinct([c.out for c in part]), rule=_distinct([c.rule for c in part]), routable=app != CORES,
-                    rule_warn=any(c.origin == BY_NAME for c in part),
+                    out=_distinct([c.out for c in part]), rule=_distinct([c.rule_name for c in part]),
+                    routable=app != CORES, rule_warn=any(c.origin == BY_NAME for c in part),
                     up=T.conns.up.format(size=fmt_bytes(up)), down=T.conns.down.format(size=fmt_bytes(down)),
                     speed=_speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)))
 
