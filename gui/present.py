@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
+from app.services.children import BY_NAME, INHERITED
 from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.catalog import MANUAL
 from engine.routing.plan import BLOCK, DIRECT
@@ -126,6 +127,19 @@ def conn_rule(ctrl: Controller, c: dict) -> str:
     CORES — ядра XrayHub (их правило — общий direct без selector)."""
     chains = c.get("chains") or []
     return CORES if chains == [DIRECT] else ctrl.routing.rule_of(chains)
+
+
+def conn_rule_title(rule_id: str, rule: Rule | None, origin: str) -> str:
+    """Правило соединения в таблице: ядра XrayHub, «—» без правила; потомок или совпадение по имени exe
+    (Children.origin) — с пометкой."""
+    if rule_id == CORES:
+        return T.conns.cores_rule
+    if not rule:
+        return "—"
+    title = rule_title(rule)
+    if origin == INHERITED:
+        return T.conns.inherited.format(rule=title)
+    return T.conns.by_name.format(rule=title) if origin == BY_NAME else title
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:

@@ -21,7 +21,7 @@ from common.texts import T, plural
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
-from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
+from gui.present import CORES, apps_text, conn_out, conn_rule, conn_rule_title, exe_name, rule_title
 from .groups.shared import warn_group_off
 
 if TYPE_CHECKING:
@@ -95,9 +95,7 @@ class _Conn:
         # потомок или совпадение по имени exe (Children.origin); найденное не меняется — берётся из origins
         self.origin = origins.get(self.id) or (
             ctrl.routing.origin(self.rule_id, self.app, self.proc.parents) if rule and self.proc.parents else "")
-        title = rule_title(rule) if rule else "—"
-        self.rule = T.conns.cores_rule if self.rule_id == CORES else {
-            INHERITED: T.conns.inherited, BY_NAME: T.conns.by_name}.get(self.origin, "{rule}").format(rule=title)
+        self.rule = conn_rule_title(self.rule_id, rule, self.origin)
         self.host, self.out = _host(meta), conn_out(ctrl, self.rule_id)
         self.up, self.down = c.get("upload", 0), c.get("download", 0)
         speed = ctrl.conns.speeds.get(self.id)
