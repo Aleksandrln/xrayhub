@@ -142,6 +142,13 @@ def conn_rule_title(rule_id: str, rule: Rule | None, origin: str) -> str:
     return T.conns.by_name.format(rule=title) if origin == BY_NAME else title
 
 
+def conn_origin(origin: str, app: str) -> str:
+    """Строка «Наследование» в «Сведениях» соединения процесса app (имя exe); не унаследован — пусто."""
+    if origin == INHERITED:
+        return T.conn_info.inherited
+    return T.conn_info.by_name.format(app=app) if origin == BY_NAME else ""
+
+
 def conn_out(ctrl: Controller, rule_id: str) -> str:
     """Выход соединения правила rule_id — текущая цель правила: группа порта, «Напрямую» или порт, если группы
     с ним нет. Соединение, открытое до смены цели, остаётся на прежней."""

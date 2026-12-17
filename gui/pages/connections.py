@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from app.services.children import BY_NAME, INHERITED
+from app.services.children import BY_NAME
 from app.services.conns import Proc
 from app.state.models import GROUP, OTHERS, Rule
 from common.parser.models import Server
@@ -21,7 +21,7 @@ from common.texts import T, plural
 from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
-from gui.present import CORES, apps_text, conn_out, conn_rule, conn_rule_title, exe_name, rule_title
+from gui.present import CORES, apps_text, conn_origin, conn_out, conn_rule, conn_rule_title, exe_name, rule_title
 from .groups.shared import warn_group_off
 
 if TYPE_CHECKING:
@@ -123,8 +123,7 @@ class _Conn:
             (T.conn_info.network, " · ".join(x for x in (meta.get("network"), meta.get("type")) if x)),
             (T.conn_info.out, self.out),
             (T.conn_info.rule, self.rule),
-            (T.conn_info.inherit, T.conn_info.inherited if self.origin == INHERITED
-             else T.conn_info.by_name.format(app=exe_name(self.path)) if self.origin == BY_NAME else ""),
+            (T.conn_info.inherit, conn_origin(self.origin, exe_name(self.path))),
             (T.conn_info.chain, " → ".join(c.get("chains") or [])),
             (T.conn_info.sing_rule, " ".join(x for x in (c.get("rule", ""), c.get("rulePayload", "")) if x)),
             (T.conn_info.traffic, T.conns.up.format(size=fmt_bytes(self.up)) + "  "
