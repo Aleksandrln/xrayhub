@@ -65,7 +65,7 @@ class Settings(_Record):
     first_port: int = 10808
     close_to_tray: bool = True
     singbox_path: str = ""
-    routing_enabled: bool = False
+    routing_enabled: bool = True
     clash_api_port: int = 9090
     clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет, нет порта, он выключен или не поднят

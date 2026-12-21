@@ -29,7 +29,7 @@ def _store(tmp_path, name: str = "a") -> Store:
                               port=10808, enabled=True, id="g1"))
     store.rules.append(Rule("app", ["app.exe"], action=GROUP, group_id="g1"))
     store.selected = "g1"
-    store.settings.routing_enabled = True
+    store.settings.routing_enabled = False
     store.settings.first_port = 20000
     return store
 
@@ -47,11 +47,11 @@ def _roundtrip(store: Store, tmp_path, parts=set(archive.PARTS), servers=True) -
 def test_roundtrip_parts_and_local_settings(tmp_path):
     found = _roundtrip(_store(tmp_path), tmp_path)
     assert found.parts == set(archive.PARTS) and found.has_servers and not found.skipped
-    assert found.settings.first_port == 20000 and found.settings.routing_enabled is False  # не уходит в архив
+    assert found.settings.first_port == 20000 and found.settings.routing_enabled is True  # не уходит в архив: значение по умолчанию
     assert found.sources == {"a1": "https://a.example/sub"}
     local = Store(tmp_path / "b")
-    local.settings.routing_enabled = True
-    assert archive.settings(local, found).routing_enabled is True
+    local.settings.routing_enabled = False
+    assert archive.settings(local, found).routing_enabled is False
 
 
 def test_without_servers_only_manual(tmp_path):
