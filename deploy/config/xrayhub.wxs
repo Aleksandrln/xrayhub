@@ -1,6 +1,7 @@
 <!-- MSI для одного пользователя, без прав администратора. Собирает run_build_msi.bat.
      Мастер: приветствие → лицензия → каталог (по умолчанию %LocalAppData%\Programs\XrayHub) → установка →
-     «Запустить XrayHub». Ярлыки: «Пуск» → XrayHub (программа и удаление через uninstall.bat), рабочий стол.
+     «Запустить XrayHub». Ярлыки: «Пуск» → XrayHub (программа и удаление через uninstall.bat), рабочий стол. Удаление из «Параметры →
+     Приложения» — тоже uninstall.bat (ArpEntry).
      Каталог программы должен быть доступен на запись: рядом с exe — состояние xray_config\, ядра core\ и лог log\
      (их MSI не трогает: при обновлении и удалении остаются; uninstall.bat удаляет log\, остальное — по выбору).
      UpgradeCode не менять: по нему новая версия заменяет старую. -->
@@ -12,6 +13,8 @@
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="XrayHub.ico" SourceFile="$(Root)\assets\xrayhub.ico" />
     <Property Id="ARPPRODUCTICON" Value="XrayHub.ico" />
+    <!-- Запись MSI в «Параметры → Приложения» скрыта: вместо неё — своя (ArpEntry), удаление через uninstall.bat. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserProgramsFolder" Name="Programs">
@@ -61,10 +64,27 @@
       </Component>
     </StandardDirectory>
 
+    <!-- «Параметры → Приложения»: «Удалить» — uninstall.bat, как ярлык в «Пуске» (закрыть XrayHub, по вопросу —
+         xray_config\ и core\). Изменить и восстановить — нечего. -->
+    <Component Id="ArpEntry" Directory="INSTALLFOLDER">
+      <RegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\XrayHub">
+        <RegistryValue Name="DisplayName" Type="string" Value="XrayHub" KeyPath="yes" />
+        <RegistryValue Name="DisplayVersion" Type="string" Value="$(Version)" />
+        <RegistryValue Name="Publisher" Type="string" Value="XrayHub" />
+        <RegistryValue Name="DisplayIcon" Type="string" Value="[INSTALLFOLDER]XrayHub.exe" />
+        <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+        <RegistryValue Name="UninstallString" Type="string"
+                       Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[INSTALLFOLDER]uninstall.bat&quot;&quot;" />
+        <RegistryValue Name="NoModify" Type="integer" Value="1" />
+        <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+      </RegistryKey>
+    </Component>
+
     <Feature Id="Main">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="StartMenu" />
       <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="ArpEntry" />
     </Feature>
 
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />
