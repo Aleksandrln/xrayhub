@@ -1,6 +1,6 @@
 <!-- MSI для одного пользователя, без прав администратора. Собирает run_build_msi.bat.
      Мастер: приветствие → лицензия → каталог (по умолчанию %LocalAppData%\Programs\XrayHub) → установка →
-     «Запустить XrayHub».
+     «Запустить XrayHub». Ярлыки: «Пуск» → XrayHub (программа и удаление через uninstall.bat), рабочий стол.
      Каталог программы должен быть доступен на запись: рядом с exe — состояние xray_config\, ядра core\ и лог log\
      (их MSI не трогает: при обновлении и удалении остаются; uninstall.bat удаляет log\, остальное — по выбору).
      UpgradeCode не менять: по нему новая версия заменяет старую. -->
@@ -51,9 +51,20 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- Ярлык на рабочем столе; ярлыку per-user нужен KeyPath в HKCU. -->
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut">
+        <Shortcut Id="DesktopAppShortcut" Name="XrayHub" Target="[INSTALLFOLDER]XrayHub.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\XrayHub" Name="DesktopShortcut" Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
     <Feature Id="Main">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="StartMenu" />
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />

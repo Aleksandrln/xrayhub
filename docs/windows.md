@@ -47,6 +47,7 @@
 - `deploy/run_build_msi.bat [культура]` → `deploy/dist/XrayHub-<версия>-<культура>.msi`: exe собирается один раз, MSI всех `deploy/config/*.wxl` — параллельно (`deploy/pack_msi.py`). Описание пакета — `deploy/config/xrayhub.wxs` (WiX v7). Новая культура — свой `.wxl` и ветка строк в `uninstall.bat`.
 - Установка per-user, по умолчанию `%LocalAppData%\Programs\XrayHub`: состояние и `core/` рядом с exe требуют каталога с правом записи, поэтому не Program Files.
 - В MSI — `XrayHub.exe`, `_internal\`, `bin\`, `LICENSE.txt` и `uninstall.bat`. Новый файл или каталог в корне onedir — добавить в `Files`. `xray_config\` и `core\` установщик не ставит и не удаляет.
+- Ярлыки: папка «XrayHub» в «Пуске» (программа и «Удалить XrayHub») и рабочий стол. Удаление в «Параметры → Приложения» регистрирует сам MSI.
 - `HKCU\Software\XrayHub`: `InstallDir` (по нему обновление ставится в тот же каталог), `ProductCode`, `Culture` (для `uninstall.bat` и обновления из программы).
 - Страница лицензии — RTF из `LicenseNotice` в `.wxl` и `LICENSE` (`deploy/license_rtf.py`). Переходы мастера переопределены `Publish` с `Order="99"`: из нескольких `NewDialog` срабатывает последний.
 - `UpgradeCode` постоянен, версия для обновления растёт в первых трёх числах; `AllowSameVersionUpgrades` — пересборка той же версии заменяет установленную.
