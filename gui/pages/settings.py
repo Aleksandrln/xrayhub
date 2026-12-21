@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
-from common import loopback, texts, winapi
+from common import autostart, loopback, texts, winapi
 from common.texts import T
 from engine import exes
 from engine.xray.probe import UrlCheck
@@ -51,7 +51,7 @@ def _port_number(text: str) -> int:
 class SettingsPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
-        win.ui.Prefs.can_browse = winapi.IS_WINDOWS
+        win.ui.Prefs.can_browse = win.ui.Prefs.can_autostart = winapi.IS_WINDOWS
         self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
         self._lang_names = slint.ListModel(["", *texts.LANGS.values()])
         win.ui.Prefs.languages = self._lang_names
@@ -81,6 +81,7 @@ class SettingsPage:
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
         p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
         p.process_poll, p.revive_udp = f"{s.process_poll:g}", s.revive_udp
+        p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
     # --- обработчики ---
@@ -116,6 +117,13 @@ class SettingsPage:
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
             block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp))
+        if p.autostart != autostart.enabled():
+            try:
+                autostart.set_enabled(p.autostart)
+            except OSError as e:
+                p.autostart = not p.autostart
+                win.toast(T.settings.autostart_error.format(error=e), RED)
+                return
         win.background(ctrl.check_cores, self._on_checked)
 
     def _on_apply_language(self) -> None:

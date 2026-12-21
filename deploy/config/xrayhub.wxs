@@ -73,8 +73,13 @@
                   Return="asyncNoWait" />
     <!-- AUTOSTART=1 (обновление из программы: msiexec /passive, без последней страницы мастера) — запуск после
          установки. -->
+    <!-- Автозапуск включает программа (common/autostart.py), не MSI: удаление — убрать и его, обновление — оставить. -->
+    <CustomAction Id="RemoveAutostart" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="yes" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v XrayHub /f" />
     <InstallExecuteSequence>
       <Custom Action="LaunchApp" After="InstallFinalize" Condition="AUTOSTART = 1 AND NOT REMOVE" />
+      <Custom Action="RemoveAutostart" Before="RemoveFiles"
+              Condition="REMOVE ~= &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
     <!-- Страница лицензии: RTF из LICENSE (license_rtf.py). -->

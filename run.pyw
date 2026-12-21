@@ -7,7 +7,7 @@ import time
 
 _START = time.time()
 
-from common import applog, paths, texts, winapi
+from common import applog, autostart, paths, texts, winapi
 from common.events import Event
 from common.runtime import helper
 from common.texts import T
@@ -63,7 +63,7 @@ def _main() -> None:
                                      str(paths.ASSETS / "xrayhub.ico")))
     except OSError:
         pass  # без трея крестик завершает приложение
-    if not ("--minimized" in sys.argv and win.tray):
+    if not (autostart.MINIMIZED in sys.argv and win.tray):
         win.show()
     if store.settings.debug:
         ctrl.post_event(Event.LOG, T.app.startup_time.format(ms=_startup_ms()))
