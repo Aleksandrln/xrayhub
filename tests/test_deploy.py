@@ -119,3 +119,14 @@ def test_license_rtf_write(tmp_path):
     out = tmp_path / "sub" / "License-en-US.rtf"
     license_rtf.write("en-US", out)
     assert out.read_text("ascii").startswith("{\\rtf1")
+
+
+def test_autostart_command(monkeypatch):
+    """Автозапуск — тот же exe (в сборке) или run.pyw под pythonw, свёрнутым в трей; пути с пробелами — в кавычках."""
+    from common import autostart
+    from common.runtime import helper
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Users\A B\Programs\XrayHub\XrayHub.exe")
+    assert autostart.command() == r'"C:\Users\A B\Programs\XrayHub\XrayHub.exe" --minimized'
+    monkeypatch.setattr(sys, "frozen", False)
+    assert helper.program_argv(["x"])[1:] == [str(helper._PROGRAM), "x"]

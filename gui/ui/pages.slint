@@ -64,6 +64,8 @@ export struct CheckLine {
 
 export global Prefs {
     in property <bool> can-browse;
+    in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
+    in-out property <bool> autostart;
     in-out property <string> xray;
     in-out property <string> singbox;
     in-out property <string> clash-port;
@@ -249,6 +251,11 @@ export component SettingsPage inherits Rectangle {
                         label: T.settings.tray;
                         hint: T.settings.tray_hint;
                         checked <=> Prefs.tray;
+                    }
+                    if Prefs.can-autostart: SwitchField {
+                        label: T.settings.autostart;
+                        hint: T.settings.autostart_hint;
+                        checked <=> Prefs.autostart;
                     }
                     Field {
                         label: T.settings.loglevel;

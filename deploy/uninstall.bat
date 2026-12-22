@@ -1,6 +1,7 @@
 @echo off
-rem Удаление XrayHub (ставится MSI в каталог программы, ярлык в «Пуске»): msiexec /x по коду продукта, затем по
-rem выбору — xray_config\ и core\; log\ — всегда. Каталог, код продукта и язык — HKCU\Software\XrayHub (пишет MSI).
+rem Удаление XrayHub (ставится MSI в каталог программы; ярлык в «Пуске» и «Удалить» в «Параметры → Приложения»):
+rem msiexec /x по коду продукта, затем по выбору — xray_config\ и core\; log\ — всегда. Каталог, код продукта и
+rem язык — HKCU\Software\XrayHub (пишет MSI).
 rem Работает копией из %TEMP%: msiexec удаляет и сам этот файл.
 setlocal
 chcp 65001 >nul

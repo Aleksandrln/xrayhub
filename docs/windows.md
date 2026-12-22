@@ -17,6 +17,12 @@
 - Окно, скрытое чужой программой (Tray It! — `ShowWindow(SW_HIDE)` мимо Slint), Slint считает видимым, и его `show` ничего не делает: показывает `style_windows(front=True)` по дескриптору, запомненному при последнем показе.
 - Меню трея собирается при каждом открытии в потоке трея (`gui/tray.py`): только чтение состояния, без объектов Slint; выбранный пункт приходит событием `tray`.
 
+## Автозапуск
+
+- `common/autostart.py`: значение `XrayHub` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` — `"XrayHub.exe" --minimized` (из исходников — pythonw `run.pyw`). Переключатель — «Настройки» → «Общие», применяется по «Сохранить».
+- Состояние компьютера: только в реестре, не в state.json и не в архиве. MSI его не создаёт; удаление MSI (не обновление) убирает значение (`RemoveAutostart`).
+- Права администратора не нужны, но sing-box под UAC: с включённой маршрутизацией запрос UAC — при каждом входе. Без запроса — задача планировщика с наивысшими правами; её создание требует прав администратора.
+
 ## Лог
 
 - `common/applog.py`, файл `log\xrayhub.log` рядом с каталогом состояния (вне Windows — в нём). `applog.start` — в `run.pyw` до запуска потоков. В файл идут строки «Лога», необработанные исключения всех потоков и стеки при аварийном завершении (`faulthandler`).
@@ -47,11 +53,12 @@
 - `deploy/run_build_msi.bat [культура]` → `deploy/dist/XrayHub-<версия>-<культура>.msi`: exe собирается один раз, MSI всех `deploy/config/*.wxl` — параллельно (`deploy/pack_msi.py`). Описание пакета — `deploy/config/xrayhub.wxs` (WiX v7). Новая культура — свой `.wxl` и ветка строк в `uninstall.bat`.
 - Установка per-user, по умолчанию `%LocalAppData%\Programs\XrayHub`: состояние и `core/` рядом с exe требуют каталога с правом записи, поэтому не Program Files.
 - В MSI — `XrayHub.exe`, `_internal\`, `bin\`, `LICENSE.txt` и `uninstall.bat`. Новый файл или каталог в корне onedir — добавить в `Files`. `xray_config\` и `core\` установщик не ставит и не удаляет.
+- Ярлыки: папка «XrayHub» в «Пуске» (программа и «Удалить XrayHub») и рабочий стол. Запись MSI в «Параметры → Приложения» скрыта (`ARPSYSTEMCOMPONENT`), вместо неё — своя в `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\XrayHub` (`ArpEntry`): «Удалить» запускает `uninstall.bat`, «Изменить» и «Восстановить» нет.
 - `HKCU\Software\XrayHub`: `InstallDir` (по нему обновление ставится в тот же каталог), `ProductCode`, `Culture` (для `uninstall.bat` и обновления из программы).
 - Страница лицензии — RTF из `LicenseNotice` в `.wxl` и `LICENSE` (`deploy/license_rtf.py`). Переходы мастера переопределены `Publish` с `Order="99"`: из нескольких `NewDialog` срабатывает последний.
 - `UpgradeCode` постоянен, версия для обновления растёт в первых трёх числах; `AllowSameVersionUpgrades` — пересборка той же версии заменяет установленную.
 - `AUTOSTART=1` — запуск после установки (у `/passive` нет последней страницы мастера). Без мастера: `msiexec /i XrayHub-<версия>-<культура>.msi /qb INSTALLFOLDER=<путь>`.
-- «Удалить XrayHub» в «Пуске» (`uninstall.bat`) перезапускается копией из `%TEMP%`, закрывает XrayHub и после успешного `msiexec /x` удаляет `log\`, а по вопросу — и `xray_config\`, `core\`; сам каталог — только пустой. «Параметры → Приложения» удаляет только установленные файлы.
+- «Удалить XrayHub» в «Пуске» (`uninstall.bat`) перезапускается копией из `%TEMP%`, закрывает XrayHub и после успешного `msiexec /x` удаляет `log\`, а по вопросу — и `xray_config\`, `core\`; сам каталог — только пустой. Так же удаляет «Параметры → Приложения»; `msiexec /x` напрямую — только установленные файлы.
 
 ### Окружение WiX
 

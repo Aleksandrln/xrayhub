@@ -13,6 +13,7 @@ from ctypes import wintypes as w
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # автозапуск, HKCU
 
 if IS_WINDOWS:
     import msvcrt
@@ -254,6 +255,31 @@ def installed() -> tuple[str, str]:
             return str(winreg.QueryValueEx(key, "InstallDir")[0]), str(winreg.QueryValueEx(key, "Culture")[0])
     except OSError:
         return "", ""
+
+
+def run_entry(name: str) -> str:
+    """Команда автозапуска name из HKCU\\...\\Run; нет или не Windows — пусто."""
+    if not IS_WINDOWS:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
+            return str(winreg.QueryValueEx(key, name)[0])
+    except OSError:
+        return ""
+
+
+def set_run_entry(name: str, command: str) -> None:
+    """Записать команду автозапуска name в HKCU\\...\\Run; "" — удалить. Вне Windows — ничего. OSError — не вышло."""
+    if not IS_WINDOWS:
+        return
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
+        if command:
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(key, name)
+            except FileNotFoundError:
+                pass
 
 
 def machine_guid() -> str:

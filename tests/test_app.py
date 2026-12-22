@@ -283,7 +283,7 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
     c.store.settings.children = True
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     c.children._step()
 
     def regex() -> list[str]:
@@ -304,9 +304,9 @@ def test_children_follow_parent_rule(tmp_path, monkeypatch):
 def test_block_unknown_needs_children(tmp_path, monkeypatch):
     """Отказ неизвестным — только пока действует правило с «Включая дочерние процессы»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    c.store.settings.block_unknown = True
+    assert c.store.settings.block_unknown                                       # включено по умолчанию
     monkeypatch.setattr(children.processes, "tree", lambda: {})
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     assert not c.children._hold                                                 # настройка children выключена
     c.store.settings.children = True
     c.routing.sync()
@@ -323,7 +323,7 @@ def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
     c.store.settings.children = True
     monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
                                                              11: children.Node(10, "game", "/opt/games/game", 11)})
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
     c.groups.power(g, False)
     c.children._step()
@@ -530,9 +530,9 @@ def test_rules_merge_split(tmp_path, monkeypatch):
     site, a, cc, *_ = rules
     assert rules.mergeable(cc.id, True) == [a] and not rules.mergeable(site.id, True)
     assert not rules.mergeable(rules.others.id, True)
-    a.children = False
-    assert rules.mergeable(cc.id, True) == [] and rules.mergeable(cc.id, False) == [a]  # флажок скрыт — не мешает
     a.children = True
+    assert rules.mergeable(cc.id, True) == [] and rules.mergeable(cc.id, False) == [a]  # флажок скрыт — не мешает
+    a.children = False
     c.rules.merge(cc.id, {a.id, site.id})
     assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules
     c.rules.split(cc.id)

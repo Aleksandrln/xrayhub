@@ -1,5 +1,6 @@
 """Командная строка посредника sing-box с правами администратора: `run.pyw --tun-helper <порт> <токен>`
-(в сборке — `XrayHub.exe --tun-helper …`). Связь с посредником — engine/singbox/host.py."""
+(в сборке — `XrayHub.exe --tun-helper …`). Связь с посредником — engine/singbox/host.py. program_argv — и для
+автозапуска (common/autostart.py)."""
 from __future__ import annotations
 
 import sys
@@ -32,9 +33,15 @@ def parse(argv: list[str]) -> Args | None:
     return Args(int(argv[i + 1]), argv[i + 2])
 
 
+def program_argv(args: list[str]) -> list[str]:
+    """Запуск этой программы: собранный exe или run.pyw под pythonw."""
+    if getattr(sys, "frozen", False):  # PyInstaller: sys.executable — сам XrayHub.exe
+        return [sys.executable, *args]
+    return [_PYTHON, str(_PROGRAM), *args]
+
+
 def spawn(args: Args) -> int:
     """Посредник — этот же run.pyw под pythonw или собранный exe, через UAC. Дескриптор процесса
     (winapi.wait_process); 0 — запуск отклонён."""
-    if getattr(sys, "frozen", False):  # PyInstaller: sys.executable — сам XrayHub.exe
-        return winapi.run_as_admin(sys.executable, args.argv())
-    return winapi.run_as_admin(_PYTHON, [str(_PROGRAM), *args.argv()])
+    exe, *argv = program_argv(args.argv())
+    return winapi.run_as_admin(exe, argv)
