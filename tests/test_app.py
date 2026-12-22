@@ -1,6 +1,7 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
 import json
 import platform
+import sys
 import threading
 
 import pytest
@@ -640,6 +641,29 @@ def test_add_manual_server(tmp_path, monkeypatch):
     assert a.outbound["streamSettings"]["tlsSettings"] == {"pinnedPeerCertSha256": "aa"}
     c.subs.remove_manual_server(a.id)
     assert [x.name for x in c.store.catalog.servers_in(MANUAL)] == ["b"]
+
+
+def test_add_manual_concurrent():
+    """Добавления из нескольких потоков не теряют серверы друг друга."""
+    cat = Catalog()
+    servers = parse_text("\n".join(f"trojan://p@h.com:{i}#s{i}" for i in range(1, 401)))[0]
+    start = threading.Barrier(4)
+
+    def work(part: list[Server]) -> None:
+        start.wait()
+        for s in part:
+            cat.add_manual([s])
+    threads = [threading.Thread(target=work, args=(servers[i::4],)) for i in range(4)]
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert {s.id for s in cat.servers_in(MANUAL)} == {s.id for s in servers}
 
 
 def test_connect_free_slot(tmp_path, monkeypatch):

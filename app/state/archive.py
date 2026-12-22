@@ -173,10 +173,10 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
             store.remove_subscription(old.id)
     cat.subscriptions = out if replace_all else cat.subscriptions + out
     manual = found.servers.get(MANUAL, [])
-    if not replace_all:
-        have = {s.raw for s in cat.servers_in(MANUAL)}
-        manual = cat.servers_in(MANUAL) + [s for s in manual if s.raw not in have]
-    cat.set_servers(MANUAL, manual)
+    if replace_all:
+        cat.set_servers(MANUAL, manual)
+    else:
+        cat.add_manual(manual)
     return load
 
 
