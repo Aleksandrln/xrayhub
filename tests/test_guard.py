@@ -40,12 +40,15 @@ def test_layout():
 
 def test_rules():
     """Запрет — на всех слоях без условий и легче разрешений; программе — только UDP по IPv6."""
-    rules = list(wfp._wfp_rules(["xray", "sing-box"], "app"))
+    rules = list(wfp._wfp_rules(["xray", "sing-box"], "app", 3390))
     block = [r for r in rules if r.action == wfp._BLOCK]
     assert len(block) == 1 and set(block[0].layers) == {*wfp._V4, *wfp._V6} and not block[0].conditions
     assert all(r.conditions for r in rules if r.action == wfp._PERMIT)
     app = [r for r in rules if any(v == "app" for _, _, v in r.conditions)]
     assert [r.layers for r in app] == [(wfp._OUT6,)] and (wfp._PROTOCOL, wfp._UINT8, 17) in app[0].conditions
+    rdp = [r for r in rules if (wfp._LOCAL_PORT, wfp._UINT16, 3390) in r.conditions]
+    assert len(rdp) == 1 and set(rdp[0].layers) == {*wfp._V4, *wfp._V6} and len(rdp[0].conditions) == 1
+    assert len(list(wfp._wfp_rules(["xray", "sing-box"], "app", 0))) == len(rules) - 1
     keep = []
     sub = wfp._guid(wfp._FLAGS)
     weights = {r.action: wfp._wfp_filter(r, r.layers[0], sub, keep).weight.value for r in rules

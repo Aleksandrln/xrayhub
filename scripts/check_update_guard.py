@@ -22,6 +22,7 @@ sys.path.insert(0, str(HERE.parent))
 URL = "http://1.1.1.1/"
 CURL = r"C:\Windows\System32\curl.exe"
 RESULT = HERE / "check_update_guard.txt"
+RDP_PORT = 45389   # вместо настоящего: его держит служба удалённого рабочего стола
 _failed = []
 
 
@@ -37,8 +38,9 @@ def check(name: str, ok: bool) -> None:
         _failed.append(name)
 
 
-def reaches(exe: str, url: str = URL) -> bool:
-    return subprocess.run([exe, "-s", "-o", "NUL", "--noproxy", "*", "-m", "4", url], check=False).returncode == 0
+def reaches(exe: str, url: str = URL, *args: str) -> bool:
+    command = [exe, *args, "-s", "-o", "NUL", "--noproxy", "*", "-m", "4", url]
+    return subprocess.run(command, check=False).returncode == 0
 
 
 def udp6() -> str:
@@ -59,11 +61,14 @@ def held(core: str) -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     check("localhost: доступен", reaches(CURL, f"http://127.0.0.1:{server.server_address[1]}/"))
     server.shutdown()
+    check("порт RDP: соединение разрешено", reaches(CURL, URL, "--local-port", str(RDP_PORT)))
 
 
 def run() -> None:
-    from common import loopback, wfp
+    from common import loopback, wfp, winapi
     from common.runtime import guard
+    check(f"порт RDP из реестра: {winapi.rdp_port()}", winapi.rdp_port() > 0)
+    winapi.rdp_port = lambda: RDP_PORT
     with tempfile.TemporaryDirectory() as tmp:
         core = str(shutil.copy(CURL, Path(tmp) / "core.exe"))
         check("до блокировки сеть есть", reaches(CURL) and reaches(core))

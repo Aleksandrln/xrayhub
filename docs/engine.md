@@ -5,7 +5,7 @@
 ## Структура
 
 - `engine/xray/` и `engine/singbox/` друг о друге не знают, из `engine` импортируют только `status` и `backoff`; `engine/routing/` — маршрутизация по приложениям поверх обоих (`tests/test_layers.py`).
-- В каждом ядре: `program` — exe и его API, `config` — конфиг. xray: `core` (основной процесс), `front` (передние процессы портов), `probe` (пинг). sing-box: `layout` (слоты), `rules` (условия), `match` (проверка соединения по условиям), `rulesets` (файлы), `router` (процесс), `host` (посредник с правами администратора).
+- В каждом ядре: `program` — exe и его API, `config` — конфиг. xray: `core` (основной процесс), `front` (передние процессы портов), `probe` (пинг). sing-box: `layout` (слоты), `rules` (условия), `match` (проверка соединения по условиям), `rulesets` (файлы), `router` (процесс), `remote` (посредник с правами администратора).
 - Процессы: `common/runtime/process.Process` (exe, разовые команды; subprocess — только здесь) ← `program.Program` (вывод, ожидание) ← `Xray` / `SingBox`. `stop()` — процесс можно запустить снова, `close()` — при выходе.
 - Все `xray.exe` и sing-box, запущенный с правами приложения, — в Job Object с `KILL_ON_JOB_CLOSE`: Windows завершает их при любом выходе XrayHub, в том числе аварийном.
 

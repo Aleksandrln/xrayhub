@@ -15,6 +15,7 @@ from typing import TextIO
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # автозапуск, HKCU
+_RDP_KEY = r"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp"
 
 if IS_WINDOWS:
     import msvcrt
@@ -297,6 +298,17 @@ def machine_guid() -> str:
             return str(winreg.QueryValueEx(key, "MachineGuid")[0])
     except OSError:
         return ""
+
+
+def rdp_port() -> int:
+    """Порт, на котором Windows принимает удалённый рабочий стол; вне Windows или без ключа — 0."""
+    if not IS_WINDOWS:
+        return 0
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _RDP_KEY) as key:
+            return int(winreg.QueryValueEx(key, "PortNumber")[0])
+    except OSError:
+        return 0
 
 
 def system_dir() -> str:

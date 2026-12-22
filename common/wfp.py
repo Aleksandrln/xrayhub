@@ -107,15 +107,18 @@ def _guid(text: str) -> _Guid:
     return _Guid.from_buffer_copy(uuid.UUID(text).bytes_le)
 
 
-def _wfp_rules(cores: list[object], app: object) -> Iterator[_Rule]:
+def _wfp_rules(cores: list[object], app: object, rdp: int) -> Iterator[_Rule]:
     """cores, app — идентификаторы программ (_app_id). Обмен DHCP и соседей IPv6 — чтобы за время блокировки не
     пропали адрес и шлюз. app — XrayHub: UDP по IPv6, иначе проверка маршрута IPv6 (services/tun._ipv6_mode) в новой
-    версии решит, что его нет, и IPv6 пойдёт мимо TUN."""
+    версии решит, что его нет, и IPv6 пойдёт мимо TUN. rdp — порт удалённого рабочего стола (0 — нет): и на исходящих
+    слоях, потому что с новыми фильтрами Windows проверяет заново и уже открытые соединения."""
     yield _Rule(_BLOCK, _V4 + _V6)
     yield _Rule(_PERMIT, _V4 + _V6, ((_FLAGS, _UINT32, _LOOPBACK),))
     for core in cores:
         yield _Rule(_PERMIT, _V4 + _V6, ((_APP_ID, _BLOB, core),))
     yield _Rule(_PERMIT, (_OUT6,), ((_APP_ID, _BLOB, app), (_PROTOCOL, _UINT8, _UDP)))
+    if rdp:
+        yield _Rule(_PERMIT, _V4 + _V6, ((_LOCAL_PORT, _UINT16, rdp),))
     for layers, client, server in ((_V4, 68, 67), (_V6, 546, 547)):
         yield _Rule(_PERMIT, layers, ((_PROTOCOL, _UINT8, _UDP), (_LOCAL_PORT, _UINT16, client),
                                       (_REMOTE_PORT, _UINT16, server)))
@@ -166,11 +169,12 @@ def release(handle: int) -> None:
 
 
 def block(cores: list[str], app: str) -> int:
-    """Запретить все соединения, входящие и исходящие, кроме localhost, программ cores (пути exe), DHCP, соседей IPv6
-    и UDP по IPv6 у app (_wfp_rules). Дескриптор для release. OSError — не вышло, сеть не тронута."""
+    """Запретить все соединения, входящие и исходящие, кроме localhost, программ cores (пути exe), DHCP, соседей
+    IPv6, удалённого рабочего стола к этому компьютеру и UDP по IPv6 у app (_wfp_rules).
+    Дескриптор для release. OSError — не вышло, сеть не тронута."""
     if not winapi.IS_WINDOWS:
         return 0
-    rules = list(_wfp_rules([_app_id(p) for p in cores], _app_id(app)))
+    rules = list(_wfp_rules([_app_id(p) for p in cores], _app_id(app), winapi.rdp_port()))
     handle = ctypes.c_void_p()
     _fwpm("FwpmEngineOpen0", None, _AUTHN_DEFAULT, None,
           ctypes.byref(_Session(display=_Display("XrayHub update", None), flags=_DYNAMIC)), ctypes.byref(handle))
