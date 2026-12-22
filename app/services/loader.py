@@ -1,4 +1,4 @@
-"""Загрузка подписок в фоне: пути — common.fetch.any_way."""
+"""Загрузка подписок в фоне: пути — common.fetch.any_way; добавление серверов по ссылке."""
 from __future__ import annotations
 
 import time
@@ -12,6 +12,7 @@ from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.texts import T
 from common.threads import ThreadPool
+from app.state.catalog import MANUAL
 from app.state.models import Subscription
 from app.state.store import Store
 
@@ -122,6 +123,24 @@ class Loader:
         self._loading.add(sub.id)
         self._post_event(Event.BUSY, sub.id, True)
         self._pool.submit(self._download, sub)
+
+    def add_servers(self, servers: list[Server]) -> None:
+        """Серверы без подписки — в MANUAL. В фоне: пин сертификата запрашивает сервер."""
+        self._pool.submit(self._add_servers, servers)
+
+    def _add_servers(self, servers: list[Server]) -> None:
+        pins = _pin(servers, [])
+        self._store.add_manual(servers)
+        self._store.save()
+        self._post_event(Event.SUB, MANUAL)
+        self._post_event(Event.GROUPS)
+        if pins.pinned:
+            self._post_event(Event.LOG, T.subs.pinned.format(name=T.subs.manual, n=len(pins.pinned),
+                                                             names=_names(pins.pinned)))
+        self._post_event(Event.INFO, T.subs.added.format(names=_names([s.name for s in servers])))
+        if pins.failed:  # повторной загрузки, как у подписки, не будет
+            self._post_event(Event.ERROR, T.subs.insecure_manual.format(names=_names(pins.failed)))
+        self._on_loaded()
 
     def _download(self, sub: Subscription) -> None:
         try:

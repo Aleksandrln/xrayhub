@@ -353,7 +353,7 @@ class ServersPage:
         self._win.ctrl.subs.remove_manual_server(server.id)
 
     def _on_add_subscription(self) -> None:
-        self._win.dialogs.subscription(self._on_save_new)
+        self._win.dialogs.subscription(self._on_save_new, on_servers=self._win.ctrl.subs.add_servers)
 
     def _on_save_new(self, sub: Subscription) -> None:
         self._win.ctrl.subs.add(sub)

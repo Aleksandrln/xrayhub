@@ -67,12 +67,13 @@ def test_add_subscriptions_keeps_current(tmp_path):
                                     Subscription("Other", "https://o.example", id="a1")]
     local.catalog.set_servers("x1", [])
     local.catalog.set_servers("a1", [_server("o1", "a1")])
+    local.catalog.set_servers(MANUAL, [_server("m2", MANUAL)])
     found.subs.append(Subscription("New", "https://n.example", id="x1"))
     load = archive.put_subscriptions(local, found, servers=True, replace_all=False)
     subs = local.catalog.subscriptions
     assert [s.name for s in subs] == ["Mine", "Other", "New"] and subs[0].id == "x1"
     assert subs[2].id not in ("x1", "a1") and load == [subs[2].id]
-    assert [s.name for s in local.catalog.servers_in(MANUAL)] == ["m1"]
+    assert [s.name for s in local.catalog.servers_in(MANUAL)] == ["m2", "m1"]
 
 
 def test_replace_subscriptions(tmp_path):

@@ -13,6 +13,7 @@ from app.state.store import Store
 from common import texts
 from common.texts import T
 from gui import procs
+from gui.dialogs import layer as dialogs
 from gui.dialogs import rule
 from gui.kit import menu, ui
 from gui.kit.theme import GREEN, YELLOW
@@ -258,3 +259,32 @@ def test_rule_dialog_new_group_name():
         rule.RuleDialog._on_ok(page, Rule(), saved.append)
     assert created == ["Claude, steam", "Игры", ""]
     assert all(r.action == GROUP and r.group_id == "g" and not r.children for r in saved)
+
+
+def test_subscription_dialog_server_link(tmp_path):
+    """Новая подписка принимает и ссылку на сервер, правка подписки — только URL."""
+    store = Store(tmp_path)
+    subs, added, errors = [], [], []
+    page = dialogs.Dialogs.__new__(dialogs.Dialogs)
+    page._win = SimpleNamespace(ctrl=SimpleNamespace(store=store))
+    page._g = g = SimpleNamespace(url="", sub_name="", ua="", hwid="")
+    page.close, page.error = lambda: None, errors.append
+
+    def ok(url: str, name: str = "", on_servers=added.extend) -> None:
+        g.url, g.sub_name = url, name
+        page._on_sub_ok(None, subs.append, on_servers)
+
+    ok(" vless://u@h.com:443#a ")
+    ok("vless://u@h.com:444#b", " Мой ")
+    assert ([s.name for s in added], subs, errors) == (["a", "Мой"], [], [])
+    ok("https://s.example.com/x")
+    assert ([s.url for s in subs], len(added)) == (["https://s.example.com/x"], 2)
+
+    store.add_manual(added)
+    ok("vless://u@h.com:444#b")                       # уже добавлен
+    ok("vless://u@h.com:443#a", on_servers=None)      # правка подписки
+    ok("привет")
+    assert errors == [T.sub_dialog.server_taken.format(name="Мой"), T.sub_dialog.url_error, T.sub_dialog.link_error]
+    for bad in ("vless://u@h.com:99999", "vless://h.com", "happ://crypt4/abc", "foo://x"):
+        ok(bad)
+    assert len(errors) == 7 and all(errors) and len(added) == 2

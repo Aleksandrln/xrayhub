@@ -1,6 +1,8 @@
 """Подписки и их серверы; поиск сервера по ссылке группы."""
 from __future__ import annotations
 
+import threading
+
 from common.parser.models import Server
 from .models import Group, Ref, Subscription
 
@@ -15,7 +17,7 @@ def _match(pool: list[Server], key: str, name: str) -> Server | None:
 
 class Catalog:
     """Серверы меняются только методами каталога. Словарь серверов источника при изменении заменяется целиком:
-    Store.save читает их из фонового потока."""
+    чтение — без блокировки, из любого потока. Изменения из GUI и фоновых потоков — по одному, под _lock."""
 
     def __init__(self, subscriptions: list[Subscription] | None = None,
                  servers: dict[str, list[Server]] | None = None) -> None:
@@ -23,6 +25,7 @@ class Catalog:
         self._servers: dict[str, dict[str, Server]] = {MANUAL: {}}  # sub_id → id → сервер, в порядке подписки
         for sub_id, lst in (servers or {}).items():
             self._servers[sub_id] = {s.id: s for s in lst}
+        self._lock = threading.Lock()
 
     def sources(self) -> list[str]:
         """sub_id источников серверов в порядке отображения; MANUAL — в конце, если не пусто."""
@@ -48,25 +51,38 @@ class Catalog:
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника. Сервер прежнего списка сохраняет id: совпала ссылка, иначе ключ
         (если он у одного сервера), иначе имя. Поэтому ссылки групп после обновления подписки не устаревают."""
-        pool, rest = self.servers_in(sub_id), []
-        for s in servers:
-            s.source = sub_id
-            if old := next((o for o in pool if o.raw == s.raw), None):
-                s.id = old.id
-                pool.remove(old)
-            else:
-                rest.append(s)
-        for s in rest:
-            if old := _match(pool, s.key, s.name):
-                s.id = old.id
-                pool.remove(old)
-        self._servers[sub_id] = {s.id: s for s in servers}
+        with self._lock:
+            pool, rest = self.servers_in(sub_id), []
+            for s in servers:
+                s.source = sub_id
+                if old := next((o for o in pool if o.raw == s.raw), None):
+                    s.id = old.id
+                    pool.remove(old)
+                else:
+                    rest.append(s)
+            for s in rest:
+                if old := _match(pool, s.key, s.name):
+                    s.id = old.id
+                    pool.remove(old)
+            self._servers[sub_id] = {s.id: s for s in servers}
 
-    def remove_server(self, sub_id: str, server_id: str) -> None:
-        self._servers[sub_id] = {k: s for k, s in self._servers.get(sub_id, {}).items() if k != server_id}
+    def add_manual(self, servers: list[Server]) -> None:
+        """Дописать в MANUAL; ссылка, которая там уже есть, пропускается."""
+        with self._lock:
+            old = self._servers.get(MANUAL, {})
+            have = {s.raw for s in old.values()}
+            new = [s for s in servers if s.raw not in have]
+            for s in new:
+                s.source = MANUAL
+            self._servers[MANUAL] = old | {s.id: s for s in new}
+
+    def remove_manual(self, server_id: str) -> None:
+        with self._lock:
+            self._servers[MANUAL] = {k: s for k, s in self._servers.get(MANUAL, {}).items() if k != server_id}
 
     def remove_servers(self, sub_id: str) -> None:
-        self._servers.pop(sub_id, None)
+        with self._lock:
+            self._servers.pop(sub_id, None)
 
     def relink(self, g: Group) -> None:
         """Ссылки группы — на серверы загруженных источников: по id, иначе по ключу и имени (группы из архива).
