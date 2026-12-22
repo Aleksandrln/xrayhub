@@ -9,13 +9,19 @@ _START = time.time()
 
 from common import applog, autostart, paths, texts, winapi
 from common.events import Event
-from common.runtime import helper
+from common.runtime import guard, helper, updater
 from common.texts import T
-from engine.singbox import host
+from engine.singbox import remote
 
 # Посредник sing-box с правами администратора (helper.spawn) — до импорта GUI: ему не нужны slint и psutil.
 if _helper := helper.parse(sys.argv):
-    host.main(_helper)
+    remote.main(_helper)
+    sys.exit(0)
+if _guard := guard.parse(sys.argv):       # сторож обновления
+    guard.main(_guard)
+    sys.exit(0)
+if _updater := updater.parse(sys.argv):   # консоль обновления
+    updater.main(_updater)
     sys.exit(0)
 
 # Программный отрисовщик Slint — до загрузки slint (docs/gui.md, «Перерисовка»).
@@ -56,6 +62,8 @@ def _main() -> None:
         winapi.message_box(T.app.name, T.app.state_unreadable.format(path=store.path, error=e), error=True)
     texts.use(store.settings.language)
     ctrl = Controller(store)
+    if report := updater.Report.from_argv(sys.argv):   # запущена консолью обновления: она ждёт TUN
+        ctrl.updated(report)
     ctrl.post_event(Event.LOG, T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:

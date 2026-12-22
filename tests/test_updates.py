@@ -12,6 +12,7 @@ import pytest
 
 from app.services import updates
 from common import fetch
+from common.runtime.guard import Guard
 from app.state.store import Store
 
 
@@ -33,10 +34,10 @@ def test_parse_release():
     assert updates._number("v0.10.0") > updates._number("0.9.9") and updates._number("x") == ()
 
 
-def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0):
+def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0, block=lambda: None):
     events = []
     store = Store(tmp_path)
-    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)), lambda: port)
+    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)), lambda: port, block)
     u.version = "0.1.0"
     monkeypatch.setattr(u._pool, "submit", lambda fn, *args: fn(*args))
     monkeypatch.setattr(u, "_culture", lambda: culture)
@@ -82,7 +83,7 @@ def test_check_status(tmp_path, monkeypatch, status, state):
 
 
 def test_download(tmp_path, monkeypatch):
-    """Файл совпал с digest — READY и команда msiexec; не совпал — FAILED, файл удалён."""
+    """Файл совпал с digest — READY и команда msiexec; не совпал — FAILED, файл удалён, релиз забыт."""
     src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"
     src.write_bytes(b"msi" * 50000)
     u, _, events = _updates(tmp_path, monkeypatch, "")
@@ -98,6 +99,59 @@ def test_download(tmp_path, monkeypatch):
     u.release, u.state = updates._Release("0.2.0", "page", src.as_uri(), "0" * 64), updates.AVAILABLE
     u.download()
     assert u.state == updates.FAILED and not (tmp_path / "dl" / src.name).exists() and not u.install_command()
+    assert u.release is None                      # повтор — с новой проверки: у файла другой digest
+
+
+def test_cancel(tmp_path, monkeypatch):
+    """Отмена при загрузке — сразу AVAILABLE, другие пути не пробуются, файл удалён; скачанное уже не отменить."""
+    release = updates._Release("0.2.0", "page", "https://x/a.msi", hashlib.sha256(b"msi").hexdigest())
+    u, _, _ = _updates(tmp_path, monkeypatch, "", port=1, block=lambda: u.cancel())
+    u.release, u.state = release, updates.AVAILABLE
+    calls = []
+
+    def load(url, path, on_progress, headers, cancel_at="", **kw):
+        calls.append(kw)
+        path.write_bytes(b"msi")
+        if cancel_at:
+            u.cancel()
+            assert u.state == updates.AVAILABLE
+        if cancel_at == "progress":
+            on_progress(1, 3)
+        if cancel_at == "error":
+            raise OSError("timeout")
+        return release.sha256
+
+    for cancel_at in ("progress", "end", "error"):
+        calls.clear()
+        monkeypatch.setattr(updates, "download", lambda *a, **kw: load(*a, cancel_at=cancel_at, **kw))
+        u.download()
+        assert u.state == updates.AVAILABLE and not u.install_command() and not (tmp_path / "dl").exists()
+        assert cancel_at == "error" or len(calls) == 1
+    monkeypatch.setattr(updates, "download", load)
+    u.download()
+    assert u.state == updates.READY and u.install_command()
+
+
+def test_download_blocks_network(tmp_path, monkeypatch):
+    """sing-box работает — MSI ставит консоль обновления; сеть не заблокировать — только с согласия, без консоли."""
+    src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"
+    src.write_bytes(b"msi")
+    release = updates._Release("0.2.0", "page", src.as_uri(), hashlib.sha256(b"msi").hexdigest())
+    u, _, _ = _updates(tmp_path, monkeypatch, "", block=lambda: Guard(5, "t", "copy.exe"))
+    u.release, u.state = release, updates.AVAILABLE
+    u.download()
+    assert u.state == updates.READY and u.install_command().startswith("copy.exe --update-console ")
+
+    def fail():
+        raise OSError("0x5")
+
+    u, _, events = _updates(tmp_path, monkeypatch, "", block=fail)
+    u.release, u.state = release, updates.AVAILABLE
+    u.download()
+    assert u.state == updates.UNGUARDED and "0x5" in u.error and not u.install_command() and not u.due()
+    assert ("log", u.error) in events
+    u.install_unguarded()
+    assert u.state == updates.READY and u.install_command().startswith("cmd ")
 
 
 class _Proxy(http.server.BaseHTTPRequestHandler):

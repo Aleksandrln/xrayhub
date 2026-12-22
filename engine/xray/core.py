@@ -9,7 +9,7 @@ from typing import Callable
 from common import loopback
 from common.texts import T
 from engine.backoff import Backoff
-from engine.status import CoreEvent, PortStats, State
+from engine.status import CoreEvent, CoreEvents, EventCb, PortStats, State
 from . import config as xray_config
 from .config import Fragment, PortRule
 from .program import ApiError, Xray, log_line, start_error
@@ -17,9 +17,6 @@ from .program import ApiError, Xray, log_line, start_error
 _WATCH_INTERVAL = 2.0
 _API_FAILS_BEFORE_RESTART = 3
 _BANNER = re.compile(r"Xray \S+")  # первая строка вывода `xray run`: «Xray 26.3.27 (Xray, …) …»
-
-
-EventCb = Callable[[CoreEvent, dict], None]  # подписчик событий процесса (служба)
 
 
 class _Rejected(ApiError):
@@ -43,7 +40,7 @@ class XrayCore:
     def __init__(self, xray: str, on_event: EventCb, secret: str, loglevel: str = "warning",
                  probe_url: str = xray_config.DEFAULT_PROBE_URL) -> None:
         """secret — для UUID пользователей хаба (loopback.user_id)."""
-        self._on_event = on_event
+        self._events = CoreEvents(on_event)
         self.version = ""   # «Xray 26.3.27» из вывода запущенного процесса
         self._xray = Xray(xray, on_line=self._on_output)
         self._loglevel, self._probe_url, self._secret = loglevel, probe_url, secret
@@ -55,7 +52,6 @@ class XrayCore:
         self._live_users: dict[str, int] = {}
         self._live_rules: list[PortRule] = []
         self._rejected: dict[int, Fragment] = {}  # фрагменты, которые xray не принял: до нового или перезапуска
-        self._state = State.STOPPED
         self._lock = threading.RLock()
         self._want_running = False
         self._watch: threading.Thread | None = None
@@ -91,11 +87,11 @@ class XrayCore:
             self._wake.set()
             self._xray.stop()
             self._live, self._live_users, self._live_rules = {}, {}, []
-            self._set_state(State.STOPPED)
+            self._events.set_state(State.STOPPED)
 
     def _restart(self, reason: str = "") -> None:
         with self._lock:
-            self._set_state(State.RESTARTING, reason)
+            self._events.set_state(State.RESTARTING, reason)
             self._xray.stop()  # до проверки портов в _launch: иначе свои же порты окажутся заняты
             self._launch()
 
@@ -106,45 +102,32 @@ class XrayCore:
         не поднят)."""
         with self._lock:
             self.fragments, self.users, self.port_rules = dict(frags), dict(users), list(port_rules)
-            if self._state != State.RUNNING:
+            if self._events.state != State.RUNNING:
                 return
             try:
                 self._hot_apply()
             except ApiError as e:
-                self._log(T.xray.api_restart.format(error=e))
+                self._events.log(T.xray.api_restart.format(error=e))
                 self._restart(T.xray.reason_reconfig)
 
     # --- внутреннее ---
 
-    def _notify(self, kind: CoreEvent, data: dict) -> None:
-        try:
-            self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять ядро
-            pass
-
-    def _log(self, line: str) -> None:
-        self._notify(CoreEvent.LOG, {"line": line})
-
     def _on_output(self, line: str) -> None:
         if not self.version and (m := _BANNER.match(line)):
             self.version = m.group()
-        self._log(log_line("[xray] ", line))
-
-    def _set_state(self, state: State, detail: str = "") -> None:
-        self._state = state
-        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
+        self._events.log(log_line("[xray] ", line))
 
     def _launch(self) -> None:
         """Процесс с базовым конфигом, порты — через API, как при перенастройке: фрагмент, который xray не принял,
         не мешает остальным портам. Отклонённые прежде фрагменты пробуются снова."""
-        self._set_state(State.STARTING)
+        self._events.set_state(State.STARTING)
         api_port = loopback.free_port()
         self._live, self._live_users, self._live_rules, self._rejected = {}, {}, [], {}
         self._prev = None
         self._api_fails = 0
         if not loopback.port_free(self.hub_port):
             self.hub_port = loopback.free_port()
-            self._notify(CoreEvent.HUB, {"port": self.hub_port})
+            self._events.send(CoreEvent.HUB, {"port": self.hub_port})
         config = xray_config.hub_config(api_port, self.hub_port, self._secret, self._loglevel, self._probe_url)
         try:
             self._xray.start(config, api_port)
@@ -165,13 +148,13 @@ class XrayCore:
             self._fail(T.xray.api_ports.format(error=e))
             return
         self._backoff.started()
-        self._set_state(State.RUNNING)
+        self._events.set_state(State.RUNNING)
 
     def _fail(self, detail: str, retry: bool = True) -> None:
         """retry False — процесс не запускается (нет файла, нет прав): повтора нет, FAILED до stop/start."""
-        self._set_state(State.FAILED, detail)
+        self._events.set_state(State.FAILED, detail)
         if self._want_running and retry:
-            self._log(T.xray.retry.format(delay=self._backoff.failed()))
+            self._events.log(T.xray.retry.format(delay=self._backoff.failed()))
         else:
             self._backoff.give_up()
 
@@ -185,7 +168,7 @@ class XrayCore:
             self._step(target)
             return
         except _Rejected as e:
-            self._log(T.xray.reconfig_rejected.format(error=e))
+            self._events.log(T.xray.reconfig_rejected.format(error=e))
         for p in sorted(target.keys() | self._live.keys()):
             step = {q: f for q, f in self._live.items() if q != p} | ({p: target[p]} if p in target else {})
             if step == self._live and self.users == self._live_users and self.port_rules == self._live_rules:
@@ -196,10 +179,10 @@ class XrayCore:
                 if p not in target:
                     raise
                 self._rejected[p] = target[p]
-                self._log(T.xray.port_rejected_log.format(port=p, error=e))
+                self._events.log(T.xray.port_rejected_log.format(port=p, error=e))
                 kept = T.xray.kept if p in self._live else ""
-                self._notify(CoreEvent.PORT, {"port": p, "ok": False,
-                                              "error": T.xray.port_rejected.format(kept=kept)})
+                self._events.send(CoreEvent.PORT, {"port": p, "ok": False,
+                                                   "error": T.xray.port_rejected.format(kept=kept)})
 
     def _step(self, target: dict[int, Fragment]) -> None:
         """_live → target и пользователи хаба → users через API (xray_config.transition). Правила и балансировщики
@@ -227,7 +210,7 @@ class XrayCore:
         self._live, self._live_users, self._live_rules = dict(target), dict(self.users), list(self.port_rules)
         for p, f in target.items():
             if old.get(p) != f:
-                self._notify(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})
+                self._events.send(CoreEvent.PORT, {"port": p, "ok": True, "error": ""})
 
     def _watchdog(self) -> None:
         while self._want_running:
@@ -236,11 +219,11 @@ class XrayCore:
             with self._lock:
                 if not self._want_running:
                     return
-                if self._state == State.FAILED:
+                if self._events.state == State.FAILED:
                     if self._backoff.due:
                         self._launch()
                     continue
-                if self._state != State.RUNNING:
+                if self._events.state != State.RUNNING:
                     continue
                 if not self._xray.alive:
                     self._fail(T.xray.exited.format(code=self._xray.returncode, lines=self._xray.last_lines(8)))
@@ -253,10 +236,10 @@ class XrayCore:
             except ApiError as e:
                 self._api_fails += 1
                 if self._api_fails >= _API_FAILS_BEFORE_RESTART:
-                    self._log(T.xray.api_down.format(error=e))
+                    self._events.log(T.xray.api_down.format(error=e))
                     self._restart(T.xray.reason_api)
                 continue
-            self._notify(CoreEvent.STATS, {"ports": self._rates(stats), "sys": sysinfo})
+            self._events.send(CoreEvent.STATS, {"ports": self._rates(stats), "sys": sysinfo})
 
     def _rates(self, stats: dict[str, int]) -> dict[int, PortStats]:
         """Скорость портов и объём с прошлого вызова — по счётчикам пользователей хаба, ведущих в порт: по приращению

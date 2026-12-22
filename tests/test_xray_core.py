@@ -44,7 +44,7 @@ def running():
     events = []
     c._live = {1: _frag(1, 1), 2: _frag(2, 2, balancer=True)}
     c.fragments, c.users, c._live_users = dict(c._live), dict(_USERS), dict(_USERS)
-    c._state = State.RUNNING
+    c._events.state = State.RUNNING
     c._xray.api = _Api()
     return c, c._xray.api, events
 
@@ -162,7 +162,7 @@ def test_rejected_change_keeps_old_server(running):
 
 def test_not_running_only_stores(running):
     c, api, _ = running
-    c._state = State.STOPPED
+    c._events.state = State.STOPPED
     c.apply({5: _frag(5, 1)}, {"port-5": 5})
     assert api.calls == [] and list(c.fragments) == [5]
 

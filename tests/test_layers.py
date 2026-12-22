@@ -62,8 +62,9 @@ def test_no_parent_relative_imports():
 
 
 def test_helper_without_gui():
-    """Посредник sing-box (run.pyw --tun-helper) стартует до импорта GUI: без slint, psutil, app и gui."""
-    code = ("import sys, common.winapi, common.runtime.helper, engine.singbox.host, common.texts; "
+    """Посредник sing-box, сторож и консоль обновления стартуют до импорта GUI: без slint, psutil, app и gui."""
+    code = ("import sys, common.winapi, common.runtime.helper, common.runtime.updater, engine.singbox.remote; "
+            "import common.texts; "
             "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
     loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
     assert not loaded.stdout.split()
@@ -71,7 +72,7 @@ def test_helper_without_gui():
 
 def test_startup_without_network():
     """Запуск окна без urllib.request, urllib3, http.client и email (~30 мс): у них lazy import (CODESTYLE.md)."""
-    code = ("import sys, app.controller, gui.window, gui.tray, engine.singbox.host; "
+    code = ("import sys, app.controller, gui.window, gui.tray, engine.singbox.remote; "
             "print(' '.join(m for m in ('urllib.request', 'urllib3', 'http.client', 'email.message', 'email.parser') "
             "if m in sys.modules))")
     loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)

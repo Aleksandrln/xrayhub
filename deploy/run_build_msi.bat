@@ -4,8 +4,8 @@ rem (параллельно, pack_msi.py).
 rem run_build_msi.bat [культура] — только одна (ru-RU, en-US). Версия - config\version.txt.
 rem Нужны .NET SDK 8+, WiX и его расширение UI (docs/windows.md, «Окружение WiX»):
 rem   dotnet tool install --global wix --version 7.0.1
-rem   wix extension add -g WixToolset.UI.wixext/7.0.1
 rem   wix eula accept wix7
+rem   wix extension add -g WixToolset.UI.wixext/7.0.1
 setlocal
 chcp 65001 >nul
 pushd "%~dp0"

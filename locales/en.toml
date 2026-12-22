@@ -482,6 +482,8 @@ notes = "What's new"
 details = "Details"
 retry = "Retry update"
 downloading = "Downloading {version}: {percent}%"
+cancel = "Cancel"
+preparing = "Preparing to install {version}…"
 installing = "Installing {version}: the app will close and start again"
 check_failed = "Could not check for updates: {error}"
 download_failed = "Could not download the update: {error}"
@@ -489,7 +491,33 @@ fallback = "Update: request went {way}, failed — {errors}"
 bad_hash = "The update file does not match the release SHA-256"
 start_failed = "Could not start the installer: {error}"
 routing_title = "Update with routing on?"
-routing_ask = "Routing turns off during the installation: apps from the rules will go direct, with your IP, until the new version starts sing-box. Without administrator rights it will ask for UAC again."
+routing_ask = """The network is blocked during the installation so that apps from the rules do not go online with your IP.
+
+• Apps without VPN are interrupted too.
+• Remote desktop keeps working.
+• Progress is shown in a console window.
+
+The network comes back by itself when the new version starts sing-box. If Windows asks for permission (UAC), confirm it."""
+block_failed = "Could not block the network for the installation: {error}"
+unguarded_title = "Update without blocking the network?"
+unguarded_ask = "Until the new version starts sing-box, apps from the rules will go direct, with your IP."
+
+[updater]
+title = "XrayHub update"
+blocked = "The network is blocked so that traffic does not go out with your IP. It comes back when the new version starts routing.\nClose this window to unblock the network now.\n"
+installing = "Installing…"
+starting = "Starting XrayHub… If asked for administrator rights, please confirm."
+done = "Routing is on, the network is unblocked."
+install_failed = "The installation failed (msiexec, code {code}), the previous version's files are restored.\nLog: {log}"
+start_failed = "XrayHub did not start: {error}"
+app_exited = "XrayHub closed before routing started."
+tun_failed = "Routing did not start: {error}\nYou can also turn it on in the XrayHub window."
+tun_slow = "Routing has not started yet: check the XrayHub window and the administrator rights prompt. Still waiting."
+still_blocked = "The network is blocked. Press a number:"
+start_old = "start the previous version"
+start_again = "start XrayHub again"
+install_again = "repeat the installation"
+unblock = "unblock the network and close (traffic will use your IP)"
 
 [settings]
 title = "Settings"

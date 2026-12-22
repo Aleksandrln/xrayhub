@@ -229,7 +229,8 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
         monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
         monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
-    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
+    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
+                                    declined=False)
     return c, g, applied
 
 
@@ -1178,3 +1179,16 @@ def test_group_refs_malformed():
     assert [r.server_id for r in g.pinned] == ["x"] and g.free is None
     assert Group.from_dict({"name": "g", "pinned": None, "free": None}).refs == []
     assert g.ref("x") is g.pinned[0] and g.ref("y") is None
+
+
+def test_updated_after_uac_denied(tmp_path, monkeypatch):
+    """Отказ UAC выключил маршрутизацию; повторный запуск из консоли обновления включает её и сообщает состояние TUN."""
+    c = _routing_ctrl(tmp_path, monkeypatch)[0]
+    c.tun._on_declined()
+    assert c.store.settings.routing_enabled is False
+    sent = []
+    c.updated(SimpleNamespace(send=lambda running, error: sent.append((running, error))))
+    assert c.store.settings.routing_enabled is True
+    for state in (State.STARTING, State.FAILED, State.RUNNING):
+        c.tun._set_status(Status(state, "причина"))
+    assert sent == [(False, ""), (False, "причина"), (True, "")]

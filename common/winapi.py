@@ -10,10 +10,12 @@ import sys
 import tempfile
 from collections.abc import Callable
 from ctypes import wintypes as w
+from typing import TextIO
 
 IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # автозапуск, HKCU
+_RDP_KEY = r"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp"
 
 if IS_WINDOWS:
     import msvcrt
@@ -32,6 +34,8 @@ if IS_WINDOWS:
     _k32.WaitForSingleObject.restype = w.DWORD
     _k32.WaitForSingleObject.argtypes = (w.HANDLE, w.DWORD)
     _k32.CloseHandle.argtypes = (w.HANDLE,)
+    _k32.GetSystemDirectoryW.argtypes = (w.LPWSTR, w.UINT)
+    _k32.SetConsoleTitleW.argtypes = (w.LPCWSTR,)
 
     class _ShellExecuteInfo(ctypes.Structure):
         """SHELLEXECUTEINFOW."""
@@ -44,6 +48,7 @@ if IS_WINDOWS:
     _shell32 = ctypes.WinDLL("shell32")
     _shell32.ShellExecuteExW.argtypes = (ctypes.POINTER(_ShellExecuteInfo),)
     _shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = (w.LPCWSTR,)
+    _shell32.SHGetFolderPathW.argtypes = (w.HWND, ctypes.c_int, w.HANDLE, w.DWORD, w.LPWSTR)
     _shell32.ExtractIconExW.restype = w.UINT
     _shell32.ExtractIconExW.argtypes = (w.LPCWSTR, ctypes.c_int, ctypes.POINTER(w.HICON), ctypes.POINTER(w.HICON),
                                         w.UINT)
@@ -295,13 +300,59 @@ def machine_guid() -> str:
         return ""
 
 
-def start_detached(command: str) -> None:
-    """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime), рабочий каталог — %TEMP%
-    (не держит каталог программы); вне Windows — ничего. command — строка запуска как есть (для cmd /c).
-    OSError — не запустился."""
+def rdp_port() -> int:
+    """Порт, на котором Windows принимает удалённый рабочий стол; вне Windows или без ключа — 0."""
+    if not IS_WINDOWS:
+        return 0
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _RDP_KEY) as key:
+            return int(winreg.QueryValueEx(key, "PortNumber")[0])
+    except OSError:
+        return 0
+
+
+def system_dir() -> str:
+    """C:\\Windows\\System32; вне Windows — пусто. От переменных окружения не зависит: их задаёт пользователь."""
+    if not IS_WINDOWS:
+        return ""
+    buf = ctypes.create_unicode_buffer(w.MAX_PATH)
+    _k32.GetSystemDirectoryW(buf, len(buf))
+    return buf.value
+
+
+def program_files() -> str:
+    """C:\\Program Files: запись — только администраторам. OSError — не Windows или каталог не найден."""
+    buf = ctypes.create_unicode_buffer(w.MAX_PATH)
+    if not IS_WINDOWS or _shell32.SHGetFolderPathW(None, 0x26, None, 0, buf):   # CSIDL_PROGRAM_FILES
+        raise OSError("Program Files")
+    return buf.value
+
+
+def install_msi(path: str, log: str) -> int:
+    """Установить MSI и дождаться конца; код выхода msiexec. Прогресс — без «Отмена» и без итогового окна."""
+    return subprocess.run(f'"{system_dir()}\\msiexec.exe" /i "{path}" /qb-! /norestart /l*v "{log}"',
+                          check=False).returncode
+
+
+def open_console(title: str) -> TextIO:
+    """Окно консоли у процесса без неё; поток вывода в окно."""
+    _k32.AllocConsole()
+    _k32.SetConsoleTitleW(title)
+    return open("CONOUT$", "w", encoding="utf-8")
+
+
+def console_key() -> str:
+    """Клавиша, нажатая в окне консоли; '' — нет."""
+    return msvcrt.getwch() if msvcrt.kbhit() else ""
+
+
+def start_detached(command: str, cwd: str = "") -> None:
+    """Процесс, который переживёт приложение: без консоли, вне Job Object (bind_to_lifetime), рабочий каталог — cwd,
+    по умолчанию %TEMP% (не держит каталог программы); вне Windows — ничего. command — строка запуска как есть
+    (для cmd /c). OSError — не запустился."""
     if IS_WINDOWS:
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(command, cwd=tempfile.gettempdir(), creationflags=flags, close_fds=True)
+        subprocess.Popen(command, cwd=cwd or tempfile.gettempdir(), creationflags=flags, close_fds=True)
 
 
 def open_file(path: str) -> None:

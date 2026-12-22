@@ -4,6 +4,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import slint
 
 from app.state.models import GROUP, Group, Ref, Rule, Settings
@@ -167,23 +169,24 @@ def test_settings_check_in_background():
     assert toasts[-1] == (T.settings.saved.format(version="warn"), YELLOW)
 
 
-def test_language_applied_at_once():
-    """Галочка у «Язык»: язык сохраняется, тексты и окно переводятся сразу; «Сохранить» язык не трогает."""
+@pytest.mark.parametrize("button", ["_on_apply_language", "_on_save"])
+def test_language_applied_at_once(button):
+    """Галочка у «Язык» и «Сохранить»: язык сохраняется, тексты, окно и причины сбоя ядер (sync) — сразу на нём."""
     store = SimpleNamespace(settings=Settings(language="ru"))
+    redraws = []
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
                            set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
-                           check_cores=lambda: (True, _VERSIONS, ""))
-    redraws = []
+                           sync=lambda: redraws.append("sync"), check_cores=None)
     win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
                           background=lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))
     page = settings.SettingsPage(win)
     p = win.ui.Prefs
+    getattr(page, button)()
+    assert not redraws                                         # язык не менялся
     p.language = page._langs.index("en")
-    page._on_save()
-    assert store.settings.language == "ru" and texts.current() == "ru" and not redraws
     try:
-        page._on_apply_language()
-        assert store.settings.language == "en" and p.saved_language == p.language and redraws == ["Language"]
+        getattr(page, button)()
+        assert store.settings.language == "en" and p.saved_language == p.language and redraws == ["Language", "sync"]
         assert p.languages.row_data(0).startswith("System default")
     finally:
         texts.use("ru")

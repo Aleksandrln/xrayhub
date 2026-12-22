@@ -8,16 +8,17 @@ from typing import TYPE_CHECKING
 
 from common import processes, winapi
 from common.events import Event
+from common.runtime import guard
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.live import LiveRules
 from engine.routing.plan import Plan
 from engine.singbox import config as singbox_config
-from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
-from engine.singbox.router import Router
+from engine.singbox.remote import RemoteRouter
+from engine.singbox.router import BaseRouter, Router
 from engine.status import CoreEvent, State, Status
 from app.state.models import Settings
 
@@ -46,8 +47,8 @@ def _ipv6_mode() -> singbox_config.IPv6:
 
 
 class Tun:
-    """ready, pop_stopped, update — из пула Controller._ops (Routing.sync); router и файлы правил трогает только
-    свой однопоточный пул tun: запуск sing-box и UAC долгие."""
+    """ready, pop_stopped, update — из пула Controller._ops (Routing.sync), block_network — из пула Updates. sing-box
+    запускает и файлы правил пишет только свой однопоточный пул tun: запуск и UAC долгие."""
 
     def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent,
                  on_declined: Callable[[], None]) -> None:
@@ -59,13 +60,14 @@ class Tun:
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self._live = LiveRules(config_path.parent / RULES_DIR)
         self._ipv6: singbox_config.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
+        self.on_status: Callable[[Status], None] = lambda status: None  # каждое новое status (консоль обновления)
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
         self._stopped = False  # sing-box остановился или упал после прошлого pop_stopped
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
-    def _new_router(self, exe: str) -> Router | RemoteRouter:
+    def _new_router(self, exe: str) -> BaseRouter:
         """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
         само приложение не перезапускается."""
         args = exe, self._config_path, self._on_router
@@ -113,7 +115,7 @@ class Tun:
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
                 self._layout = plan.layout
-            asked = isinstance(self._router, RemoteRouter) and not self._router.declined  # после отказа UAC не спросит
+            asked = not self._router.declined  # после отказа UAC не спросит
             self._router.apply(config)
             if asked and self._router.declined:   # отказ — в этом apply
                 self._on_declined()
@@ -124,8 +126,7 @@ class Tun:
         except (OSError, ClashError) as e:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
         if problem:
-            self.status = Status(State.FAILED, problem)
-            self._post_event(Event.TUN)
+            self._set_status(Status(State.FAILED, problem))
 
     def set_known(self, names: list[str] | None) -> None:
         """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
@@ -155,21 +156,31 @@ class Tun:
 
     def allow_uac(self) -> None:
         """Снова разрешить запрос UAC, если прежний был отклонён."""
-        if isinstance(self._router, RemoteRouter):
-            self._router.declined = False
+        self._router.declined = False
+
+    def block_network(self, cores: list[str]) -> guard.Guard | None:
+        """Заблокировать сеть на время обновления, кроме cores (exe ядер). Здесь, потому что права администратора есть
+        только у _router. None — sing-box не работает, защищать нечего; OSError — не вышло."""
+        if self.status.state != State.RUNNING:
+            return None
+        return guard.prepare(self._router.start_guard, cores)
 
     def close(self) -> None:
         """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""
         self._pool.close()
         self._router.close()
 
+    def _set_status(self, status: Status) -> None:
+        self.status = status
+        self.on_status(status)
+        self._post_event(Event.TUN)
+
     def _on_router(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
-            self.status = Status(data["state"], data["detail"])
+            self._set_status(Status(data["state"], data["detail"]))
             if data["state"] == State.RUNNING:
                 self._pool.submit(self._select)
             self._stopped = self._stopped or data["state"] in (State.STOPPED, State.FAILED)
-            self._post_event(Event.TUN)
         elif kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
 

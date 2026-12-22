@@ -51,7 +51,7 @@ class AboutPage:
         self._dir = win.ctrl.store.home
         win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
                  open_dir=self._on_open_dir, spawn=self._on_spawn, update=self._on_update,
-                 open_release=self._on_open_release)
+                 cancel_update=self._on_cancel_update, open_release=self._on_open_release)
         self.show_update()
         self._due = slint.Timer()
         self._due.start(slint.TimerMode.Repeated, _DUE_EVERY, self._on_due)
@@ -103,11 +103,14 @@ class AboutPage:
                                 T.update.install if msi else T.update.open_page),
             updates.DOWNLOADING: (T.update.downloading.format(version=version, percent=int(u.progress * 100)), GREY,
                                   T.update.install),
+            updates.PREPARING: (T.update.preparing.format(version=version), GREY, T.update.install),
             updates.READY: (T.update.installing.format(version=version), ACCENT, T.update.install),
+            updates.UNGUARDED: (u.error, RED, T.update.retry),
             updates.FAILED: (u.error, RED, T.update.retry if msi else T.update.check),
         }[u.state]
         a.update_text, a.update_tone, a.update_action = text, tone, action
-        a.update_busy = u.state in (updates.CHECKING, updates.DOWNLOADING, updates.READY)
+        a.update_busy = u.busy or u.state == updates.READY
+        a.update_cancel = u.state == updates.DOWNLOADING
         a.update_notes = bool(r) and u.state != updates.LATEST
 
     def _on_due(self) -> None:
@@ -116,11 +119,10 @@ class AboutPage:
 
     def _on_update(self) -> None:
         """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить.
-        sing-box работает — сначала предупреждение: до запуска новой версии TUN нет, приложения правил идут
-        напрямую."""
+        sing-box работает — сначала предупреждение: на время установки сеть блокируется."""
         u = self._updates
         r = u.release
-        if u.state in (updates.AVAILABLE, updates.FAILED) and r and r.msi:
+        if u.state in (updates.AVAILABLE, updates.UNGUARDED, updates.FAILED) and r and r.msi:
             if self._win.ctrl.tun.status.state == State.RUNNING:
                 self._win.confirm(T.update.routing_title, T.update.routing_ask, self._on_download, T.update.install)
             else:
@@ -132,6 +134,9 @@ class AboutPage:
 
     def _on_download(self) -> None:
         self._updates.download()
+
+    def _on_cancel_update(self) -> None:
+        self._updates.cancel()
 
     def _on_open_release(self) -> None:
         if self._updates.release:

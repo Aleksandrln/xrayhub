@@ -13,7 +13,8 @@ def test_every_event_handled():
 
 
 def test_no_string_kinds():
-    """post_event и _notify ядер — только с Event и CoreEvent: строка не сверяется с обработчиками до запуска."""
+    """post_event и CoreEvents.send — только с Event и CoreEvent: строка не сверяется с обработчиками до запуска."""
     found = [f"{p.relative_to(_ROOT)}:{n}" for p in [*_ROOT.glob("[!t]*/**/*.py"), _ROOT / "run.pyw"] if ".venv" not in p.parts
-             for n, line in enumerate(p.read_text("utf-8").splitlines(), 1) if re.search(r"(post_event|_notify)\(\s*['\"]", line)]
+             for n, line in enumerate(p.read_text("utf-8").splitlines(), 1)
+             if re.search(r"(post_event|_events\.send)\(\s*['\"]", line)]
     assert found == []
