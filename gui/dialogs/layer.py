@@ -8,10 +8,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from app.state.catalog import MANUAL
 from app.state.models import DEFAULT_UA, Group, Rule, Subscription, device_hwid
 from common import winapi
 from common.parser.models import Server
-from common.parser.parse import subscription_url
+from common.parser.parse import parse_text, subscription_url
 from common.texts import T
 from .backup import BackupDialog
 from .info import InfoDialog
@@ -60,20 +61,40 @@ class Dialogs:
 
     # --- подписка ---
 
-    def subscription(self, on_save: Callable[[Subscription], None], sub: Subscription | None = None) -> None:
-        """on_save получает новую подписку или копию sub с тем же id."""
+    def subscription(self, on_save: Callable[[Subscription], None], sub: Subscription | None = None,
+                     on_servers: Callable[[list[Server]], None] | None = None) -> None:
+        """on_save получает новую подписку или копию sub с тем же id; on_servers — серверы, если вместо подписки
+        введена ссылка на сервер (vless://…); None — такая ссылка не принимается."""
         g = self._g
         g.url, g.sub_name = (sub.url, sub.name) if sub else ("", "")
         g.ua, g.hwid = (sub.user_agent, sub.hwid) if sub else (DEFAULT_UA, device_hwid())
         self.open("sub", T.sub_dialog.title_edit if sub else T.sub_dialog.title_new,
-                  T.dialog.save if sub else T.dialog.add, lambda: self._on_sub_ok(sub, on_save))
+                  T.dialog.save if sub else T.dialog.add, lambda: self._on_sub_ok(sub, on_save, on_servers))
 
-    def _on_sub_ok(self, sub: Subscription | None, on_save: Callable[[Subscription], None]) -> None:
+    def _on_server_link(self, link: str, on_servers: Callable[[list[Server]], None]) -> None:
+        servers, errors = parse_text(link)
+        if not servers:
+            self.error(errors[0] if errors else T.sub_dialog.link_error)
+            return
+        have = {s.raw: s.name for s in self._win.ctrl.store.catalog.servers_in(MANUAL)}
+        if twin := next((have[s.raw] for s in servers if s.raw in have), None):
+            self.error(T.sub_dialog.server_taken.format(name=twin))
+            return
+        if (name := self._g.sub_name.strip()) and len(servers) == 1:
+            servers[0].name = name
+        self.close()
+        on_servers(servers)
+
+    def _on_sub_ok(self, sub: Subscription | None, on_save: Callable[[Subscription], None],
+                   on_servers: Callable[[list[Server]], None] | None) -> None:
         g = self._g
         raw = g.url.strip()
         url = subscription_url(raw) or (raw if raw.startswith(("http://", "https://")) else "")
+        if not url and on_servers and raw.partition("://")[0].isalnum() and "://" in raw:
+            self._on_server_link(raw, on_servers)
+            return
         if not url:
-            self.error(T.sub_dialog.url_error)
+            self.error(T.sub_dialog.link_error if on_servers else T.sub_dialog.url_error)
             return
         if (twin := self._win.ctrl.store.catalog.with_url(url)) and not (sub and twin.id == sub.id):
             self.error(T.sub_dialog.url_taken.format(name=twin.name))

@@ -1,6 +1,8 @@
 """Подписки и их серверы; поиск сервера по ссылке группы."""
 from __future__ import annotations
 
+import threading
+
 from common.parser.models import Server
 from .models import Group, Ref, Subscription
 
@@ -23,6 +25,7 @@ class Catalog:
         self._servers: dict[str, dict[str, Server]] = {MANUAL: {}}  # sub_id → id → сервер, в порядке подписки
         for sub_id, lst in (servers or {}).items():
             self._servers[sub_id] = {s.id: s for s in lst}
+        self._manual_lock = threading.Lock()  # добавление — из фоновых потоков, удаление — из GUI
 
     def sources(self) -> list[str]:
         """sub_id источников серверов в порядке отображения; MANUAL — в конце, если не пусто."""
@@ -62,8 +65,16 @@ class Catalog:
                 pool.remove(old)
         self._servers[sub_id] = {s.id: s for s in servers}
 
-    def remove_server(self, sub_id: str, server_id: str) -> None:
-        self._servers[sub_id] = {k: s for k, s in self._servers.get(sub_id, {}).items() if k != server_id}
+    def add_manual(self, servers: list[Server]) -> None:
+        """Дописать в MANUAL; ссылка, которая там уже есть, пропускается."""
+        with self._manual_lock:
+            old = self._servers.get(MANUAL, {})
+            have = {s.raw for s in old.values()}
+            self._servers[MANUAL] = old | {s.id: s for s in servers if s.raw not in have}
+
+    def remove_manual(self, server_id: str) -> None:
+        with self._manual_lock:
+            self._servers[MANUAL] = {k: s for k, s in self._servers.get(MANUAL, {}).items() if k != server_id}
 
     def remove_servers(self, sub_id: str) -> None:
         self._servers.pop(sub_id, None)

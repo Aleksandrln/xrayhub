@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from common.events import Event
+from common.parser.models import Server
 from app.services.loader import Loader
 from app.state.catalog import MANUAL
 from app.state.models import Subscription, unique_name
@@ -56,7 +57,11 @@ class Subscriptions:
             self.refresh(s.id)
         return True
 
+    def add_servers(self, servers: list[Server]) -> None:
+        """Серверы по ссылке, без подписки."""
+        self._loader.add_servers(servers)
+
     def remove_manual_server(self, server_id: str) -> None:
-        self._store.catalog.remove_server(MANUAL, server_id)
+        self._store.catalog.remove_manual(server_id)
         self._changes.post_event(Event.SUB, MANUAL)
         self._changes.groups()

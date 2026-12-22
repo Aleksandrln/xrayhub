@@ -147,6 +147,14 @@ class Store:
     def set_servers(self, sub_id: str, servers: list[Server]) -> None:
         """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""
         self.catalog.set_servers(sub_id, servers)
+        self._relink()
+
+    def add_manual(self, servers: list[Server]) -> None:
+        """Серверы без подписки (Catalog.add_manual); ссылки групп — и на них."""
+        self.catalog.add_manual(servers)
+        self._relink()
+
+    def _relink(self) -> None:
         for g in list(self.groups):
             self.catalog.relink(g)
 
