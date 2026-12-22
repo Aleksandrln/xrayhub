@@ -102,6 +102,36 @@ def test_download(tmp_path, monkeypatch):
     assert u.release is None                      # повтор — с новой проверки: у файла другой digest
 
 
+def test_cancel(tmp_path, monkeypatch):
+    """Отмена при загрузке — сразу AVAILABLE, другие пути не пробуются, файл удалён; скачанное уже не отменить."""
+    release = updates._Release("0.2.0", "page", "https://x/a.msi", hashlib.sha256(b"msi").hexdigest())
+    u, _, _ = _updates(tmp_path, monkeypatch, "", port=1, block=lambda: u.cancel())
+    u.release, u.state = release, updates.AVAILABLE
+    calls = []
+
+    def load(url, path, on_progress, headers, cancel_at="", **kw):
+        calls.append(kw)
+        path.write_bytes(b"msi")
+        if cancel_at:
+            u.cancel()
+            assert u.state == updates.AVAILABLE
+        if cancel_at == "progress":
+            on_progress(1, 3)
+        if cancel_at == "error":
+            raise OSError("timeout")
+        return release.sha256
+
+    for cancel_at in ("progress", "end", "error"):
+        calls.clear()
+        monkeypatch.setattr(updates, "download", lambda *a, **kw: load(*a, cancel_at=cancel_at, **kw))
+        u.download()
+        assert u.state == updates.AVAILABLE and not u.install_command() and not (tmp_path / "dl").exists()
+        assert cancel_at == "error" or len(calls) == 1
+    monkeypatch.setattr(updates, "download", load)
+    u.download()
+    assert u.state == updates.READY and u.install_command()
+
+
 def test_download_blocks_network(tmp_path, monkeypatch):
     """sing-box работает — MSI ставит консоль обновления; сеть не заблокировать — только с согласия, без консоли."""
     src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"

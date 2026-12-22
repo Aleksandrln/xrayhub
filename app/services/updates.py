@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,8 +32,8 @@ _PERIOD = 24 * 3600                           # с: автоматическая
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = paths.CONFIG / "version.txt"
 
-IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, READY, UNGUARDED, FAILED = \
-    "", "checking", "latest", "available", "downloading", "ready", "unguarded", "failed"
+IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, PREPARING, READY, UNGUARDED, FAILED = \
+    "", "checking", "latest", "available", "downloading", "preparing", "ready", "unguarded", "failed"
 
 
 def _current_version() -> str:
@@ -74,10 +75,14 @@ def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
     return _Release(version, release.page, str(asset["browser_download_url"]), digest.removeprefix("sha256:"))
 
 
+class _Cancelled(Exception):
+    """Загрузку отменил пользователь; не OSError — any_way не пробует следующий путь."""
+
+
 class Updates:
     """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto).
-    group_port() — порт работающей группы, 0 — нет такой. block() — Tun.block_network. UNGUARDED — MSI скачан, но
-    заблокировать сеть не удалось (error): ставить ли — решает пользователь."""
+    group_port() — порт работающей группы, 0 — нет такой. block() — Tun.block_network. PREPARING — MSI скачан,
+    сеть блокируется. UNGUARDED — заблокировать её не удалось (error): ставить ли — решает пользователь."""
 
     def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int],
                  block: Callable[[], Guard | None]) -> None:
@@ -94,6 +99,8 @@ class Updates:
         self._installer: Path | None = None   # скачанный MSI (READY, UNGUARDED)
         self._guard: Guard | None = None      # сеть заблокирована: MSI ставит консоль обновления
         self._shown = 0.0                    # время последнего события о загрузке
+        self._cancelled = threading.Event()   # своё у каждой загрузки: отменённая может ещё ждать сеть
+        self._lock = threading.Lock()         # cancel (поток GUI) или конец загрузки (пул): одно из двух
 
     @staticmethod
     def _culture() -> str:
@@ -106,7 +113,7 @@ class Updates:
 
     @property
     def busy(self) -> bool:
-        return self.state in (CHECKING, DOWNLOADING)
+        return self.state in (CHECKING, DOWNLOADING, PREPARING)
 
     def due(self) -> bool:
         """Пора автоматической проверки: с последней удачной прошло _PERIOD."""
@@ -144,26 +151,49 @@ class Updates:
         """MSI найденной версии → _DOWNLOADS, сверка SHA-256; затем READY и install_command."""
         if self.release and self.release.msi and not self.busy:
             self.progress = 0.0
+            self._cancelled = threading.Event()
             self._set(DOWNLOADING)
-            self._pool.submit(self._download, self.release)
+            self._pool.submit(self._download, self.release, self._cancelled)
 
-    def _download(self, release: _Release) -> None:
+    def cancel(self) -> None:
+        """Отменить загрузку MSI; после неё (PREPARING) — ничего."""
+        with self._lock:
+            if self.state == DOWNLOADING:
+                self._cancelled.set()
+                self._set(AVAILABLE)
+
+    def _download(self, release: _Release, cancelled: threading.Event) -> None:
+        def on_progress(done: int, total: int) -> None:
+            if cancelled.is_set():
+                raise _Cancelled
+            self._on_progress(done, total)
+
         shutil.rmtree(_DOWNLOADS, ignore_errors=True)
         path = _DOWNLOADS / release.msi.rsplit("/", 1)[-1]
+        got = error = ""
         try:
             _DOWNLOADS.mkdir(parents=True, exist_ok=True)
-            got = self._any_way(download, release.msi, path, self._on_progress,
-                                  {"User-Agent": f"XrayHub/{self.version}"})
+            got = self._any_way(download, release.msi, path, on_progress,
+                                {"User-Agent": f"XrayHub/{self.version}"})
+        except _Cancelled:
+            pass
         except OSError as e:
-            self.error = T.update.download_failed.format(error=e)
-            self._set(FAILED)
-            return
-        if got != release.sha256:
-            path.unlink(missing_ok=True)
-            self.error, self.release = T.update.bad_hash, None   # файл релиза заменён: нужна новая проверка
-            self._set(FAILED)
-            return
-        self._installer = path
+            error = T.update.download_failed.format(error=e)
+        with self._lock:
+            if cancelled.is_set():
+                shutil.rmtree(_DOWNLOADS, ignore_errors=True)
+                return
+            if error:
+                self.error = error
+                self._set(FAILED)
+                return
+            if got != release.sha256:
+                path.unlink(missing_ok=True)
+                self.error, self.release = T.update.bad_hash, None   # файл релиза заменён: нужна новая проверка
+                self._set(FAILED)
+                return
+            self._installer = path
+            self._set(PREPARING)
         try:
             self._guard = self._block()
         except OSError as e:

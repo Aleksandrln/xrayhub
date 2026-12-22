@@ -435,13 +435,16 @@ export global About {
     callback open-license();
     callback open-source();
     callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
-    // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Что нового» — страница релиза.
+    // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Отменить» — при загрузке,
+    // «Что нового» — страница релиза.
     in property <string> update-text;
     in property <string> update-tone;
     in property <string> update-action;
     in property <bool> update-busy;
+    in property <bool> update-cancel;
     in property <bool> update-notes;
     callback update();
+    callback cancel-update();
     callback open-release();
     callback spawn(float, float);  // точка мира
 }
@@ -501,6 +504,10 @@ export component AboutPage inherits Rectangle {
                         if About.update-notes: Button {
                             text: T.update.notes;
                             clicked => { About.open-release(); }
+                        }
+                        if About.update-cancel: Button {
+                            text: T.update.cancel;
+                            clicked => { About.cancel-update(); }
                         }
                         Button {
                             text: About.update-action;
