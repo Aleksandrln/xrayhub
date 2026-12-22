@@ -12,7 +12,6 @@ from common.events import Event
 from common.runtime import guard, helper, updater
 from common.texts import T
 from engine.singbox import host
-from engine.status import State, Status
 
 # Посредник sing-box с правами администратора (helper.spawn) — до импорта GUI: ему не нужны slint и psutil.
 if _helper := helper.parse(sys.argv):
@@ -48,10 +47,6 @@ def _startup_ms() -> int:
     return round((time.time() - start) * 1000)
 
 
-def _report_tun(report: updater.Report, status: Status) -> None:
-    report.send(status.state == State.RUNNING, status.detail if status.state == State.FAILED else "")
-
-
 def _main() -> None:
     if not winapi.acquire_single_instance("XrayHub"):
         winapi.message_box(T.app.name, T.app.running)
@@ -68,7 +63,7 @@ def _main() -> None:
     texts.use(store.settings.language)
     ctrl = Controller(store)
     if report := updater.Report.from_argv(sys.argv):   # запущена консолью обновления: она ждёт TUN
-        ctrl.tun.on_status = lambda s: _report_tun(report, s)
+        ctrl.updated(report)
     ctrl.post_event(Event.LOG, T.app.log_file.format(path=store.log))
     win = MainWindow(ctrl)
     try:

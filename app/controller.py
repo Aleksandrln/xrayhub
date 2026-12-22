@@ -15,7 +15,9 @@ from typing import Protocol
 from common.events import Event
 from common.threads import ThreadPool
 from common.runtime.guard import Guard
+from common.runtime.updater import Report
 from engine import exes
+from engine.status import State
 from engine.xray.probe import Pings
 from .actions.apps import Apps
 from .actions.backup import Backup
@@ -115,6 +117,13 @@ class Controller:
         """Сеть на время обновления (Tun.guard): открыта ядрам."""
         s = self.store.settings
         return self.tun.guard([s.xray_path, s.singbox_path])
+
+    def updated(self, report: Report) -> None:
+        """Программу запустила консоль обновления, до sync: состояние TUN — ей. Маршрутизация включается: до обновления
+        она работала, а выключить её мог отказ UAC при прошлом запуске из той же консоли."""
+        self.tun.on_status = lambda s: report.send(s.state == State.RUNNING,
+                                                   s.detail if s.state == State.FAILED else "")
+        self.store.settings.routing_enabled = True
 
     # --- настройки и вид окна ---
 
