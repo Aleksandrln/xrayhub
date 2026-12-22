@@ -72,6 +72,7 @@ class SettingsPage:
         if texts.resolve(lang) != texts.current():
             texts.use(lang)
             self._win.retranslate()
+            self._win.ctrl.sync()   # причины сбоя в состоянии ядер — тоже на новом языке
             self._show_system_lang()
 
     def _show(self) -> None:
@@ -110,6 +111,7 @@ class SettingsPage:
         if not (poll := _poll_seconds(p.process_poll)):
             win.toast(T.settings.process_poll_error)
             return
+        self._on_apply_language()
         ctrl = win.ctrl
         old = ctrl.store.settings
         ctrl.update_settings(replace(
@@ -127,8 +129,10 @@ class SettingsPage:
         win.background(ctrl.check_cores, self._on_checked)
 
     def _on_apply_language(self) -> None:
-        """Галочка у списка «Язык»: язык сохраняется и применяется сразу, остальная форма — по «Сохранить»."""
+        """Галочка у списка «Язык» (только язык) и «Сохранить» (вся форма): сохранить и применить сразу."""
         p = self._win.ui.Prefs
+        if p.language == p.saved_language:
+            return
         self._win.ctrl.set_language(self._langs[p.language])
         p.saved_language = p.language
         self._apply_language()

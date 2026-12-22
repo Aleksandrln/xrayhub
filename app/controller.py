@@ -140,7 +140,7 @@ class Controller:
             self.sync()  # адрес прослушивания — передние процессы портов
 
     def set_language(self, lang: str) -> None:
-        """Settings.language → state.json; ядра и маршрутизацию не трогает (тексты меняет GUI)."""
+        """Settings.language → state.json; тексты меняет GUI."""
         self.store.settings = replace(self.store.settings, language=lang)
         self._save_soon()
 

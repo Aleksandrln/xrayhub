@@ -154,8 +154,8 @@ class MainWindow:
             self.tray.set_tooltip(tip)
 
     def retranslate(self) -> None:
-        """Язык сменился (common.texts.use): тексты разметки и всё, что собирает Python. Строки лога, тосты и
-        тексты ошибок ядер остаются на языке, на котором появились."""
+        """Язык сменился (common.texts.use): тексты разметки и всё, что собирает Python. Строки лога и
+        тосты остаются на языке, на котором появились."""
         ui.retranslate(self.ui)
         self.close_menu()
         self.servers.rebuild()
@@ -163,6 +163,7 @@ class MainWindow:
         self.groups.refresh()
         self._rules.refresh()
         self._conns.show()
+        self._about.show_update()
         self._show_tun()
         self._update_core()
 
