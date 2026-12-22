@@ -160,7 +160,7 @@ class Updates:
             return
         if got != release.sha256:
             path.unlink(missing_ok=True)
-            self.error = T.update.bad_hash
+            self.error, self.release = T.update.bad_hash, None   # файл релиза заменён: нужна новая проверка
             self._set(FAILED)
             return
         self._installer = path

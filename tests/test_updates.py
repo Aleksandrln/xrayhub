@@ -83,7 +83,7 @@ def test_check_status(tmp_path, monkeypatch, status, state):
 
 
 def test_download(tmp_path, monkeypatch):
-    """Файл совпал с digest — READY и команда msiexec; не совпал — FAILED, файл удалён."""
+    """Файл совпал с digest — READY и команда msiexec; не совпал — FAILED, файл удалён, релиз забыт."""
     src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"
     src.write_bytes(b"msi" * 50000)
     u, _, events = _updates(tmp_path, monkeypatch, "")
@@ -99,6 +99,7 @@ def test_download(tmp_path, monkeypatch):
     u.release, u.state = updates._Release("0.2.0", "page", src.as_uri(), "0" * 64), updates.AVAILABLE
     u.download()
     assert u.state == updates.FAILED and not (tmp_path / "dl" / src.name).exists() and not u.install_command()
+    assert u.release is None                      # повтор — с новой проверки: у файла другой digest
 
 
 def test_download_blocks_network(tmp_path, monkeypatch):
