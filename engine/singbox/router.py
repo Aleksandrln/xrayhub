@@ -4,35 +4,54 @@ from __future__ import annotations
 import json
 import re
 import threading
+from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Callable
 
 from common import loopback
 from common.runtime import guard
 from common.texts import T
 from engine.backoff import Backoff
-from engine.status import CoreEvent, State
+from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import ClashApi, SingBox
 
 _POLL_INTERVAL = 2.0
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
-_Callback = Callable[[CoreEvent, dict], None]   # CoreEvent.STATE, LOG; вывод sing-box в LOG — без секунд от запуска
+class BaseRouter(ABC):
+    """Управление sing-box, как его видит Tun. Процесс — свой (Router) или в посреднике (remote.RemoteRouter)."""
+    declined = False   # запрос UAC отклонён или остался без ответа; у Router запроса нет
+
+    @property
+    @abstractmethod
+    def api(self) -> ClashApi | None:
+        """Clash API работающего процесса или None."""
+
+    @abstractmethod
+    def apply(self, config: dict | None) -> None:
+        """Запустить sing-box с config; тот же конфиг работающий процесс не перезапускает. None — остановить."""
+
+    @abstractmethod
+    def guard(self, args: guard.Args) -> None:
+        """Запустить сторожа обновления (guard.start) с правами администратора. OSError — не вышло."""
+
+    @abstractmethod
+    def close(self) -> None:
+        """Выход из приложения: после close файлы программы свободны (обновление)."""
 
 
-class Router:
-    """Один процесс sing-box. Методы блокирующие и потокобезопасные, события — из фоновых потоков.
+class Router(BaseRouter):
+    """Один процесс sing-box. Методы блокирующие и потокобезопасные, события — из фоновых потоков:
+    STATE и LOG (вывод sing-box — без секунд от запуска).
 
     Конфиг пишется в config_path и перед запуском проверяется `sing-box check`: невалидный конфиг
     не запускается (FAILED без повторов). Процесс, упавший в работе, перезапускается с паузой 1…30 с."""
 
-    def __init__(self, exe: str, config_path: Path, on_event: _Callback) -> None:
-        self._on_event = on_event
+    def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
+        self._events = CoreEvents(on_event)
         self._box = SingBox(exe, on_line=self._on_output)
         self._path = config_path
         self._config: dict | None = None
-        self._state = State.STOPPED
         self._lock = threading.RLock()
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
@@ -40,16 +59,14 @@ class Router:
 
     @property
     def api(self) -> ClashApi | None:
-        """Clash API работающего процесса или None."""
-        return self._box.api if self._state == State.RUNNING else None
+        return self._box.api if self._events.state == State.RUNNING else None
 
     def apply(self, config: dict | None) -> None:
-        """Запустить sing-box с config; тот же конфиг работающий процесс не перезапускает. None — остановить."""
         with self._lock:
             if config is None:
                 self.stop()
                 return
-            if config == self._config and self._state in (State.RUNNING, State.STARTING):
+            if config == self._config and self._events.state in (State.RUNNING, State.STARTING):
                 return
             self._config = config
             self._backoff.reset()
@@ -63,35 +80,23 @@ class Router:
             self._config = None
             self._wake.set()
             self._box.stop()
-            if self._state != State.STOPPED:
-                self._set_state(State.STOPPED)
+            if self._events.state != State.STOPPED:
+                self._events.set_state(State.STOPPED)
 
     def guard(self, args: guard.Args) -> None:
-        """Запустить сторожа обновления; права администратора — у самой программы."""
         guard.start(args)
 
     def close(self) -> None:
-        """Выход из приложения (общий интерфейс с host.RemoteRouter)."""
         self.stop()
 
     # --- внутреннее ---
 
-    def _notify(self, kind: CoreEvent, data: dict) -> None:
-        try:
-            self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять управление процессом
-            pass
-
     def _on_output(self, line: str) -> None:
-        self._notify(CoreEvent.LOG, {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
-
-    def _set_state(self, state: State, detail: str = "") -> None:
-        self._state = state
-        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
+        self._events.send(CoreEvent.LOG, {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
 
     def _launch(self) -> None:
         self._box.stop()  # TUN и порт Clash API прежнего процесса заняты до его завершения
-        self._set_state(State.STARTING)
+        self._events.set_state(State.STARTING)
         cfg = self._config
         api = cfg["experimental"]["clash_api"]
         port = int(api["external_controller"].rsplit(":", 1)[1])
@@ -103,8 +108,8 @@ class Router:
             self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
             if err := self._box.check(self._path):
                 self._backoff.give_up()
-                self._set_state(State.FAILED, T.singbox.check_failed.format(error=err))
-                self._notify(CoreEvent.LOG, {"line": f"[sing-box] check: {err}"})
+                self._events.set_state(State.FAILED, T.singbox.check_failed.format(error=err))
+                self._events.send(CoreEvent.LOG, {"line": f"[sing-box] check: {err}"})
                 return
             self._box.start(self._path, port, api["secret"])
         except (OSError, TimeoutError) as e:
@@ -118,12 +123,12 @@ class Router:
                 self._fail(T.singbox.exited_at_start.format(lines=self._box.last_lines(8)))
             return
         self._backoff.started()
-        self._set_state(State.RUNNING)
+        self._events.set_state(State.RUNNING)
 
     def _fail(self, detail: str) -> None:
-        self._set_state(State.FAILED, detail)
+        self._events.set_state(State.FAILED, detail)
         delay = self._backoff.failed()
-        self._notify(CoreEvent.LOG, {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
+        self._events.send(CoreEvent.LOG, {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
 
     def _watchdog(self) -> None:
         while True:
@@ -132,9 +137,9 @@ class Router:
             with self._lock:
                 if self._config is None:
                     return
-                if self._state == State.FAILED and self._backoff.due:
+                if self._events.state == State.FAILED and self._backoff.due:
                     self._launch()
-                elif self._state == State.RUNNING:
+                elif self._events.state == State.RUNNING:
                     if not self._box.alive:
                         self._fail(T.singbox.exited.format(code=self._box.returncode, lines=self._box.last_lines(8)))
                     else:

@@ -15,15 +15,14 @@ import secrets
 import threading
 from dataclasses import asdict
 from pathlib import Path
-from typing import Callable
 
 from common import loopback, texts, winapi
 from common.loopback import JsonLines
 from common.runtime import guard, helper
 from common.texts import T
-from engine.status import CoreEvent, State
+from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import ClashApi
-from .router import Router
+from .router import BaseRouter, Router
 
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
 _EXIT_TIMEOUT = 5      # с: close ждёт выхода посредника — до тех пор он держит файлы программы
@@ -65,26 +64,24 @@ def main(args: helper.Args) -> None:
         link.close()
 
 
-class RemoteRouter:
-    """Интерфейс `Router`, а sing-box — в посреднике с правами администратора.
+class RemoteRouter(BaseRouter):
+    """sing-box — в посреднике с правами администратора.
 
     Посредник запускается через UAC (`helper.spawn`) и живёт, пока не вызван `close`: повторный запуск
     sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`;
     после `close` — никогда (задача, начатая до выхода, не запросит UAC снова)."""
 
-    def __init__(self, exe: str, config_path: Path, on_event: Callable[[CoreEvent, dict], None]) -> None:
-        self._exe, self._path, self._on_event = exe, config_path, on_event
+    def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
+        self._exe, self._path, self._events = exe, config_path, CoreEvents(on_event)
         self._link: JsonLines | None = None
         self._handle = 0   # дескриптор процесса посредника (winapi.wait_process)
         self._closed = False
         self._lock = threading.RLock()
         self._config: dict | None = None
-        self._state = State.STOPPED
-        self.declined = False
 
     @property
     def api(self) -> ClashApi | None:
-        if self._state != State.RUNNING or not self._config:
+        if self._events.state != State.RUNNING or not self._config:
             return None
         api = self._config["experimental"]["clash_api"]
         return ClashApi(int(api["external_controller"].rsplit(":", 1)[1]), api["secret"])
@@ -93,8 +90,8 @@ class RemoteRouter:
         with self._lock:
             if config is None and self._link is None:
                 self._config = None
-                if self._state != State.STOPPED and not self.declined:  # причина отказа UAC остаётся в состоянии
-                    self._set_state(State.STOPPED)
+                if self._events.state != State.STOPPED and not self.declined:  # отказ UAC остаётся в состоянии
+                    self._events.set_state(State.STOPPED)
                 return
             if self._link is None and not self._connect():
                 return
@@ -105,7 +102,6 @@ class RemoteRouter:
         self.apply(None)
 
     def guard(self, args: guard.Args) -> None:
-        """Запустить сторожа обновления; права администратора — у посредника. OSError — связи с ним нет."""
         with self._lock:
             if self._link:
                 self._send({"guard": asdict(args)})
@@ -124,37 +120,27 @@ class RemoteRouter:
 
     # --- внутреннее ---
 
-    def _notify(self, kind: CoreEvent, data: dict) -> None:
-        try:
-            self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять связь с посредником
-            pass
-
-    def _set_state(self, state: State, detail: str = "") -> None:
-        self._state = state
-        self._notify(CoreEvent.STATE, {"state": state, "detail": detail})
-
     def _connect(self) -> bool:
         if self._closed:
             return False
         if self.declined:
-            self._set_state(State.FAILED, T.singbox.uac_denied)
+            self._events.set_state(State.FAILED, T.singbox.uac_denied)
             return False
         token = secrets.token_hex(16)
         with loopback.listen() as srv:
             srv.settimeout(_ACCEPT_TIMEOUT)
-            self._set_state(State.STARTING)
+            self._events.set_state(State.STARTING)
             winapi.wait_process(self._handle, 0)   # дескриптор прежнего посредника: только закрыть
             self._handle = helper.spawn(helper.Args(srv.getsockname()[1], token))
             if not self._handle:
                 self.declined = True
-                self._set_state(State.FAILED, T.singbox.uac_denied)
+                self._events.set_state(State.FAILED, T.singbox.uac_denied)
                 return False
             try:
                 link, _ = loopback.accept(srv, token)
             except OSError:
                 self.declined = True  # запрос UAC оставлен без ответа — не повторять его на каждое изменение
-                self._set_state(State.FAILED, T.singbox.helper_no_connect)
+                self._events.set_state(State.FAILED, T.singbox.helper_no_connect)
                 return False
         self._link = link
         self._send({"init": {"exe": self._exe, "config_path": str(self._path)}})
@@ -166,7 +152,7 @@ class RemoteRouter:
             self._link.send(msg)
         except OSError as e:
             self._drop()
-            self._set_state(State.FAILED, T.singbox.helper_lost.format(error=e))
+            self._events.set_state(State.FAILED, T.singbox.helper_lost.format(error=e))
 
     def _drop(self) -> None:
         if self._link:
@@ -178,11 +164,12 @@ class RemoteRouter:
             for msg in link:
                 kind, data = CoreEvent(msg["kind"]), msg["data"]
                 if kind == CoreEvent.STATE:
-                    self._state = data["state"] = State(data["state"])
-                self._notify(kind, data)
+                    self._events.set_state(State(data["state"]), data["detail"])
+                else:
+                    self._events.send(kind, data)
         except (OSError, ValueError, KeyError):
             pass
         with self._lock:
             if self._link is link:   # посредник завершился сам, а не через close
                 self._drop()
-                self._set_state(State.FAILED, T.singbox.helper_exited)
+                self._events.set_state(State.FAILED, T.singbox.helper_exited)

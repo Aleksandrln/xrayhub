@@ -17,7 +17,7 @@ from common.runtime.process import Process
 from common.loopback import free_port
 from common.texts import T
 from engine.singbox import config as singbox_config
-from engine.singbox.host import RemoteRouter
+from engine.singbox.remote import RemoteRouter
 from engine.singbox.layout import DIRECT, Layout
 from engine.singbox.router import Router
 from engine.status import State, Status
@@ -127,8 +127,8 @@ def remote(router, monkeypatch):
 
     def spawn(args):
         p = Process(Executable(sys.executable, str(Path(__file__).resolve().parents[1])))
-        code = ("import sys; from common.runtime import helper; from engine.singbox import host; "
-                "host.main(helper.parse(sys.argv))")
+        code = ("import sys; from common.runtime import helper; from engine.singbox import remote; "
+                "remote.main(helper.parse(sys.argv))")
         p.start(["-c", code, *args.argv()])
         helpers.append(p)
         return True

@@ -26,7 +26,7 @@
 | `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI, MachineGuid и автозапуск (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32, список процессов (`NtQuerySystemInformation`) |
 | `common/wintray.py` | ctypes: значок и меню в трее |
 | `common/processes.py` | psutil: запущенные процессы, дерево процессов, владельцы сокетов, строка запуска |
-| `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`); `PortStats` — трафик порта |
+| `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`), `CoreEvents` — их отправка и текущее состояние, поле `_events` классов процессов; `PortStats` — трафик порта |
 | `engine/backoff.py` | `Backoff`: паузы перед повторным запуском упавшего процесса ядра |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
 | `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray api`, `docs/api.md`), версия |
@@ -40,8 +40,8 @@
 | `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети |
 | `engine/singbox/match.py` | подходит ли соединение Clash API под условия правила — как проверил бы sing-box |
 | `engine/singbox/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
-| `engine/singbox/router.py` | `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
-| `engine/singbox/host.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — интерфейс `Router` через него |
+| `engine/singbox/router.py` | `BaseRouter` — управление sing-box для `Tun`; `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
+| `engine/singbox/remote.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — управление sing-box через него |
 | `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; пользователи хаба xray плана; `port_rule` — правило адресов и сетей → правило портов xray (`PortRule`) |
 | `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода |
 | `engine/routing/reconnect.py` | `Reconnect`: закрытие открытых соединений, путь которых по новому плану изменился |

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, StrEnum
+from typing import Callable
 
 
 class State(str, Enum):
@@ -21,6 +22,27 @@ class CoreEvent(StrEnum):
     PORT = "port"     # xray: {"port": int, "ok": bool, "error": str} — результат применения фрагмента
     FRONT = "front"   # передний процесс порта: {"port": int, "ok": bool, "error": str} — открыл порт или почему нет
     HUB = "hub"       # xray: {"port": int} — порт хаба занят при запуске, выбран новый
+
+
+type EventCb = Callable[[CoreEvent, dict], None]   # подписчик событий процесса (служба)
+
+
+class CoreEvents:
+    """События процесса ядра — подписчику, и текущее состояние процесса. Ошибка подписчика не роняет поток ядра."""
+
+    def __init__(self, on_event: EventCb) -> None:
+        self._on_event = on_event
+        self.state = State.STOPPED
+
+    def send(self, kind: CoreEvent, data: dict) -> None:
+        try:
+            self._on_event(kind, data)
+        except Exception:  # noqa: BLE001 — любая ошибка подписчика
+            pass
+
+    def set_state(self, state: State, detail: str = "") -> None:
+        self.state = state
+        self.send(CoreEvent.STATE, {"state": state, "detail": detail})
 
 
 @dataclass(frozen=True)

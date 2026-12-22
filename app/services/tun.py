@@ -15,10 +15,10 @@ from engine import exes
 from engine.routing.live import LiveRules
 from engine.routing.plan import Plan
 from engine.singbox import config as singbox_config
-from engine.singbox.host import RemoteRouter
 from engine.singbox.layout import RULES_DIR, Layout
 from engine.singbox.program import ClashApi, ClashError
-from engine.singbox.router import Router
+from engine.singbox.remote import RemoteRouter
+from engine.singbox.router import BaseRouter, Router
 from engine.status import CoreEvent, State, Status
 from app.state.models import Settings
 
@@ -67,7 +67,7 @@ class Tun:
         self._pool = ThreadPool("tun", 1, post_event)
         self._router = self._new_router(settings.singbox_path)
 
-    def _new_router(self, exe: str) -> Router | RemoteRouter:
+    def _new_router(self, exe: str) -> BaseRouter:
         """TUN требует прав администратора: без них sing-box запускается через посредника с UAC,
         само приложение не перезапускается."""
         args = exe, self._config_path, self._on_router
@@ -115,7 +115,7 @@ class Tun:
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
                 self._layout = plan.layout
-            asked = isinstance(self._router, RemoteRouter) and not self._router.declined  # после отказа UAC не спросит
+            asked = not self._router.declined  # после отказа UAC не спросит
             self._router.apply(config)
             if asked and self._router.declined:   # отказ — в этом apply
                 self._on_declined()
@@ -156,8 +156,7 @@ class Tun:
 
     def allow_uac(self) -> None:
         """Снова разрешить запрос UAC, если прежний был отклонён."""
-        if isinstance(self._router, RemoteRouter):
-            self._router.declined = False
+        self._router.declined = False
 
     def guard(self, cores: list[str]) -> guard.Guard | None:
         """Заблокировать сеть на время обновления; None — sing-box не работает, защищать нечего. Долгий вызов —

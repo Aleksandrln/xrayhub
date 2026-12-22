@@ -229,7 +229,8 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
         monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
         monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
-    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None)
+    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
+                                    declined=False)
     return c, g, applied
 
 

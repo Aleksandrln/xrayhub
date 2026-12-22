@@ -10,9 +10,8 @@ from typing import Callable
 from common import loopback
 from common.texts import T
 from engine.backoff import Backoff
-from engine.status import CoreEvent
+from engine.status import CoreEvent, CoreEvents, EventCb
 from . import config as xray_config
-from .core import EventCb
 from .program import Xray, log_line, start_error
 
 _CHECK_EVERY = 2.0
@@ -41,7 +40,7 @@ class Fronts:
     открыт или почему нет, LOG — вывод с префиксом «[xray :порт]»."""
 
     def __init__(self, exe: str, on_event: EventCb, loglevel: str = "warning") -> None:
-        self._exe, self._on_event, self._loglevel = exe, on_event, loglevel
+        self._exe, self._events, self._loglevel = exe, CoreEvents(on_event), loglevel
         self._fronts: dict[int, _Front] = {}
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -92,13 +91,7 @@ class Fronts:
 
     def _output(self, port: int) -> Callable[[str], None]:
         prefix = f"[xray :{port}] "
-        return lambda line: self._notify(CoreEvent.LOG, {"line": log_line(prefix, line)})
-
-    def _notify(self, kind: CoreEvent, data: dict) -> None:
-        try:
-            self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — ошибка в подписчике не должна ронять поток
-            pass
+        return lambda line: self._events.send(CoreEvent.LOG, {"line": log_line(prefix, line)})
 
     def _start(self, f: _Front, check_busy: bool = False) -> None:
         """check_busy — порт, который не слушал свой передний: занят ли он другой программой. После своего процесса
@@ -122,18 +115,18 @@ class Fronts:
             return
         f.error = ""
         f.backoff.started()
-        self._notify(CoreEvent.FRONT, {"port": f.port, "ok": True, "error": ""})
+        self._events.send(CoreEvent.FRONT, {"port": f.port, "ok": True, "error": ""})
 
     def _failed(self, f: _Front, detail: str, error: str, retry: bool = True) -> None:
         """detail — в лог, error — у группы. retry False — запуск не поможет (нет файла): ждать новой спецификации."""
-        self._notify(CoreEvent.LOG, {"line": T.xray.front_failed_log.format(port=f.port, error=detail)})
+        self._events.send(CoreEvent.LOG, {"line": T.xray.front_failed_log.format(port=f.port, error=detail)})
         if retry:
-            self._notify(CoreEvent.LOG, {"line": T.xray.front_retry.format(port=f.port, delay=f.backoff.failed())})
+            self._events.send(CoreEvent.LOG, {"line": T.xray.front_retry.format(port=f.port, delay=f.backoff.failed())})
         else:
             f.backoff.give_up()
         if f.error != error:
             f.error = error
-            self._notify(CoreEvent.FRONT, {"port": f.port, "ok": False, "error": error})
+            self._events.send(CoreEvent.FRONT, {"port": f.port, "ok": False, "error": error})
 
     def _ensure_watch(self) -> None:
         if not self._watch or not self._watch.is_alive():

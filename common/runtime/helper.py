@@ -1,5 +1,5 @@
 """Командная строка посредника sing-box с правами администратора: `run.pyw --tun-helper <порт> <токен>`
-(в сборке — `XrayHub.exe --tun-helper …`). Связь с посредником — engine/singbox/host.py. program_argv — и для
+(в сборке — `XrayHub.exe --tun-helper …`). Связь с посредником — engine/singbox/remote.py. program_argv — и для
 автозапуска (common/autostart.py)."""
 from __future__ import annotations
 
