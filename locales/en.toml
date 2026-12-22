@@ -489,7 +489,13 @@ fallback = "Update: request went {way}, failed — {errors}"
 bad_hash = "The update file does not match the release SHA-256"
 start_failed = "Could not start the installer: {error}"
 routing_title = "Update with routing on?"
-routing_ask = "The whole network is blocked during the installation so that apps from the rules do not go out with your IP: apps without VPN are interrupted too. Remote desktop to this computer keeps working. It comes back when the new version starts sing-box; progress is shown in a console window. Without administrator rights the new version will ask for UAC again."
+routing_ask = """The network is blocked during the installation so that apps from the rules do not go online with your IP.
+
+• Apps without VPN are interrupted too.
+• Remote desktop keeps working.
+• Progress is shown in a console window.
+
+The network comes back by itself when the new version starts sing-box. If Windows asks for permission (UAC), confirm it."""
 block_failed = "Could not block the network for the installation: {error}"
 unguarded_title = "Update without blocking the network?"
 unguarded_ask = "Until the new version starts sing-box, apps from the rules will go direct, with your IP."
