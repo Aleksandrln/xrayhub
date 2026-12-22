@@ -76,8 +76,8 @@ def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
 
 class Updates:
     """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto).
-    group_port() — порт работающей группы, 0 — нет такой. block() — заблокировать сеть на время установки
-    (Tun.guard). UNGUARDED — MSI скачан, но заблокировать сеть не удалось (error): ставить ли — решает пользователь."""
+    group_port() — порт работающей группы, 0 — нет такой. block() — Tun.block_network. UNGUARDED — MSI скачан, но
+    заблокировать сеть не удалось (error): ставить ли — решает пользователь."""
 
     def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int],
                  block: Callable[[], Guard | None]) -> None:

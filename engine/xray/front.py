@@ -91,7 +91,7 @@ class Fronts:
 
     def _output(self, port: int) -> Callable[[str], None]:
         prefix = f"[xray :{port}] "
-        return lambda line: self._events.send(CoreEvent.LOG, {"line": log_line(prefix, line)})
+        return lambda line: self._events.log(log_line(prefix, line))
 
     def _start(self, f: _Front, check_busy: bool = False) -> None:
         """check_busy — порт, который не слушал свой передний: занят ли он другой программой. После своего процесса
@@ -119,9 +119,9 @@ class Fronts:
 
     def _failed(self, f: _Front, detail: str, error: str, retry: bool = True) -> None:
         """detail — в лог, error — у группы. retry False — запуск не поможет (нет файла): ждать новой спецификации."""
-        self._events.send(CoreEvent.LOG, {"line": T.xray.front_failed_log.format(port=f.port, error=detail)})
+        self._events.log(T.xray.front_failed_log.format(port=f.port, error=detail))
         if retry:
-            self._events.send(CoreEvent.LOG, {"line": T.xray.front_retry.format(port=f.port, delay=f.backoff.failed())})
+            self._events.log(T.xray.front_retry.format(port=f.port, delay=f.backoff.failed()))
         else:
             f.backoff.give_up()
         if f.error != error:

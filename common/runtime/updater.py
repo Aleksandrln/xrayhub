@@ -17,7 +17,6 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Protocol
 
 from common import loopback, texts, winapi
 from common.texts import T
@@ -26,7 +25,7 @@ from .guard import Guard
 _CONSOLE_FLAG = "--update-console"
 _UPDATED_FLAG = "--updated"
 _INSTALLED = (0, 3010)   # коды msiexec: установлено, 3010 — нужна перезагрузка
-_KEY_POLL = 0.1              # с
+_POLL_PAUSE = 0.1        # с: клавиши, состояние программы, занятость её exe
 _FREE_TIMEOUT = 10       # с: выход прежнего процесса программы и её посредника
 _TUN_TIMEOUT = 90        # с: запуск новой версии и ответ на UAC; дальше — меню, ожидание продолжается
 
@@ -88,7 +87,7 @@ def _wait_free(exe: str) -> None:
         except FileNotFoundError:
             return
         except OSError:
-            time.sleep(_KEY_POLL)
+            time.sleep(_POLL_PAUSE)
 
 
 class _App:
@@ -127,13 +126,7 @@ class _App:
             pass  # программа завершилась — exited
 
 
-class _Console(Protocol):
-    def say(self, text: str) -> None: ...
-
-    def key(self) -> str: ...
-
-
-class _Window:
+class _Console:
     """Окно консоли Windows."""
 
     def __init__(self) -> None:
@@ -198,7 +191,7 @@ class _Update:
                 return self._ask(T.updater.tun_failed.format(error=self._app.error), self._after_install())
             if time.monotonic() > deadline:
                 return self._ask(T.updater.tun_slow, self._after_install())
-            time.sleep(_KEY_POLL)
+            time.sleep(_POLL_PAUSE)
         return self._done()
 
     def _done(self) -> None:
@@ -214,14 +207,14 @@ class _Update:
             key = self._screen.key()
             if key.isdecimal() and 0 < int(key) <= len(items):
                 return items[int(key) - 1][1]
-            time.sleep(_KEY_POLL)
+            time.sleep(_POLL_PAUSE)
         return self._done()
 
 
 def main(args: Args) -> None:
     """Точка входа консоли."""
     texts.use(args.lang)
-    console = _Window()
+    console = _Console()
     link = loopback.JsonLines(loopback.connect(args.port, timeout=10))
     try:
         link.send({"token": args.token})

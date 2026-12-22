@@ -101,7 +101,7 @@ class RemoteRouter(BaseRouter):
     def stop(self) -> None:
         self.apply(None)
 
-    def guard(self, args: guard.Args) -> None:
+    def start_guard(self, args: guard.Args) -> None:
         with self._lock:
             if self._link:
                 self._send({"guard": asdict(args)})

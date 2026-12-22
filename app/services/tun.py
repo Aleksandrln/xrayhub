@@ -47,8 +47,8 @@ def _ipv6_mode() -> singbox_config.IPv6:
 
 
 class Tun:
-    """ready, pop_stopped, update — из пула Controller._ops (Routing.sync); router и файлы правил трогает только
-    свой однопоточный пул tun: запуск sing-box и UAC долгие."""
+    """ready, pop_stopped, update — из пула Controller._ops (Routing.sync), block_network — из пула Updates. sing-box
+    запускает и файлы правил пишет только свой однопоточный пул tun: запуск и UAC долгие."""
 
     def __init__(self, settings: Settings, config_path: Path, post_event: PostEvent,
                  on_declined: Callable[[], None]) -> None:
@@ -158,12 +158,12 @@ class Tun:
         """Снова разрешить запрос UAC, если прежний был отклонён."""
         self._router.declined = False
 
-    def guard(self, cores: list[str]) -> guard.Guard | None:
-        """Заблокировать сеть на время обновления; None — sing-box не работает, защищать нечего. Долгий вызов —
-        из пула Updates. OSError — не вышло."""
+    def block_network(self, cores: list[str]) -> guard.Guard | None:
+        """Заблокировать сеть на время обновления, кроме cores (exe ядер). Здесь, потому что права администратора есть
+        только у _router. None — sing-box не работает, защищать нечего; OSError — не вышло."""
         if self.status.state != State.RUNNING:
             return None
-        return guard.prepare(self._router.guard, cores)
+        return guard.prepare(self._router.start_guard, cores)
 
     def close(self) -> None:
         """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""

@@ -169,11 +169,11 @@ def test_remote_guard(remote):
     """Сторожа обновления запускает посредник; ошибка запуска (здесь — нет Program Files) доходит до программы."""
     r, events, _ = remote
     with pytest.raises(OSError, match=re.escape(T.singbox.helper_exited)):
-        guard.prepare(r.guard, [])                    # посредника нет
+        guard.prepare(r.start_guard, [])                    # посредника нет
     r.apply(_config())
     assert _wait(events, State.RUNNING)
     with pytest.raises(OSError, match="Program Files"):
-        guard.prepare(r.guard, ["xray"])
+        guard.prepare(r.start_guard, ["xray"])
     assert r.api                                      # sing-box продолжает работать
 
 

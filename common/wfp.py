@@ -32,6 +32,7 @@ _DYNAMIC = 1                                                    # FWPM_SESSION_F
 _AUTHN_DEFAULT = 0xFFFFFFFF                                     # RPC_C_AUTHN_DEFAULT
 _UDP, _ICMPV6 = 17, 58
 _LINK_LOCAL, _MULTICAST = (0xFE80, 10), (0xFF00, 8)             # fe80::/10, ff00::/8: первые 16 бит, длина
+_DISPLAY_NAME = "XrayHub update"                                # сеанс, подслой и фильтры в списках WFP
 
 
 class _Guid(ctypes.Structure):
@@ -144,7 +145,7 @@ def _wfp_filter(rule: _Rule, layer: str, sublayer: _Guid, keep: list) -> _Filter
         _Condition(_guid(field), _FLAGS_ALL_SET if field == _FLAGS else _EQUAL, _value(kind, value, keep))
         for field, kind, value in rule.conditions))
     keep.append(conditions)
-    return _Filter(display=_Display("XrayHub update", None), layer=_guid(layer), sublayer=sublayer,
+    return _Filter(display=_Display(_DISPLAY_NAME), layer=_guid(layer), sublayer=sublayer,
                    weight=_Value(_UINT8, 15 if rule.action == _PERMIT else 0), count=len(conditions),
                    conditions=ctypes.cast(conditions, ctypes.POINTER(_Condition)), action=rule.action)
 
@@ -177,12 +178,12 @@ def block(cores: list[str], app: str) -> int:
     rules = list(_wfp_rules([_app_id(p) for p in cores], _app_id(app), winapi.rdp_port()))
     handle = ctypes.c_void_p()
     _fwpm("FwpmEngineOpen0", None, _AUTHN_DEFAULT, None,
-          ctypes.byref(_Session(display=_Display("XrayHub update", None), flags=_DYNAMIC)), ctypes.byref(handle))
+          ctypes.byref(_Session(display=_Display(_DISPLAY_NAME), flags=_DYNAMIC)), ctypes.byref(handle))
     try:
         _fwpm("FwpmTransactionBegin0", handle, 0)
-        sublayer = _Guid.from_buffer_copy(uuid.uuid4().bytes_le)
+        sublayer = _guid(str(uuid.uuid4()))
         _fwpm("FwpmSubLayerAdd0", handle, ctypes.byref(
-            _SubLayer(key=sublayer, display=_Display("XrayHub update", None), weight=0xFFFF)), None)
+            _SubLayer(key=sublayer, display=_Display(_DISPLAY_NAME), weight=0xFFFF)), None)
         for rule in rules:
             for layer in rule.layers:
                 keep: list = []

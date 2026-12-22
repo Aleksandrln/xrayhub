@@ -2,10 +2,12 @@
 и программы. Сами фильтры — scripts/check_update_guard.py (Windows)."""
 import ctypes
 import dataclasses
+import json
 import queue
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -16,6 +18,7 @@ from common.runtime import guard, updater
 from common.texts import T
 from engine.status import State, Status
 
+_ROOT = Path(__file__).resolve().parents[1]
 # Новая версия: подключается к консоли, как run.pyw (updater.Report), и сообщает состояния из файла states.
 _APP = '''#!{python}
 import sys, time
@@ -64,7 +67,7 @@ def guarded(monkeypatch):
     monkeypatch.setattr(guard.wfp, "release", lambda h: released.set())
 
     def launch(args):
-        assert guard.parse(["x", "--update-guard", updater.json.dumps(dataclasses.asdict(args))]) == args
+        assert guard.parse(["x", "--update-guard", json.dumps(dataclasses.asdict(args))]) == args
         threading.Thread(target=guard.main, args=(args,), daemon=True).start()
 
     return launch, released, seen
@@ -104,13 +107,13 @@ def test_guard_failed(guarded, monkeypatch):
         guard.prepare(guard.start, [])
 
 
-def test_tun_guard(tmp_path):
+def test_tun_block_network(tmp_path):
     """sing-box не работает — сеть не блокируется; каждое состояние — в on_status."""
     t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: None, lambda: None)
     seen = []
     t.on_status = seen.append
     try:
-        assert t.guard([]) is None
+        assert t.block_network([]) is None
         t._on_router("state", {"state": State.RUNNING, "detail": ""})
         assert seen == [Status(State.RUNNING)]
     finally:
@@ -134,7 +137,7 @@ def update(tmp_path, monkeypatch):
     if sys.platform == "win32":
         pytest.skip("имитация — скрипт с shebang")
     exe = tmp_path / "app"
-    exe.write_text(_APP.format(python=sys.executable, root=str(updater.loopback.__file__.rsplit("/", 2)[0])))
+    exe.write_text(_APP.format(python=sys.executable, root=str(_ROOT)))
     exe.chmod(0o755)
     apps = []
 

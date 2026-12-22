@@ -40,6 +40,9 @@ class CoreEvents:
         except Exception:  # noqa: BLE001 — любая ошибка подписчика
             pass
 
+    def log(self, line: str) -> None:
+        self.send(CoreEvent.LOG, {"line": line})
+
     def set_state(self, state: State, detail: str = "") -> None:
         self.state = state
         self.send(CoreEvent.STATE, {"state": state, "detail": detail})

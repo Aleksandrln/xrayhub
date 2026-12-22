@@ -86,12 +86,13 @@ def run() -> None:
         check("после снятия сеть есть", reaches(CURL))
 
         # Сторож — отдельный процесс из исходников, без копии в Program Files.
+        procs: list[subprocess.Popen] = []
+
         def launch(args: guard.Args) -> None:
             code = (f"import sys; sys.path.insert(0, {str(HERE.parent)!r}); from common.runtime import guard; "
                     f"guard.main(guard.{args!r})")
             procs.append(subprocess.Popen([sys.executable, "-c", code]))
 
-        procs: list[subprocess.Popen] = []
         g = guard.prepare(launch, [core])
         link = loopback.JsonLines(loopback.connect(g.port, 5))
         link.send({"token": g.token})

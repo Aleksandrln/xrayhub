@@ -11,7 +11,7 @@ from common import loopback
 from common.runtime import guard
 from common.texts import T
 from engine.backoff import Backoff
-from engine.status import CoreEvent, CoreEvents, EventCb, State
+from engine.status import CoreEvents, EventCb, State
 from .program import ClashApi, SingBox
 
 _POLL_INTERVAL = 2.0
@@ -32,7 +32,7 @@ class BaseRouter(ABC):
         """Запустить sing-box с config; тот же конфиг работающий процесс не перезапускает. None — остановить."""
 
     @abstractmethod
-    def guard(self, args: guard.Args) -> None:
+    def start_guard(self, args: guard.Args) -> None:
         """Запустить сторожа обновления (guard.start) с правами администратора. OSError — не вышло."""
 
     @abstractmethod
@@ -83,7 +83,7 @@ class Router(BaseRouter):
             if self._events.state != State.STOPPED:
                 self._events.set_state(State.STOPPED)
 
-    def guard(self, args: guard.Args) -> None:
+    def start_guard(self, args: guard.Args) -> None:
         guard.start(args)
 
     def close(self) -> None:
@@ -92,7 +92,7 @@ class Router(BaseRouter):
     # --- внутреннее ---
 
     def _on_output(self, line: str) -> None:
-        self._events.send(CoreEvent.LOG, {"line": "[sing-box] " + _UPTIME.sub(r"\1", line, count=1)})
+        self._events.log("[sing-box] " + _UPTIME.sub(r"\1", line, count=1))
 
     def _launch(self) -> None:
         self._box.stop()  # TUN и порт Clash API прежнего процесса заняты до его завершения
@@ -109,7 +109,7 @@ class Router(BaseRouter):
             if err := self._box.check(self._path):
                 self._backoff.give_up()
                 self._events.set_state(State.FAILED, T.singbox.check_failed.format(error=err))
-                self._events.send(CoreEvent.LOG, {"line": f"[sing-box] check: {err}"})
+                self._events.log(f"[sing-box] check: {err}")
                 return
             self._box.start(self._path, port, api["secret"])
         except (OSError, TimeoutError) as e:
@@ -128,7 +128,7 @@ class Router(BaseRouter):
     def _fail(self, detail: str) -> None:
         self._events.set_state(State.FAILED, detail)
         delay = self._backoff.failed()
-        self._events.send(CoreEvent.LOG, {"line": T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay)})
+        self._events.log(T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay))
 
     def _watchdog(self) -> None:
         while True:

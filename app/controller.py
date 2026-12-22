@@ -10,12 +10,10 @@ from __future__ import annotations
 import queue
 import time
 from dataclasses import replace
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from common.events import Event
 from common.threads import ThreadPool
-from common.runtime.guard import Guard
-from common.runtime.updater import Report
 from engine import exes
 from engine.status import State
 from engine.xray.probe import Pings
@@ -35,6 +33,10 @@ from .services.tun import Tun
 from .services.updates import Updates
 from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
+
+if TYPE_CHECKING:
+    from common.runtime.guard import Guard
+    from common.runtime.updater import Report
 
 _SAVE_DELAY = 0.5   # с: изменения из интерфейса за это время — одной записью state.json
 
@@ -63,7 +65,7 @@ class Controller:
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
-        self.updates = Updates(store, self.post_event, self._group_port, self._guard)
+        self.updates = Updates(store, self.post_event, self._group_port, self._block_network)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
@@ -113,10 +115,9 @@ class Controller:
         groups = sorted(self.store.groups, key=lambda g: g.id != self.store.selected)
         return next((g.port for g in groups if self.ports.group_up(g)), 0)
 
-    def _guard(self) -> Guard | None:
-        """Сеть на время обновления (Tun.guard): открыта ядрам."""
+    def _block_network(self) -> Guard | None:
         s = self.store.settings
-        return self.tun.guard([s.xray_path, s.singbox_path])
+        return self.tun.block_network([s.xray_path, s.singbox_path])
 
     def updated(self, report: Report) -> None:
         """Программу запустила консоль обновления, до sync: состояние TUN — ей. Маршрутизация включается: до обновления
