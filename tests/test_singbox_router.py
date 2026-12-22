@@ -1,6 +1,7 @@
 """Router, SingBox и RemoteRouter (посредник) на имитации sing-box (скрипт python): проверка конфига,
 запуск, Clash API, остановка."""
 import json
+import re
 import socket
 import sys
 import time
@@ -10,7 +11,7 @@ import pytest
 
 from app.services import tun
 from app.state.models import Settings
-from common.runtime import helper
+from common.runtime import guard, helper
 from common.runtime.models import Executable
 from common.runtime.process import Process
 from common.loopback import free_port
@@ -162,6 +163,18 @@ def test_remote_router(remote):
     while time.monotonic() < deadline and helpers[0].alive:
         time.sleep(0.1)
     assert not helpers[0].alive
+
+
+def test_remote_guard(remote):
+    """Сторожа обновления запускает посредник; ошибка запуска (здесь — нет Program Files) доходит до программы."""
+    r, events, _ = remote
+    with pytest.raises(OSError, match=re.escape(T.singbox.helper_exited)):
+        guard.prepare(r.guard, [])                    # посредника нет
+    r.apply(_config())
+    assert _wait(events, State.RUNNING)
+    with pytest.raises(OSError, match="Program Files"):
+        guard.prepare(r.guard, ["xray"])
+    assert r.api                                      # sing-box продолжает работать
 
 
 def test_remote_rejects_non_object(remote):

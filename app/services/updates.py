@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Callable
 from common import paths, winapi
 from common.events import Event
 from common.fetch import HttpStatus, any_way, download, fetch
+from common.runtime import updater
 from common.texts import T
 from common.threads import ThreadPool
 from app.state.store import Store
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from email.message import Message
 
     from app.controller import PostEvent
+    from common.runtime.guard import Guard
 
 REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)
 _API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черновиков и pre-release
@@ -29,8 +31,8 @@ _PERIOD = 24 * 3600                           # с: автоматическая
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = paths.CONFIG / "version.txt"
 
-IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, READY, FAILED = \
-    "", "checking", "latest", "available", "downloading", "ready", "failed"
+IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, READY, UNGUARDED, FAILED = \
+    "", "checking", "latest", "available", "downloading", "ready", "unguarded", "failed"
 
 
 def _current_version() -> str:
@@ -74,19 +76,23 @@ def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
 
 class Updates:
     """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto).
-    group_port() — порт работающей группы, 0 — нет такой."""
+    group_port() — порт работающей группы, 0 — нет такой. block() — заблокировать сеть на время установки
+    (Tun.guard). UNGUARDED — MSI скачан, но заблокировать сеть не удалось (error): ставить ли — решает пользователь."""
 
-    def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int]) -> None:
+    def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int],
+                 block: Callable[[], Guard | None]) -> None:
         self._store = store
         self._post_event = post_event
         self._group_port = group_port
+        self._block = block
         self._pool = ThreadPool("update", 1, post_event)
         self.version = _current_version()
         self.state = IDLE
         self.release: _Release | None = None
         self.progress = 0.0
         self.error = ""
-        self._installer: Path | None = None   # скачанный MSI (READY)
+        self._installer: Path | None = None   # скачанный MSI (READY, UNGUARDED)
+        self._guard: Guard | None = None      # сеть заблокирована: MSI ставит консоль обновления
         self._shown = 0.0                    # время последнего события о загрузке
 
     @staticmethod
@@ -104,7 +110,7 @@ class Updates:
 
     def due(self) -> bool:
         """Пора автоматической проверки: с последней удачной прошло _PERIOD."""
-        return not self.busy and self.state not in (AVAILABLE, READY) and \
+        return not self.busy and self.state not in (AVAILABLE, READY, UNGUARDED) and \
             time.time() - self._store.update_checked >= _PERIOD
 
     def check(self, auto: bool = False) -> None:
@@ -158,7 +164,18 @@ class Updates:
             self._set(FAILED)
             return
         self._installer = path
+        try:
+            self._guard = self._block()
+        except OSError as e:
+            self.error = T.update.block_failed.format(error=e)
+            self._set(UNGUARDED)
+            return
         self._set(READY)
+
+    def install_unguarded(self) -> None:
+        """Согласие ставить без блокировки сети (UNGUARDED)."""
+        if self.state == UNGUARDED:
+            self._set(READY)
 
     def _any_way[R](self, call: Callable[..., R], url: str, *args) -> R:
         return any_way(call, url, *args, port=self._group_port(),
@@ -172,12 +189,14 @@ class Updates:
             self._post_event(Event.UPDATE, False)
 
     def install_command(self) -> str:
-        """Строка запуска установки (cmd /c) скачанного MSI; пусто — не READY. Запускать после выхода из программы
-        (winapi.start_detached): MSI заменяет её файлы.
+        """Строка запуска установки скачанного MSI; пусто — не READY. Запускать после выхода из программы
+        (winapi.start_detached): MSI заменяет её файлы. Сеть заблокирована — консоль обновления, иначе cmd /c:
         msiexec — полоса прогресса без «Отмена» (/qb-!), AUTOSTART=1 — MSI запустит новую версию. Код выхода не 0
         и не 3010 (нужна перезагрузка) — установка не удалась, откат MSI вернул прежнюю версию: её запускает cmd."""
         if self.state != READY or not self._installer:
             return ""
+        if self._guard:
+            return updater.command(self._guard, str(self._installer), sys.executable)
         exe = f'start "" "{sys.executable}"'
         return (f'cmd /d /c start "" /wait msiexec /i "{self._installer}" /qb-! /norestart AUTOSTART=1'
                 f' & (if errorlevel 1 if not errorlevel 3010 {exe}) & (if errorlevel 3011 {exe})')
@@ -185,7 +204,7 @@ class Updates:
     def _set(self, state: str, auto: bool = False) -> None:
         """Ошибка — ещё и строкой «Лога»: в карточке длинный текст обрезан."""
         self.state = state
-        if state == FAILED:
+        if state in (FAILED, UNGUARDED):
             self._post_event(Event.LOG, self.error)
         self._post_event(Event.UPDATE, auto)
 

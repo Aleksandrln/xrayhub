@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import secrets
 import socket
 import threading
 import uuid
@@ -132,3 +133,20 @@ class JsonLines:
         with contextlib.suppress(OSError):
             self._file.close()
         self.sock.close()
+
+
+def accept(srv: socket.socket, token: str) -> tuple[JsonLines, dict]:
+    """Подключение, чьё первое сообщение содержит token, и само сообщение; чужие закрываются. OSError — таймаут
+    ожидания srv."""
+    while True:
+        conn, _ = srv.accept()
+        conn.settimeout(10)
+        link = JsonLines(conn)
+        try:
+            msg = link.recv()
+        except (OSError, ValueError):
+            msg = None
+        if isinstance(msg, dict) and secrets.compare_digest(str(msg.get("token")).encode(), token.encode()):
+            conn.settimeout(None)
+            return link, msg
+        link.close()

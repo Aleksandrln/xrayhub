@@ -14,6 +14,7 @@ from typing import Protocol
 
 from common.events import Event
 from common.threads import ThreadPool
+from common.runtime.guard import Guard
 from engine import exes
 from engine.xray.probe import Pings
 from .actions.apps import Apps
@@ -60,7 +61,7 @@ class Controller:
         self.pings = Pings(self.post_event)
         self.conns = Connections(self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
-        self.updates = Updates(store, self.post_event, self._group_port)
+        self.updates = Updates(store, self.post_event, self._group_port, self._guard)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
         self._saves = ThreadPool("save", 1, self.post_event)
         self._save_queued = False
@@ -109,6 +110,11 @@ class Controller:
         """Порт работающей группы для запросов программы: выбранной, иначе первой; 0 — ни одной."""
         groups = sorted(self.store.groups, key=lambda g: g.id != self.store.selected)
         return next((g.port for g in groups if self.ports.group_up(g)), 0)
+
+    def _guard(self) -> Guard | None:
+        """Сеть на время обновления (Tun.guard): открыта ядрам."""
+        s = self.store.settings
+        return self.tun.guard([s.xray_path, s.singbox_path])
 
     # --- настройки и вид окна ---
 

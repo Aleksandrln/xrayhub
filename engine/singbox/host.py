@@ -3,7 +3,8 @@
 TUN требует прав администратора, а XrayHub работает без них. Через UAC запускается только посредник
 (командная строка — common/runtime/helper.py): он подключается к 127.0.0.1:<порт> приложения, предъявляет
 токен и держит `Router` — процесс sing-box. По сокету — строки JSON:
-  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "lang": код языка}
+  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "lang": код языка},
+                          {"guard": guard.Args} — запустить сторожа обновления
   посредник → приложение  {"token"}, затем события Router {"kind", "data"}
 Язык сообщений посредника — "lang" последнего apply (common.texts.current приложения).
 Сокет закрылся (XrayHub завершился или упал) — посредник останавливает sing-box и выходит.
@@ -11,14 +12,14 @@ TUN требует прав администратора, а XrayHub работ�
 from __future__ import annotations
 
 import secrets
-import socket
 import threading
+from dataclasses import asdict
 from pathlib import Path
 from typing import Callable
 
 from common import loopback, texts, winapi
 from common.loopback import JsonLines
-from common.runtime import helper
+from common.runtime import guard, helper
 from common.texts import T
 from engine.status import CoreEvent, State
 from .program import ClashApi
@@ -44,6 +45,8 @@ def main(args: helper.Args) -> None:
         for msg in link:
             if "init" in msg:
                 router = Router(msg["init"]["exe"], Path(msg["init"]["config_path"]), send)
+            elif "guard" in msg:
+                guard.start(guard.Args(**msg["guard"]))
             elif "apply" in msg and router:
                 if msg["lang"] != texts.current():
                     texts.use(msg["lang"])
@@ -101,6 +104,14 @@ class RemoteRouter:
     def stop(self) -> None:
         self.apply(None)
 
+    def guard(self, args: guard.Args) -> None:
+        """Запустить сторожа обновления; права администратора — у посредника. OSError — связи с ним нет."""
+        with self._lock:
+            if self._link:
+                self._send({"guard": asdict(args)})
+            if not self._link:
+                raise OSError(T.singbox.helper_exited)
+
     def close(self) -> None:
         """Остановить sing-box и дождаться выхода посредника: после close файлы программы свободны (обновление)."""
         with self._lock:
@@ -140,8 +151,7 @@ class RemoteRouter:
                 self._set_state(State.FAILED, T.singbox.uac_denied)
                 return False
             try:
-                while not (link := self._accept(srv, token)):
-                    pass   # чужое подключение: ждать своё
+                link, _ = loopback.accept(srv, token)
             except OSError:
                 self.declined = True  # запрос UAC оставлен без ответа — не повторять его на каждое изменение
                 self._set_state(State.FAILED, T.singbox.helper_no_connect)
@@ -150,22 +160,6 @@ class RemoteRouter:
         self._send({"init": {"exe": self._exe, "config_path": str(self._path)}})
         threading.Thread(target=self._read, args=(link,), name="tun-helper", daemon=True).start()
         return True
-
-    @staticmethod
-    def _accept(srv: socket.socket, token: str) -> JsonLines | None:
-        """Подключение посредника с токеном или None — чужое. OSError — таймаут ожидания."""
-        conn, _ = srv.accept()
-        conn.settimeout(10)
-        link = JsonLines(conn)
-        try:
-            ok = (link.recv() or {}).get("token") == token
-        except (OSError, ValueError):
-            ok = False
-        if not ok:
-            link.close()
-            return None
-        conn.settimeout(None)
-        return link
 
     def _send(self, msg: dict) -> None:
         try:

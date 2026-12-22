@@ -363,15 +363,21 @@ class MainWindow:
 
     def _on_update(self, auto: bool) -> None:
         """Состояние обновления (Updates): карточка «О программе»; по расписанию — тост о новой версии;
-        MSI скачан — выход и установка (run.pyw)."""
+        MSI скачан — выход и установка (run.pyw); сеть не заблокировать — вопрос, ставить ли без этого."""
         u = self.ctrl.updates
         self._about.show_update()
         if auto and u.state == updates.AVAILABLE and u.release:
             self.toast(T.update.available_toast.format(version=u.release.version), ACCENT,
                        (T.update.details, lambda: self._nav("about")))
+        elif u.state == updates.UNGUARDED:
+            self.confirm(T.update.unguarded_title, f"{u.error}\n\n{T.update.unguarded_ask}", self._on_install_unguarded,
+                         T.update.install)
         elif u.state == updates.READY:
             self.install = u.install_command()
             self._quit()
+
+    def _on_install_unguarded(self) -> None:
+        self.ctrl.updates.install_unguarded()
 
     def _on_tray(self, action: str | tuple) -> None:
         """Пункт меню трея (gui/tray.py). ("route", id правила, "group" | "action", значение) — куда перевести

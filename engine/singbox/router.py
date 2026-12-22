@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from common import loopback
+from common.runtime import guard
 from common.texts import T
 from engine.backoff import Backoff
 from engine.status import CoreEvent, State
@@ -64,6 +65,10 @@ class Router:
             self._box.stop()
             if self._state != State.STOPPED:
                 self._set_state(State.STOPPED)
+
+    def guard(self, args: guard.Args) -> None:
+        """Запустить сторожа обновления; права администратора — у самой программы."""
+        guard.start(args)
 
     def close(self) -> None:
         """Выход из приложения (общий интерфейс с host.RemoteRouter)."""

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from common import processes, winapi
 from common.events import Event
+from common.runtime import guard
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
@@ -59,6 +60,7 @@ class Tun:
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self._live = LiveRules(config_path.parent / RULES_DIR)
         self._ipv6: singbox_config.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
+        self.on_status: Callable[[Status], None] = lambda status: None  # каждое новое status (консоль обновления)
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._layout: Layout | None = None  # раскладка, с которой запущен sing-box (пул tun)
         self._stopped = False  # sing-box остановился или упал после прошлого pop_stopped
@@ -124,8 +126,7 @@ class Tun:
         except (OSError, ClashError) as e:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
         if problem:
-            self.status = Status(State.FAILED, problem)
-            self._post_event(Event.TUN)
+            self._set_status(Status(State.FAILED, problem))
 
     def set_known(self, names: list[str] | None) -> None:
         """Известные программы (имена exe): остальным вместо «Все остальные» — отказ; None — известна любая (отказ
@@ -158,18 +159,29 @@ class Tun:
         if isinstance(self._router, RemoteRouter):
             self._router.declined = False
 
+    def guard(self, cores: list[str]) -> guard.Guard | None:
+        """Заблокировать сеть на время обновления; None — sing-box не работает, защищать нечего. Долгий вызов —
+        из пула Updates. OSError — не вышло."""
+        if self.status.state != State.RUNNING:
+            return None
+        return guard.prepare(self._router.guard, cores)
+
     def close(self) -> None:
         """sing-box останавливается обязательно: иначе остаются TUN и изменённые маршруты."""
         self._pool.close()
         self._router.close()
 
+    def _set_status(self, status: Status) -> None:
+        self.status = status
+        self.on_status(status)
+        self._post_event(Event.TUN)
+
     def _on_router(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
-            self.status = Status(data["state"], data["detail"])
+            self._set_status(Status(data["state"], data["detail"]))
             if data["state"] == State.RUNNING:
                 self._pool.submit(self._select)
             self._stopped = self._stopped or data["state"] in (State.STOPPED, State.FAILED)
-            self._post_event(Event.TUN)
         elif kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
 

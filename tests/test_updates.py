@@ -12,6 +12,7 @@ import pytest
 
 from app.services import updates
 from common import fetch
+from common.runtime.guard import Guard
 from app.state.store import Store
 
 
@@ -33,10 +34,10 @@ def test_parse_release():
     assert updates._number("v0.10.0") > updates._number("0.9.9") and updates._number("x") == ()
 
 
-def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0):
+def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0, block=lambda: None):
     events = []
     store = Store(tmp_path)
-    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)), lambda: port)
+    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)), lambda: port, block)
     u.version = "0.1.0"
     monkeypatch.setattr(u._pool, "submit", lambda fn, *args: fn(*args))
     monkeypatch.setattr(u, "_culture", lambda: culture)
@@ -98,6 +99,28 @@ def test_download(tmp_path, monkeypatch):
     u.release, u.state = updates._Release("0.2.0", "page", src.as_uri(), "0" * 64), updates.AVAILABLE
     u.download()
     assert u.state == updates.FAILED and not (tmp_path / "dl" / src.name).exists() and not u.install_command()
+
+
+def test_download_blocks_network(tmp_path, monkeypatch):
+    """sing-box работает — MSI ставит консоль обновления; сеть не заблокировать — только с согласия, без консоли."""
+    src = tmp_path / "XrayHub-0.2.0-ru-RU.msi"
+    src.write_bytes(b"msi")
+    release = updates._Release("0.2.0", "page", src.as_uri(), hashlib.sha256(b"msi").hexdigest())
+    u, _, _ = _updates(tmp_path, monkeypatch, "", block=lambda: Guard(5, "t", "copy.exe"))
+    u.release, u.state = release, updates.AVAILABLE
+    u.download()
+    assert u.state == updates.READY and u.install_command().startswith("copy.exe --update-console ")
+
+    def fail():
+        raise OSError("0x5")
+
+    u, _, events = _updates(tmp_path, monkeypatch, "", block=fail)
+    u.release, u.state = release, updates.AVAILABLE
+    u.download()
+    assert u.state == updates.UNGUARDED and "0x5" in u.error and not u.install_command() and not u.due()
+    assert ("log", u.error) in events
+    u.install_unguarded()
+    assert u.state == updates.READY and u.install_command().startswith("cmd ")
 
 
 class _Proxy(http.server.BaseHTTPRequestHandler):

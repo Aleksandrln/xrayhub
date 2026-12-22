@@ -104,6 +104,7 @@ class AboutPage:
             updates.DOWNLOADING: (T.update.downloading.format(version=version, percent=int(u.progress * 100)), GREY,
                                   T.update.install),
             updates.READY: (T.update.installing.format(version=version), ACCENT, T.update.install),
+            updates.UNGUARDED: (u.error, RED, T.update.retry),
             updates.FAILED: (u.error, RED, T.update.retry if msi else T.update.check),
         }[u.state]
         a.update_text, a.update_tone, a.update_action = text, tone, action
@@ -116,11 +117,10 @@ class AboutPage:
 
     def _on_update(self) -> None:
         """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить.
-        sing-box работает — сначала предупреждение: до запуска новой версии TUN нет, приложения правил идут
-        напрямую."""
+        sing-box работает — сначала предупреждение: на время установки сеть блокируется."""
         u = self._updates
         r = u.release
-        if u.state in (updates.AVAILABLE, updates.FAILED) and r and r.msi:
+        if u.state in (updates.AVAILABLE, updates.UNGUARDED, updates.FAILED) and r and r.msi:
             if self._win.ctrl.tun.status.state == State.RUNNING:
                 self._win.confirm(T.update.routing_title, T.update.routing_ask, self._on_download, T.update.install)
             else:
