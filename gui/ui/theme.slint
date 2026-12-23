@@ -101,11 +101,15 @@ export component Pic inherits Rectangle {
     }
 }
 
-// Правый клик в TouchArea: точка меню — место клика.
-export global Pointer {
-    public function anchor(area-x: length, area-y: length, mouse-x: length, mouse-y: length) {
-        Anchor.x = area-x + mouse-x;
-        Anchor.y = area-y + mouse-y;
+// TouchArea с правым щелчком: menu — точка меню (Anchor) уже под указателем.
+export component MenuArea inherits TouchArea {
+    callback menu();
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+            Anchor.x = self.absolute-position.x + self.mouse-x;
+            Anchor.y = self.absolute-position.y + self.mouse-y;
+            root.menu();
+        }
     }
 }
 

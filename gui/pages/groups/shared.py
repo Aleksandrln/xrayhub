@@ -147,7 +147,10 @@ def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
 
 
-def _on_group_on(win: MainWindow, group_id: str) -> None:
+def on_group_on(win: MainWindow, group_id: str, server: Server | None = None) -> None:
+    """Включить группу; server — сервер пустой группы."""
+    if server:
+        win.ctrl.groups.to_free(group_id, server)
     win.ctrl.groups.set_enabled(group_id, True)
 
 
@@ -159,7 +162,7 @@ def warn_group_off(win: MainWindow, *rule_ids: str) -> None:
         if (r := store.rules.get(rule_id)) and r.enabled and not store.rule_on(r) \
                 and (g := store.groups.get(r.group_id)):
             win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
-                      (T.rules.group_on, lambda: _on_group_on(win, g.id)))
+                      (T.rules.group_on, lambda: on_group_on(win, g.id)))
             return
 
 

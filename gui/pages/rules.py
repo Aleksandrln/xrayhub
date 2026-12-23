@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
-from app.state.models import GROUP, OTHERS, Rule
+from app.state.models import GROUP, OTHERS, Group, Rule
 from app.state.rules import is_site
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
@@ -18,7 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
-from .groups.shared import set_rule_enabled, warn_group_off
+from .groups.shared import on_group_on, set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -153,6 +153,9 @@ class RulesPage:
                                      lambda s: self._on_route_server(rule_id, s),
                                      lambda a: self._on_route_action(rule_id, a))
 
+    def _on_pick_server(self, g: Group) -> None:
+        self._win.dialogs.free_server(g, lambda s: on_group_on(self._win, g.id, s))
+
     def _on_route_group(self, rule_id: str, group_id: str) -> None:
         self._win.ctrl.rules.route_to_group(rule_id, group_id)
         warn_group_off(self._win, rule_id)
@@ -200,10 +203,25 @@ class RulesPage:
         every = Item(T.rules.merge_all.format(n=len(rules)), lambda: self._on_merge(rule_id, {r.id for r in rules}))
         return [every, "-", *each] if len(rules) > 1 else each
 
+    def _group_item(self, rule: Rule) -> Item | None:
+        """Как запустить группу правила: пустой — выбрать сервер, выключенной — включить; серый пункт — рабочего
+        сервера нет, Groups.power её не включит."""
+        store = self._win.ctrl.store
+        g = store.groups.get(rule.group_id) if rule.action == GROUP else None
+        if not g:
+            return None
+        if not g.refs:
+            return Item(T.rules.group_pick, lambda: self._on_pick_server(g), "server", panel=True)
+        if g.enabled:
+            return None
+        ready = store.catalog.resolve(g) is not None
+        return Item(T.rules.group_on, lambda: on_group_on(self._win, g.id), "power",
+                    "" if ready else T.status.server_missing, disabled=not ready)
+
     def _on_menu(self, rule_id: str) -> None:
         """«···» и правый клик по строке правила. Шапка — куда идёт трафик, удаление — корзина в ней. «Выше» и «Ниже» —
-        мимо соседа в списке (скрытые поиском остаются на месте); у правила адресов и сетей ещё «Дублировать»,
-        у правила приложений — «Сгруппировать с» и «Разгруппировать»."""
+        мимо соседа в списке (скрытые поиском остаются на месте); группа не работает — _group_item; у правила адресов
+        и сетей ещё «Дублировать», у правила приложений — «Сгруппировать с» и «Разгруппировать»."""
         if not (rule := self._win.ctrl.store.rules.get(rule_id)):
             return
         site = is_site(rule)
@@ -214,6 +232,7 @@ class RulesPage:
                         lambda: self._on_delete(rule), T.rules.delete_title)
         self._win.menu([
             Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
+            self._group_item(rule),
             site and Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
             bool(merge) and Item(T.rules.menu_merge, merge, "merge"),
             len(rule.processes) > 1 and Item(T.rules.menu_split, lambda: self._on_split(rule_id), "split",
