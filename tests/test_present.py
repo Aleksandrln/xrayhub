@@ -4,11 +4,13 @@ from types import SimpleNamespace
 
 from app.state.models import GROUP, Group, Rule
 from app.state.store import Store
+from common.parser.models import Server
 from engine.routing.plan import BLOCK
 from engine.status import PortStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
+from gui.pages.rules import RulesPage
 from gui.present import action_name, off_fate, rule_speeds, rule_target
 
 
@@ -139,3 +141,23 @@ def test_rule_target_off_group():
     assert detail(rule) == off_fate(ctrl) and detail(others) == action_name(BLOCK)
     g.enabled = True
     assert detail(rule) == detail(others) == action_name(BLOCK)
+
+
+def test_rule_menu_group_item():
+    """Меню правила: пустой группе — выбор сервера, выключенной — включение (серое без рабочего сервера)."""
+    store = Store()
+    server = Server("США", "vless", "h", 1, "raw")
+    store.catalog.add_manual([server])
+    g = Group("a", port=1, enabled=False)
+    store.groups[:] = [g]
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)))
+    rule = Rule(processes=["a.exe"], action=GROUP, group_id=g.id)
+    assert RulesPage._group_item(page, Rule(action=BLOCK)) is None
+    assert RulesPage._group_item(page, rule).text == T.rules.group_pick
+    g.free, g.working = store.catalog.ref(server), server.id
+    item = RulesPage._group_item(page, rule)
+    assert item.text == T.rules.group_on and not item.disabled
+    g.working = "gone"
+    assert RulesPage._group_item(page, rule).disabled
+    g.working, g.enabled = server.id, True
+    assert RulesPage._group_item(page, rule) is None

@@ -1,7 +1,7 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, Pointer, PromptLine, Dashed } from "theme.slint";
+import { Theme, Icon, Pic, IconButton, Segmented, PageTitle, MenuArea, PromptLine, Dashed } from "theme.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -124,15 +124,10 @@ component ServerLine inherits Rectangle {
     in property <ServerRow> item;
     in property <bool> show-source;
     background: item.live ? Theme.active : area.has-hover ? Theme.hover : Theme.card;
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
         clicked => { Servers.connect(root.item.key); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Servers.menu(root.item.key);
-            }
-        }
+        menu => { Servers.menu(root.item.key); }
     }
     HorizontalLayout {
         padding-right: 4px;

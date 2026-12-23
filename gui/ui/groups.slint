@@ -3,7 +3,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, Pointer, Dashed, InlineLine, PromptLine,
+    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, MenuArea, Dashed, InlineLine,
+    PromptLine,
 } from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
@@ -400,6 +401,7 @@ component ServerSelect inherits Rectangle {
     in property <int> font-weight: 600;
     in property <bool> enabled: true;  // false — без ▾, щелчок не открывает список
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     property <bool> hot: area.has-hover && root.enabled;
     height: 32px;
     border-radius: 6px;
@@ -460,7 +462,7 @@ component ServerSelect inherits Rectangle {
             tint: Theme.grey;
         }
     }
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
             if !root.enabled {
@@ -471,6 +473,10 @@ component ServerSelect inherits Rectangle {
             Side.left = root.absolute-position.x + root.width;
             Side.y = root.absolute-position.y + root.height + 4px;
             root.clicked();
+        }
+        menu => {
+            Hint.text = "";
+            root.menu();
         }
         changed has-hover => {
             if (self.has-hover && !root.empty) {
@@ -497,19 +503,14 @@ component SlotLine inherits Rectangle {
     property <bool> active: !root.empty && !root.locked;
     height: 34px;
     background: s.working ? Theme.active : area.has-hover && root.active ? Theme.badge : transparent;
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: root.active ? pointer : default;
         clicked => {
             if root.active {
                 Groups.slot-pick(root.group, root.s.key);
             }
         }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !root.empty) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Groups.slot-menu(root.group, root.s.key);
-            }
-        }
+        menu => { Groups.slot-menu(root.group, root.s.key); }
     }
     if root.free: DashStripe { x: 0; }
     HorizontalLayout {
@@ -562,6 +563,7 @@ component SlotLine inherits Rectangle {
                 font-size: Theme.body;
                 font-weight: 400;
                 clicked => { Groups.change-free(root.group); }
+                menu => { Groups.slot-menu(root.group, root.s.key); }
             }
         }
         if !root.free: Pic {
@@ -669,7 +671,8 @@ component AppGrip inherits TouchArea {
     }
     pointer-event(e) => {
         if e.button == PointerEventButton.right && e.kind == PointerEventKind.up && !Groups.selecting {
-            Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
+            Anchor.x = self.absolute-position.x + self.mouse-x;
+            Anchor.y = self.absolute-position.y + self.mouse-y;
             root.open-menu();
         } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
             root.press-x = self.mouse-x;
@@ -1185,14 +1188,9 @@ component Card inherits Rectangle {
         stroke: 2px;
         tint: Theme.accent;
     }
-    area := TouchArea {
+    area := MenuArea {
         clicked => { Groups.select(root.card.id); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Groups.menu(root.card.id);
-            }
-        }
+        menu => { Groups.menu(root.card.id); }
         VerticalLayout {
             padding: 14px;
             spacing: 12px;

@@ -2,7 +2,7 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Anchor, Icon, IconButton, PageTitle, Pointer, PromptLine, AppTile } from "theme.slint";
+import { Theme, Anchor, Icon, IconButton, PageTitle, MenuArea, PromptLine, AppTile } from "theme.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {
@@ -146,15 +146,10 @@ component Tail inherits HorizontalLayout {
 component AppHead inherits Rectangle {
     in property <ConnRow> item;
     background: area.has-hover ? Theme.hover : Theme.panel;
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
         clicked => { Conns.fold(root.item.key); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Conns.menu(root.item.key);
-            }
-        }
+        menu => { Conns.menu(root.item.key); }
     }
     HorizontalLayout {
         padding-left: 6px;
@@ -204,13 +199,8 @@ component AppHead inherits Rectangle {
 component ConnLine inherits Rectangle {
     in property <ConnRow> item;
     background: area.has-hover ? Theme.hover : Theme.card;
-    area := TouchArea {
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Conns.menu(root.item.key);
-            }
-        }
+    area := MenuArea {
+        menu => { Conns.menu(root.item.key); }
     }
     HorizontalLayout {
         padding-left: 17px;  // «Сведения» под значком приложения, хост — под его именем (50px)

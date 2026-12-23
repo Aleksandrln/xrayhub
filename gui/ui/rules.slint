@@ -4,7 +4,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, Pointer, Dashed, Segmented, PromptLine, AppTile
+    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, MenuArea, Dashed, Segmented, PromptLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
@@ -77,6 +77,7 @@ component RouteButton inherits Rectangle {
     in property <RuleRow> r;
     property <bool> lit: root.r.key != "" && Rules.hover-target == root.r.key;
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     height: 40px;
     border-radius: 8px;
     background: root.lit ? Theme.active : Theme.badge;
@@ -105,7 +106,7 @@ component RouteButton inherits Rectangle {
         }
         Icon { source: @image-url("icons/caret.svg"); size: 14px; }
     }
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
         changed has-hover => {
             if (self.has-hover) {
@@ -118,6 +119,7 @@ component RouteButton inherits Rectangle {
             Hint.text = "";
             root.clicked();
         }
+        menu => { root.menu(); }
     }
 }
 
@@ -126,6 +128,10 @@ component RuleLine inherits Rectangle {
     in property <RuleRow> r;
     in property <bool> top-line;  // разделитель сверху: строка не первая в карточке
     property <bool> on: Menu.shown && Rules.menu-rule == root.r.id;
+    function open-menu() {
+        Rules.menu-rule = root.r.id;
+        Rules.menu(root.r.id);
+    }
     height: RuleColumns.row;
     background: root.on ? Theme.active : area.has-hover ? Theme.hover : transparent;
     if root.top-line: Rectangle {
@@ -133,15 +139,9 @@ component RuleLine inherits Rectangle {
         height: 1px;
         background: Theme.badge;
     }
-    area := TouchArea {
+    area := MenuArea {
         double-clicked => { Rules.open(root.r.id); }
-        pointer-event(e) => {
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                Pointer.anchor(self.absolute-position.x, self.absolute-position.y, self.mouse-x, self.mouse-y);
-                Rules.menu-rule = root.r.id;
-                Rules.menu(root.r.id);
-            }
-        }
+        menu => { root.open-menu(); }
     }
     HorizontalLayout {
         padding-left: 12px;
@@ -192,6 +192,7 @@ component RuleLine inherits Rectangle {
             RouteButton {
                 r: root.r;
                 clicked => { Rules.route(root.r.id); }
+                menu => { root.open-menu(); }
             }
         }
         HorizontalLayout {
@@ -204,10 +205,7 @@ component RuleLine inherits Rectangle {
             IconButton {
                 icon: @image-url("icons/more.svg");
                 hint: T.hint.rule_menu;
-                clicked => {
-                    Rules.menu-rule = root.r.id;
-                    Rules.menu(root.r.id);
-                }
+                clicked => { root.open-menu(); }
             }
         }
     }
