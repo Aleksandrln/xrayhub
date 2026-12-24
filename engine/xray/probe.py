@@ -45,6 +45,7 @@ def check_url(url: str, port: int = 0, timeout: float = 6.0) -> UrlCheck:
     u = urlsplit(url)
     host = u.hostname or ""
     tls = u.scheme == "https"
+    auth = "".join(f"{k}: {v}\r\n" for k, v in loopback.port_auth().items()) if port else ""
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
     t0 = time.perf_counter()
     try:
@@ -56,11 +57,12 @@ def check_url(url: str, port: int = 0, timeout: float = 6.0) -> UrlCheck:
             if tls:
                 if port:
                     target = f"{host}:{u.port or 443}"
-                    raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+                    raw.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n".encode())
                     if (code := _status(raw)) != 200:
                         return UrlCheck(None, code)
                 sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
             request = f"GET http://{u.netloc}{path} HTTP/1.1\r\n" if port and not tls else f"GET {path} HTTP/1.1\r\n"
+            request += "" if tls else auth
             request += f"Host: {u.netloc}\r\nUser-Agent: XrayHub\r\nConnection: close\r\n\r\n"
             sock.sendall(request.encode())
             code = _status(sock)

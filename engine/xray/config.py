@@ -258,10 +258,16 @@ def transition(old: dict[int, Fragment], old_users: dict[str, int],
                        sorted(old_tags - new_tags))
 
 
-def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: str = "warning") -> dict:
-    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id."""
-    return _render(_TEMPLATES["front"], port=port, listen=listen, hub_port=hub_port, user_id=user_id,
-                   loglevel=loglevel)
+def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: str = "warning",
+                 password: str = "") -> dict:
+    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id. password — вход
+    в порт (SOCKS5 и HTTP) с логином loopback.PORT_LOGIN; "" — без пароля."""
+    c = _render(_TEMPLATES["front"], port=port, listen=listen, hub_port=hub_port, user_id=user_id,
+                loglevel=loglevel)
+    if password:
+        c["inbounds"][0]["settings"] |= {"auth": "password",
+                                         "accounts": [{"user": loopback.PORT_LOGIN, "pass": password}]}
+    return c
 
 
 def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) -> dict:

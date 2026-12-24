@@ -24,6 +24,7 @@ class FrontSpec:
     listen: str
     hub_port: int
     user_id: str
+    password: str = ""
 
 
 class _Front:
@@ -99,7 +100,8 @@ class Fronts:
         if check_busy and not loopback.port_free(f.port):
             self._failed(f, T.xray.port_busy, T.xray.port_busy)
             return
-        cfg = xray_config.front_config(f.port, f.spec.listen, f.spec.hub_port, f.spec.user_id, self._loglevel)
+        cfg = xray_config.front_config(f.port, f.spec.listen, f.spec.hub_port, f.spec.user_id, self._loglevel,
+                                       f.spec.password)
         try:
             f.xray.start(cfg)
         except OSError as e:

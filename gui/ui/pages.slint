@@ -70,6 +70,9 @@ export global Prefs {
     in-out property <string> singbox;
     in-out property <string> clash-port;
     in-out property <bool> lan;
+    in-out property <bool> port-lock;  // порты групп — по паролю port-password
+    in-out property <string> port-password;
+    callback port-lock-toggled();
     in-out property <string> first-port;
     in-out property <string> probe-url;
     in-out property <string> loglevel: "warning";
@@ -147,10 +150,12 @@ component RowField inherits VerticalLayout {
     }
 }
 
+// Дочерние элементы — поле перед выключателем.
 component SwitchField inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
     in-out property <bool> checked;
+    callback toggled();
     spacing: 12px;
     VerticalLayout {
         horizontal-stretch: 1;
@@ -167,8 +172,10 @@ component SwitchField inherits HorizontalLayout {
             wrap: word-wrap;
         }
     }
+    @children
     Switch {
         checked <=> root.checked;
+        toggled => { root.toggled(); }
     }
 }
 
@@ -265,30 +272,48 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                 }
-                Section {
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    title: T.settings.cores;
-                    Field {
-                        label: T.settings.xray;
-                        hint: T.settings.xray_hint;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            TextLine { text <=> Prefs.xray; }
-                            if Prefs.can-browse: Button {
-                                text: T.settings.browse;
-                                clicked => { Prefs.browse-xray(); }
+                    spacing: 16px;
+                    Section {
+                        vertical-stretch: 1;
+                        title: T.settings.cores;
+                        Field {
+                            label: T.settings.xray;
+                            hint: T.settings.xray_hint;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                TextLine { text <=> Prefs.xray; }
+                                if Prefs.can-browse: Button {
+                                    text: T.settings.browse;
+                                    clicked => { Prefs.browse-xray(); }
+                                }
+                            }
+                        }
+                        Field {
+                            label: T.settings.singbox;
+                            hint: T.settings.singbox_hint;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                TextLine { text <=> Prefs.singbox; }
+                                if Prefs.can-browse: Button {
+                                    text: T.settings.browse;
+                                    clicked => { Prefs.browse-singbox(); }
+                                }
                             }
                         }
                     }
-                    Field {
-                        label: T.settings.singbox;
-                        hint: T.settings.singbox_hint;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            TextLine { text <=> Prefs.singbox; }
-                            if Prefs.can-browse: Button {
-                                text: T.settings.browse;
-                                clicked => { Prefs.browse-singbox(); }
+                    Section {
+                        vertical-stretch: 0;
+                        title: T.settings.port_password;
+                        SwitchField {
+                            label: T.settings.port_password_ask;
+                            hint: T.settings.port_password_hint;
+                            checked <=> Prefs.port-lock;
+                            toggled => { Prefs.port-lock-toggled(); }
+                            if Prefs.port-lock: TextLine {
+                                width: 180px;
+                                text <=> Prefs.port-password;
                             }
                         }
                     }

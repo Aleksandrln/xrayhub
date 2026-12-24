@@ -60,6 +60,7 @@ class _Record:
 class Settings(_Record):
     xray_path: str = ""
     listen_lan: bool = False  # 0.0.0.0 вместо 127.0.0.1
+    port_password: str = ""  # один на все порты групп, логин — loopback.PORT_LOGIN; "" — без пароля
     probe_url: str = DEFAULT_PROBE_URL
     loglevel: str = "warning"
     first_port: int = 10808

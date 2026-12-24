@@ -138,7 +138,7 @@ class Controller:
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
             self.restart_core()
         else:
-            self.sync()  # адрес прослушивания — передние процессы портов
+            self.sync()  # адрес прослушивания и пароль — передние процессы портов
 
     def set_language(self, lang: str) -> None:
         """Settings.language → state.json; тексты меняет GUI."""
@@ -166,7 +166,8 @@ class Controller:
         """Порты и пользователи хаба уходят в xray одним применением (Routing.sync → Ports.push)."""
         want = {g.port: srv for g in self.store.groups
                 if g.enabled and g.port and (srv := self.store.catalog.resolve(g))}
-        self.ports.apply(want, self.store.settings.listen)
+        s = self.store.settings
+        self.ports.apply(want, s.listen, s.port_password)
         try:
             self.routing.sync()
         finally:

@@ -4,6 +4,7 @@
 Windows и может отправить запрос мимо порта."""
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import secrets
@@ -19,8 +20,11 @@ from . import winapi
 
 HOST = "127.0.0.1"
 MAX_PORT = 65535
+PORT_LOGIN = "xrayhub"  # логин портов групп, пароль — Settings.port_password
 REFUSE_USER = "refuse"  # пользователь хаба xray: его трафик — outbound refuse (отказ UDP sing-box, сеанс держится)
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
+
+_port_password = ""
 
 
 def addr(port: int) -> str:
@@ -31,6 +35,20 @@ def user_id(secret: str, login: str) -> str:
     """UUID пользователя VLESS хаба xray: один и тот же у xray (учётная запись) и у клиентов (передний процесс
     порта, sing-box), секрет — на сеанс приложения."""
     return str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_OID, secret), login))
+
+
+def use_port_password(password: str) -> None:
+    """Пароль портов групп для запросов самой программы через них; "" — порты без пароля."""
+    global _port_password
+    _port_password = password
+
+
+def port_auth() -> dict[str, str]:
+    """Заголовок запроса через порт группы как HTTP-прокси; {} — порты без пароля."""
+    if not _port_password:
+        return {}
+    login = base64.b64encode(f"{PORT_LOGIN}:{_port_password}".encode()).decode()
+    return {"Proxy-Authorization": f"Basic {login}"}
 
 
 def connect(port: int, timeout: float) -> socket.socket:
@@ -89,7 +107,7 @@ def proxied_get(port: int, url: str, headers: dict[str, str],
     """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
     тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. Ответ с любым кодом —
     r.status; OSError — нет связи, обрыв при чтении."""
-    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout),
+    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout), proxy_headers=port_auth(),
                               retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
         try:
             r = pool.request("GET", url, headers=headers, preload_content=False)

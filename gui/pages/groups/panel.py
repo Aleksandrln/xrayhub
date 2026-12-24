@@ -19,7 +19,7 @@ from .cards import Cards
 from .menu import GroupMenu
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
-from .shared import address
+from .shared import proxy_url
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -162,4 +162,4 @@ class GroupsPanel:
 
     def _on_copy(self, group_id: str) -> None:
         if (g := self._win.ctrl.store.groups.get(group_id)) and g.port:
-            self._win.on_copy(f"socks5://{address(g)}")
+            self._win.on_copy(proxy_url(self._win.ctrl, g, "socks5"))

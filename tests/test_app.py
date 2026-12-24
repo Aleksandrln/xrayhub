@@ -8,6 +8,7 @@ import pytest
 from email.message import Message
 from types import SimpleNamespace
 
+from app.actions import probe as probe_actions
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
@@ -20,6 +21,7 @@ from app.state.catalog import MANUAL, Catalog
 from app.state.rules import RuleList
 from app.state.store import Store
 from common import certpin, loopback
+from common.events import Event
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.processes import Node
@@ -29,6 +31,7 @@ from engine.routing.plan import BLOCK, DIRECT
 from engine.singbox import layout
 from engine.status import State, Status
 from engine.xray import config as xray_config
+from gui.pages.groups.shared import proxy_url
 
 
 @pytest.fixture(autouse=True)
@@ -227,7 +230,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
-        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
+        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen, password: None)
         monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
@@ -430,6 +433,40 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
     p.apply({}, "0.0.0.0")
     p.push()
     assert core.live == {} and fronts.specs == {}
+
+
+def test_port_password(tmp_path, monkeypatch):
+    """Пароль портов: передним процессам, запросам программы и в скопированный адрес; основной xray не меняется."""
+    monkeypatch.setattr(loopback, "_port_password", "")
+    c = _ctrl(tmp_path, monkeypatch)
+    core, fronts = _Core(c.ports), _Fronts(c.ports)
+    srv = parse_text("trojan://pass@h.com:443#a")[0][0]
+    c.ports.apply({1: srv}, loopback.HOST)
+    c.ports.push()
+    assert fronts.specs[1].password == "" and loopback.port_auth() == {}
+    live = core.live[1]
+    c.ports.apply({1: srv}, loopback.HOST, "a@b")
+    assert c.ports.push() == set() and core.live[1] is live
+    assert fronts.specs[1].password == "a@b" and "Proxy-Authorization" in loopback.port_auth()
+    g = Group("g", port=1)
+    assert proxy_url(c, g, "http") == "http://127.0.0.1:1"
+    c.store.settings.port_password = "a@b"
+    assert proxy_url(c, g, "http") == "http://xrayhub:a%40b@127.0.0.1:1"
+
+
+def test_exit_ip(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    monkeypatch.setattr(c.pings, "submit", lambda fn, *args: fn(*args))
+    answers = ["fl=1\nip=1.2.3.4\nloc=DE\n", "<html>"]
+    monkeypatch.setattr(probe_actions, "fetch", lambda url, parse, timeout, port: parse(answers.pop(0), None))
+    while not c.events.empty():
+        c.events.get()
+    g = Group("g", port=1)
+    c.probe.exit_ip(g)
+    kind, text = c.events.get()
+    assert kind == Event.INFO and "1.2.3.4" in text and "DE" in text
+    c.probe.exit_ip(g)
+    assert c.events.get()[0] == Event.ERROR
 
 
 def test_routing_off(tmp_path, monkeypatch):

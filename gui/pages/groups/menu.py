@@ -9,7 +9,7 @@ from gui.kit.menu import Item, MenuHead
 from common.texts import T, plural
 from gui.present import apps_text, group_status, group_title
 from .edit import FieldEdit
-from .shared import address
+from .shared import address, proxy_url
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -23,8 +23,8 @@ class GroupMenu:
         self._apps = apps
 
     def open(self, g: Group) -> None:
-        """Серверы: закрепление и самый быстрый (у заблокированной их нет), затем адрес, порт; «Выше» и «Ниже»;
-        приложения."""
+        """Серверы: закрепление и самый быстрый (у заблокированной их нет), IP — у работающей группы; затем адрес,
+        порт; «Выше» и «Ниже»; приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, servers = len(store.rules.of(g)), len(g.refs)
@@ -36,6 +36,7 @@ class GroupMenu:
         self._win.menu([
             edit and Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
+            ctrl.ports.group_up(g) and Item(T.groups.menu_ip, lambda: self._on_exit_ip(g), "globe"),
             edit and len(store.catalog.servers_of(g)) > 1
             and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             "-",
@@ -54,9 +55,10 @@ class GroupMenu:
         if not g.port:
             return None
         addr, win = address(g), self._win
+        socks, http = proxy_url(win.ctrl, g, "socks5"), proxy_url(win.ctrl, g, "http")
         return Item(T.groups.menu_copy_addr, [
-            Item(T.groups.copy_socks.format(addr=addr), lambda: win.on_copy(f"socks5://{addr}"), mono=True),
-            Item(T.groups.copy_http.format(addr=addr), lambda: win.on_copy(f"http://{addr}"), mono=True),
+            Item(T.groups.copy_socks.format(addr=addr), lambda: win.on_copy(socks), mono=True),
+            Item(T.groups.copy_http.format(addr=addr), lambda: win.on_copy(http), mono=True),
         ], "copy")
 
     # --- обработчики ---
@@ -72,6 +74,9 @@ class GroupMenu:
 
     def _on_ping_all(self, g: Group) -> None:
         self._win.ctrl.probe.ping_group(g)
+
+    def _on_exit_ip(self, g: Group) -> None:
+        self._win.ctrl.probe.exit_ip(g)
 
     def _on_fastest(self, g: Group) -> None:
         self._win.ctrl.probe.fastest(g.id)

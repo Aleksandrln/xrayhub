@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
@@ -26,6 +27,13 @@ _APPS_MAX = 12  # приложений в раскрытой группе
 def address(g: Group) -> str:
     """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0."""
     return loopback.addr(g.port) if g.port else T.groups.no_port
+
+
+def proxy_url(ctrl: Controller, g: Group, scheme: str) -> str:
+    """Адрес порта группы для копирования: с логином и паролем, если пароль портов задан."""
+    password = ctrl.store.settings.port_password
+    login = f"{loopback.PORT_LOGIN}:{quote(password, safe='')}@" if password else ""
+    return f"{scheme}://{login}{address(g)}"
 
 
 def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
