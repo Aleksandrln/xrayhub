@@ -418,9 +418,9 @@ component ServerSelect inherits Rectangle {
                 tint: Theme.grey;
             }
         }
-        // имя сжимается последним: сначала подписка
+        // минимумы имени и подписки вместе — до 136px: больше в строке карточки не остаётся
         name := Text {
-            min-width: min(self.preferred-width, 140px);
+            min-width: min(self.preferred-width, 88px);
             max-width: self.preferred-width;
             horizontal-stretch: 1;
             text: root.name;
@@ -437,7 +437,7 @@ component ServerSelect inherits Rectangle {
             }
         }
         Text {
-            min-width: min(self.preferred-width, 80px);
+            min-width: min(self.preferred-width, 48px);
             max-width: self.preferred-width;
             horizontal-stretch: 1;
             text: root.source;
@@ -1061,8 +1061,8 @@ component CardTitle inherits HorizontalLayout {
     if root.card.editing != "name": HorizontalLayout {
         horizontal-stretch: 0;
         Text {
-            // при нехватке места раньше сжимается плашка состояния
-            min-width: min(self.preferred-width, 160px);
+            // минимумы имени и плашки вместе — до 180px: больше в строке карточки не остаётся
+            min-width: min(self.preferred-width, 90px);
             text: root.card.name;
             font-size: Theme.title;
             font-weight: 700;
@@ -1091,6 +1091,7 @@ component CardTitle inherits HorizontalLayout {
     if root.card.editing != "name": status := Pill {
         text: root.card.status;
         tone: root.card.status_tone;
+        min-width: min(self.preferred-width, 90px);
         horizontal-stretch: 0;
         Tip {
             text: root.card.fate != "" && root.hovered && !Menu.shown
@@ -1103,25 +1104,28 @@ component CardTitle inherits HorizontalLayout {
             above: true;
         }
     }
-    Rectangle { horizontal-stretch: 1; }
-    if root.card.chips.length == 0 && !root.card.expanded: IconButton {
-        icon: @image-url("icons/plus.svg");
-        hint: T.hint.add_app;
-        clicked => { Groups.add-app(root.card.id); }
-        menu => { Groups.menu(root.card.id); }
-    }
-    IconButton {
-        icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
-        tint: root.card.locked ? Theme.accent : Theme.muted;
-        hint: root.card.locked ? T.hint.unlock : T.hint.lock;
-        clicked => { Groups.lock(root.card.id, !root.card.locked); }
-        menu => { Groups.menu(root.card.id); }
-    }
-    IconButton {
-        icon: @image-url("icons/more.svg");
-        hint: T.hint.group_menu;
-        clicked => { Groups.menu(root.card.id); }
-        menu => { Groups.menu(root.card.id); }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        alignment: end;
+        if root.card.chips.length == 0 && !root.card.expanded: IconButton {
+            icon: @image-url("icons/plus.svg");
+            hint: T.hint.add_app;
+            clicked => { Groups.add-app(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        IconButton {
+            icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
+            tint: root.card.locked ? Theme.accent : Theme.muted;
+            hint: root.card.locked ? T.hint.unlock : T.hint.lock;
+            clicked => { Groups.lock(root.card.id, !root.card.locked); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        IconButton {
+            icon: @image-url("icons/more.svg");
+            hint: T.hint.group_menu;
+            clicked => { Groups.menu(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
     }
 }
 
