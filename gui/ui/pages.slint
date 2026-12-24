@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Hint, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb } from "theme.slint";
+import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb } from "theme.slint";
 
 export global Log {
     in property <[string]> lines;
@@ -105,21 +105,11 @@ component Field inherits VerticalLayout {
             font-size: Theme.body;
             color: Theme.text;
         }
-        if root.note != "": mark := Icon {
+        if root.note != "": Icon {
             source: @image-url("icons/info.svg");
             size: 14px;
             tint: Theme.grey;
-            TouchArea {
-                changed has-hover => {
-                    if (self.has-hover) {
-                        Hint.text = root.note;
-                        Hint.x = mark.absolute-position.x;
-                        Hint.y = mark.absolute-position.y + mark.height + 4px;
-                    } else if (Hint.text == root.note) {
-                        Hint.text = "";
-                    }
-                }
-            }
+            HintArea { hint: root.note; }
         }
     }
     @children
@@ -532,7 +522,7 @@ export component AboutPage inherits Rectangle {
         y: head.y + head.height + 12px;
         width: root.width - 32px;
         height: root.height - self.y - 16px;
-        background: #07080b;
+        background: Theme.space;
         border-radius: 8px;
         clip: true;
         property <float> tilt: max(0.35, min(1.0, self.height / max(self.width, 1px) * 1.3));

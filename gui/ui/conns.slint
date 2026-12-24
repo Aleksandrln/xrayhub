@@ -2,7 +2,7 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Anchor, Icon, IconButton, PageTitle, MenuArea, PromptLine, AppTile } from "theme.slint";
+import { Theme, Anchor, Icon, IconButton, PageTitle, MenuArea, SortHeader, PromptLine, AppTile } from "theme.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {
@@ -32,7 +32,7 @@ export global Conns {
     in property <[ConnRow]> rows;
     in property <string> summary;
     in property <string> empty;
-    in property <string> sort;
+    in property <string> sort;  // SortHeader.sort
     in-out property <string> search;
     callback search-edited(string);
     callback sort-by(string);
@@ -91,7 +91,7 @@ component RuleCell inherits Rectangle {
             size: 12px;
         }
     }
-    area := TouchArea {
+    area := MenuArea {
         enabled: root.item.routable;
         mouse-cursor: root.item.routable ? pointer : default;
         clicked => {
@@ -99,6 +99,7 @@ component RuleCell inherits Rectangle {
             Anchor.y = root.absolute-position.y + root.height;
             Conns.rule-menu(root.item.key);
         }
+        menu => { Conns.menu(root.item.key); }
     }
 }
 
@@ -140,6 +141,7 @@ component Tail inherits HorizontalLayout {
         hint: root.close-hint;
         danger: true;
         clicked => { Conns.close(root.item.key); }
+        menu => { Conns.menu(root.item.key); }
     }
 }
 
@@ -212,6 +214,7 @@ component ConnLine inherits Rectangle {
             hint: T.hint.conn_info;
             anchor: false;
             clicked => { Conns.info(root.item.key); }
+            menu => { Conns.menu(root.item.key); }
         }
         VerticalLayout {
             alignment: center;
@@ -254,15 +257,9 @@ component ConnLine inherits Rectangle {
     }
 }
 
-component SortHeader inherits Text {
-    in property <string> key;
-    font-size: Theme.small;
-    color: Theme.grey;
-    vertical-alignment: center;
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Conns.sort-by(root.key); }
-    }
+component Header inherits SortHeader {
+    sort: Conns.sort;
+    clicked(key) => { Conns.sort-by(key); }
 }
 
 export component ConnectionsPage inherits Rectangle {
@@ -298,41 +295,41 @@ export component ConnectionsPage inherits Rectangle {
             padding-left: 50px;
             padding-right: ConnColumns.scroll + 4px;
             spacing: ConnColumns.spacing;
-            SortHeader {
+            Header {
                 key: "name";
-                text: T.conns.col_app + (Conns.sort == "name" ? " " + T.conns.sort_up : "");
+                label: T.conns.col_app;
                 horizontal-stretch: 1;
             }
-            SortHeader {
+            Header {
                 width: ConnColumns.out;
                 key: "out";
-                text: T.conns.col_out + (Conns.sort == "out" ? " " + T.conns.sort_up : "");
+                label: T.conns.col_out;
             }
             HorizontalLayout {
                 width: ConnColumns.rule;
                 padding-left: 7px;  // как текст RuleCell: рамка и отступ
-                SortHeader {
+                Header {
                     key: "rule";
-                    text: T.conns.col_rule + (Conns.sort == "rule" ? " " + T.conns.sort_up : "");
+                    label: T.conns.col_rule;
                 }
             }
-            SortHeader {
+            Header {
                 width: ConnColumns.bytes * 2 + ConnColumns.spacing;
                 key: "total";
                 horizontal-alignment: right;
-                text: (Conns.sort == "total" ? T.conns.sort_down + " " : "") + T.conns.col_total;
+                label: T.conns.col_total;
             }
-            SortHeader {
+            Header {
                 width: ConnColumns.speed;
                 key: "speed";
                 horizontal-alignment: right;
-                text: (Conns.sort == "speed" ? T.conns.sort_down + " " : "") + T.conns.col_speed;
+                label: T.conns.col_speed;
             }
-            SortHeader {
+            Header {
                 width: ConnColumns.time;
                 key: "time";
                 horizontal-alignment: right;
-                text: (Conns.sort == "time" ? T.conns.sort_down + " " : "") + T.conns.col_time;
+                label: T.conns.col_time;
             }
             Rectangle { width: ConnColumns.close; }
         }

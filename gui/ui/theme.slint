@@ -1,5 +1,6 @@
 // Палитра, кегли и общие элементы. Нейтральные цвета — шкала Radix Colors slate (dark).
 import { LineEdit, TextEdit } from "std-widgets.slint";
+import { T } from "texts.slint";
 
 export global Theme {
     // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы, 7 рамка меню, 8 пунктир
@@ -24,10 +25,17 @@ export global Theme {
     out property <color> red: #ff7f76;
     out property <color> grey: #8e939b;
     out property <color> danger: #c4423a;  // заливка красной кнопки: белый текст на ней 4.9:1
-    // Кегли: таймер под кнопкой питания, вторичный текст, основной, заголовки секций и карточек, заголовок страницы.
+    out property <color> on-danger: #ffffff;
+    out property <color> space: #07080b;  // небо мини-вселенной
+    out property <color> shadow: #00000080;  // тень меню, диалогов, тоста и перетаскиваемого
+    out property <color> veil: #00000073;  // затемнение под коротким диалогом
+    out property <color> backdrop: #000000a0;  // под формой: щелчок мимо её не закрывает
+    // Кегли: таймер под кнопкой питания, вторичный текст, основной, адрес порта и имя в шапке меню, заголовки секций
+    // и карточек, заголовок страницы.
     out property <length> tiny: 11px;
     out property <length> small: 12px;
     out property <length> body: 13px;
+    out property <length> lead: 14px;
     out property <length> title: 15px;
     out property <length> page: 21px;
     // Адреса, таймеры, скорости.
@@ -56,12 +64,14 @@ export global Anchor {
     in-out property <length> mid;
 }
 
-// Подсказка кнопки-значка: одна на окно, рисуется поверх страниц. above — над y (y — верх элемента), иначе под y.
+// Подсказка: одна на окно, рисуется поверх страниц, показывает её Tip. above — над y (y — верх элемента), иначе
+// под y. alive — Tip, показавший её, ещё есть: без отметок окно подсказку убирает (app.slint).
 export global Hint {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
     in-out property <bool> above;
+    in-out property <bool> alive;
 }
 
 export struct Choice {
@@ -72,7 +82,7 @@ export struct Choice {
 // Мелкие элементы ниже занимают ячейку раскладки по высоте целиком, а рисунок центрируют: в раскладке
 // элемент фиксированной высоты прижимается к верху ячейки.
 
-// Значок из icons/: одноцветный SVG, цвет задаёт color.
+// Значок из icons/: одноцветный SVG, цвет задаёт tint.
 export component Icon inherits Rectangle {
     in property <image> source;
     in property <color> tint: Theme.muted;
@@ -101,15 +111,92 @@ export component Pic inherits Rectangle {
     }
 }
 
-// TouchArea с правым щелчком: menu — точка меню (Anchor) уже под указателем.
-export component MenuArea inherits TouchArea {
+// Подсказка text у точки (at-x, at-y) окна, "" — нет. Текст сменился — меняется и показанная. Удалённый элемент
+// убрать подсказку не может (удаление Slint не сообщает), поэтому живой отмечается в Hint.alive.
+export component Tip inherits Rectangle {
+    in property <string> text;
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <bool> above;
+    property <string> told;  // показанный текст
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    changed text => {
+        if root.text == "" {
+            if Hint.text == root.told {
+                Hint.text = "";
+            }
+            root.told = "";
+        } else if root.told == "" || Hint.text == root.told {
+            Hint.x = root.at-x;
+            Hint.y = root.at-y;
+            Hint.above = root.above;
+            Hint.alive = true;
+            Hint.text = root.text;
+            root.told = root.text;
+        }
+    }
+    Timer {
+        interval: 200ms;
+        running: root.told != "";
+        triggered => { Hint.alive = true; }
+    }
+}
+
+// TouchArea с подсказкой hint под ней; нажатие подсказку убирает.
+export component HintArea inherits TouchArea {
+    in property <string> hint;
+    in property <length> hint-gap: 4px;
+    changed pressed => {
+        if self.pressed {
+            Hint.text = "";
+        }
+    }
+    Tip {
+        text: root.has-hover ? root.hint : "";
+        at-x: root.absolute-position.x;
+        at-y: root.absolute-position.y + root.height + root.hint-gap;
+    }
+}
+
+// HintArea с правым щелчком: menu — точка меню (Anchor) уже под указателем. Кнопка забирает правый щелчок у строки
+// под ней, поэтому у кнопок строк и карточек тоже есть menu — меню этой строки.
+export component MenuArea inherits HintArea {
     callback menu();
     pointer-event(e) => {
         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+            Hint.text = "";
             Anchor.x = self.absolute-position.x + self.mouse-x;
             Anchor.y = self.absolute-position.y + self.mouse-y;
             root.menu();
         }
+    }
+}
+
+// Esc — escape. grab — взять фокус при появлении; covered — сверху открыто другое окно: когда оно закрылось, фокус
+// снова здесь, иначе Esc не дошёл бы.
+export component EscScope inherits FocusScope {
+    in property <bool> grab;
+    in property <bool> covered;
+    callback escape();
+    init => {
+        if root.grab {
+            self.focus();
+        }
+    }
+    changed covered => {
+        if !root.covered {
+            self.focus();
+        }
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            root.escape();
+            return accept;
+        }
+        reject
     }
 }
 
@@ -121,6 +208,7 @@ export component IconButton inherits Rectangle {
     in property <bool> danger;  // красный значок, под курсором — красная подложка
     in property <bool> anchor: true;  // щелчок ставит Anchor под кнопку: меню, открытое ею, — у неё
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     width: size + 12px;
     min-height: size + 12px;
     face := Rectangle {
@@ -133,8 +221,9 @@ export component IconButton inherits Rectangle {
             size: root.size;
             tint: root.danger ? Theme.red : area.has-hover ? Theme.text : root.tint;
         }
-        area := TouchArea {
+        area := MenuArea {
             mouse-cursor: pointer;
+            hint: root.hint;
             clicked => {
                 if root.anchor {
                     Anchor.x = face.absolute-position.x;
@@ -142,18 +231,9 @@ export component IconButton inherits Rectangle {
                     Anchor.right = face.absolute-position.x + face.width;
                     Anchor.mid = face.absolute-position.y + face.height / 2;
                 }
-                Hint.text = "";
                 root.clicked();
             }
-            changed has-hover => {
-                if (self.has-hover && root.hint != "") {
-                    Hint.text = root.hint;
-                    Hint.x = face.absolute-position.x;
-                    Hint.y = face.absolute-position.y + face.height + 4px;
-                } else if (Hint.text == root.hint) {
-                    Hint.text = "";
-                }
-            }
+            menu => { root.menu(); }
         }
     }
 }
@@ -163,8 +243,8 @@ export component SmallButton inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <string> hint;
-    in property <color> icon-color: Theme.text;
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     height: 24px;
     border-radius: 4px;
     border-width: 1px;
@@ -177,7 +257,7 @@ export component SmallButton inherits Rectangle {
         Icon {
             source: root.icon;
             size: 12px;
-            tint: root.icon-color;
+            tint: Theme.text;
         }
         Text {
             text: root.text;
@@ -187,22 +267,62 @@ export component SmallButton inherits Rectangle {
             overflow: elide;
         }
     }
+    area := MenuArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => {
+            Anchor.x = root.absolute-position.x;
+            Anchor.y = root.absolute-position.y + root.height;
+            root.clicked();
+        }
+        menu => { root.menu(); }
+    }
+}
+
+// Кнопка с текстом: обычная, primary (акцент) или danger (красная); icon — значок справа, неактивная — бледная.
+export component FlatButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <color> ink: root.kind == "danger" ? Theme.on-danger : root.kind == "primary" ? Theme.bg : Theme.text;
+    property <bool> hot: area.has-hover && root.enabled;
+    width: max(80px, label.preferred-width + 24px);
+    height: 32px;
+    border-radius: 4px;
+    border-width: root.kind == "" ? 1px : 0;
+    border-color: Theme.border;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.kind == "danger" ? (root.hot ? Theme.danger.brighter(0.15) : Theme.danger)
+        : root.kind == "primary" ? (root.hot ? Theme.accent.brighter(0.1) : Theme.accent)
+        : root.hot ? Theme.border : Theme.badge;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        label := Text {
+            text: root.text;
+            font-size: Theme.body;
+            font-weight: root.kind == "" ? 400 : 600;
+            color: root.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            size: 12px;
+            tint: root.ink;
+        }
+    }
     area := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => {
             Anchor.x = root.absolute-position.x;
             Anchor.y = root.absolute-position.y + root.height;
-            Hint.text = "";
             root.clicked();
-        }
-        changed has-hover => {
-            if (self.has-hover && root.hint != "") {
-                Hint.text = root.hint;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.hint) {
-                Hint.text = "";
-            }
         }
     }
 }
@@ -212,6 +332,7 @@ export component SmallButton inherits Rectangle {
 export component Toggle inherits Rectangle {
     in property <bool> checked;
     callback toggled(bool);
+    callback menu();  // правый щелчок, см. MenuArea
     width: 36px;
     min-height: 20px;
     Rectangle {
@@ -229,28 +350,31 @@ export component Toggle inherits Rectangle {
             background: root.checked ? Theme.bg : Theme.muted;
             animate x { duration: 120ms; }
         }
-        TouchArea {
+        MenuArea {
             mouse-cursor: pointer;
             clicked => { root.toggled(!root.checked); }
+            menu => { root.menu(); }
         }
     }
 }
 
-// Значок приложения: первая буква на цветном квадрате, как у приложений групп; выключенное — серое.
+// Значок приложения: первая буква на цветном квадрате; выключенное — серое.
 export component AppTile inherits Rectangle {
     in property <string> letter;
     in property <int> hue;
     in property <bool> dim;
-    width: 28px;
-    min-height: 28px;
+    in property <length> size: 28px;
+    in property <length> font-size: Theme.body;
+    width: size;
+    min-height: size;
     Rectangle {
-        width: 28px;
-        height: 28px;
-        border-radius: 7px;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 4;
         background: root.dim ? Theme.badge : Theme.app(root.hue);
         Text {
             text: root.letter;
-            font-size: Theme.body;
+            font-size: root.font-size;
             font-weight: 700;
             color: root.dim ? Theme.muted : Theme.text;
         }
@@ -307,6 +431,7 @@ export component PowerButton inherits Rectangle {
     in property <string> hint;
     in property <length> size: 48px;
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     width: size;
     height: size;
     border-radius: size / 2;
@@ -320,18 +445,11 @@ export component PowerButton inherits Rectangle {
         size: root.size / 2.2;
         tint: root.tint;
     }
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
+        hint: root.hint;
         clicked => { root.clicked(); }
-        changed has-hover => {
-            if (self.has-hover) {
-                Hint.text = root.hint;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.hint) {
-                Hint.text = "";
-            }
-        }
+        menu => { root.menu(); }
     }
 }
 
@@ -450,22 +568,11 @@ export component Tag inherits Rectangle {
             color: root.link ? Theme.text : Theme.muted;
             vertical-alignment: center;
         }
-        area := TouchArea {
+        area := HintArea {
             enabled: root.link;
             mouse-cursor: root.link ? pointer : default;
-            clicked => {
-                Hint.text = "";
-                root.clicked();
-            }
-            changed has-hover => {
-                if (self.has-hover && root.hint != "") {
-                    Hint.text = root.hint;
-                    Hint.x = face.absolute-position.x;
-                    Hint.y = face.absolute-position.y + face.height + 4px;
-                } else if (Hint.text == root.hint) {
-                    Hint.text = "";
-                }
-            }
+            hint: root.hint;
+            clicked => { root.clicked(); }
         }
     }
 }
@@ -534,7 +641,7 @@ export component InlineLine inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <InputType> input-type <=> input.input-type;
     in property <bool> mono: true;
-    in property <length> font-size: 14px;
+    in property <length> font-size: Theme.lead;
     in property <int> font-weight: 600;
     callback accepted(string);
     callback edited(string);
@@ -612,6 +719,26 @@ export component PageTitle inherits Text {
     font-weight: 700;
     color: Theme.text;
     vertical-alignment: center;
+}
+
+// Заголовок колонки, щелчок — сортировка. sort — «ключ» (по возрастанию) или «-ключ». Стрелка — после текста, у
+// колонки с выравниванием вправо — перед ним: текст стоит над числами.
+export component SortHeader inherits Text {
+    in property <string> key;
+    in property <string> label;
+    in property <string> sort;
+    callback clicked(string);
+    property <string> mark: root.sort == root.key ? T.view.sort_up
+        : root.sort == "-" + root.key ? T.view.sort_down : "";
+    text: root.mark == "" ? root.label : root.horizontal-alignment == TextHorizontalAlignment.right
+        ? root.mark + " " + root.label : root.label + " " + root.mark;
+    font-size: Theme.small;
+    color: Theme.grey;
+    vertical-alignment: center;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.key); }
+    }
 }
 
 // Тонкая полоса прокрутки поверх правого края списка (ListView с vertical-scrollbar-policy: always-off): у std она

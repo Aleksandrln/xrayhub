@@ -124,6 +124,13 @@ def test_inputs_only_through_wrappers():
     assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}
 
 
+def test_hints_only_through_tip():
+    """Подсказку показывает только Tip (HintArea, MenuArea) в theme.slint: он убирает её и после удаления элемента."""
+    shown = {p.name for p in _APP.parent.glob("*.slint")
+             if re.search(r'\bHint\.text = (?!"";)', p.read_text(encoding="utf-8"))}
+    assert shown == {"theme.slint"}
+
+
 def test_group_search(tmp_path):
     store = Store(tmp_path)
     g = Group("Браузер", port=12334, pinned=[Ref("s", "x", name="🇵🇱 Poland")])

@@ -4,7 +4,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Icon, IconButton, Toggle, Dot, PageTitle, MenuArea, Dashed, Segmented, PromptLine, AppTile
+    Theme, Icon, IconButton, Toggle, Dot, PageTitle, HintArea, MenuArea, Dashed, Segmented, PromptLine, AppTile
 } from "theme.slint";
 import { Menu } from "list.slint";
 
@@ -115,10 +115,7 @@ component RouteButton inherits Rectangle {
                 Rules.hover-target = "";
             }
         }
-        clicked => {
-            Hint.text = "";
-            root.clicked();
-        }
+        clicked => { root.clicked(); }
         menu => { root.menu(); }
     }
 }
@@ -152,6 +149,7 @@ component RuleLine inherits Rectangle {
             Toggle {
                 checked: root.r.enabled;
                 toggled(on) => { Rules.toggle(root.r.id, on); }
+                menu => { root.open-menu(); }
             }
         }
         AppTile {
@@ -201,11 +199,13 @@ component RuleLine inherits Rectangle {
                 icon: @image-url("icons/pencil.svg");
                 hint: T.hint.rule_edit;
                 clicked => { Rules.open(root.r.id); }
+                menu => { root.open-menu(); }
             }
             IconButton {
                 icon: @image-url("icons/more.svg");
                 hint: T.hint.rule_menu;
                 clicked => { root.open-menu(); }
+                menu => { root.open-menu(); }
             }
         }
     }
@@ -232,22 +232,12 @@ component RuleCard inherits Rectangle {
 // пояснение — подсказкой при наведении на подпись.
 component Fallback inherits HorizontalLayout {
     spacing: 8px;
-    label := Text {
+    Text {
         text: T.rules.fallback_title;
         font-size: Theme.small;
         color: Theme.muted;
         vertical-alignment: center;
-        TouchArea {
-            changed has-hover => {
-                if (self.has-hover) {
-                    Hint.text = T.rules.fallback_hint;
-                    Hint.x = label.absolute-position.x;
-                    Hint.y = label.absolute-position.y + label.height + 4px;
-                } else if (Hint.text == T.rules.fallback_hint) {
-                    Hint.text = "";
-                }
-            }
-        }
+        HintArea { hint: T.rules.fallback_hint; }
     }
     VerticalLayout {
         alignment: center;

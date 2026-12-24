@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, Pill, Tag, Anchor, Hint } from "theme.slint";
-import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuTitle, SidePanel } from "list.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, Pill, Tag, EscScope, Anchor, Hint } from "theme.slint";
+import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
@@ -114,47 +114,6 @@ component StatusBar inherits Rectangle {
     }
 }
 
-// Рамка меню и вложенного списка, Esc. Шапка или заголовок и список — дети компонента (высоты шапки, заголовка
-// и отступов рамки — _HEAD_H, _TITLE_H, _PAD_H в menu_layer.py).
-component MenuPane inherits FocusScope {
-    in property <bool> search;  // фокус — у поля поиска списка
-    in property <bool> covered;  // рядом открыт вложенный список или панель: после закрытия фокус (Esc) — снова здесь
-    callback escape();
-    init => {
-        if !root.search {
-            self.focus();
-        }
-    }
-    changed covered => {
-        if !self.covered && !root.search {
-            self.focus();
-        }
-    }
-    key-pressed(e) => {
-        if e.text == Key.Escape {
-            root.escape();
-            return accept;
-        }
-        reject
-    }
-    Rectangle {
-        background: Theme.badge;
-        border-radius: 6px;
-        border-width: 1px;
-        border-color: Theme.edge;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000080;
-        // щелчок мимо пунктов и прокрутка без списка (или на его краю) меню не закрывают
-        TouchArea {
-            scroll-event(e) => { accept }
-        }
-        VerticalLayout {
-            padding: 5px;
-            @children
-        }
-    }
-}
-
 export component MainWindow inherits Window {
     title: T.app.name;
     icon: @image-url("../../assets/xrayhub.png");
@@ -165,7 +124,7 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы MenuPane — 12px); с метками в шапке — шире
+    // по самому широкому пункту и шапке (рамка и отступы меню — 12px); с метками в шапке — шире
     property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
         menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
         200px, Menu.head-tags.length > 0 || Menu.head-more != "" ? 480px : 320px);
@@ -375,7 +334,7 @@ export component MainWindow inherits Window {
         border-width: 1px;
         border-color: Theme.border;
         drop-shadow-blur: 12px;
-        drop-shadow-color: #00000080;
+        drop-shadow-color: Theme.shadow;
         row := HorizontalLayout {
             padding-left: 12px;
             padding-right: 6px;
@@ -420,7 +379,7 @@ export component MainWindow inherits Window {
         height: 0;
         items: Menu.items;
     }
-    // шапка: имя, метки, плашка, корзина (26px) — как в MenuPane ниже
+    // шапка: имя, метки, плашка, корзина (26px) — как в меню ниже
     menu-head := HorizontalLayout {
         x: 0;
         y: 0;
@@ -432,7 +391,7 @@ export component MainWindow inherits Window {
         spacing: 8px;
         Text {
             text: Menu.head-name;
-            font-size: 14px;
+            font-size: Theme.lead;
             font-weight: 600;
         }
         if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
@@ -476,92 +435,96 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Menu.shown: MenuPane {
+    if Menu.shown: EscScope {
         x: root.menu-x;
         y: root.menu-y;
         width: root.menu-width;
         height: root.menu-height;
+        grab: true;
         covered: Side.shown;
         escape => { root.close-menu(); }
-        // высоты шапки и заголовка — как в MenuLayer (_HEAD_H, _TITLE_H)
-        if Menu.head-name != "": VerticalLayout {
-            height: 61px;
-            VerticalLayout {
-                height: 52px;
-                padding-left: 10px;
-                padding-right: 4px;
-                padding-top: 4px;
-                spacing: 2px;
-                HorizontalLayout {
-                    height: 26px;
-                    spacing: 8px;
-                    Text {
-                        text: Menu.head-name;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: Menu.head-tags.length > 0 || Menu.head-more != "" ? 0 : 1;
-                        min-width: Menu.head-tags.length > 0 || Menu.head-more != "" ? self.preferred-width : 0;
-                    }
-                    if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
-                        spacing: 4px;
-                        horizontal-stretch: 1;
-                        for t in Menu.head-tags: Tag { text: t; }
-                        if Menu.head-more != "": Tag {
-                            text: Menu.head-more;
-                            link: true;
-                            hint: Menu.head-more-hint;
+        MenuFrame {
+            // высоты отступов, шапки и заголовка — как в MenuLayer (_PAD_H, _HEAD_H, TITLE_H)
+            inset: 5px;
+            if Menu.head-name != "": VerticalLayout {
+                height: 61px;
+                VerticalLayout {
+                    height: 52px;
+                    padding-left: 10px;
+                    padding-right: 4px;
+                    padding-top: 4px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        height: 26px;
+                        spacing: 8px;
+                        Text {
+                            text: Menu.head-name;
+                            font-size: Theme.lead;
+                            font-weight: 600;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: Menu.head-tags.length > 0 || Menu.head-more != "" ? 0 : 1;
+                            min-width: Menu.head-tags.length > 0 || Menu.head-more != "" ? self.preferred-width : 0;
+                        }
+                        if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
+                            spacing: 4px;
+                            horizontal-stretch: 1;
+                            for t in Menu.head-tags: Tag { text: t; }
+                            if Menu.head-more != "": Tag {
+                                text: Menu.head-more;
+                                link: true;
+                                hint: Menu.head-more-hint;
+                                clicked => {
+                                    root.close-menu();
+                                    Menu.head-more-clicked();
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if Menu.head-status != "": Pill {
+                            text: Menu.head-status;
+                            tone: Menu.head-tone;
+                            horizontal-stretch: 0;
+                        }
+                        if Menu.head-delete != "": IconButton {
+                            icon: @image-url("icons/trash.svg");
+                            size: 14px;
+                            hint: Menu.head-delete;
+                            danger: true;
                             clicked => {
                                 root.close-menu();
-                                Menu.head-more-clicked();
+                                Menu.head-deleted();
                             }
                         }
-                        Rectangle { horizontal-stretch: 1; }
                     }
-                    if Menu.head-status != "": Pill {
-                        text: Menu.head-status;
-                        tone: Menu.head-tone;
-                        horizontal-stretch: 0;
-                    }
-                    if Menu.head-delete != "": IconButton {
-                        icon: @image-url("icons/trash.svg");
-                        size: 14px;
-                        hint: Menu.head-delete;
-                        danger: true;
-                        clicked => {
-                            root.close-menu();
-                            Menu.head-deleted();
-                        }
+                    Text {
+                        text: Menu.head-detail;
+                        font-size: Theme.small;
+                        font-family: Theme.mono;
+                        color: Theme.grey;
+                        overflow: elide;
                     }
                 }
-                Text {
-                    text: Menu.head-detail;
-                    font-size: Theme.small;
-                    font-family: Theme.mono;
-                    color: Theme.grey;
-                    overflow: elide;
-                }
-            }
-            Rectangle {
-                height: 9px;
                 Rectangle {
-                    height: 1px;
-                    background: Theme.border;
+                    height: 9px;
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
                 }
             }
-        }
-        if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
-        ItemList {
-            items: Menu.items;
-            hover: Theme.border;
-            beside: Side.shown;
-            hover-open: true;
-            picked(e, top) => { root.pick(e, top); }
-            side-closed => {
-                Menu.active = "";
-                Side.shown = false;
+            if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
+            ItemList {
+                items: Menu.items;
+                hover: Theme.border;
+                beside: Side.shown;
+                hover-open: true;
+                picked(e, top) => { root.pick(e, top); }
+                side-closed => {
+                    Menu.active = "";
+                    Side.shown = false;
+                }
             }
         }
     }
@@ -576,7 +539,17 @@ export component MainWindow inherits Window {
         area-height: root.height;
     }
 
-    // подсказка кнопки — поверх меню и диалогов
+    // подсказка — поверх меню и диалогов; показавший её элемент удалён (Tip не отметился) — убирается
+    Timer {
+        interval: 500ms;
+        running: Hint.text != "";
+        triggered => {
+            if !Hint.alive {
+                Hint.text = "";
+            }
+            Hint.alive = false;
+        }
+    }
     if Hint.text != "": Rectangle {
         x: max(4px, min(Hint.x, root.width - self.width - 4px));
         y: Hint.above ? max(4px, Hint.y - self.height - 4px)
