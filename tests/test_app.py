@@ -382,6 +382,12 @@ def test_others_through_group(tmp_path, monkeypatch):
     auto = c.store.server_group(srv)
     assert auto.auto_port and c.store.rules.of(auto) == [others]
 
+    change = c.apps.move_others(BLOCK)                        # из группы — в «Блокировать», группа опустела
+    assert (others.action, others.group_id) == (BLOCK, "") and not c.store.groups.get(auto.id)
+    assert c.routing.targets[OTHERS] == BLOCK and c.apps.move_others(DIRECT) is None
+    c.apps.revert(change)
+    assert (others.action, others.group_id) == (GROUP, auto.id) and c.store.groups.get(auto.id)
+
 
 def test_core_failed_port_down(tmp_path, monkeypatch):
     """Ядро в сбое — порты не работают: правила по on_port_down, пока ядро снова не запустится."""

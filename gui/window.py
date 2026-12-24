@@ -61,7 +61,7 @@ class MainWindow:
         self.dialogs = Dialogs(self)
         self.servers = ServersPage(self)
         self.groups = GroupsPanel(self)
-        self.rules = RulesPage(self)
+        self._rules = RulesPage(self)
         self._conns = ConnectionsPage(self)
         self._log = LogPage(self)
         SettingsPage(self)
@@ -71,7 +71,7 @@ class MainWindow:
                   routing_changed=self.on_set_routing, toast_act=self._on_toast_act)
         self.servers.rebuild()
         self.groups.refresh()
-        self.rules.refresh()
+        self._rules.refresh()
         self._show_tun()
         self._poll = slint.Timer()
         self._poll.start(slint.TimerMode.Repeated, _POLL, self._on_poll)
@@ -161,7 +161,7 @@ class MainWindow:
         self.servers.rebuild()
         self.servers.refresh_groups()
         self.groups.refresh()
-        self.rules.refresh()
+        self._rules.refresh()
         self._conns.show()
         self._about.show_update()
         self._show_tun()
@@ -189,14 +189,14 @@ class MainWindow:
         if key == "subs":
             self.groups.refresh()
         elif key in ("rules", "sites"):
-            self.rules.refresh()
+            self._rules.refresh()
         elif key == "conns":
             self._conns.show()
             self._conns.poll()
 
     def show_rules(self, group_id: str) -> None:
         """Страница «Правила» с правилами группы."""
-        self.rules.show_group(group_id)
+        self._rules.show_group(group_id)
         self._nav("rules")
 
     def show_group(self, group_id: str) -> None:
@@ -260,7 +260,7 @@ class MainWindow:
 
     def _on_nav(self, key: str) -> None:
         if key in ("rules", "sites"):
-            self.rules.show_group("")
+            self._rules.show_group("")
         self._nav(key)
 
     def _on_restart_core(self) -> None:
@@ -309,18 +309,18 @@ class MainWindow:
     def _on_groups(self) -> None:
         self.later(self.servers.refresh_groups)
         self.later(self.groups.refresh)
-        self.later(self.rules.refresh)
+        self.later(self._rules.refresh)
 
     def _on_rules(self) -> None:
-        self.later(self.rules.refresh)
+        self.later(self._rules.refresh)
 
     def _on_conns(self) -> None:
         self.later(self._conns.show)
-        self.later(self.rules.refresh)  # скорость приложений
+        self.later(self._rules.refresh)  # скорость приложений
 
     def _on_tun(self) -> None:
         self.later(self._show_tun)
-        self.later(self.rules.refresh)
+        self.later(self._rules.refresh)
 
     def _show_tun(self) -> None:
         text, tone = tun_status(self.ctrl)
