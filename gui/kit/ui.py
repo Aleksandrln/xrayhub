@@ -76,7 +76,9 @@ class Rows(slint.Model):
         return len(self.items)
 
     def row_data(self, row: int) -> object:
-        return _to_slint(self.items[row]) if 0 <= row < len(self.items) else None
+        """За пределами модели — IndexError: Slint подставит значение по умолчанию. None он принял бы за значение
+        строки, и привязка `rows[i]` аварийно завершила бы процесс («binding was of the wrong type»)."""
+        return _to_slint(self.items[row])
 
     def show(self, items: list) -> None:
         old, self.items = self.items, items
