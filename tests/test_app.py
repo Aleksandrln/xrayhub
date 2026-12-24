@@ -8,6 +8,7 @@ import pytest
 from email.message import Message
 from types import SimpleNamespace
 
+from app.actions import probe as probe_actions
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
@@ -20,15 +21,18 @@ from app.state.catalog import MANUAL, Catalog
 from app.state.rules import RuleList
 from app.state.store import Store
 from common import certpin, loopback
+from common.events import Event
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.processes import Node
+from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.plan import BLOCK, DIRECT
 from engine.singbox import layout
 from engine.status import State, Status
 from engine.xray import config as xray_config
+from gui.pages.groups.shared import proxy_url
 
 
 @pytest.fixture(autouse=True)
@@ -211,6 +215,14 @@ def test_check_cores(tmp_path, monkeypatch):
     assert c.check_cores() == (False, "Не найден", "")
 
 
+def _drain(c):
+    """События из очереди контроллера."""
+    events = []
+    while not c.events.empty():
+        events.append(c.events.get())
+    return events
+
+
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     """hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
     в Ports._ports)."""
@@ -227,7 +239,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
-        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen: None)
+        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen, auth: None)
         monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
@@ -432,6 +444,55 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
     assert core.live == {} and fronts.specs == {}
 
 
+def test_port_password(tmp_path, monkeypatch):
+    """Пароль портов: передним процессам, запросам программы и в скопированный адрес; основной xray не меняется."""
+    monkeypatch.setattr(loopback, "port_headers", {})
+    c = _ctrl(tmp_path, monkeypatch)
+    core, fronts = _Core(c.ports), _Fronts(c.ports)
+    srv = parse_text("trojan://pass@h.com:443#a")[0][0]
+    c.ports.apply({1: srv}, loopback.HOST)
+    c.ports.push()
+    assert fronts.specs[1].auth is None and loopback.port_headers == {}
+    live = core.live[1]
+    c.ports.apply({1: srv}, loopback.HOST, ("me", "a@b"))
+    assert c.ports.push() == set() and core.live[1] is live
+    assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.port_headers
+    g = Group("g", port=1)
+    assert proxy_url(c, g, "http") == "http://127.0.0.1:1"
+    c.store.settings.port_password = "a@b"
+    assert proxy_url(c, g, "http") == "http://xrayhub:a%40b@127.0.0.1:1"
+
+
+def test_exit_ip(tmp_path, monkeypatch):
+    c = _ctrl(tmp_path, monkeypatch)
+    monkeypatch.setattr(c.pings, "submit", lambda fn, *args: fn(*args))
+    answers = ["fl=1\nip=1.2.3.4\nloc=DE\n", "<html>"]
+    c.store.settings.ip_url = "https://ip.test/"
+    urls = []
+    monkeypatch.setattr(probe_actions, "fetch",
+                        lambda url, parse, timeout, port: urls.append(url) or parse(answers.pop(0), None))
+    _drain(c)
+    for _ in range(2):
+        c.probe.exit_ip(Group("g", port=1))
+    (found, text), (failed, _) = _drain(c)
+    assert found == Event.INFO and "1.2.3.4" in text and "DE" in text and failed == Event.ERROR
+    assert urls == ["https://ip.test/"] * 2
+
+
+@pytest.mark.parametrize("body, result", [
+    ("fl=1\nip=2a01::1\nloc=DE\n", ("2a01::1", "DE")),
+    ('{"ip": "1.2.3.4", "country": "DE", "loc": "50.1,8.6"}', ("1.2.3.4", "DE")),
+    ('{"query": "1.2.3.4", "country": "Germany", "countryCode": "DE"}', ("1.2.3.4", "DE")),
+    ("1.2.3.4\n", ("1.2.3.4", "")),
+    ('"1.2.3.4"', None), ("[]", None), ("{}", None), ("7", None), ("<a href=x>", None), ("", None)])
+def test_parse_ip(body, result):
+    if result:
+        assert probe_actions._parse_ip(body, None) == result
+    else:
+        with pytest.raises(ValueError, match=T.groups.ip_bad_answer):
+            probe_actions._parse_ip(body, None)
+
+
 def test_routing_off(tmp_path, monkeypatch):
     c, _, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.set_routing(False)
@@ -447,9 +508,7 @@ def test_conflicts(tmp_path, monkeypatch):
     monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
     c.routing.sync()
     assert c.tun.conflicts == ["Happ", "Proxifier"]
-    events = []
-    while not c.events.empty():
-        events.append(c.events.get())
+    events = _drain(c)
     assert any(kind == "error" and "Happ, Proxifier" in args[0] for kind, *args in events)
     c.set_routing(False)
     assert c.tun.conflicts == []
@@ -866,9 +925,7 @@ def test_choose_fastest(tmp_path, monkeypatch):
     c.pings.ms.update({x.id: None, y.id: None, z.id: None})    # все недоступны — рабочий прежний
     c.probe.choose_fastest(g.id)
     assert g.working == y.id
-    events = []
-    while not c.events.empty():
-        events.append(c.events.get())
+    events = _drain(c)
     assert ("info", f"Рабочий: {z.name} · 80 мс") in events and events[-1] == ("error", "Нет доступных серверов")
 
 

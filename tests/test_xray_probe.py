@@ -1,10 +1,12 @@
 """probe: свой клиент HTTP-прокси и Pings (xray подменён)."""
+import base64
 import socket
 import threading
 from concurrent.futures import Future
 
 import pytest
 
+from common import loopback
 from common.parser.models import Server
 from engine.xray import probe
 
@@ -62,6 +64,21 @@ def test_delay_https_connect_refused(proxy):
     p = proxy(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
     assert probe.Pings._delay_ms(p.port, "https://example.com/generate_204", timeout=2) is None
     assert p.request == b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n"
+
+
+def test_port_password(proxy, monkeypatch):
+    """Пароль — только порту: HTTPS — в CONNECT, HTTP — в самом запросе; напрямую не отправляется."""
+    monkeypatch.setattr(loopback, "port_headers", {})
+    loopback.use_port_auth(("xrayhub", "s:1"))
+    auth = b"Proxy-Authorization: Basic " + base64.b64encode(b"xrayhub:s:1") + b"\r\n"
+    https, plain, direct = (proxy(b"HTTP/1.1 503 x\r\n\r\n") for _ in range(3))
+    probe.check_url("https://example.com/", https.port, timeout=2)
+    probe.check_url("http://example.com/", plain.port, timeout=2)
+    probe.check_url(f"http://127.0.0.1:{direct.port}/", timeout=2)
+    assert auth in https.request and auth in plain.request and b"Proxy-Auth" not in direct.request
+    with loopback.proxied_get(proxy(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").port, "http://example.com/",
+                              {}, 2) as r:
+        assert r.status == 200
 
 
 def test_delay_port_closed():

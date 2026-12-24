@@ -60,7 +60,10 @@ class _Record:
 class Settings(_Record):
     xray_path: str = ""
     listen_lan: bool = False  # 0.0.0.0 вместо 127.0.0.1
+    port_login: str = "xrayhub"  # логин и пароль — одни на все порты групп
+    port_password: str = ""  # "" — порты без пароля
     probe_url: str = DEFAULT_PROBE_URL
+    ip_url: str = "https://www.cloudflare.com/cdn-cgi/trace"  # «Узнать IP», формат ответа — actions.probe._parse_ip
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True
@@ -80,6 +83,11 @@ class Settings(_Record):
     @property
     def listen(self) -> str:
         return "0.0.0.0" if self.listen_lan else loopback.HOST
+
+    @property
+    def port_auth(self) -> tuple[str, str] | None:
+        """Логин и пароль портов групп; None — порты без пароля."""
+        return (self.port_login, self.port_password) if self.port_password else None
 
 
 @dataclass

@@ -4,26 +4,17 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
 from typing import Callable
 
 from common import loopback
 from common.texts import T
 from engine.backoff import Backoff
 from engine.status import CoreEvent, CoreEvents, EventCb
-from . import config as xray_config
+from .config import FrontSpec, front_config
 from .program import Xray, log_line, start_error
 
 _CHECK_EVERY = 2.0
 _OPEN_TIMEOUT = 5  # с: передний открывает порт
-
-
-@dataclass(frozen=True)
-class FrontSpec:
-    """Конфиг переднего процесса: при той же спецификации процесс не перезапускается."""
-    listen: str
-    hub_port: int
-    user_id: str
 
 
 class _Front:
@@ -99,9 +90,8 @@ class Fronts:
         if check_busy and not loopback.port_free(f.port):
             self._failed(f, T.xray.port_busy, T.xray.port_busy)
             return
-        cfg = xray_config.front_config(f.port, f.spec.listen, f.spec.hub_port, f.spec.user_id, self._loglevel)
         try:
-            f.xray.start(cfg)
+            f.xray.start(front_config(f.port, f.spec, self._loglevel))
         except OSError as e:
             self._failed(f, start_error(e), T.xray.front_failed, retry=False)
             return

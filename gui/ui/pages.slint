@@ -70,8 +70,13 @@ export global Prefs {
     in-out property <string> singbox;
     in-out property <string> clash-port;
     in-out property <bool> lan;
+    in-out property <bool> port-lock;  // порты групп — по логину и паролю
+    in-out property <string> port-login;
+    in-out property <string> port-password;
+    callback port-lock-toggled();
     in-out property <string> first-port;
     in-out property <string> probe-url;
+    in-out property <string> ip-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
     in-out property <bool> children;
@@ -122,6 +127,25 @@ component Field inherits VerticalLayout {
     }
 }
 
+component TextField inherits Field {
+    in-out property <string> text;
+    TextLine { text <=> root.text; }
+}
+
+// Путь к файлу: поле и, где есть диалог выбора, «Обзор…».
+component PathField inherits Field {
+    in-out property <string> path;
+    callback browse();
+    HorizontalLayout {
+        spacing: 6px;
+        TextLine { text <=> root.path; }
+        if Prefs.can-browse: Button {
+            text: T.settings.browse;
+            clicked => { root.browse(); }
+        }
+    }
+}
+
 // Подпись и короткое поле в одной строке, подсказка — под ними.
 component RowField inherits VerticalLayout {
     in property <string> label;
@@ -151,6 +175,7 @@ component SwitchField inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
     in-out property <bool> checked;
+    callback toggled();
     spacing: 12px;
     VerticalLayout {
         horizontal-stretch: 1;
@@ -169,6 +194,7 @@ component SwitchField inherits HorizontalLayout {
     }
     Switch {
         checked <=> root.checked;
+        toggled => { root.toggled(); }
     }
 }
 
@@ -265,30 +291,43 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                 }
-                Section {
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    title: T.settings.cores;
-                    Field {
-                        label: T.settings.xray;
-                        hint: T.settings.xray_hint;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            TextLine { text <=> Prefs.xray; }
-                            if Prefs.can-browse: Button {
-                                text: T.settings.browse;
-                                clicked => { Prefs.browse-xray(); }
-                            }
+                    spacing: 16px;
+                    Section {
+                        vertical-stretch: 1;
+                        title: T.settings.cores;
+                        PathField {
+                            label: T.settings.xray;
+                            hint: T.settings.xray_hint;
+                            path <=> Prefs.xray;
+                            browse => { Prefs.browse-xray(); }
+                        }
+                        PathField {
+                            label: T.settings.singbox;
+                            hint: T.settings.singbox_hint;
+                            path <=> Prefs.singbox;
+                            browse => { Prefs.browse-singbox(); }
                         }
                     }
-                    Field {
-                        label: T.settings.singbox;
-                        hint: T.settings.singbox_hint;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            TextLine { text <=> Prefs.singbox; }
-                            if Prefs.can-browse: Button {
-                                text: T.settings.browse;
-                                clicked => { Prefs.browse-singbox(); }
+                    Section {
+                        vertical-stretch: 0;
+                        title: T.settings.port_password;
+                        SwitchField {
+                            label: T.settings.port_password_ask;
+                            hint: T.settings.port_password_hint;
+                            checked <=> Prefs.port-lock;
+                            toggled => { Prefs.port-lock-toggled(); }
+                        }
+                        if Prefs.port-lock: HorizontalLayout {
+                            spacing: 16px;
+                            TextField {
+                                label: T.settings.port_login;
+                                text <=> Prefs.port-login;
+                            }
+                            TextField {
+                                label: T.settings.port_pass;
+                                text <=> Prefs.port-password;
                             }
                         }
                     }
@@ -357,6 +396,11 @@ export component SettingsPage inherits Rectangle {
                                 overflow: elide;
                             }
                         }
+                    }
+                    TextField {
+                        label: T.settings.ip_url;
+                        note: T.settings.ip_url_note;
+                        text <=> Prefs.ip-url;
                     }
                 }
                 Section {

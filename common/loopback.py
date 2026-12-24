@@ -4,6 +4,7 @@
 Windows и может отправить запрос мимо порта."""
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import secrets
@@ -22,6 +23,8 @@ MAX_PORT = 65535
 REFUSE_USER = "refuse"  # пользователь хаба xray: его трафик — outbound refuse (отказ UDP sing-box, сеанс держится)
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
+port_headers: dict[str, str] = {}  # авторизация запросов через порт группы как HTTP-прокси; {} — порты без пароля
+
 
 def addr(port: int) -> str:
     return f"{HOST}:{port}"
@@ -31,6 +34,13 @@ def user_id(secret: str, login: str) -> str:
     """UUID пользователя VLESS хаба xray: один и тот же у xray (учётная запись) и у клиентов (передний процесс
     порта, sing-box), секрет — на сеанс приложения."""
     return str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_OID, secret), login))
+
+
+def use_port_auth(auth: tuple[str, str] | None) -> None:
+    """Логин и пароль портов групп → port_headers; None — порты без пароля."""
+    global port_headers
+    port_headers = {"Proxy-Authorization": f"Basic {base64.b64encode(':'.join(auth).encode()).decode()}"} \
+        if auth else {}
 
 
 def connect(port: int, timeout: float) -> socket.socket:
@@ -89,7 +99,7 @@ def proxied_get(port: int, url: str, headers: dict[str, str],
     """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
     тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. Ответ с любым кодом —
     r.status; OSError — нет связи, обрыв при чтении."""
-    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout),
+    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout), proxy_headers=port_headers,
                               retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
         try:
             r = pool.request("GET", url, headers=headers, preload_content=False)

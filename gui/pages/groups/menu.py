@@ -9,7 +9,7 @@ from gui.kit.menu import Item, MenuHead
 from common.texts import T, plural
 from gui.present import apps_text, group_status, group_title
 from .edit import FieldEdit
-from .shared import address
+from .shared import address, proxy_url
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -23,8 +23,8 @@ class GroupMenu:
         self._apps = apps
 
     def open(self, g: Group) -> None:
-        """Серверы: закрепление и самый быстрый (у заблокированной их нет), затем адрес, порт; «Выше» и «Ниже»;
-        приложения."""
+        """Серверы: закрепление и самый быстрый (у заблокированной их нет), IP — у работающей группы; затем адрес,
+        порт; «Выше» и «Ниже»; приложения."""
         ctrl = self._win.ctrl
         store = ctrl.store
         n, servers = len(store.rules.of(g)), len(g.refs)
@@ -36,10 +36,11 @@ class GroupMenu:
         self._win.menu([
             edit and Item(T.groups.menu_pin, lambda: self._on_pin_panel(g), "pin", panel=True),
             Item(T.section.check_ping, lambda: self._on_ping_all(g), "ping"),
+            ctrl.ports.group_up(g) and Item(T.groups.menu_ip, lambda: self._on_exit_ip(g), "globe"),
             edit and len(store.catalog.servers_of(g)) > 1
             and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             "-",
-            self._copy_item(g),
+            bool(g.port) and self._copy_item(g),
             Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._edit.on_edit(g.id, "port"),
                  "pencil", str(g.port or "")),
             "-",
@@ -49,15 +50,12 @@ class GroupMenu:
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps", T.groups.apps_hint.format(n=n) if n else ""),
         ], head=MenuHead(group_title(g), status, tone, detail, lambda: self._on_delete(g), T.groups.menu_delete))
 
-    def _copy_item(self, g: Group) -> Item | None:
+    def _copy_item(self, g: Group) -> Item:
         """«Копировать адрес ▸»: socks5 и http."""
-        if not g.port:
-            return None
-        addr, win = address(g), self._win
-        return Item(T.groups.menu_copy_addr, [
-            Item(T.groups.copy_socks.format(addr=addr), lambda: win.on_copy(f"socks5://{addr}"), mono=True),
-            Item(T.groups.copy_http.format(addr=addr), lambda: win.on_copy(f"http://{addr}"), mono=True),
-        ], "copy")
+        def item(scheme: str) -> Item:
+            return Item(T.groups.copy_url.format(scheme=scheme, addr=address(g)),
+                        lambda: self._win.on_copy(proxy_url(self._win.ctrl, g, scheme)), mono=True)
+        return Item(T.groups.menu_copy_addr, [item("socks5"), item("http")], "copy")
 
     # --- обработчики ---
 
@@ -72,6 +70,9 @@ class GroupMenu:
 
     def _on_ping_all(self, g: Group) -> None:
         self._win.ctrl.probe.ping_group(g)
+
+    def _on_exit_ip(self, g: Group) -> None:
+        self._win.ctrl.probe.exit_ip(g)
 
     def _on_fastest(self, g: Group) -> None:
         self._win.ctrl.probe.fastest(g.id)

@@ -1,9 +1,12 @@
 """Пинг серверов и выбор самого быстрого сервера группы."""
 from __future__ import annotations
 
+import ipaddress
+import json
 from typing import Callable
 
 from common.events import Event
+from common.fetch import fetch
 from common.parser.models import Server
 from common.texts import T
 from engine.xray.probe import Pings, UrlCheck
@@ -11,6 +14,22 @@ from app.services.ports import Ports
 from app.state.models import Group
 from app.state.store import Store
 from .changes import Changes
+
+_COUNTRY = ("country_code", "countryCode", "country", "loc")  # loc — последним: у ipinfo.io это координаты
+
+
+def _parse_ip(body: str, _headers: object) -> tuple[str, str]:
+    """(IP, страна или «») из ответа Settings.ip_url: строки «ключ=значение» (Cloudflare), JSON или один IP;
+    ValueError — ответ не тот."""
+    try:
+        info = json.loads(body)
+    except ValueError:
+        info = dict(line.split("=", 1) for line in body.splitlines() if "=" in line) or {"ip": body.strip()}
+    try:
+        ip = str(ipaddress.ip_address(info.get("ip") or info.get("query")))   # query — ip-api.com
+    except (AttributeError, ValueError) as e:
+        raise ValueError(T.groups.ip_bad_answer) from e
+    return ip, next((str(info[k]) for k in _COUNTRY if info.get(k)), "")
 
 
 class Probe:
@@ -41,6 +60,18 @@ class Probe:
 
     def _all_done(self, checked: bool) -> None:
         self._all = False
+
+    def exit_ip(self, g: Group) -> None:
+        """«Узнать IP»: адрес и страна, которые видят сайты через порт группы, — событие info или error."""
+        self._pings.submit(self._exit_ip, g.name, g.port, self._store.settings.ip_url)
+
+    def _exit_ip(self, name: str, port: int, url: str) -> None:
+        try:
+            ip, country = fetch(url, _parse_ip, timeout=10, port=port)
+        except (OSError, ValueError) as e:
+            self._changes.post_event(Event.ERROR, T.groups.ip_failed.format(name=name, error=e))
+            return
+        self._changes.post_event(Event.INFO, T.groups.ip_found.format(name=name, ip=ip, country=country or "—"))
 
     def ping_group(self, g: Group) -> None:
         self.ping(self._store.catalog.servers_of(g))
