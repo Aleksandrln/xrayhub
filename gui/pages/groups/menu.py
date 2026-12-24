@@ -43,7 +43,7 @@ class GroupMenu:
             bool(g.port) and self._copy_item(g),
             bool(g.port) and Item(T.groups.menu_port, lambda: self._edit.on_edit(g.id, "port"), "pencil", str(g.port)),
             Item(T.groups.menu_release_port, lambda: release_port(self._win, g), "close") if g.port
-            else Item(T.groups.open_port, lambda: open_port(self._win, g.id), "plus"),
+            else Item(T.groups.menu_open_port, lambda: open_port(self._win, g.id), "plus"),
             "-",
             up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
             down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),

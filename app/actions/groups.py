@@ -258,7 +258,7 @@ class Groups:
         return self._put_port(g, port, auto_port=False) if g else ""
 
     def open_port(self, group_id: str) -> int:
-        """«Включить порт»: группе без порта — свободный (set_port); 0 — не назначен."""
+        """«Включить локальный прокси»: группе без порта — свободный (set_port); 0 — не назначен."""
         g = self._store.groups.get(group_id)
         if not g or g.port or self.set_port(group_id, free_port(self._store)):
             return 0

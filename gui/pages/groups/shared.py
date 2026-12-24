@@ -168,7 +168,7 @@ def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
 
 
 def open_port(win: MainWindow, group_id: str) -> None:
-    """«Включить порт» в карточке и в меню."""
+    """«Локальный прокси» в карточке, «Включить локальный прокси» в меню."""
     if port := win.ctrl.groups.open_port(group_id):
         win.toast(T.groups.port_opened.format(port=port), GREEN)
 

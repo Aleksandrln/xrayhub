@@ -932,7 +932,7 @@ def test_power_keeps_port(tmp_path, monkeypatch):
 
 def test_release_port(tmp_path, monkeypatch):
     """«Освободить порт»: группа работает без порта, включение его не назначает; «Вернуть» — прежний, если он не
-    у другой группы; «Включить порт» — свободный, группа под приложения становится обычной."""
+    у другой группы; «Включить локальный прокси» — свободный, группа под приложения становится обычной."""
     c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
     g = c.groups.new(x)
     assert c.groups.open_port(g.id) == 0 and c.groups.release_port(g.id) == 10808
