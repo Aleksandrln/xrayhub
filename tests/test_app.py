@@ -918,6 +918,19 @@ def test_ports(tmp_path, monkeypatch):
     assert free_port(c.store) == 10808                                # наибольший порт ушёл — снова с первого
 
 
+def test_power_keeps_port(tmp_path, monkeypatch):
+    """Выключение и включение группы (и «Выключить все») номер порта не меняют; выключенная держит его за собой."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    _Core(c.ports)
+    fronts = _Fronts(c.ports)
+    for off, on in ((lambda: c.groups.set_enabled(g.id, False), lambda: c.groups.set_enabled(g.id, True)),
+                    (lambda: c.groups.set_all(False), lambda: c.groups.set_all(True))):
+        off()
+        assert (g.port, g.enabled, fronts.specs) == (10808, False, {}) and free_port(c.store) > 10808
+        on()
+        assert (g.port, g.enabled, list(fronts.specs)) == (10808, True, [10808])
+
+
 def test_release_port(tmp_path, monkeypatch):
     """«Освободить порт»: группа работает без порта, включение его не назначает; «Вернуть» — прежний, если он не
     у другой группы; «Включить порт» — свободный, группа под приложения становится обычной."""
