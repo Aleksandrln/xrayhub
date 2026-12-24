@@ -25,8 +25,9 @@ _APPS_MAX = 12  # приложений в раскрытой группе
 
 
 def address(g: Group) -> str:
-    """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0."""
-    return loopback.addr(g.port) if g.port else T.groups.no_port
+    """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0;
+    пусто — порта нет."""
+    return loopback.addr(g.port) if g.port else ""
 
 
 def proxy_url(ctrl: Controller, g: Group, scheme: str) -> str:

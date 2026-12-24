@@ -1165,13 +1165,6 @@ component CardAddress inherits Rectangle {
             clicked => { Groups.copy(root.card.id); }
             menu => { Groups.menu(root.card.id); }
         }
-        if root.absent: Text {
-            text: T.groups.no_port;
-            font-size: Theme.small;
-            color: Theme.grey;
-            vertical-alignment: center;
-        }
-        if root.absent: Rectangle { width: 6px; }
         if root.absent: VerticalLayout {
             alignment: center;
             SmallButton {
