@@ -86,6 +86,15 @@ def test_rows_nested_lists_become_models():
     assert rows.items[0] == {"members": [{"x": 1}]}  # для сравнения хранятся как есть
 
 
+def test_rows_out_of_range():
+    """IndexError — для Slint «строки нет»; None стал бы её значением и аварийно завершил бы процесс."""
+    rows = _Rows()
+    rows.show(["a"])
+    rows.show([])
+    with pytest.raises(IndexError):
+        rows.row_data(0)
+
+
 def test_markup_compiles_once():
     module = ui.load(_APP)
     assert ui.load(_APP) is module
