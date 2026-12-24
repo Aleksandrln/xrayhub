@@ -69,7 +69,9 @@ class Cards:
         cc, name = split_flag(srv.name if srv else ref.name)
         ping, ping_tone = ping_text(ctrl.pings.ms.get(srv.id, False) if srv else False)
         return {"key": ref.server_id, "name": name or ref.name, "missing": srv is None and bool(ref.server_id),
-                "detail": source_title(ctrl, ref.sub_id) if srv else T.groups.missing if ref.server_id else "",
+                "gone": bool(srv and srv.gone),
+                "detail": source_title(ctrl, ref.sub_id) if srv and not srv.gone
+                else T.groups.missing if ref.server_id else "",
                 "flag": flag(cc), "has_flag": bool(cc),
                 "ping": ping, "ping_tone": ping_tone, "working": bool(g.working) and g.working == ref.server_id}
 

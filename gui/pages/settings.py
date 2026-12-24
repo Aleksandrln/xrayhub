@@ -81,7 +81,7 @@ class SettingsPage:
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
         p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
-        p.process_poll, p.revive_udp = f"{s.process_poll:g}", s.revive_udp
+        p.process_poll, p.revive_udp, p.auto_refresh = f"{s.process_poll:g}", s.revive_udp, s.auto_refresh
         p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
@@ -118,7 +118,8 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
-            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp))
+            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp,
+            auto_refresh=p.auto_refresh))
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)

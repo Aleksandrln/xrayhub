@@ -78,6 +78,7 @@ export global Prefs {
     in-out property <bool> block-unknown;
     in-out property <string> process-poll;
     in-out property <bool> revive-udp;
+    in-out property <bool> auto-refresh;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
     in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
@@ -246,6 +247,11 @@ export component SettingsPage inherits Rectangle {
                         label: T.settings.autostart;
                         hint: T.settings.autostart_hint;
                         checked <=> Prefs.autostart;
+                    }
+                    SwitchField {
+                        label: T.settings.auto_refresh;
+                        hint: T.settings.auto_refresh_hint;
+                        checked <=> Prefs.auto-refresh;
                     }
                     Field {
                         label: T.settings.loglevel;

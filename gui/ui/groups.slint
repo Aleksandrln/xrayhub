@@ -15,6 +15,7 @@ export struct SlotRow {
     name: string,
     detail: string,  // подписка или «нет в подписке»
     missing: bool,
+    gone: bool,  // нет в подписке, но группа на нём работает
     flag: image,
     has_flag: bool,
     ping: string,
@@ -387,6 +388,7 @@ component ServerSelect inherits Rectangle {
     in property <string> name;
     in property <string> source;
     in property <bool> missing;  // сервера нет в подписке: имя зачёркнуто
+    in property <bool> gone;  // SlotRow.gone
     in property <bool> empty;
     in property <bool> enabled: true;  // false — без ▾, щелчок не открывает список
     callback clicked();
@@ -439,7 +441,7 @@ component ServerSelect inherits Rectangle {
             horizontal-stretch: 1;
             text: root.source;
             font-size: Theme.small;
-            color: Theme.grey;
+            color: root.gone ? Theme.yellow : Theme.grey;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -534,6 +536,7 @@ component SlotLine inherits Rectangle {
                 name: root.s.name;
                 source: root.s.detail;
                 missing: root.s.missing;
+                gone: root.s.gone;
                 empty: root.empty;
                 enabled: !root.locked;
                 clicked => { Groups.change-free(root.group); }
@@ -556,7 +559,7 @@ component SlotLine inherits Rectangle {
         if !root.free: Text {
             text: root.s.detail;
             font-size: Theme.small;
-            color: root.s.missing ? Theme.red : Theme.grey;
+            color: root.s.missing ? Theme.red : root.s.gone ? Theme.yellow : Theme.grey;
             vertical-alignment: center;
             overflow: elide;
             max-width: 100px;

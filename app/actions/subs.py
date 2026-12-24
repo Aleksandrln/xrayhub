@@ -29,11 +29,11 @@ class Subscriptions:
         self.refresh(sub.id)
 
     def update(self, sub: Subscription) -> None:
-        """Заменить подписку с тем же id. Время загрузки остаётся прежним: загрузка могла закончиться,
-        пока был открыт диалог."""
+        """Заменить подписку с тем же id. Итог загрузки остаётся прежним: она могла закончиться, пока был открыт
+        диалог."""
         cat = self._store.catalog
         if old := cat.subscription(sub.id):
-            sub.updated = old.updated
+            sub.updated, sub.info = old.updated, old.info
         cat.subscriptions = [sub if s.id == sub.id else s for s in cat.subscriptions]
         self._changes.save()
         self._changes.post_event(Event.SUBS)
@@ -56,6 +56,17 @@ class Subscriptions:
         for s in self._store.catalog.subscriptions:
             self.refresh(s.id)
         return True
+
+    def refresh_due(self) -> None:
+        """Обновить подписки, которым пора (Loader.due), если это включено в настройках."""
+        if self._store.settings.auto_refresh:
+            for s in list(self._store.catalog.subscriptions):
+                if self._loader.due(s):
+                    self._loader.refresh(s, auto=True)
+
+    def error(self, sub_id: str) -> str:
+        """Почему не удалась последняя загрузка; пусто — удалась или её не было."""
+        return self._loader.errors.get(sub_id, "")
 
     def add_servers(self, servers: list[Server]) -> None:
         """Серверы по ссылке, без подписки."""

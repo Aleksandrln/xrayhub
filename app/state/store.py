@@ -144,10 +144,12 @@ class Store:
                  and (refs[0].sub_id, refs[0].server_id) == (server.source, server.id)]
         return next((g for g in found if g.enabled), found[0] if found else None)
 
-    def set_servers(self, sub_id: str, servers: list[Server]) -> None:
-        """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink)."""
-        self.catalog.set_servers(sub_id, servers)
+    def set_servers(self, sub_id: str, servers: list[Server]) -> list[Server]:
+        """Новый список серверов источника (Catalog.set_servers); ссылки групп — на него (Catalog.relink). Рабочие
+        серверы групп, которых в нём нет, остаются; возвращает те, что пропали сейчас."""
+        gone = self.catalog.set_servers(sub_id, servers, {g.working for g in list(self.groups) if g.working})
         self._relink()
+        return gone
 
     def add_manual(self, servers: list[Server]) -> None:
         """Серверы без подписки (Catalog.add_manual); ссылки групп — и на них."""

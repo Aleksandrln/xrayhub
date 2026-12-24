@@ -61,3 +61,18 @@ def test_pin(monkeypatch):
     assert tls[1] == {"serverName": "test.local"}       # доверенный: пин не нужен
     assert tls[2]["allowInsecure"]                        # повтор при следующей загрузке
     assert loader._pin(servers, servers).pinned == []     # уже закреплённые не трогаются
+
+
+def test_pin_kept_when_unreachable(monkeypatch):
+    """Сертификат получить не удалось — остаётся прежний пин того же адреса, и у переименованного сервера."""
+    def fake(*key):
+        raise OSError("refused")
+
+    monkeypatch.setattr(certpin, "untrusted_sha256", fake)
+    old = parse_text(LINK.format(host="a.com", port=443, name="a 10GB"))[0]
+    tls = old[0].outbound["streamSettings"]["tlsSettings"]
+    tls.pop("allowInsecure")
+    tls["pinnedPeerCertSha256"] = "aa"
+    servers = parse_text(LINK.format(host="a.com", port=443, name="a 9GB"))[0]
+    pins = loader._pin(servers, old)
+    assert (pins.failed, pins.changed) == ([], []) and servers[0].outbound["streamSettings"]["tlsSettings"] == tls

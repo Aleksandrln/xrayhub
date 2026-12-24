@@ -44,6 +44,7 @@ class Server:
     source: str = "manual"        # id подписки или "manual"
     # Выдаётся при разборе; при обновлении подписки тот же сервер получает прежний id (Catalog.set_servers).
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    gone: bool = False            # в подписке его больше нет, но он рабочий в группе (Catalog.set_servers)
 
     @property
     def is_json(self) -> bool:

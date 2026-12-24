@@ -17,13 +17,14 @@ from gui.kit.flags import flag
 from common.texts import T
 from gui.kit.theme import MUTED, YELLOW, ping_text, plain, split_flag
 from gui.kit.ui import SEARCH_PAUSE, Rows
-from gui.present import ago, group_title, source_title
+from gui.present import ago, group_title, source_title, sub_usage
 from .groups.shared import pin_items, undo_free
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
 _META_TICK = timedelta(seconds=30)
+_REFRESH_TICK = timedelta(minutes=1)  # проверка, не пора ли обновить подписки; первая — через минуту после запуска
 _WORD = re.compile(r"[^\W\d_]+")
 
 
@@ -83,6 +84,7 @@ def _grouped(by: str, servers: list[Server]) -> list[_Plan]:
 def _row(**fields: object) -> dict:
     """Строка модели ServerRow: все поля структуры, заданы — fields."""
     return {"kind": "row", "key": "", "flag": flag(""), "has_flag": False, "title": "", "count": "", "meta": "",
+            "meta_tone": MUTED, "hint": "", "usage": "", "usage_tone": MUTED,
             "collapsed": False, "sub": False, "name": "", "proto": "", "source": "", "ping": "",
             "ping_tone": MUTED, "live": False, "mark": "", "mark_kind": "", **fields}
 
@@ -113,6 +115,8 @@ class ServersPage:
         self._search_timer = slint.Timer()
         self._meta_timer = slint.Timer()
         self._meta_timer.start(slint.TimerMode.Repeated, _META_TICK, self._on_tick)
+        self._due_timer = slint.Timer()
+        self._due_timer.start(slint.TimerMode.Repeated, _REFRESH_TICK, self._on_due)
 
     # --- построение ---
 
@@ -201,18 +205,26 @@ class ServersPage:
     def _head(self, plan: _Plan, shown: list[Server], collapsed: bool) -> dict:
         count = str(len(shown)) if len(shown) == len(plan.servers) else \
             T.section.count.format(shown=len(shown), total=len(plan.servers))
-        return _row(kind="head", key=plan.key, title=plan.title, count=count, meta=self._meta(plan.sub_id),
+        return _row(kind="head", key=plan.key, title=plan.title, count=count, **self._meta(plan.sub_id),
                     collapsed=collapsed, sub=bool(plan.sub_id) and plan.sub_id != MANUAL,
                     flag=flag(plan.cc), has_flag=bool(plan.cc))
 
-    def _meta(self, sub_id: str) -> str:
-        """Раздел подписки: идёт загрузка или когда она была."""
-        if not sub_id:
-            return ""
+    def _meta(self, sub_id: str) -> dict:
+        """Раздел подписки: трафик и срок; идёт загрузка, когда она была или что не удалась (причина — подсказкой)."""
+        ctrl = self._win.ctrl
+        if not (sub := ctrl.store.catalog.subscription(sub_id)):
+            return {}
+        usage, usage_tone = sub_usage(sub.info)
+        error = ctrl.subs.error(sub_id)
+        when = ago(time.time() - sub.updated)
         if sub_id in self._busy:
-            return T.section.busy
-        sub = self._win.ctrl.store.catalog.subscription(sub_id)
-        return T.section.updated.format(ago=ago(time.time() - sub.updated)) if sub and sub.updated else ""
+            meta = T.section.busy
+        elif error:
+            meta = T.section.stale.format(ago=when) if sub.updated else T.section.failed
+        else:
+            meta = T.section.updated.format(ago=when) if sub.updated else ""
+        return {"meta": meta, "meta_tone": YELLOW if error and sub_id not in self._busy else MUTED,
+                "hint": plain(error), "usage": usage, "usage_tone": usage_tone}
 
     def _server_row(self, s: Server) -> dict:
         cc, name = split_flag(s.name)
@@ -273,6 +285,9 @@ class ServersPage:
     def _on_tick(self) -> None:
         """«обновлено N назад» в заголовках подписок."""
         self._draw()
+
+    def _on_due(self) -> None:
+        self._win.ctrl.subs.refresh_due()
 
     def _on_search(self, _text: str) -> None:
         self._search_timer.start(slint.TimerMode.SingleShot, SEARCH_PAUSE, self._on_search_pause)

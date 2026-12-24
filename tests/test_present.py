@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
-from app.state.models import GROUP, Group, Rule
+from app.state.models import GROUP, Group, Rule, SubInfo
 from app.state.store import Store
 from common.parser.models import Server
 from engine.routing.plan import BLOCK
@@ -11,7 +12,8 @@ from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import RulesPage
-from gui.present import action_name, off_fate, rule_speeds, rule_target
+from gui.kit.theme import MUTED, RED, YELLOW
+from gui.present import action_name, off_fate, rule_speeds, rule_target, sub_usage
 
 
 def test_rule_speeds_by_selector():
@@ -161,3 +163,16 @@ def test_rule_menu_group_item():
     assert RulesPage._group_item(page, rule).disabled
     g.working, g.enabled = server.id, True
     assert RulesPage._group_item(page, rule) is None
+
+
+def test_sub_usage():
+    gb, day = 1 << 30, 86400
+    assert sub_usage(SubInfo(used=5 * gb)) == ("", MUTED)                      # без лимита
+    assert sub_usage(SubInfo(42 * gb, 100 * gb)) == ("42 из 100 ГБ", MUTED)
+    assert sub_usage(SubInfo(95 * gb, 100 * gb))[1] == YELLOW and sub_usage(SubInfo(gb, gb))[1] == RED
+    now = time.time()
+    date = time.strftime("%d.%m.%Y", time.localtime(now + 2 * day))
+    assert sub_usage(SubInfo(gb, 100 * gb, now + 2 * day)) == (f"1 из 100 ГБ · до {date}", YELLOW)
+    assert sub_usage(SubInfo(expire=now + 30 * day))[1] == MUTED
+    text, tone = sub_usage(SubInfo(95 * gb, 100 * gb, now - day))
+    assert "закончилась" in text and tone == RED

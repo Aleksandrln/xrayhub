@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Collection
 
 from common.parser.models import Server
 from .models import Group, Ref, Subscription
@@ -35,11 +36,11 @@ class Catalog:
         return out
 
     def servers_in(self, sub_id: str) -> list[Server]:
-        """Серверы источника по порядку; пусто — нет или ещё не загружены."""
-        return list(self._servers.get(sub_id, {}).values())
+        """Серверы источника по порядку, без пропавших из подписки (Server.gone); пусто — нет или ещё не загружены."""
+        return [s for s in list(self._servers.get(sub_id, {}).values()) if not s.gone]
 
     def server_lists(self) -> dict[str, list[Server]]:
-        """Серверы всех источников, для записи в файл."""
+        """Серверы всех источников, с пропавшими из подписки, для записи в файл."""
         return {k: list(v.values()) for k, v in list(self._servers.items())}
 
     def subscription(self, sub_id: str) -> Subscription | None:
@@ -48,11 +49,12 @@ class Catalog:
     def with_url(self, url: str) -> Subscription | None:
         return next((s for s in self.subscriptions if s.url == url), None)
 
-    def set_servers(self, sub_id: str, servers: list[Server]) -> None:
+    def set_servers(self, sub_id: str, servers: list[Server], keep: Collection[str] = ()) -> list[Server]:
         """Новый список серверов источника. Сервер прежнего списка сохраняет id: совпала ссылка, иначе ключ
-        (если он у одного сервера), иначе имя. Поэтому ссылки групп после обновления подписки не устаревают."""
+        (если он у одного сервера), иначе имя. Поэтому ссылки групп после обновления подписки не устаревают.
+        Пропавший сервер с id из keep остаётся с пометкой gone. Возвращает помеченные сейчас."""
         with self._lock:
-            pool, rest = self.servers_in(sub_id), []
+            pool, rest = list(self._servers.get(sub_id, {}).values()), []
             for s in servers:
                 s.source = sub_id
                 if old := next((o for o in pool if o.raw == s.raw), None):
@@ -64,7 +66,12 @@ class Catalog:
                 if old := _match(pool, s.key, s.name):
                     s.id = old.id
                     pool.remove(old)
-            self._servers[sub_id] = {s.id: s for s in servers}
+            kept = [s for s in pool if s.id in keep]
+            marked = [s for s in kept if not s.gone]
+            for s in marked:
+                s.gone = True
+            self._servers[sub_id] = {s.id: s for s in servers + kept}
+            return marked
 
     def add_manual(self, servers: list[Server]) -> None:
         """Дописать в MANUAL; ссылка, которая там уже есть, пропускается."""

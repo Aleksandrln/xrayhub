@@ -158,7 +158,7 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
                 continue
             sub.id = old.id
             if lst is None:
-                lst, sub.updated = cat.servers_in(old.id), old.updated
+                lst, sub.updated, sub.info = cat.server_lists().get(old.id, []), old.updated, old.info
         else:
             if any(s.id == sub.id for s in cat.subscriptions + out):
                 sub.id = new_id()

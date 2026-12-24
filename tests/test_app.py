@@ -1070,8 +1070,19 @@ def test_server_keeps_id_on_update(tmp_path, monkeypatch):
     assert (x2.id, y2.id) == (x.id, y.id) and x2.raw != x.raw
     assert c.store.catalog.resolve(g) is y2 and [s.name for s in c.store.catalog.servers_of(g)] == ["x-new", "y-new"]
     assert g.working == y.id and g.free.name == "y-new"
-    c.store.set_servers(sub.id, [x2])                                  # сервер пропал: ссылка остаётся, рабочего нет
-    assert c.store.catalog.resolve(g) is None and g.free.server_id == y.id
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:445#z\n")[0])   # пропали оба, рабочий остаётся
+    assert c.store.catalog.resolve(g) is y2 and y2.gone and c.store.catalog.find(g.pinned[0]) is None
+    assert [s.name for s in c.store.catalog.servers_in(sub.id)] == ["z"]      # в списке подписки его нет
+    _saved(c)
+    s = Store(tmp_path)
+    s.load()
+    assert s.catalog.resolve(s.groups[0]).gone
+    c.store.set_servers(sub.id, parse_text(new)[0])                           # вернулся
+    assert not c.store.catalog.resolve(g).gone and g.working == y.id
+    assert [x.name for x in c.store.set_servers(sub.id, parse_text("trojan://p@x.com:445#z\n")[0])] == ["y-new"]
+    g.working = ""
+    c.store.set_servers(sub.id, parse_text("trojan://p@x.com:445#z\n")[0])   # не рабочий — больше не нужен
+    assert c.store.catalog.find(g.free) is None
 
 
 def test_view_persists_and_old_file_reads(tmp_path, monkeypatch):
@@ -1168,14 +1179,14 @@ def test_ping_all_once(tmp_path, monkeypatch):
 def test_refresh_all_once(tmp_path, monkeypatch):
     c = Controller(Store(tmp_path))
     started = []
-    monkeypatch.setattr(c._loader._pool, "submit", lambda fn, sub: started.append((fn, sub)))
+    monkeypatch.setattr(c._loader._pool, "submit", lambda fn, *args: started.append((fn, args)))
     c.store.catalog.subscriptions[:] = [Subscription("a", "https://a.example.ru/1")]
     assert c.subs.refresh_all() and not c.subs.refresh_all()   # подписка ещё загружается
     c.subs.refresh(c.store.catalog.subscriptions[0].id)
     assert len(started) == 1
-    monkeypatch.setattr(c._loader, "_load_servers", lambda sub: None)
-    fn, sub = started[0]
-    fn(sub)
+    monkeypatch.setattr(c._loader, "_load_servers", lambda sub, auto: None)
+    fn, args = started[0]
+    fn(*args)
     assert c.subs.refresh_all() and len(started) == 2
 
 
