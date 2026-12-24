@@ -44,14 +44,6 @@ def server_group(store: Store, server: Server, name: str = "", auto_port: bool =
     return g
 
 
-def _port_error(store: Store, g: Group, port: int) -> str:
-    if not _MIN_PORT <= port <= loopback.MAX_PORT:
-        return T.groups.port_range.format(min=_MIN_PORT)
-    if other := next((x for x in store.groups if x.port == port and x is not g), None):
-        return T.groups.port_owned.format(port=port, group=other.name)
-    return ""
-
-
 class Groups:
     def __init__(self, store: Store, changes: Changes) -> None:
         self._store = store
@@ -249,17 +241,21 @@ class Groups:
         g.enabled = on
         return True
 
+    def _put_port(self, g: Group, port: int, auto_port: bool) -> str:
+        """'' или текст ошибки: порт вне диапазона или у другой группы."""
+        if not _MIN_PORT <= port <= loopback.MAX_PORT:
+            return T.groups.port_range.format(min=_MIN_PORT)
+        if other := next((x for x in self._store.groups if x.port == port and x is not g), None):
+            return T.groups.port_owned.format(port=port, group=other.name)
+        g.port, g.auto_port = port, auto_port
+        self._changes.groups()
+        return ""
+
     def set_port(self, group_id: str, port: int) -> str:
         """Порт группы из её карточки; включённая группа переходит на него. Заданный порт снимает auto_port: группа
         остаётся и без правил. '' или текст ошибки."""
         g = self._store.groups.get(group_id)
-        if not g:
-            return ""
-        if err := _port_error(self._store, g, port):
-            return err
-        g.port, g.auto_port = port, False
-        self._changes.groups()
-        return ""
+        return self._put_port(g, port, auto_port=False) if g else ""
 
     def open_port(self, group_id: str) -> int:
         """«Включить порт»: группе без порта — свободный (set_port); 0 — не назначен."""
@@ -280,13 +276,7 @@ class Groups:
     def revert_port(self, group_id: str, port: int) -> str:
         """«Вернуть» после release_port; auto_port не меняется. '' или текст ошибки: порт уже у другой группы."""
         g = self._store.groups.get(group_id)
-        if not g or g.port:
-            return ""
-        if err := _port_error(self._store, g, port):
-            return err
-        g.port = port
-        self._changes.groups()
-        return ""
+        return self._put_port(g, port, g.auto_port) if g and not g.port else ""
 
     def set_all(self, on: bool) -> None:
         """Выключить все, запомнив включённые (Group.resume), или включить запомненные; запомненных нет — все.

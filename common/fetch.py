@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator
 
@@ -16,6 +17,9 @@ from .texts import T
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
+
+# Порт работающей группы, открытый на время with; None — такой группы нет.
+type GroupPort = Callable[[], AbstractContextManager[int] | None]
 
 
 class HttpStatus(OSError):
@@ -77,20 +81,20 @@ def download(url: str, path: Path, on_progress: Callable[[int, int], None], head
 
 
 def any_way[R](call: Callable[..., R], url: str, *args,
-               group_port: Callable[[], AbstractContextManager[int] | None] = lambda: None,
+               group_port: GroupPort = lambda: None,
                on_fallback: Callable[[str, str], None] | None = None) -> R:
     """call(url, *args) (fetch или download) путями по очереди: системный прокси (если задан для url), напрямую,
-    через работающую группу (group_port — открыть её порт на время запроса; None — такой нет). Нет связи (OSError) —
-    следующий путь; ответ с кодом (HttpStatus) и ValueError (недопустимый URL) — без повтора: другим путём будет то же. Удалось не с первого пути —
+    через работающую группу. Нет связи (OSError) — следующий путь; ответ с кодом (HttpStatus) и ValueError
+    (недопустимый URL) — без повтора: другим путём будет то же. Удалось не с первого пути —
     on_fallback(путь, ошибки прежних). При работающем TUN «напрямую» — по правилам, как у любого приложения."""
-    ways: list[tuple[str, Callable[[], R]]] = [(T.fetch.via_direct, lambda: call(url, *args))]
-    if _system_proxy(url):
-        ways = [(T.fetch.via_proxy, lambda: call(url, *args)),
-                (T.fetch.via_direct, lambda: call(url, *args, proxy=False))]
+    request = partial(call, url, *args)
+    ways: list[tuple[str, Callable[[], R]]] = \
+        [(T.fetch.via_proxy, request), (T.fetch.via_direct, partial(request, proxy=False))] if _system_proxy(url) \
+        else [(T.fetch.via_direct, request)]
     if opening := group_port():
         def via_group() -> R:
             with opening as port:
-                return call(url, *args, port=port)
+                return request(port=port)
         ways.append((T.fetch.via_group, via_group))
     errors = []
     for way, run in ways:

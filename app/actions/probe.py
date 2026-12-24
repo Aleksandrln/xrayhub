@@ -49,17 +49,7 @@ class Probe:
 
     def check_url(self, url: str, groups: list[Group]) -> list[UrlCheck]:
         """«Проверить» у URL пробы в настройках: напрямую, затем через каждую группу; ждёт итог — не из потока GUI."""
-        ports, failed = [0], {}
-        with contextlib.ExitStack() as opened:
-            for i, g in enumerate(groups, 1):
-                try:
-                    ports.append(opened.enter_context(self._ports.open(g)))
-                except OSError as e:
-                    failed[i] = UrlCheck(None, 0, str(e))
-            results = self._pings.check_urls(url, ports)
-        for i, r in failed.items():
-            results.insert(i, r)
-        return results
+        return self._pings.check_urls(url, [contextlib.nullcontext(0), *map(self._ports.open, groups)])
 
     def ping_all(self, servers: list[Server]) -> bool:
         """«Пинг все»; False — прежний ещё идёт, новый не запущен."""

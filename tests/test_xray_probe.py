@@ -1,5 +1,6 @@
 """probe: свой клиент HTTP-прокси и Pings (xray подменён)."""
 import base64
+import contextlib
 import socket
 import threading
 from concurrent.futures import Future
@@ -196,3 +197,18 @@ def test_check_xray_not_started(fake_xray, monkeypatch):
     pings.check([a, b, c], "xray", done=lambda checked: events.append(("done", checked)), ports={a.id: 12334})
     assert pings.ms == {a.id: 12334, b.id: 90}
     assert ("error", "не удалось запустить xray: нет xray") in events and events[-1] == ("done", False)
+
+
+def test_check_urls_way_not_opened(monkeypatch):
+    """Путь, который не открылся, — ошибка на своём месте; остальные проверяются."""
+    @contextlib.contextmanager
+    def broken():
+        raise OSError("порт не открылся")
+        yield
+    monkeypatch.setattr(probe, "check_url", lambda url, port: probe.UrlCheck(port, 204))
+    pings = probe.Pings(lambda *a: None)
+    try:
+        results = pings.check_urls("http://x/", [contextlib.nullcontext(0), broken(), contextlib.nullcontext(7)])
+    finally:
+        pings.close()
+    assert results == [probe.UrlCheck(0, 204), probe.UrlCheck(None, 0, "порт не открылся"), probe.UrlCheck(7, 204)]

@@ -193,8 +193,7 @@ def test_group_port(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     ga, gb, gc = Group("a", port=1080, enabled=True), Group("b", port=1081, enabled=True), Group("c", port=1082)
     c.store.groups.extend([ga, gb, gc])
-    up = {ga.id, gb.id, gc.id}
-    monkeypatch.setattr(c.ports, "_up", lambda group: group in up)
+    c.ports._loaded = {g.id: ports._Loaded(("", ""), None) for g in (ga, gb, gc)}
 
     def port():
         if not (opening := c._group_port()):
@@ -205,7 +204,7 @@ def test_group_port(tmp_path, monkeypatch):
     assert port() == 1080
     c.store.selected = gb.id
     assert port() == 1081
-    c.store.selected, up = gc.id, {gc.id}   # выключенная не в счёт
+    c.store.selected, ga.enabled, gb.enabled = gc.id, False, False   # выключенная не в счёт
     assert port() == 0
 
 

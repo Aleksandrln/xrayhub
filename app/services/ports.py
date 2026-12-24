@@ -79,14 +79,11 @@ class Ports:
     def hub_port(self) -> int:
         return self.core.hub_port
 
-    def _up(self, group: str) -> bool:
-        """Сервер группы работает в ядре: ядро не в сбое, xray принял сервер или держит прежний."""
-        return (self.status.state != State.FAILED and group in self._loaded
-                and (group not in self.errors or group in self.core.active))
-
     def route_up(self, g: Group) -> bool:
-        """Трафик правил приложений можно слать в группу (её сервер работает): они идут в хаб, порт не нужен."""
-        return g.enabled and self._up(g.id)
+        """Трафик правил приложений можно слать в группу: ядро не в сбое, xray принял её сервер или держит прежний.
+        Порт не нужен: они идут в хаб."""
+        return (g.enabled and self.status.state != State.FAILED and g.id in self._loaded
+                and (g.id not in self.errors or g.id in self.core.active))
 
     def group_up(self, g: Group) -> bool:
         """Группа работает: сервер в ядре и, если у группы есть порт, передний процесс его открыл."""

@@ -26,6 +26,11 @@ _MIN_SLOTS = 16
 _STEP = 2  # промежуток между правилами новой раскладки: место для вставки
 
 
+def is_group(target: str) -> bool:
+    """Цель правила — id группы, не DIRECT и не BLOCK."""
+    return target not in (DIRECT, BLOCK)
+
+
 @dataclass
 class Route:
     """Правило XrayHub для sing-box. target — id группы, DIRECT или BLOCK.
@@ -79,7 +84,7 @@ class Plan:
     def app_rules(self) -> dict[str, str]:
         """Правила приложений через прокси: пользователь слота в хабе xray → id группы. У слота без группы
         пользователя нет: хаб его отклоняет (блокировка)."""
-        return {slot_user(s): e.target for s, e in self.entries.items() if e.target not in (DIRECT, BLOCK)}
+        return {slot_user(s): e.target for s, e in self.entries.items() if is_group(e.target)}
 
     @cached_property
     def targets(self) -> dict[str, str]:

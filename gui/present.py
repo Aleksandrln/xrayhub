@@ -150,7 +150,8 @@ def conn_rule(ctrl: Controller, c: dict) -> str:
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:
-    """Выход соединения правила rule_id — текущая цель правила: группа или «Напрямую»; "" — группы уже нет. Соединение, открытое до смены цели, остаётся на прежней."""
+    """Выход соединения правила rule_id — текущая цель правила: группа или «Напрямую»; "" — группы уже нет.
+    Соединение, открытое до смены цели, остаётся на прежней."""
     target = DIRECT if rule_id == CORES else ctrl.routing.targets.get(rule_id)
     if target == DIRECT:
         return T.rules.direct

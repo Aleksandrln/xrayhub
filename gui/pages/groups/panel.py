@@ -51,8 +51,8 @@ class GroupsPanel:
         self._menu = GroupMenu(win, self._edit, self._apps)
         self._group_query = ""  # поиск групп, casefold
         g = win.ui.Groups
-        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy, open_port=self._on_open_port,
-                 toggle=self._on_toggle, all_apps=self._on_all_apps,
+        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
+                 open_port=self._on_open_port, toggle=self._on_toggle, all_apps=self._on_all_apps,
                  search_edited=self._on_search, reset_volume=self._on_reset_volume)
         self._traffic = Rows()  # ячейки TrafficBox плашки
         g.traffic = self._traffic

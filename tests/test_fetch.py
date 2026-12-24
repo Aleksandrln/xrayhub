@@ -55,7 +55,8 @@ def run(monkeypatch):
 
         monkeypatch.setattr(fetch, "_system_proxy", lambda url: has_proxy)
         try:
-            got = fetch.any_way(call, "https://sub.test/", "arg", group_port=lambda: contextlib.nullcontext(port) if port else None,
+            got = fetch.any_way(call, "https://sub.test/", "arg",
+                                group_port=lambda: contextlib.nullcontext(port) if port else None,
                                 on_fallback=lambda *a: fallbacks.append(a))
         except Exception as e:
             got = e

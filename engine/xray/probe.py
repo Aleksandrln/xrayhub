@@ -6,7 +6,7 @@ import ssl
 import time
 from concurrent.futures import wait
 from dataclasses import dataclass
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlsplit
 
 from common import loopback
@@ -15,6 +15,9 @@ from common.parser.models import Server
 from common.threads import ThreadPool
 from . import config as xray_config
 from .program import Xray, start_error
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
 
 _CHECKING = -1   # theme.ping_text показывает «…»
 
@@ -99,13 +102,18 @@ class Pings(ThreadPool):
         """Время запроса через порт; None — сервер недоступен (xray отвечает 503 или рвёт соединение)."""
         return check_url(url, port, timeout).ms
 
-    def check_urls(self, url: str, ports: list[int]) -> list[UrlCheck]:
-        """Запрос к url напрямую (порт 0 в ports) и через порты — одновременно, в пуле ping-port; ждёт все."""
-        results = [UrlCheck(None, 0)] * len(ports)
+    def check_urls(self, url: str, ways: list[AbstractContextManager[int]]) -> list[UrlCheck]:
+        """Запрос к url каждым путём одновременно, в пуле ping-port; ждёт все. Путь открывает порт на время запроса:
+        0 — напрямую, OSError — не открылся."""
+        results = [UrlCheck(None, 0)] * len(ways)
 
-        def run(i: int, port: int) -> None:
-            results[i] = check_url(url, port)
-        wait([self._requests.submit(run, i, port) for i, port in enumerate(ports)])
+        def run(i: int, way: AbstractContextManager[int]) -> None:
+            try:
+                with way as port:
+                    results[i] = check_url(url, port)
+            except OSError as e:
+                results[i] = UrlCheck(None, 0, str(e))
+        wait([self._requests.submit(run, i, way) for i, way in enumerate(ways)])
         return results
 
     def _check_port(self, server_id: str, port: int, url: str) -> None:
@@ -124,13 +132,15 @@ class Pings(ThreadPool):
                    url: str) -> bool:
         """False — временный xray не запустился."""
         targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
-        batch: dict[int, tuple[str, xray_config.Fragment]] = {}   # порт временного xray → id сервера, фрагмент
+        ids: dict[int, str] = {}   # порт временного xray → id сервера
+        batch: dict[int, xray_config.Fragment] = {}
         for s in servers:
             if s.id in ports:
                 continue
             try:
                 port = loopback.free_port()
-                batch[port] = s.id, xray_config.fragment(s, str(port), 0)
+                batch[port] = xray_config.fragment(s, str(port), 0)
+                ids[port] = s.id
             except (ValueError, KeyError, TypeError):
                 self._set(s.id, None)
         if not batch:
@@ -139,18 +149,18 @@ class Pings(ThreadPool):
         started = True
         with Xray(xray) as x:
             try:
-                x.start(xray_config.batch_config({port: f for port, (_, f) in batch.items()}, url))
+                x.start(xray_config.batch_config(batch, url))
             except OSError as e:
                 started = False
                 self._post_event(Event.ERROR, start_error(e))
-                for sid, _ in batch.values():
+                for sid in ids.values():
                     self._restore(sid, prev)
             else:
                 # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-                if x.wait_until(lambda: loopback.listening([*batch][-1]), 10, 0.1):
-                    targets += [(sid, port) for port, (sid, _) in batch.items()]
+                if x.wait_until(lambda: loopback.listening(next(reversed(ids))), 10, 0.1):
+                    targets += [(sid, port) for port, sid in ids.items()]
                 else:
-                    for sid, _ in batch.values():
+                    for sid in ids.values():
                         self._set(sid, None)
             self._probe(targets, url)
         return started

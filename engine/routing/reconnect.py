@@ -8,7 +8,7 @@ from typing import Protocol
 from engine.singbox import layout
 from engine.singbox.layout import Slot
 from engine.singbox.match import matches
-from .plan import BLOCK, DIRECT, Entry, Plan
+from .plan import BLOCK, DIRECT, Entry, Plan, is_group
 
 
 class _ConnApi(Protocol):
@@ -64,7 +64,7 @@ class Reconnect:
             e = old.entries.get(slot)
             if (target := e.target if e else self._gone.get(slot)) is None:
                 continue
-            actual = DIRECT if chains[0] == layout.DIRECT else None if target in (DIRECT, BLOCK) else target
+            actual = DIRECT if chains[0] == layout.DIRECT else target if is_group(target) else None
             want = _target_of(new, c.get("metadata") or {})
             if want is None and e and new.entries.get(slot) == e:
                 want = target
