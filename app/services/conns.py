@@ -45,6 +45,10 @@ class _Totals:
         return _Traffic(max(self.up - prev.up, 0) / dt, max(self.down - prev.down, 0) / dt)
 
 
+def _conn_totals(c: dict, at: float) -> _Totals:
+    return _Totals(at, c.get("upload", 0), c.get("download", 0))
+
+
 class Connections:
     """Один поток: опросы идут по очереди, скорость считается по приросту между соседними. Пока опрос в очереди
     или идёт, новый не ставится: медленный ответ не копит очередь. /traffic — поток, одним запросом его не прочитать.
@@ -89,10 +93,9 @@ class Connections:
             items = data.get("connections") or []
             if self._prev:
                 self.traffic = now.speed(self._prev)
-                old = {c.get("id"): c for c in self.items}
-                self.speeds = {c.get("id", ""): _Totals(now.at, c.get("upload", 0), c.get("download", 0)).speed(
-                    _Totals(self._prev.at, o.get("upload", 0), o.get("download", 0)))
-                    for c in items if (o := old.get(c.get("id")))}
+                old = {c.get("id"): _conn_totals(c, self._prev.at) for c in self.items}
+                self.speeds = {cid: _conn_totals(c, now.at).speed(old[cid])
+                               for c in items if (cid := c.get("id")) in old}
             self._prev = now
             self.procs = self._find_procs(items, procs, parents)
             self.items = items
@@ -101,13 +104,14 @@ class Connections:
         """Процесс — по локальному адресу соединения в таблицах сокетов (так его находит и sing-box). Таблицы
         читаются, только когда find и появились новые соединения, дерево процессов — ещё и с parents; строка
         запуска — одна на PID, пока у него есть соединения. Без find — только уже найденные."""
-        known = {c.get("id", ""): self.procs[c.get("id", "")] for c in items if c.get("id", "") in self.procs}
-        new = [c for c in items if c.get("id", "") not in known]
+        ids = {c.get("id", ""): c for c in items}
+        known = {cid: self.procs[cid] for cid in ids if cid in self.procs}
+        new = {cid: c for cid, c in ids.items() if cid not in known}
         if not (find and new):
             return known
         owners, tree = processes.socket_owners(), processes.tree() if parents else {}
         cmds = {p.pid: p.cmdline for p in known.values() if p.pid}
-        for c in new:
+        for cid, c in new.items():
             meta = c.get("metadata") or {}
             net, port = meta.get("network", "tcp"), int(meta.get("sourcePort") or 0)
             try:
@@ -118,8 +122,8 @@ class Connections:
             if pid and pid not in cmds:
                 cmds[pid] = processes.command_line(pid)
             chain = list(processes.ancestors(tree, pid)) if pid else []
-            known[c.get("id", "")] = Proc(pid, cmds.get(pid, ""), chain[0][1].name if chain else "",
-                                          tuple((p, n.started) for p, n in chain))
+            known[cid] = Proc(pid, cmds.get(pid, ""), chain[0][1].name if chain else "",
+                              tuple((p, n.started) for p, n in chain))
         return known
 
     def disconnect(self, api: ClashApi | None, ids: list[str] | None = None) -> None:

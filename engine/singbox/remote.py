@@ -22,7 +22,7 @@ from common.runtime import guard, helper
 from common.texts import T
 from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import ClashApi
-from .router import BaseRouter, Router
+from .router import BaseRouter, Router, clash_access
 
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
 _EXIT_TIMEOUT = 5      # с: close ждёт выхода посредника — до тех пор он держит файлы программы
@@ -83,8 +83,7 @@ class RemoteRouter(BaseRouter):
     def api(self) -> ClashApi | None:
         if self._events.state != State.RUNNING or not self._config:
             return None
-        api = self._config["experimental"]["clash_api"]
-        return ClashApi(int(api["external_controller"].rsplit(":", 1)[1]), api["secret"])
+        return ClashApi(*clash_access(self._config))
 
     def apply(self, config: dict | None) -> None:
         with self._lock:

@@ -86,11 +86,7 @@ class RulesPage:
         g.routing = ctrl.store.settings.routing_enabled
         g.status, g.status_tone = tun_status(ctrl)
         g.fallback = ctrl.store.settings.on_port_down
-        found = ctrl.tun.conflicts if g.routing else []
-        tun = [c for c in found if c != PROXIFIER]
-        g.conflict = T.conflict.title.format(names=", ".join(found)) if found else ""
-        self._note.show(_note("\n".join([T.conflict.proxifier] * (PROXIFIER in found)
-                                         + [T.conflict.tun.format(names=", ".join(tun))] * bool(tun))))
+        self._show_conflicts(ctrl.tun.conflicts if g.routing else [])
         group = ctrl.store.groups.get(self._group) if self._group else None
         self._group = group.id if group else ""
         g.filter = T.rules.filter.format(name=group_title(group)) if group else ""
@@ -99,8 +95,8 @@ class RulesPage:
         g.others = self._rule_row(ctrl.store.rules.others, down)
         number = {r.id: i for i, r in enumerate(ctrl.store.rules.sites, 1)}
         self._near = {}
-        lists = ((False, self._apps, g.search, "apps_empty"), (True, self._sites, g.sites_search, "sites_empty"))
-        for site, model, query, field in lists:
+        for site, model, query, field in ((False, self._apps, g.search, "apps_empty"),
+                                          (True, self._sites, g.sites_search, "sites_empty")):
             q = query.strip().lower()
             part = [r for r in mine if is_site(r) == site and (not q or _fits(r, q))]
             ids = [r.id for r in part]
@@ -108,6 +104,13 @@ class RulesPage:
             model.show([self._rule_row(r, down, number.get(r.id, 0)) for r in part])
             empty = T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
             setattr(g, field, "" if part else empty)
+
+    def _show_conflicts(self, found: list[str]) -> None:
+        """Рамка о других перехватчиках: Proxifier и программы со своим TUN настраиваются по-разному."""
+        tun = ", ".join(c for c in found if c != PROXIFIER)
+        parts = [T.conflict.proxifier if PROXIFIER in found else "", T.conflict.tun.format(names=tun) if tun else ""]
+        self._win.ui.Rules.conflict = T.conflict.title.format(names=", ".join(found)) if found else ""
+        self._note.show(_note("\n".join(parts)))
 
     def _rule_row(self, r: Rule, down: dict[str, float], number: int = 0) -> dict:
         """number — место правила адресов и сетей в порядке проверки (на квадрате вместо буквы)."""

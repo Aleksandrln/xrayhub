@@ -9,7 +9,7 @@ from common import loopback
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
-from app.state.models import Group, Ref
+from app.state.models import OTHERS, Group, Ref
 from app.state.store import Store
 from .changes import Changes
 
@@ -45,8 +45,6 @@ def server_group(store: Store, server: Server, name: str = "", auto_port: bool =
 
 
 def _port_error(store: Store, g: Group, port: int) -> str:
-    if not port:
-        return ""
     if not _MIN_PORT <= port <= loopback.MAX_PORT:
         return T.groups.port_range.format(min=_MIN_PORT)
     if other := next((x for x in store.groups if x.port == port and x is not g), None):
@@ -228,9 +226,11 @@ class Groups:
         получают Settings.on_port_down. Вместо выбранной выбирается первая оставшаяся группа."""
         s = self._store
         if g := s.groups.get(group_id):
-            s.rules.delete({r.id for r in s.rules.of(g)})
-            if (others := s.rules.others) in s.rules.of(g):
-                others.action, others.group_id = s.settings.on_port_down, ""
+            rules = s.rules.of(g)
+            for r in rules:
+                if r.id == OTHERS:
+                    r.action, r.group_id = s.settings.on_port_down, ""
+            s.rules.delete({r.id for r in rules})
             s.remove_group(group_id)
             if s.selected == group_id:
                 s.selected = next((x.id for x in s.groups), "")
@@ -261,7 +261,7 @@ class Groups:
         g = self._store.groups.get(group_id)
         if not g:
             return ""
-        if err := _port_error(self._store, g, port or -1):
+        if err := _port_error(self._store, g, port):
             return err
         g.port, g.auto_port = port, False
         self._changes.groups()

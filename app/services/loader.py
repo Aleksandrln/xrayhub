@@ -1,6 +1,7 @@
 """Загрузка подписок в фоне: пути — common.fetch.any_way; добавление серверов по ссылке."""
 from __future__ import annotations
 
+import functools
 import math
 import time
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING, Callable
 from common import certpin
 from common.events import Event
 from common.fetch import any_way, fetch
-from common.parser.models import Server, ob_address
+from common.parser.models import Server, ob_address, ob_tls
 from common.parser.parse import parse_text
 from common.texts import T
 from common.threads import ThreadPool
@@ -74,6 +75,9 @@ def _refusal_text(refusal: str, sub: Subscription) -> str:
     return T.subs.hwid_required
 
 
+type _TlsAt = tuple[str, int, str]  # адрес, порт, имя в TLS
+
+
 @dataclass
 class _Pins:
     pinned: list[str] = field(default_factory=list)   # самоподписанный сертификат закреплён
@@ -81,15 +85,16 @@ class _Pins:
     changed: list[str] = field(default_factory=list)  # пин отличается от прежнего у того же адреса
 
 
-def _old_pins(servers: list[Server]) -> dict[tuple[str, int, str], str]:
-    """(адрес, порт, имя в TLS) → пин."""
+def _tls_at(tls: dict, host: str, port: int) -> _TlsAt:
+    return host, port, tls.get("serverName") or host
+
+
+def _old_pins(servers: list[Server]) -> dict[_TlsAt, str]:
     out = {}
-    for s in servers:
-        for ob in [s.outbound] if s.outbound else (s.config or {}).get("outbounds") or []:
-            tls = (ob.get("streamSettings") or {}).get("tlsSettings") or {}
-            if pin := tls.get("pinnedPeerCertSha256"):
-                host, port = ob_address(ob)
-                out[host, port, tls.get("serverName") or host] = pin
+    for ob in (ob for s in servers for ob in s.outbounds):
+        tls = ob_tls(ob)
+        if pin := tls.get("pinnedPeerCertSha256"):
+            out[_tls_at(tls, *ob_address(ob))] = pin
     return out
 
 
@@ -97,34 +102,30 @@ def _pin(servers: list[Server], old: list[Server]) -> _Pins:
     """Вместо allowInsecure — пин сертификата, полученного сейчас (Server.insecure_tls): доверенному системой
     сертификату пин не нужен. Пин обновляется при каждой загрузке подписки: смена сертификата у того же адреса —
     в changed; не получен — остаётся прежний, иначе работающий сервер перестал бы подключаться."""
-    res = _Pins()
-    cache: dict[tuple[str, int, str], str | bool | None] = {}  # пин; None — доверенный; False — не получен
-    old_pins = _old_pins(old)
+    res, old_pins = _Pins(), _old_pins(old)
+
+    @functools.cache
+    def certificate(at: _TlsAt) -> str | bool | None:
+        """Пин; None — сертификат доверенный, False — не получен."""
+        try:
+            return certpin.untrusted_sha256(*at)
+        except (OSError, ValueError):
+            return old_pins.get(at, False)
+
     for s in servers:
-        targets = s.insecure_tls()
-        if not targets:
-            continue
-        got, ok, changed = [], True, False
-        for tls, host, port in targets:
-            key = (host, port, tls.get("serverName") or host)
-            if key not in cache:
-                try:
-                    cache[key] = certpin.untrusted_sha256(*key)
-                except (OSError, ValueError):
-                    cache[key] = old_pins.get(key, False)
-            if cache[key] is False:
-                ok = False
-                continue
-            tls.pop("allowInsecure")
-            if isinstance(pin := cache[key], str):
+        pins = {}  # адрес → пин, как у certificate
+        for tls, host, port in s.insecure_tls():
+            at = _tls_at(tls, host, port)
+            pin = pins[at] = certificate(at)
+            if pin is not False:
+                tls.pop("allowInsecure")
+            if pin:
                 tls["pinnedPeerCertSha256"] = pin
-                got.append(pin)
-                changed |= old_pins.get(key, pin) != pin
-        if not ok:
+        if False in pins.values():
             res.failed.append(s.name)
-        elif got:
+        elif any(pins.values()):
             res.pinned.append(s.name)
-            if changed:
+            if any(pin and old_pins.get(at, pin) != pin for at, pin in pins.items()):
                 res.changed.append(s.name)
     return res
 
@@ -227,22 +228,20 @@ class Loader:
         self._store.save()
         self._post_event(Event.SUB, sub.id)
         self._post_event(Event.GROUPS)
+        self._report(sub, answer, pins, gone, auto)
+        self._on_loaded()
+
+    def _report(self, sub: Subscription, answer: _Answer, pins: _Pins, gone: list[Server], auto: bool) -> None:
+        """Итог удачной загрузки — в лог и тост."""
         if answer.errors:
             self._post_event(Event.LOG, T.subs.skipped.format(name=sub.name, errors="; ".join(answer.errors[:5])))
-        if gone:
-            self._post_event(Event.LOG, T.subs.gone.format(name=sub.name, names=_names([s.name for s in gone])))
-        if pins.pinned:
-            self._post_event(Event.LOG, T.subs.pinned.format(name=sub.name, n=len(pins.pinned),
-                                                             names=_names(pins.pinned)))
-        if pins.failed:
-            self._post_event(Event.LOG, T.subs.insecure.format(name=sub.name, n=len(pins.failed),
-                                                               names=_names(pins.failed)))
-        if pins.changed:
-            self._post_event(Event.ERROR, T.subs.pin_changed.format(name=sub.name, names=_names(pins.changed)))
-        self._post_event(Event.LOG if auto else Event.INFO,
-                         T.subs.loaded.format(name=sub.name, n=len(answer.servers),
-                                              names=_names([s.name for s in answer.servers])))
-        self._on_loaded()
+        for kind, text, names in ((Event.LOG, T.subs.gone, [s.name for s in gone]),
+                                  (Event.LOG, T.subs.pinned, pins.pinned),
+                                  (Event.LOG, T.subs.insecure, pins.failed),
+                                  (Event.ERROR, T.subs.pin_changed, pins.changed),
+                                  (Event.LOG if auto else Event.INFO, T.subs.loaded, [s.name for s in answer.servers])):
+            if names:
+                self._post_event(kind, text.format(name=sub.name, n=len(names), names=_names(names)))
 
     def close(self) -> None:
         self._pool.close()

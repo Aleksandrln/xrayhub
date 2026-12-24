@@ -24,6 +24,11 @@ def ob_address(ob: dict) -> tuple[str, int]:
     return str(node.get("address", "")), int(node.get("port") or 0)
 
 
+def ob_tls(ob: dict) -> dict:
+    """tlsSettings outbound; нет — пустой словарь, не связанный с ob."""
+    return (ob.get("streamSettings") or {}).get("tlsSettings") or {}
+
+
 def main_outbound(cfg: dict) -> dict | None:
     """Первый proxy outbound xray-конфига."""
     for ob in cfg.get("outbounds", []):
@@ -51,6 +56,11 @@ class Server:
         return self.config is not None
 
     @property
+    def outbounds(self) -> list[dict]:
+        """Outbound ссылки или все outbounds xray-JSON."""
+        return [self.outbound] if self.outbound else (self.config or {}).get("outbounds") or []
+
+    @property
     def key(self) -> str:
         """Протокол, адрес, порт и пользователь: не меняются, когда подписка переименовывает сервер или меняет
         параметры транспорта (а с ними raw)."""
@@ -72,10 +82,9 @@ class Server:
 
     def insecure_tls(self) -> list[tuple[dict, str, int]]:
         """(tlsSettings, адрес, порт) outbounds с allowInsecure без пина — их пинует загрузка подписки."""
-        obs = [self.outbound] if self.outbound else (self.config or {}).get("outbounds") or []
         out = []
-        for ob in obs:
-            tls = (ob.get("streamSettings") or {}).get("tlsSettings") or {}
+        for ob in self.outbounds:
+            tls = ob_tls(ob)
             if tls.get("allowInsecure") and not tls.get("pinnedPeerCertSha256"):
                 out.append((tls, *ob_address(ob)))
         return out

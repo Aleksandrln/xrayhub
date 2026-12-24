@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import secrets
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from common import loopback
 from engine.singbox import rules
@@ -79,6 +80,11 @@ class Plan:
         """Правила приложений через прокси: пользователь слота в хабе xray → порт группы. У слота без порта
         пользователя нет: хаб его отклоняет (блокировка)."""
         return {slot_user(s): e.target for s, e in self.entries.items() if isinstance(e.target, int)}
+
+    @cached_property
+    def targets(self) -> dict[str, int | str]:
+        """id правила → цель."""
+        return {e.rule_id: e.target for e in self.entries.values()}
 
     def entry_of(self, chains: list[str]) -> Entry | None:
         """Правило соединения по chains Clash API; None — не правило."""

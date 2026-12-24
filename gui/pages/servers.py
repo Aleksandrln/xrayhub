@@ -56,7 +56,7 @@ def _ping_key(ms: int | None, desc: bool = False) -> tuple[int, int]:
     return (0, -ms if desc else ms) if isinstance(ms, int) and ms >= 0 else (1, 0)
 
 
-def _country(cc: str, servers: list[Server]) -> str:
+def _country_title(cc: str, servers: list[Server]) -> str:
     """Название раздела страны: первое слово, общее у имён всех её серверов («Германия-1», «Германия-2»),
     иначе код страны."""
     if not cc:
@@ -66,19 +66,18 @@ def _country(cc: str, servers: list[Server]) -> str:
 
 
 def _grouped(by: str, servers: list[Server]) -> list[_Plan]:
-    """Разделы группировки country, proto или none."""
+    """Разделы группировки country, proto или none; серверы без страны — последними."""
     if not servers:
         return []
-    if by in ("country", "proto"):
-        buckets: dict[str, list[Server]] = {}
-        for s in servers:
-            buckets.setdefault(split_flag(s.name)[0] if by == "country" else _parts(s)[0], []).append(s)
-        if by == "proto":
-            return [_Plan(f"proto:{k}", k, buckets[k]) for k in sorted(buckets)]
-        titles = {k: _country(k, v) for k, v in buckets.items()}
-        return [_Plan(f"country:{k}", titles[k], buckets[k], cc=k)
-                for k in sorted(buckets, key=lambda k: (not k, titles[k].casefold()))]
-    return [_Plan("none", "", servers, head=False)]
+    if by not in ("country", "proto"):
+        return [_Plan("none", "", servers, head=False)]
+    buckets: dict[str, list[Server]] = {}
+    for s in servers:
+        buckets.setdefault(split_flag(s.name)[0] if by == "country" else _parts(s)[0], []).append(s)
+    if by == "proto":
+        return [_Plan(f"proto:{k}", k, buckets[k]) for k in sorted(buckets)]
+    plans = [_Plan(f"country:{cc}", _country_title(cc, lst), lst, cc=cc) for cc, lst in buckets.items()]
+    return sorted(plans, key=lambda p: (not p.cc, p.title.casefold()))
 
 
 def _row(**fields: object) -> dict:
@@ -102,6 +101,7 @@ class ServersPage:
         self._filter = ""
         self._busy: set[str] = set()  # id подписок, которые сейчас загружаются
         self._target: Group | None = None  # цель клика — выбранная группа: её серверы помечены, рабочий выделен
+        self._target_title = ""
         self._marks: dict[tuple[str, str], str] = {}  # (подписка, id сервера) выбранной группы → pinned / free
         view, g = win.ctrl.store.view, win.ui.Servers
         g.rows = self._rows
@@ -150,9 +150,8 @@ class ServersPage:
 
     def rebuild(self) -> None:
         self._find_state()
-        store = self._win.ctrl.store
         self._sections = [(p, self._shown(p.servers)) for p in self._plans()]
-        self._win.ui.Servers.empty = not store.catalog.sources()
+        self._win.ui.Servers.empty = not self._win.ctrl.store.catalog.sources()
         self._draw()
 
     def rebuild_section(self, sub_id: str) -> None:
@@ -230,8 +229,9 @@ class ServersPage:
         cc, name = split_flag(s.name)
         ping, ping_tone = ping_text(self._win.ctrl.pings.ms.get(s.id, False))
         kind = self._marks.get((s.source, s.id), "")
-        target = group_title(self._target) if self._target else ""
-        mark = (T.section.mark_free.format(group=target) if kind == "free" else target) if kind else ""
+        mark = self._target_title if kind else ""
+        if kind == "free":
+            mark = T.section.mark_free.format(group=mark)
         live = bool(kind) and self._target.working == s.id
         return _row(key=s.id, flag=flag(cc), name=name or s.name, proto=" / ".join(p for p in _parts(s) if p != "—"),
                     source=source_title(self._win.ctrl, s.source), ping=ping, ping_tone=ping_tone, live=live,
@@ -253,6 +253,7 @@ class ServersPage:
         """Серверы цели клика (выбранной группы): один проход на все строки."""
         self._target, self._marks = self._win.ctrl.store.selected_group(), {}
         if g := self._target:
+            self._target_title = group_title(g)
             self._marks = {(r.sub_id, r.server_id): "pinned" for r in g.pinned}
             if g.free:
                 self._marks[(g.free.sub_id, g.free.server_id)] = "free"

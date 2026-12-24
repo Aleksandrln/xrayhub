@@ -27,11 +27,17 @@ if TYPE_CHECKING:
     from gui.window import MainWindow
 
 
-def _matches(ctrl: Controller, g: Group, query: str) -> bool:
-    """Поиск групп: имя, порт, серверы (и ненайденные в подписках — по имени ссылки), приложения."""
-    names = [g.name, str(g.port or ""), *(r.name for r in g.refs), *(s.name for s in ctrl.store.catalog.servers_of(g)),
-             *ctrl.store.rules.apps_of(g.id)]
-    return any(query in n.casefold() for n in names)
+def _found(ctrl: Controller, query: str) -> list[Group]:
+    """Поиск групп: имя, порт, серверы (и ненайденные в подписках — по имени ссылки), приложения; "" — все."""
+    if not query:
+        return list(ctrl.store.groups)
+    by_app = {group_id for exe, group_id in ctrl.store.rules.bindings().items() if query in exe.casefold()}
+
+    def fits(g: Group) -> bool:
+        servers = ctrl.store.catalog.servers_of(g)
+        names = [g.name, str(g.port or ""), *(r.name for r in g.refs), *(s.name for s in servers)]
+        return g.id in by_app or any(query in n.casefold() for n in names)
+    return [g for g in ctrl.store.groups if fits(g)]
 
 
 class GroupsPanel:
@@ -62,7 +68,7 @@ class GroupsPanel:
             return
         ctrl, ui = self._win.ctrl, self._win.ui.Groups
         groups = ctrl.store.groups
-        shown = [g for g in groups if _matches(ctrl, g, self._group_query)] if self._group_query else list(groups)
+        shown = _found(ctrl, self._group_query)
         picked = self._apps.picked(list(groups))
         ui.empty = not groups
         ui.none_found = bool(groups) and not shown
@@ -139,8 +145,7 @@ class GroupsPanel:
 
     def reveal(self, group_id: str) -> None:
         """Прокрутка к карточке группы."""
-        g = self._win.ctrl.store.groups.get(group_id)
-        if g and self._group_query and not _matches(self._win.ctrl, g, self._group_query):
+        if all(g.id != group_id for g in _found(self._win.ctrl, self._group_query)):
             self.clear_search()
         self._win.ui.Groups.reveal = group_id
 

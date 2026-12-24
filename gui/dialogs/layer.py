@@ -115,12 +115,16 @@ class Dialogs:
 
     # --- группа ---
 
+    @staticmethod
+    def _pinned_marks(group: Group) -> dict[tuple[str, str], dict]:
+        """Поля пунктов закреплённых серверов группы для ServerPanel."""
+        return {(r.sub_id, r.server_id): {"hint": T.target.pinned, "disabled": True} for r in group.pinned}
+
     def pin_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
         """Панель «Выбрать VPN» рядом с меню: закреплённые серверы группы неактивны, свободный подписан."""
-        found = self._win.ctrl.store.catalog.found(group)
-        marks = {(srv.source, srv.id): {"hint": T.target.free} if r is group.free
-                 else {"hint": T.target.pinned, "disabled": True}
-                 for r in group.refs if (srv := found.get(r.server_id))}
+        marks = self._pinned_marks(group)
+        if group.free:
+            marks[group.free.sub_id, group.free.server_id] = {"hint": T.target.free}
         self._panel.open(marks, on_pick)
 
     def server(self, on_pick: Callable[[Server], None]) -> None:
@@ -130,10 +134,7 @@ class Dialogs:
     def free_server(self, group: Group, on_pick: Callable[[Server], None]) -> None:
         """Выбор свободного сервера группы под кнопкой карточки: текущий отмечен и первый в своей подписке,
         остальные подписки свёрнуты; закреплённые неактивны."""
-        found = self._win.ctrl.store.catalog.found(group)
-        marks = {(srv.source, srv.id): {"hint": T.target.pinned, "disabled": True}
-                 for r in group.pinned if (srv := found.get(r.server_id))}
-        self._panel.open(marks, on_pick, group)
+        self._panel.open(self._pinned_marks(group), on_pick, group)
 
     def info(self, title: str, items: list[tuple[str, str]]) -> None:
         """«Сведения»: (подпись, значение), пустые не показываются; обновляет info_update."""

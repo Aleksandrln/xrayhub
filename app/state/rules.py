@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import PureWindowsPath
 
-from .models import GROUP, OTHERS, Group, Rule
+from .models import GROUP, OTHERS, Group, Rule, new_id
 
 
 def app_name(process: str) -> str:
@@ -22,6 +23,11 @@ def is_site(rule: Rule) -> bool:
 def _has(rule: Rule, exe: str) -> bool:
     exe = exe.lower()
     return any(app_name(p) == exe for p in rule.processes)
+
+
+def _twin(rule: Rule, **changes: object) -> Rule:
+    """Копия с новым id и своими списками: правка копии не меняет исходное."""
+    return replace(deepcopy(rule), id=new_id(), **changes)
 
 
 class RuleList(list[Rule]):
@@ -74,16 +80,19 @@ class RuleList(list[Rule]):
         r = self.for_app(exe)
         return r if r and r.single_app else None
 
-    def bound(self, exe: str) -> Rule | None:
-        """Правило, которым приложение exe привязано к группе: первое включённое, под которое оно подходит, если
-        его действие — группа."""
-        r = next((r for r in self if r.enabled and _has(r, exe)), None)
-        return r if r and r.action == GROUP else None
+    def bindings(self) -> dict[str, str]:
+        """Имя exe в нижнем регистре → id группы, к которой приложение привязано: у первого включённого правила
+        с этим exe действие — группа."""
+        first: dict[str, Rule] = {}
+        for r in self:
+            if r.enabled:
+                for p in r.processes:
+                    first.setdefault(app_name(p), r)
+        return {exe: r.group_id for exe, r in first.items() if r.action == GROUP}
 
     def apps_of(self, group_id: str) -> list[str]:
-        """Приложения правил (имена exe в нижнем регистре), привязанные к группе (bound)."""
-        names = dict.fromkeys(app_name(p) for r in self for p in r.processes)
-        return [n for n in names if (r := self.bound(n)) and r.group_id == group_id]
+        """Приложения (имена exe в нижнем регистре), привязанные к группе (bindings)."""
+        return [exe for exe, bound in self.bindings().items() if bound == group_id]
 
     def put(self, rule: Rule) -> None:
         """Новое правило — в конец своего вида, существующее (тот же id) заменяется на месте. Exe правила
@@ -109,14 +118,13 @@ class RuleList(list[Rule]):
         self.delete(emptied)
 
     def duplicate(self, rule_id: str) -> Rule | None:
-        """Копия с новым id сразу после исходного; списки копируются, чтобы правка копии не меняла исходное."""
+        """Копия с новым id сразу после исходного."""
         r = self.get(rule_id)
         if not r:
             return None
-        copy = replace(r, id=Rule().id, processes=list(r.processes), domains=list(r.domains),
-                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
-        self.insert(self.index(r) + 1, copy)
-        return copy
+        twin = _twin(r)
+        self.insert(self.index(r) + 1, twin)
+        return twin
 
     def move_past(self, rule_id: str, other_id: str) -> bool:
         """Переставить правило по другую сторону от other: сразу после него, если было выше, иначе сразу перед ним;
@@ -161,8 +169,8 @@ class RuleList(list[Rule]):
         r = self.get(rule_id)
         if r not in self or len(r.processes) < 2:
             return []
-        parts = [replace(r, id=r.id if i == 0 else Rule().id, name="", processes=[p])
-                 for i, p in enumerate(r.processes)]
+        parts = [_twin(r, name="", processes=[p]) for p in r.processes]
+        parts[0].id = r.id
         i = self.index(r)
         self[i:i + 1] = parts
         return parts
@@ -173,8 +181,7 @@ class RuleList(list[Rule]):
         r = self.get(rule_id)
         if r not in self or len(r.processes) < 2 or process not in r.processes:
             return None
-        part = replace(r, id=Rule().id, name="", processes=[process], domains=list(r.domains),
-                       ip_cidr=list(r.ip_cidr), ports=list(r.ports))
+        part = _twin(r, name="", processes=[process])
         r.processes = [p for p in r.processes if p != process]
         self.insert(self.index(r), part)
         return part

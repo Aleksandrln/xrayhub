@@ -50,18 +50,18 @@ class ServerPanel:
         cur = self._current()
         items: list[MenuItem] = []
         for sid in store.catalog.sources():
-            servers = store.catalog.servers_in(sid)
-            whole = q in source_title(ctrl, sid).lower()
+            servers, title = store.catalog.servers_in(sid), source_title(ctrl, sid)
+            whole = q in title.lower()
             found = [s for s in servers if whole or q in s.name.lower() or q == split_flag(s.name)[0].lower()]
             if not found:
                 continue
             folded = not q and sid in self._shut
             if not (self._group and q):
-                items.append(Fold(source_title(ctrl, sid), lambda sid=sid: self._on_fold(sid),
+                items.append(Fold(title, lambda sid=sid: self._on_fold(sid),
                                   f"{len(found)} / {len(servers)}" if q else str(len(servers)), folded, bool(q)))
             if not folded:
                 found.sort(key=lambda s: s is not cur)
-                items += [self._server(srv) for srv in found]
+                items += [self._server_item(srv, srv is cur) for srv in found]
         return items
 
     def _current(self) -> Server | None:
@@ -69,9 +69,9 @@ class ServerPanel:
         g = self._group
         return self._win.ctrl.store.catalog.found(g).get(g.free.server_id) if g and g.free else None
 
-    def _server(self, srv: Server) -> Item:
+    def _server_item(self, srv: Server, current: bool) -> Item:
         fields = server_entry(self._win.ctrl, srv) | self._marks.get((srv.source, srv.id), {})
-        if self._group and self._current() is srv:
+        if current:
             fields["checked"] = True
         return Item(**fields, action=lambda: self._on_pick(srv))
 

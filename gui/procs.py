@@ -86,6 +86,7 @@ def snapshot(win: MainWindow, done: Callable[[list[Proc]], None]) -> None:
     """Запущенные и привязанные к группам (не запущенные — с путём из Store.apps): сначала запущенные, затем
     по имени. Процессы и сведения о новых exe читаются в пуле окна, done(список) — в потоке интерфейса."""
     store = win.ctrl.store
-    bound = {exe: path for exe, path in list(store.apps.items()) if store.rules.bound(exe)}
+    bindings = store.rules.bindings()
+    bound = {exe: path for exe, path in list(store.apps.items()) if exe in bindings}
     known = set(_info)
     win.background(lambda: _collect(bound, known), lambda found: done(_with_info(*found)))

@@ -95,12 +95,15 @@ class Apps:
     def _own_group(self, rule_ids: list[str], exe: str) -> Group | None:
         """Общая группа правил rule_ids: с auto_port, не заблокирована, один сервер, других приложений нет."""
         rules = [r for i in rule_ids if (r := self._store.rules.get(i))]
-        if not rules or exe and len(rules[0].processes) > 1 or len({(r.action, r.group_id) for r in rules}) > 1:
+        if not rules or exe and len(rules[0].processes) > 1:
             return None
-        g = self._store.groups.get(rules[0].group_id) if rules[0].action == GROUP else None
-        ok = g and g.auto_port and not g.locked and len(g.refs) == 1 \
-            and {r.id for r in self._store.rules.of(g)} <= {r.id for r in rules}
-        return g if ok else None
+        if {(r.action, r.group_id) for r in rules} != {(GROUP, rules[0].group_id)}:
+            return None
+        g = self._store.groups.get(rules[0].group_id)
+        if not g or not g.auto_port or g.locked or len(g.refs) != 1:
+            return None
+        others = {r.id for r in self._store.rules.of(g)} - {r.id for r in rules}
+        return None if others else g
 
     def _swap_server(self, g: Group, rule_ids: list[str], server: Server) -> MoveChange:
         """Сервер группы — в том же слоте и рабочий."""

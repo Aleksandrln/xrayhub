@@ -165,6 +165,14 @@ class Ports:
         self._fronts.close()
         self.core.stop()
 
+    def _opened(self, errors: dict[int, str], data: dict) -> None:
+        """Итог порта (CoreEvent.PORT, FRONT) → errors."""
+        if data["ok"]:
+            errors.pop(data["port"], None)
+        else:
+            errors[data["port"]] = data["error"]
+        self._post_event(Event.GROUPS)
+
     def _on_core(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
             was_failed = self.status.state == State.FAILED
@@ -180,18 +188,10 @@ class Ports:
             self.stats = data["ports"]
             self._post_event(Event.STATS, data["ports"], data.get("sys", {}))
         elif kind == CoreEvent.PORT:
-            if data["ok"]:
-                self.errors.pop(data["port"], None)
-            else:
-                self.errors[data["port"]] = data["error"]
-            self._post_event(Event.GROUPS)
+            self._opened(self.errors, data)
 
     def _on_front(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
         elif kind == CoreEvent.FRONT:
-            if data["ok"]:
-                self._front_errors.pop(data["port"], None)
-            else:
-                self._front_errors[data["port"]] = data["error"]
-            self._post_event(Event.GROUPS)
+            self._opened(self._front_errors, data)

@@ -93,7 +93,7 @@ class RuleDialog:
         (RuleList.put перенесёт его в это правило)."""
         ctrl = self._win.ctrl
         out = []
-        for exe in dict.fromkeys(app_name(p.strip().strip('"')) for p in self._g.procs.splitlines() if p.strip()):
+        for exe in dict.fromkeys(map(app_name, _proc_lines(self._g.procs))):
             if (r := ctrl.store.rules.for_app(exe)) and r.enabled and r.id != self._rule_id:
                 target = rule_target(ctrl, r)["target"]
                 out.append(T.rule_dialog.app_taken_rule.format(exe=exe, target=target, rule=rule_title(r))

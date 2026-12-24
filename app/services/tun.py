@@ -1,8 +1,9 @@
 """sing-box маршрутизации по приложениям (напрямую или через посредника с UAC): конфиг и план правил в процессе."""
 from __future__ import annotations
 
+import contextlib
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -108,9 +109,17 @@ class Tun:
                 self._warn_conflicts(s.singbox_path)
         self._pool.submit(self._apply, config, plan, self._problem, set(switched or ()), s.revive_udp)
 
+    @contextlib.contextmanager
+    def _rules_errors(self) -> Iterator[None]:
+        """Правила не записаны или sing-box их не принял — событие error."""
+        try:
+            yield
+        except (OSError, ClashError) as e:
+            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
+
     def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int], revive: bool) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
-        try:
+        with self._rules_errors():
             self._live.revive(revive)
             if plan and plan.layout != self._layout:
                 self._live.restart(plan)
@@ -123,8 +132,6 @@ class Tun:
                 self._live.apply(plan, self.api, switched)
             else:
                 self._layout = None
-        except (OSError, ClashError) as e:
-            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
         if problem:
             self._set_status(Status(State.FAILED, problem))
 
@@ -134,17 +141,13 @@ class Tun:
         self._pool.submit(self._set_known, names)
 
     def _set_known(self, names: list[str] | None) -> None:
-        try:
+        with self._rules_errors():
             self._live.known(names, self.api)
-        except (OSError, ClashError) as e:
-            self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def _select(self) -> None:
         if api := self.api:
-            try:
+            with self._rules_errors():
                 self._live.select(api)
-            except ClashError as e:
-                self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
     def replace(self, exe: str) -> None:
         """Другой sing-box: старый останавливается, конфиг получит следующий update."""

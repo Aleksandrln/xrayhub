@@ -226,32 +226,17 @@ class ConnectionsPage:
             return
         ctrl, g = self.ctrl, self._win.ui.Conns
         now = time.time()
-        procs, origins, conns, new = ctrl.conns.procs, self._origins, [], []
-        for item in ctrl.conns.items:
-            c = _Conn(ctrl, item, now, origins.get(item.get("id", ""), _NO_ORIGIN))
-            conns.append(c)
-            if c.id not in origins and c.id in procs:
-                new.append(c)
+        conns = [_Conn(ctrl, c, now, self._origins.get(c.get("id", ""), _NO_ORIGIN)) for c in ctrl.conns.items]
         self._conns = {c.id: c for c in conns}
-        self._find_origins(new)
+        self._find_origins([c for c in conns if c.id not in self._origins and c.id in ctrl.conns.procs])
         apps = {c.app for c in conns}
         g.summary = "" if ctrl.tun.api is None else T.conns.summary.format(
             conns=_conns_text(len(conns)), apps=apps_text(len(apps - {CORES})),
             speed=fmt_traffic(ctrl.conns.traffic.up, ctrl.conns.traffic.down))
         q = g.search.strip().lower()
-        key, desc = _SORTS[self._sort]
-        sections: dict[str, list[_Conn]] = {}
-        for c in sorted((c for c in conns if not q or c.fits(q)), key=key, reverse=desc):
-            sections.setdefault(c.app, []).append(c)
-        if self._sort == "name":
-            order = sorted(sections, key=lambda a: (a == CORES, a))
-        elif self._sort in ("total", "speed"):
-            order = sorted(sections, key=lambda a: (a == CORES, -sum(map(key, sections[a]))))
-        else:  # dict хранит порядок появления — по первому соединению
-            order = sorted(sections, key=lambda a: a == CORES)
+        sections = self._sections([c for c in conns if not q or c.fits(q)])
         rows = []
-        for app in order:
-            part = sections[app]
+        for app, part in sections.items():
             rows.append(self._head(app, part))
             if app not in self._collapsed:
                 rows += [c.row() for c in part]
@@ -259,6 +244,19 @@ class ConnectionsPage:
         g.empty = T.conns.off if ctrl.tun.api is None else "" if rows else T.conns.not_found if q else T.conns.empty
         self._rows.show(rows)
         self._update_info()
+
+    def _sections(self, conns: list[_Conn]) -> dict[str, list[_Conn]]:
+        """Ключ приложения → его соединения; разделы и соединения в них — в порядке показа (_SORTS)."""
+        key, desc = _SORTS[self._sort]
+        out: dict[str, list[_Conn]] = {}
+        for c in sorted(conns, key=key, reverse=desc):
+            out.setdefault(c.app, []).append(c)
+
+        def place(app: str) -> object:
+            if self._sort == "name":
+                return app
+            return -sum(map(key, out[app])) if self._sort in ("total", "speed") else 0  # 0 — по первому соединению
+        return {a: out[a] for a in sorted(out, key=lambda a: (a == CORES, place(a)))}
 
     def _find_origins(self, new: list[_Conn]) -> None:
         """Origin соединений, у которых только что нашёлся процесс, — одним вызовом Children.origins (без предков или
@@ -348,17 +346,19 @@ class ConnectionsPage:
         c = self._conns.get(key)
         self._win.menu(self._rule_items(key), c.host if c else self._title(key))
 
+    def _app_path(self, app: str) -> str | None:
+        """Путь exe раздела; "" — процесс не найден, None — раздела нет."""
+        return next((c.path for c in self._conns.values() if c.app == app), None)
+
     def _title(self, app: str) -> str:
-        c = next((c for c in self._conns.values() if c.app == app), None)
-        return exe_name(c.path) if c and c.path else T.conns.no_process
+        return exe_name(self._app_path(app) or "") or T.conns.no_process
 
     def _on_menu(self, key: str) -> None:
         """Правый клик: key — id соединения или ключ приложения (раздел)."""
         win = self._win
         rule_items = self._rule_items(key)
         if not (c := self._conns.get(key)):
-            path = next((c.path for c in self._conns.values() if c.app == key), None)
-            if path is not None:
+            if (path := self._app_path(key)) is not None:
                 win.menu([
                     *rule_items,
                     bool(rule_items) and "-",

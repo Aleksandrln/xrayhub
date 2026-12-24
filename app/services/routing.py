@@ -25,8 +25,7 @@ class Routing:
     @property
     def targets(self) -> dict[str, int | str]:
         """id правила → цель в последнем плане: порт, DIRECT или BLOCK."""
-        plan = self._planner.current
-        return {e.rule_id: e.target for e in plan.entries.values()} if plan else {}
+        return plan.targets if (plan := self._planner.current) else {}
 
     def rule_of(self, chains: list[str]) -> str:
         """id правила соединения по chains Clash API; '' — не правило."""
@@ -49,16 +48,18 @@ class Routing:
         self._inherited = self._children.update(specs, ready and s.block_unknown, s.process_poll)
         plan = self._make_plan() if ready else None
         port_rules = self._rules_for_ports()
-        self._ports.set_app_users(plan.app_rules if plan else {})
-        self._ports.set_port_rules(port_rules)
-        switched = self._ports.push()
+        switched = self._push(plan, port_rules)
         again, rules_again = (self._make_plan() if plan else None), self._rules_for_ports()
         if again != plan or rules_again != port_rules:
             plan = again
-            self._ports.set_app_users(plan.app_rules if plan else {})
-            self._ports.set_port_rules(rules_again)
-            switched |= self._ports.push()
+            switched |= self._push(plan, rules_again)
         self._tun.update(s, plan, switched)
+
+    def _push(self, plan: Plan | None, port_rules: list[PortRule]) -> set[int]:
+        """Пользователи хаба и правила портов → xray; порты, где ядро сменило сервер (Ports.push)."""
+        self._ports.set_app_users(plan.app_rules if plan else {})
+        self._ports.set_port_rules(port_rules)
+        return self._ports.push()
 
     def _as_routes(self, rules: list[Rule]) -> list[Route]:
         inherited = self._inherited
