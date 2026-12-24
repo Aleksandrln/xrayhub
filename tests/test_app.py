@@ -25,6 +25,7 @@ from common.events import Event
 from common.parser.models import Server
 from common.parser.parse import parse_text
 from common.processes import Node
+from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.plan import BLOCK, DIRECT
@@ -466,12 +467,30 @@ def test_exit_ip(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     monkeypatch.setattr(c.pings, "submit", lambda fn, *args: fn(*args))
     answers = ["fl=1\nip=1.2.3.4\nloc=DE\n", "<html>"]
-    monkeypatch.setattr(probe_actions, "fetch", lambda url, parse, timeout, port: parse(answers.pop(0), None))
+    c.store.settings.ip_url = "https://ip.test/"
+    urls = []
+    monkeypatch.setattr(probe_actions, "fetch",
+                        lambda url, parse, timeout, port: urls.append(url) or parse(answers.pop(0), None))
     _drain(c)
     for _ in range(2):
         c.probe.exit_ip(Group("g", port=1))
     (found, text), (failed, _) = _drain(c)
     assert found == Event.INFO and "1.2.3.4" in text and "DE" in text and failed == Event.ERROR
+    assert urls == ["https://ip.test/"] * 2
+
+
+@pytest.mark.parametrize("body, result", [
+    ("fl=1\nip=2a01::1\nloc=DE\n", ("2a01::1", "DE")),
+    ('{"ip": "1.2.3.4", "country": "DE", "loc": "50.1,8.6"}', ("1.2.3.4", "DE")),
+    ('{"query": "1.2.3.4", "country": "Germany", "countryCode": "DE"}', ("1.2.3.4", "DE")),
+    ("1.2.3.4\n", ("1.2.3.4", "")),
+    ('"1.2.3.4"', None), ("[]", None), ("{}", None), ("7", None), ("<a href=x>", None), ("", None)])
+def test_parse_ip(body, result):
+    if result:
+        assert probe_actions._parse_ip(body, None) == result
+    else:
+        with pytest.raises(ValueError, match=T.groups.ip_bad_answer):
+            probe_actions._parse_ip(body, None)
 
 
 def test_routing_off(tmp_path, monkeypatch):

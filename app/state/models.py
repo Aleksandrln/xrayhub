@@ -63,6 +63,7 @@ class Settings(_Record):
     port_login: str = "xrayhub"  # логин и пароль — одни на все порты групп
     port_password: str = ""  # "" — порты без пароля
     probe_url: str = DEFAULT_PROBE_URL
+    ip_url: str = "https://www.cloudflare.com/cdn-cgi/trace"  # «Узнать IP», формат ответа — actions.probe._parse_ip
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True

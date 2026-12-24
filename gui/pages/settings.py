@@ -85,7 +85,7 @@ class SettingsPage:
         """Поля формы — из настроек."""
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
-        p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
+        p.lan, p.first_port, p.probe_url, p.ip_url = s.listen_lan, str(s.first_port), s.probe_url, s.ip_url
         p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
         p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
         p.process_poll, p.revive_udp, p.auto_refresh = f"{s.process_poll:g}", s.revive_udp, s.auto_refresh
@@ -124,9 +124,9 @@ class SettingsPage:
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             port_login=login, port_password=password, probe_url=p.probe_url.strip() or old.probe_url,
-            first_port=first_port, close_to_tray=p.tray, singbox_path=p.singbox.strip(), clash_api_port=clash_port,
-            children=p.children, block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp,
-            auto_refresh=p.auto_refresh))
+            ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
+            singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
+            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp, auto_refresh=p.auto_refresh))
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)

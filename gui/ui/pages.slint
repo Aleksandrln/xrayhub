@@ -76,6 +76,7 @@ export global Prefs {
     callback port-lock-toggled();
     in-out property <string> first-port;
     in-out property <string> probe-url;
+    in-out property <string> ip-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
     in-out property <bool> children;
@@ -395,6 +396,11 @@ export component SettingsPage inherits Rectangle {
                                 overflow: elide;
                             }
                         }
+                    }
+                    TextField {
+                        label: T.settings.ip_url;
+                        note: T.settings.ip_url_note;
+                        text <=> Prefs.ip-url;
                     }
                 }
                 Section {
