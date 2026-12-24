@@ -1,4 +1,5 @@
 """Controller без ядра: добавление подписок из вставленного текста, группы, набор портов для ядра."""
+import contextlib
 import json
 import platform
 import sys
@@ -9,6 +10,7 @@ from email.message import Message
 from types import SimpleNamespace
 
 from app.actions import probe as probe_actions
+from app.actions.groups import free_port
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
@@ -79,7 +81,7 @@ class _Fronts:
     """Передние процессы без xray: порт открыт сразу."""
 
     def __init__(self, ports_: ports.Ports):
-        self.specs, self.restarted = {}, []
+        self.specs, self.restarted, self.temporary_specs = {}, [], []
         ports_._fronts = self
 
     def apply(self, want):
@@ -90,6 +92,11 @@ class _Fronts:
 
     def up(self, port):
         return port in self.specs
+
+    @contextlib.contextmanager
+    def temporary(self, spec):
+        self.temporary_specs.append(spec)
+        yield 50000
 
     def close(self):
         pass
@@ -134,17 +141,17 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     gb = Group("b", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1081, enabled=True)
     c.store.groups[:] = [ga, gb]
     c._sync()
-    assert core.applied[0][1] == {"port-1080": 1080, "port-1081": 1081} and set(fronts.specs) == {1080, 1081}
+    assert core.applied[0][1] == {f"port-{g.id}": g.id for g in (ga, gb)} and set(fronts.specs) == {1080, 1081}
     gb.working = b.id
     c._sync()
     (first, _), (second, _) = core.applied
-    assert second[1080] is first[1080]
-    assert second[1081] is not first[1081] and second[1081].outbounds != first[1081].outbounds
+    assert second[ga.id] is first[ga.id]
+    assert second[gb.id] is not first[gb.id] and second[gb.id].outbounds != first[gb.id].outbounds
     assert {1081} in fronts.restarted                                    # сменился сервер — соединения порта
     fronts.restarted.clear()
     ga.enabled = False
     c._sync()
-    assert list(core.applied[-1][0]) == [1081] and core.applied[-1][0][1081] is second[1081]
+    assert list(core.applied[-1][0]) == [gb.id] and core.applied[-1][0][gb.id] is second[gb.id]
     assert set(fronts.specs) == {1081} and not any(fronts.restarted)
 
 
@@ -182,18 +189,24 @@ def test_parse_subscription_refusal():
 
 
 def test_group_port(tmp_path, monkeypatch):
-    """Порт для запросов программы: выбранной работающей группы, иначе первой работающей; нет таких — 0."""
+    """Порт для запросов программы: выбранной работающей группы, иначе первой работающей; нет таких — None."""
     c = _ctrl(tmp_path, monkeypatch)
     ga, gb, gc = Group("a", port=1080, enabled=True), Group("b", port=1081, enabled=True), Group("c", port=1082)
     c.store.groups.extend([ga, gb, gc])
-    up = {1080, 1081, 1082}
-    monkeypatch.setattr(c.ports, "up", lambda port: port in up)
+    up = {ga.id, gb.id, gc.id}
+    monkeypatch.setattr(c.ports, "_up", lambda group: group in up)
+
+    def port():
+        if not (opening := c._group_port()):
+            return 0
+        with opening as p:
+            return p
     monkeypatch.setattr(c.ports._fronts, "up", lambda port: True)
-    assert c._group_port() == 1080
+    assert port() == 1080
     c.store.selected = gb.id
-    assert c._group_port() == 1081
-    c.store.selected, up = gc.id, {1082}   # выключенная не в счёт
-    assert c._group_port() == 0
+    assert port() == 1081
+    c.store.selected, up = gc.id, {gc.id}   # выключенная не в счёт
+    assert port() == 0
 
 
 def test_check_cores(tmp_path, monkeypatch):
@@ -225,7 +238,7 @@ def _drain(c):
 
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     """hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
-    в Ports._ports)."""
+    в Ports._loaded)."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
     (srv,) = c.store.catalog.servers_in(MANUAL)
@@ -247,8 +260,8 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     return c, g, applied
 
 
-def _verdicts(c: Controller) -> list[int | str]:
-    """Цели правил пользователя в плане по порядку слотов: порт, DIRECT или BLOCK."""
+def _verdicts(c: Controller) -> list[str]:
+    """Цели правил пользователя в плане по порядку слотов: id группы, DIRECT или BLOCK."""
     entries = c.routing._planner.current.entries
     return [entries[s].target for s in sorted(s for s in entries if s != layout.OTHERS)]
 
@@ -263,19 +276,19 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c) == [DIRECT, BLOCK]                                             # порт не поднят
     assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
 
-    c.ports._ports[10808] = ports._Port(("", ""), None)                            # порт передан ядру
+    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)                          # сервер передан ядру
     c.routing.sync()
-    assert _verdicts(c) == [10808, BLOCK]
-    assert c.routing.targets[c.store.rules[0].id] == 10808
-    assert list(c.routing._planner.current.app_rules.values()) == [10808]
+    assert _verdicts(c) == [g.id, BLOCK]
+    assert c.routing.targets[c.store.rules[0].id] == g.id
+    assert list(c.routing._planner.current.app_rules.values()) == [g.id]
     c.ports._front_errors[10808] = "порт занят другой программой"                    # приложения — мимо порта
     c.routing.sync()
-    assert _verdicts(c)[0] == 10808
-    c.ports.errors[10808] = "xray не принял конфиг сервера"
+    assert _verdicts(c)[0] == g.id
+    c.ports.errors[g.id] = "xray не принял конфиг сервера"
     c.routing.sync()
     assert _verdicts(c)[0] == DIRECT
 
-    del c.ports.errors[10808]
+    del c.ports.errors[g.id]
     c.groups.power(g, False)                            # группа выключена — правило пропускается, как выключенное
     c.routing.sync()
     assert _verdicts(c) == [BLOCK]
@@ -364,9 +377,9 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert c.routing.targets[OTHERS] == BLOCK
     c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
     assert c.routing.targets[OTHERS] == DIRECT
-    c.ports._ports[10808] = ports._Port(("", ""), None)
+    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
     c.routing.sync()
-    assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.app_rules == {"slot-others": 10808}
+    assert c.routing.targets[OTHERS] == g.id and c.routing._planner.current.app_rules == {"slot-others": g.id}
     others.enabled = False                                    # из прежней версии: при загрузке включается
     c.store.save()
     s = Store(tmp_path)
@@ -394,26 +407,26 @@ def test_core_failed_port_down(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.set_on_port_down(DIRECT)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    c.ports._ports[10808] = ports._Port(("", ""), None)
+    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
     c.routing.sync()
-    assert _verdicts(c) == [10808]
+    assert _verdicts(c) == [g.id]
     c.ports._on_core("state", {"state": State.FAILED, "detail": "не найден xray.exe"})
     assert _verdicts(c) == [DIRECT]
     c.ports._on_core("state", {"state": State.RUNNING, "detail": ""})
-    assert _verdicts(c) == [10808]
+    assert _verdicts(c) == [g.id]
 
 
 def test_hub_port_moved(tmp_path, monkeypatch):
     """Ядро сменило порт хаба (прежний занят) — новая раскладка sing-box с новым портом."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
-    c.ports._ports[10808] = ports._Port(("", ""), None)
+    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     lay = c.routing._planner.current.layout
     assert lay.upstream_port == c.ports.hub_port
     c.ports.core.hub_port += 1
     c.ports._on_core("hub", {"port": c.ports.core.hub_port})
     new = c.routing._planner.current.layout
-    assert new.upstream_port == c.ports.hub_port and new.gen != lay.gen and _verdicts(c) == [10808]
+    assert new.upstream_port == c.ports.hub_port and new.gen != lay.gen and _verdicts(c) == [g.id]
 
 
 def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
@@ -428,6 +441,11 @@ def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
     assert c.routing._planner.current.layout.gen != gen
 
 
+def _want(servers: dict[int, Server]) -> list[tuple[Group, Server]]:
+    """Ports.apply: порт → сервер; id группы — её порт."""
+    return [(Group(str(port), port=port, enabled=True, id=port), srv) for port, srv in servers.items()]
+
+
 def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
     """Ядро сменило сервер порта — передний процесс порта перезапускается; порт пропал — передний останавливается,
     ошибка переднего снимается; порты без серверов — ядро останавливается."""
@@ -435,20 +453,20 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
     p = c.ports
     core, fronts = _Core(p), _Fronts(p)
     trojan = parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0]
-    p.apply({1: trojan[0], 2: trojan[0]}, "0.0.0.0")
+    p.apply(_want({1: trojan[0], 2: trojan[0]}), "0.0.0.0")
     assert p.push() == set() and fronts.restarted == [set()]
     spec = fronts.specs[1]
     assert (spec.listen, spec.hub_port) == ("0.0.0.0", 20001) and spec.user_id == loopback.user_id(p.secret, "port-1")
-    p.apply({1: trojan[1], 2: trojan[0]}, "0.0.0.0")
+    p.apply(_want({1: trojan[1], 2: trojan[0]}), "0.0.0.0")
     assert p.push() == {1} and fronts.restarted[-1] == {1}
     p._front_errors[2] = "порт занят другой программой"
-    p.apply({1: trojan[1]}, "0.0.0.0")
+    p.apply(_want({1: trojan[1]}), "0.0.0.0")
     p.push()
     assert set(fronts.specs) == {1} and not p._front_errors and core.applied[-1][1] == {"port-1": 1}
     p.set_app_users({"slot-1": 1})
     p.push()
     assert core.applied[-1][1] == {"port-1": 1, "slot-1": 1}
-    p.apply({}, "0.0.0.0")
+    p.apply(_want({}), "0.0.0.0")
     p.push()
     assert core.live == {} and fronts.specs == {}
 
@@ -459,11 +477,11 @@ def test_port_password(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     core, fronts = _Core(c.ports), _Fronts(c.ports)
     srv = parse_text("trojan://pass@h.com:443#a")[0][0]
-    c.ports.apply({1: srv}, loopback.HOST)
+    c.ports.apply(_want({1: srv}), loopback.HOST)
     c.ports.push()
     assert fronts.specs[1].auth is None and loopback.port_headers == {}
     live = core.live[1]
-    c.ports.apply({1: srv}, loopback.HOST, ("me", "a@b"))
+    c.ports.apply(_want({1: srv}), loopback.HOST, ("me", "a@b"))
     assert c.ports.push() == set() and core.live[1] is live
     assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.port_headers
     g = Group("g", port=1)
@@ -760,16 +778,14 @@ def test_connect_free_slot(tmp_path, monkeypatch):
     c.groups.revert_free(c1)
     assert (g.free.server_id, g.working) == (z.id, z.id)
 
-    other = c.groups.add("g")                                   # новая пустая группа выбрана, без порта
-    assert (other.port, c.store.selected_group()) == (0, other)
-    c.groups.connect(x)                                               # порта нет — группа не включается
-    assert (other.free.server_id, other.enabled) == (x.id, False)
+    other = c.groups.add("g")                                   # новая пустая группа выбрана, со свободным портом
+    assert (other.port, c.store.selected_group()) == (10810, other)  # 10809 занят другой программой
+    c.groups.connect(x)
+    assert (other.free.server_id, other.enabled) == (x.id, True)
 
     change = c.groups.set_free(g.id, x)                               # выбор в карточке: не выбранная группа
     assert (g.free.server_id, g.working, c.store.selected_group()) == (x.id, x.id, g)
     assert (change.old_name, change.new_name) == ("z", "x")
-    c.groups.set_enabled(other.id, True)                        # включение назначает следующий за наибольшим порт
-    assert (other.port, other.enabled) == (10810, True)        # 10809 занят другой программой
 
 
 def test_same_link_in_two_subs(tmp_path, monkeypatch):
@@ -888,9 +904,9 @@ def test_ports(tmp_path, monkeypatch):
     assert c.groups.set_port(g.id, 2000) == ""
     assert (g.port, g.enabled) == (2000, True)
     g3 = c.groups.add("p")
-    c.groups.add_pinned(g3.id, z)
-    c.groups.set_all(True)                                            # группы без порта не включаются
+    c.groups.set_all(True)                                            # группы без сервера не включаются
     assert (g.enabled, g2.enabled, g3.enabled) == (True, True, False)
+    c.groups.remove(g3.id)
     c.groups.set_enabled(g2.id, False)
     c.groups.set_all(False)
     c.groups.set_all(False)                                           # повторное выключение помнит прежние
@@ -899,7 +915,48 @@ def test_ports(tmp_path, monkeypatch):
     assert (g.enabled, g2.enabled, g.resume) == (True, False, False)
     assert c.groups.set_port(g2.id, 10811) == "" and g2.port == 10811
     c.groups.remove(g2.id)
-    assert c.groups.free_port() == 10808                              # наибольший порт ушёл — снова с первого
+    assert free_port(c.store) == 10808                                # наибольший порт ушёл — снова с первого
+
+
+def test_release_port(tmp_path, monkeypatch):
+    """«Освободить порт»: группа работает без порта, включение его не назначает; «Вернуть» — прежний, если он не
+    у другой группы; «Включить порт» — свободный, группа под приложения становится обычной."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(x)
+    assert c.groups.open_port(g.id) == 0 and c.groups.release_port(g.id) == 10808
+    assert (g.port, g.enabled) == (0, True) and c.groups.release_port(g.id) == 0
+    c.groups.set_enabled(g.id, False)
+    c.groups.set_enabled(g.id, True)
+    assert (g.port, g.enabled) == (0, True)
+    assert c.groups.revert_port(g.id, 10808) == "" and g.port == 10808
+    c.groups.release_port(g.id)
+    other = c.groups.new(y)
+    assert other.port == 10808 and "10808" in c.groups.revert_port(g.id, 10808) and g.port == 0
+    c.rules.save(Rule("tg", ["tg.exe"]))
+    c.apps.move_to_server([c.store.rules[0].id], z)
+    auto = c.store.server_group(z)
+    assert auto.auto_port and auto.port == 0 and auto.enabled
+    assert c.groups.open_port(auto.id) == auto.port == 10810 and not auto.auto_port
+
+
+def test_group_without_port(tmp_path, monkeypatch):
+    """Группа без порта: сервер и правила приложений в ядре, переднего процесса нет; запросы программы — через
+    временный. Смена порта сервер группы в ядре не трогает."""
+    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    core, fronts = _Core(c.ports), _Fronts(c.ports)
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
+    fragment = core.live[g.id]
+    c.groups.release_port(g.id)
+    assert fronts.specs == {} and core.live[g.id] is fragment and c.ports.group_up(g) and _verdicts(c) == [g.id]
+    assert c.ports.serving() == {}
+    with c.ports.open(g) as port:
+        assert port == 50000
+    (spec,) = fronts.temporary_specs
+    assert spec.user_id == loopback.user_id(c.ports.secret, f"port-{g.id}") and spec.listen == loopback.HOST
+    c.groups.open_port(g.id)
+    assert list(fronts.specs) == [g.port] and core.live[g.id] is fragment and not any(fronts.restarted)
+    with c.ports.open(g) as port:
+        assert port == g.port
 
 
 def test_rename_and_remove_selected(tmp_path, monkeypatch):
@@ -950,13 +1007,13 @@ def test_server_groups(tmp_path, monkeypatch):
     c.apps.move_to_server([discord.id], y)
     gy = c.store.server_group(y)
     assert (gy.name, gy.pinned, gy.free.server_id, gy.working, gy.port, gy.enabled, gy.auto_port) == \
-        ("y", [], y.id, y.id, 10810, True, True)
+        ("y", [], y.id, y.id, 0, True, True)
     assert c.store.rules.of(gy) == [tg, discord] and c.store.selected_group() is manual  # выбор не меняется
     c.apps.move_to_server([steam.id], x)                       # у x уже есть группа только из него — в неё
     assert c.store.rules.of(manual) == [steam] and len(c.store.groups) == 2
     c.rules.route_direct(tg.id, BLOCK)
     c.rules.route_direct(discord.id, BLOCK)                    # последнее правило ушло — группа удалена
-    assert c.store.groups.get(gy.id) is None and c.groups.free_port() == 10810
+    assert c.store.groups.get(gy.id) is None
     c.rules.remove(steam.id)                                   # группа без auto_port остаётся
     assert c.store.groups == [manual]
 
@@ -1016,13 +1073,13 @@ def test_move_apps(tmp_path, monkeypatch):
     c.apps.move_to_server([tg.id, discord.id], x)
     c.apps.move_to_server([steam.id], y)
     gx, gy = c.store.server_group(x), c.store.server_group(y)
-    gy.enabled = False
+    gx.port, gy.enabled = 10810, False                               # порт — у групп, созданных прежними версиями
     syncs = []
     monkeypatch.setattr(c._ops, "submit", lambda *a: syncs.append(1))   # sync
 
     assert c.apps.move_apps([steam.id], gy.id) is None               # уже в цели — ничего
     change = c.apps.move_apps([tg.id], gy.id)                    # цель выключена — перенос разрешён, она не меняется
-    assert c.store.rules.of(gy) == [tg, steam] and (gy.port, gy.enabled) == (10811, False)
+    assert c.store.rules.of(gy) == [tg, steam] and not gy.enabled
     assert c.store.rules.of(gx) == [discord] and len(syncs) == 1
     c.apps.revert(change)
     assert c.store.rules.of(gx) == [tg, discord] and c.store.rules.of(gy) == [steam]
@@ -1038,7 +1095,7 @@ def test_move_apps(tmp_path, monkeypatch):
     monkeypatch.setattr(loopback, "port_free", lambda port: port not in (10809, 10810))  # прежний порт занят
     (moved,) = c.apps.revert(change)
     gx = c.store.groups.get(gx.id)
-    assert moved == (gx, 10810) and gx.port == 10812
+    assert moved == (gx, 10810) and gx.port == 10811
 
     change = c.apps.move_to_server([steam.id, zoom.id], z)           # новая группа z, gy опустела — удалена
     gz = c.store.server_group(z)
@@ -1198,21 +1255,22 @@ def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
     rejected = set()
 
     def on_apply(frags):
-        for port in rejected & set(frags):
-            c.ports._on_core("port", {"port": port, "ok": False, "error": "xray не принял конфиг сервера"})
-            core.live.pop(port)
+        for group in rejected & set(frags):
+            c.ports._on_core("server", {"group": group, "ok": False, "detail": "bad",
+                                        "error": "xray не принял конфиг сервера"})
+            core.live.pop(group)
 
     core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     frags, users = core.applied[-1]
-    assert len(core.applied) == 1 and 10808 in frags and users == {"port-10808": 10808, "slot-1": 10808}
-    assert _verdicts(c) == [10808]
+    assert len(core.applied) == 1 and g.id in frags and users == {f"port-{g.id}": g.id, "slot-1": g.id}
+    assert _verdicts(c) == [g.id]
 
     c.ports.restart(c.store.settings)
     core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
-    rejected.add(10808)
+    rejected.add(g.id)
     c.sync()
-    assert len(core.applied) == 2 and core.applied[-1][1] == {"port-10808": 10808}
+    assert len(core.applied) == 2 and core.applied[-1][1] == {f"port-{g.id}": g.id}
     assert _verdicts(c) == [BLOCK]
 
 
@@ -1228,7 +1286,7 @@ def test_port_rules_without_tun(tmp_path, monkeypatch):
     c.rules.save(Rule("app", ["a.exe"], action=DIRECT, via_ports=True))
     assert c.routing._planner.current is None
     assert [(r.match, r.target) for r in core.port_rules] == [
-        ({"domain": ["domain:x.com"], "port": "443"}, 10808), ({"ip": ["10.0.0.0/8"]}, BLOCK)]
+        ({"domain": ["domain:x.com"], "port": "443"}, g.id), ({"ip": ["10.0.0.0/8"]}, BLOCK)]
 
 
 def test_ping_all_once(tmp_path, monkeypatch):

@@ -17,7 +17,7 @@ class _ConnApi(Protocol):
     def disconnect(self, conn_id: str = "") -> None: ...
 
 
-def _target_of(plan: Plan, meta: dict) -> int | str | None:
+def _target_of(plan: Plan, meta: dict) -> str | None:
     """Цель соединения по плану: первое правило в порядке слотов, под условия которого оно подходит; None —
     условие раньше подходящего не проверить."""
     for s in plan.layout.keys:
@@ -46,15 +46,15 @@ class Reconnect:
     цели («Все остальные» туда же), проверяются и при следующих переходах."""
 
     def __init__(self) -> None:
-        self._gone: dict[Slot, int | str] = {}
+        self._gone: dict[Slot, str] = {}
 
     def reset(self) -> None:
         """Новая раскладка: прежних соединений в ней нет."""
         self._gone = {}
 
-    def close(self, old: Plan, new: Plan, api: _ConnApi, switched: set[int] | frozenset[int]) -> None:
-        """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или порт, где ядро
-        сменило сервер (switched). Цель соединения — по chains: direct или порт правила его слота в old (правило
+    def close(self, old: Plan, new: Plan, api: _ConnApi, switched: set[str] | frozenset[str]) -> None:
+        """Закрыть открытые соединения, чья цель по new другая, чем та, по которой они идут, или группа, где ядро
+        сменило сервер (switched). Цель соединения — по chains: direct или группа правила его слота в old (правило
         ушло — по _gone; сеанс отказа UDP — не слот, его закрывает LiveRules). Цель по new — _target_of; не проверить
         (нет пути процесса) — правило слота, если оно не изменилось, иначе соединение закрывается."""
         for c in api.connections().get("connections") or []:
@@ -64,7 +64,7 @@ class Reconnect:
             e = old.entries.get(slot)
             if (target := e.target if e else self._gone.get(slot)) is None:
                 continue
-            actual = DIRECT if chains[0] == layout.DIRECT else target if isinstance(target, int) else None
+            actual = DIRECT if chains[0] == layout.DIRECT else None if target in (DIRECT, BLOCK) else target
             want = _target_of(new, c.get("metadata") or {})
             if want is None and e and new.entries.get(slot) == e:
                 want = target

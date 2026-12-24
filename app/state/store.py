@@ -173,8 +173,7 @@ class Store:
         self.groups.delete(group_id)
 
     def drop_unused(self) -> None:
-        """Группа с auto_port, на которую не ссылается ни одно правило (и «Все остальные»), удаляется, её порт
-        освобождается."""
+        """Группа с auto_port, на которую не ссылается ни одно правило (и «Все остальные»), удаляется."""
         for g in list(self.groups):
             if g.auto_port and not self.rules.of(g):
                 self.remove_group(g.id)

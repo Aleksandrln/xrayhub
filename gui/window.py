@@ -15,7 +15,7 @@ from app.services import updates
 from common import paths, winapi
 from common.events import Event
 from common.threads import ThreadPool
-from engine.status import PortStats
+from engine.status import GroupStats
 from .dialogs.layer import Dialogs
 from .kit import ui
 from .kit.menu import MenuHead, MenuItem
@@ -336,10 +336,10 @@ class MainWindow:
         self.later(self.servers.update_ping, server_id)
         self.later(self.groups.refresh)
 
-    def _on_stats(self, ports: dict[int, PortStats], sys_stats: dict) -> None:
-        """ports — Ports.stats этого события: объём за интервал учитывается ровно один раз."""
+    def _on_stats(self, stats: dict[str, GroupStats], sys_stats: dict) -> None:
+        """stats — Ports.stats этого события: объём за интервал учитывается ровно один раз."""
         self._sys_stats = sys_stats
-        self.groups.add_traffic(ports)
+        self.groups.add_traffic(stats)
         self.later(self.groups.refresh)
         self.later(self._update_core)
 

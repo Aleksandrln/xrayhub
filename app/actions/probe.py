@@ -1,6 +1,7 @@
 """Пинг серверов и выбор самого быстрого сервера группы."""
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 from typing import Callable
@@ -46,9 +47,19 @@ class Probe:
         s = self._store.settings
         self._pings.check(servers, s.xray_path, s.probe_url, done, self._ports.serving())
 
-    def check_url(self, url: str, ports: list[int]) -> list[UrlCheck]:
-        """«Проверить» у URL пробы в настройках: напрямую, затем через каждый порт; ждёт итог — не из потока GUI."""
-        return self._pings.check_urls(url, [0, *ports])
+    def check_url(self, url: str, groups: list[Group]) -> list[UrlCheck]:
+        """«Проверить» у URL пробы в настройках: напрямую, затем через каждую группу; ждёт итог — не из потока GUI."""
+        ports, failed = [0], {}
+        with contextlib.ExitStack() as opened:
+            for i, g in enumerate(groups, 1):
+                try:
+                    ports.append(opened.enter_context(self._ports.open(g)))
+                except OSError as e:
+                    failed[i] = UrlCheck(None, 0, str(e))
+            results = self._pings.check_urls(url, ports)
+        for i, r in failed.items():
+            results.insert(i, r)
+        return results
 
     def ping_all(self, servers: list[Server]) -> bool:
         """«Пинг все»; False — прежний ещё идёт, новый не запущен."""
@@ -62,16 +73,17 @@ class Probe:
         self._all = False
 
     def exit_ip(self, g: Group) -> None:
-        """«Узнать IP»: адрес и страна, которые видят сайты через порт группы, — событие info или error."""
-        self._pings.submit(self._exit_ip, g.name, g.port, self._store.settings.ip_url)
+        """«Узнать IP»: адрес и страна, которые видят сайты через группу, — событие info или error."""
+        self._pings.submit(self._exit_ip, g, self._store.settings.ip_url)
 
-    def _exit_ip(self, name: str, port: int, url: str) -> None:
+    def _exit_ip(self, g: Group, url: str) -> None:
         try:
-            ip, country = fetch(url, _parse_ip, timeout=10, port=port)
+            with self._ports.open(g) as port:
+                ip, country = fetch(url, _parse_ip, timeout=10, port=port)
         except (OSError, ValueError) as e:
-            self._changes.post_event(Event.ERROR, T.groups.ip_failed.format(name=name, error=e))
+            self._changes.post_event(Event.ERROR, T.groups.ip_failed.format(name=g.name, error=e))
             return
-        self._changes.post_event(Event.INFO, T.groups.ip_found.format(name=name, ip=ip, country=country or "—"))
+        self._changes.post_event(Event.INFO, T.groups.ip_found.format(name=g.name, ip=ip, country=country or "—"))
 
     def ping_group(self, g: Group) -> None:
         self.ping(self._store.catalog.servers_of(g))

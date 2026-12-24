@@ -1,4 +1,4 @@
-"""Состояние процесса ядра (xray или sing-box) и трафик портов — общие для служб и GUI."""
+"""Состояние процесса ядра (xray или sing-box) и трафик групп — общие для служб и GUI."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,8 +18,9 @@ class CoreEvent(StrEnum):
     """Событие процесса ядра подписчику (службе): on_event(вид, данные)."""
     STATE = "state"   # {"state": State, "detail": str}
     LOG = "log"       # {"line": str} — вывод ядра с префиксом [xray] / [sing-box]
-    STATS = "stats"   # xray: {"ports": {порт: PortStats}, "sys": dict}
-    PORT = "port"     # xray: {"port": int, "ok": bool, "error": str} — результат применения фрагмента
+    STATS = "stats"   # xray: {"groups": {id группы: GroupStats}, "sys": dict}
+    # xray: {"group": id, "ok": bool, "error": str, "detail": str — вывод xray, если ok False}: сервер группы применён
+    SERVER = "server"
     FRONT = "front"   # передний процесс порта: {"port": int, "ok": bool, "error": str} — открыл порт или почему нет
     HUB = "hub"       # xray: {"port": int} — порт хаба занят при запуске, выбран новый
 
@@ -56,8 +57,8 @@ class Status:
 
 
 @dataclass(frozen=True)
-class PortStats:
-    """Трафик порта xray за интервал между событиями "stats" ядра."""
+class GroupStats:
+    """Трафик группы в xray за интервал между событиями "stats" ядра."""
     up: float = 0.0       # Б/с
     down: float = 0.0
     up_bytes: int = 0     # Б за интервал

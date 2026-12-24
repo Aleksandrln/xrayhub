@@ -166,6 +166,24 @@ def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
 
 
+def open_port(win: MainWindow, group_id: str) -> None:
+    """«Включить порт» в карточке и в меню."""
+    if port := win.ctrl.groups.open_port(group_id):
+        win.toast(T.groups.port_opened.format(port=port), GREEN)
+
+
+def _on_undo_port(win: MainWindow, group_id: str, port: int) -> None:
+    if error := win.ctrl.groups.revert_port(group_id, port):
+        win.toast(error, YELLOW)
+
+
+def release_port(win: MainWindow, g: Group) -> None:
+    """«Освободить порт» в меню: тост с «Вернуть»."""
+    if port := win.ctrl.groups.release_port(g.id):
+        win.toast(T.groups.port_released.format(port=port), GREEN,
+                  (T.section.revert, lambda: _on_undo_port(win, g.id, port)))
+
+
 def on_group_on(win: MainWindow, group_id: str, server: Server | None = None) -> None:
     """Включить группу; server — сервер пустой группы."""
     if server:

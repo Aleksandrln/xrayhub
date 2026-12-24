@@ -72,7 +72,7 @@ def test_switch_server(running):
     assert [(r["ruleTag"], r["inboundTag"], r["user"]) for r in routing["rules"]] == [
         ("refuse", ["hub"], ["refuse"]), ("r-1-3-0", ["hub"], ["port-1"]), ("r-2-2-0", ["hub"], ["port-2"])]
     assert [b["tag"] for b in routing["balancers"]] == ["bl-2-2"]
-    assert c.active == {1, 2} and events == [("port", {"port": 1, "ok": True, "error": ""})]
+    assert c.active == {1, 2} and events == [("server", {"group": 1, "ok": True, "error": ""})]
 
 
 def test_users_added_before_rules_removed_after(running):
@@ -140,8 +140,8 @@ def test_rejected_port_rolled_back(running):
     calls = [(n, a) for n, a in api.calls if a]
     assert ("remove_outbounds", ["px-3-4"]) in calls and ("remove_users", ("hub", ["port-3"])) in calls  # откат
     assert c._live == {1: c._live[1], 2: new2}
-    assert ("port", {"port": 2, "ok": True, "error": ""}) in events
-    assert events[-1][1]["port"] == 3 and not events[-1][1]["ok"]
+    assert ("server", {"group": 2, "ok": True, "error": ""}) in events
+    assert events[-1][1]["group"] == 3 and not events[-1][1]["ok"]
     api.calls.clear()
     c.apply(dict(c.fragments), users)                            # тот же отклонённый фрагмент не пробуется
     assert _names(api) == []

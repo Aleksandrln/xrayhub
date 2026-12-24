@@ -1,4 +1,5 @@
 """Пути запросов: системный прокси → напрямую → порт работающей группы."""
+import contextlib
 import http.server
 import threading
 
@@ -54,7 +55,7 @@ def run(monkeypatch):
 
         monkeypatch.setattr(fetch, "_system_proxy", lambda url: has_proxy)
         try:
-            got = fetch.any_way(call, "https://sub.test/", "arg", port=port,
+            got = fetch.any_way(call, "https://sub.test/", "arg", group_port=lambda: contextlib.nullcontext(port) if port else None,
                                 on_fallback=lambda *a: fallbacks.append(a))
         except Exception as e:
             got = e
@@ -66,7 +67,7 @@ def test_fallback_order(run):
     got, tried, fallbacks = run({"port 7000": "ok"}, True, 7000)
     assert got == "ok" and tried == ["proxy", "direct", "port 7000"]
     ((way, errors),) = fallbacks
-    assert way == T.fetch.via_port.format(port=7000) and "proxy down" in errors and "direct down" in errors
+    assert way == T.fetch.via_group and "proxy down" in errors and "direct down" in errors
 
     got, tried, fallbacks = run({"proxy": "ok"}, True, 7000)
     assert got == "ok" and tried == ["proxy"] and not fallbacks

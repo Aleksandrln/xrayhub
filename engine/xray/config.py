@@ -2,14 +2,14 @@
 
 Основной процесс — серверы всех групп и вход hub (VLESS): в него приходят передние процессы портов групп
 (front_config, пользователь port_user) и sing-box (правила приложений, пользователь слота). Правило выбирается
-по пользователю. Схема тегов основного процесса (у каждого порта группы свой набор объектов):
+по пользователю. Схема тегов основного процесса (у каждой группы свой набор объектов, group — её id):
   hub                              — вход хаба
-  px-{port}-{gen}[-{orig}]         — outbound сервера
-  obs-{port}-{gen}-{orig}          — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
-  bl-{port}-{gen}-{orig}           — балансировщик
-  r-{port}-{gen}-{i}               — правило маршрутизации (ruleTag)
+  px-{group}-{gen}[-{orig}]        — outbound сервера
+  obs-{group}-{gen}-{orig}         — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
+  bl-{group}-{gen}-{orig}          — балансировщик
+  r-{group}-{gen}-{i}              — правило маршрутизации (ruleTag)
   h-{i}[-{j}]                      — правило XrayHub без приложений для портов групп (PortRule)
-gen растёт при каждой смене сервера на порту: старые и новые outbounds порта какое-то время живут
+gen растёт при каждой смене сервера группы: старые и новые outbounds группы какое-то время живут
 в процессе одновременно, и одинаковый тег дал бы «existing tag found».
 
 Статические части (базовый конфиг, вход хаба, передний процесс, inbound пинга) — шаблоны в assets/xray.toml.
@@ -32,6 +32,7 @@ from common.texts import T
 _OBS_PREFIX = "obs-"
 HUB_TAG = "hub"
 _REFUSE_RULE = {"ruleTag": "refuse", "inboundTag": [HUB_TAG], "user": [loopback.REFUSE_USER], "outboundTag": "refuse"}
+_OWN_OUTBOUNDS = ("direct", "block")  # цели PortRule, кроме групп
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
 _TEMPLATE_PATH = paths.ASSETS / "xray.toml"
@@ -65,16 +66,16 @@ def _render(node: Any, **env: Any) -> Any:
     return node
 
 
-def port_user(port: int) -> str:
-    """Пользователь хаба переднего процесса порта группы."""
-    return f"port-{port}"
+def port_user(group: str) -> str:
+    """Пользователь хаба передних процессов группы: порта и временного (Fronts.temporary)."""
+    return f"port-{group}"
 
 
 @dataclass
 class Fragment:
-    """Сервер порта группы в основном процессе. Правила — без входа и пользователя: их задаёт сборка (routing —
-    вход hub и пользователи порта, batch_config — свой inbound)."""
-    port: int
+    """Сервер группы (group — её id) в основном процессе. Правила — без входа и пользователя: их задаёт сборка
+    (routing — вход hub и пользователи группы, batch_config — свой inbound)."""
+    group: str
     outbounds: list[dict] = field(default_factory=list)
     routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
@@ -83,20 +84,20 @@ class Fragment:
 @dataclass
 class PortRule:
     """Правило XrayHub без приложений для трафика портов групп (пользователи port_user): условия xray (domain, ip,
-    port) и цель — порт группы, "direct" или "block"."""
+    port) и цель — id группы, "direct" или "block"."""
     match: dict
-    target: int | str
+    target: str
 
 
 def _front_rules(rules: list[PortRule], fragments: list[Fragment], users: list[str]) -> list[dict]:
     """Правила для пользователей users, до правил групп. Цель — группа: её правила с условиями PortRule (AND); правило
     группы с тем же полем пропускается — пересечение двух списков xray не выразит. Группы-цели нет в ядре — правила
     нет."""
-    frags = {f.port: f for f in fragments}
+    frags = {f.group: f for f in fragments}
     out = []
     for i, pr in enumerate(rules if users else ()):
         base = pr.match | {"inboundTag": [HUB_TAG], "user": users}
-        if isinstance(pr.target, str):
+        if pr.target in _OWN_OUTBOUNDS:
             out.append(base | {"ruleTag": f"h-{i}", "outboundTag": pr.target})
         elif f := frags.get(pr.target):
             out += [r | base | {"ruleTag": f"h-{i}-{j}"} for j, r in enumerate(f.routing_rules)
@@ -104,13 +105,13 @@ def _front_rules(rules: list[PortRule], fragments: list[Fragment], users: list[s
     return out
 
 
-def _balancers(items: list[dict], port: int, gen: int, prefix: str, tags: dict[str, str]) -> dict[str, dict]:
+def _balancers(items: list[dict], group: str, gen: int, prefix: str, tags: dict[str, str]) -> dict[str, dict]:
     """Балансировщики xray-JSON: прежний тег → балансировщик с новыми тегами. tags — новые теги outbounds. Без
     fallbackTag — первый outbound первого селектора."""
     out = {}
     for b in items:
         orig = b["tag"]
-        b["tag"] = f"bl-{port}-{gen}-{orig}"
+        b["tag"] = f"bl-{group}-{gen}-{orig}"
         b["selector"] = [prefix + s for s in b.get("selector", [])]
         if fallback := b.get("fallbackTag"):
             b["fallbackTag"] = tags.get(fallback, fallback)
@@ -140,13 +141,13 @@ def _own_rules(items: list[dict], local: set[str], tags: dict[str, str], balance
     return out
 
 
-def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
+def _json_fragment(cfg: dict, group: str, gen: int) -> Fragment:
     """Полный xray-JSON из подписки → фрагмент. Сохраняются outbounds, правила и балансировщики; правила чужих
     inbound (api, dns, tun) отбрасываются. dns/observatory и sniffing локального inbound не переносятся: они общие
     для процесса или для входа хаба."""
     c = copy.deepcopy(cfg)
     routing = c.get("routing") or {}
-    prefix = f"{_OBS_PREFIX if routing.get('balancers') else 'px-'}{port}-{gen}-"
+    prefix = f"{_OBS_PREFIX if routing.get('balancers') else 'px-'}{group}-{gen}-"
     local = {i.get("tag") for i in c.get("inbounds", []) if i.get("protocol") in _LOCAL_PROTOCOLS}
 
     outbounds = c.get("outbounds", [])
@@ -162,11 +163,11 @@ def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
             if node.get(key):
                 node[key] = tags.get(node[key], node[key])
 
-    balancers = _balancers(routing.get("balancers", []), port, gen, prefix, tags)
+    balancers = _balancers(routing.get("balancers", []), group, gen, prefix, tags)
     rules = _own_rules(routing.get("rules", []), local, tags, balancers)
-    # Остальной трафик порта — в первый outbound конфига (в xray он маршрут по умолчанию).
+    # Остальной трафик группы — в первый outbound конфига (в xray он маршрут по умолчанию).
     rules.append({"outboundTag": outbounds[0]["tag"]})
-    return Fragment(port, outbounds, [r | {"ruleTag": f"r-{port}-{gen}-{i}"} for i, r in enumerate(rules)],
+    return Fragment(group, outbounds, [r | {"ruleTag": f"r-{group}-{gen}-{i}"} for i, r in enumerate(rules)],
                     list(balancers.values()))
 
 
@@ -179,21 +180,21 @@ def _drop_removed(outbounds: list[dict]) -> None:
 
 def digest(server: Server) -> str:
     """Хеш того, что fragment берёт из сервера. Имени и описания в нём нет: переименование в подписке не должно
-    переключать порт."""
+    переключать группу."""
     node = {k: server.config.get(k) for k in ("outbounds", "routing", "inbounds")} if server.is_json \
         else server.outbound
     return hashlib.sha256(json.dumps(node, sort_keys=True).encode()).hexdigest()
 
 
-def fragment(server: Server, port: int, gen: int) -> Fragment:
+def fragment(server: Server, group: str, gen: int) -> Fragment:
     if server.is_json:
-        f = _json_fragment(server.config, port, gen)
+        f = _json_fragment(server.config, group, gen)
         _drop_removed(f.outbounds)
         return f
     ob = copy.deepcopy(server.outbound)
     _drop_removed([ob])
-    ob["tag"] = f"px-{port}-{gen}"
-    return Fragment(port, [ob], [{"ruleTag": f"r-{port}-{gen}-0", "outboundTag": ob["tag"]}])
+    ob["tag"] = f"px-{group}-{gen}"
+    return Fragment(group, [ob], [{"ruleTag": f"r-{group}-{gen}-0", "outboundTag": ob["tag"]}])
 
 
 def hub_inbound(port: int, users: list[str], secret: str) -> dict:
@@ -218,19 +219,19 @@ def hub_config(api_port: int, hub_port: int, secret: str, loglevel: str = "warni
     return c
 
 
-def routing(fragments: list[Fragment], users: dict[str, int], port_rules: list[PortRule] = ()) -> dict:
+def routing(fragments: list[Fragment], users: dict[str, str], port_rules: list[PortRule] = ()) -> dict:
     """Правила и балансировщики основного процесса: горячая перенастройка заменяет ими routing целиком. users —
-    пользователь хаба → порт группы; правила порта — для входа hub и его пользователей, у порта без пользователей
+    пользователь хаба → id группы; правила группы — для входа hub и её пользователей, у группы без пользователей
     правил нет. port_rules — первыми, для передних процессов портов; перед ними — правило отказа (hub_config)."""
-    by_port: dict[int, list[str]] = {}
+    by_group: dict[str, list[str]] = {}
     fronts = []
-    for u, p in sorted(users.items()):
-        by_port.setdefault(p, []).append(u)
-        if u == port_user(p):
+    for u, g in sorted(users.items()):
+        by_group.setdefault(g, []).append(u)
+        if u == port_user(g):
             fronts.append(u)
     return {"rules": [dict(_REFUSE_RULE)] + _front_rules(list(port_rules), fragments, fronts) +
-                     [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
-                      for f in fragments if f.port in by_port for r in f.routing_rules],
+                     [r | {"inboundTag": [HUB_TAG], "user": by_group[f.group]}
+                      for f in fragments if f.group in by_group for r in f.routing_rules],
             "balancers": [b for f in fragments for b in f.balancers]}
 
 
@@ -245,8 +246,8 @@ class _Transition:
     remove_outbounds: list[str]
 
 
-def transition(old: dict[int, Fragment], old_users: dict[str, int],
-               new: dict[int, Fragment], new_users: dict[str, int],
+def transition(old: dict[str, Fragment], old_users: dict[str, str],
+               new: dict[str, Fragment], new_users: dict[str, str],
                old_rules: list[PortRule] = (), new_rules: list[PortRule] = ()) -> _Transition:
     old_tags = {o["tag"] for f in old.values() for o in f.outbounds}
     new_tags = {o["tag"] for f in new.values() for o in f.outbounds}
@@ -276,16 +277,16 @@ def front_config(port: int, spec: FrontSpec, loglevel: str = "warning") -> dict:
     return c
 
 
-def batch_config(fragments: list[Fragment], probe_url: str = DEFAULT_PROBE_URL) -> dict:
-    """Отдельный временный процесс для пинга: у каждого сервера свой inbound на 127.0.0.1:Fragment.port."""
+def batch_config(fragments: dict[int, Fragment], probe_url: str = DEFAULT_PROBE_URL) -> dict:
+    """Отдельный временный процесс для пинга: fragments — порт inbound на 127.0.0.1 → сервер."""
     c = _base_config(api_port=0, probe_url=probe_url)
     c.pop("api")
     c.pop("stats")
     c.pop("policy")
     c["log"] = {"loglevel": "error", "access": "none"}
-    for f in fragments:
-        tag = f"in-{f.port}"
-        c["inbounds"].append(_render(_TEMPLATES["inbound"], tag=tag, port=f.port))
+    for port, f in fragments.items():
+        tag = f"in-{port}"
+        c["inbounds"].append(_render(_TEMPLATES["inbound"], tag=tag, port=port))
         c["outbounds"].extend(f.outbounds)
         c["routing"]["rules"].extend(r | {"inboundTag": [tag]} for r in f.routing_rules)
         c["routing"]["balancers"].extend(f.balancers)

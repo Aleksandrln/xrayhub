@@ -41,9 +41,9 @@ class FieldEdit:
     # --- обработчики ---
 
     def on_edit(self, group_id: str, field: str) -> None:
-        """Черновик — текущее значение; у группы без порта — свободный порт."""
+        """Черновик — текущее значение. Правки порта у группы без порта нет: «Включить порт» назначает свободный."""
         if g := self._win.ctrl.store.groups.get(group_id):
-            text = g.name if field == "name" else str(g.port or self._win.ctrl.groups.free_port())
+            text = g.name if field == "name" else str(g.port)
             self._draft = _Draft(g.id, field, text)
             self._win.groups.refresh()
 

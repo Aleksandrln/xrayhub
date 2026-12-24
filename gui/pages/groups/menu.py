@@ -9,7 +9,7 @@ from gui.kit.menu import Item, MenuHead
 from common.texts import T, plural
 from gui.present import apps_text, group_status, group_title
 from .edit import FieldEdit
-from .shared import address, proxy_url
+from .shared import address, open_port, proxy_url, release_port
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -41,8 +41,9 @@ class GroupMenu:
             and Item(T.groups.menu_fastest, lambda: self._on_fastest(g), "fast"),
             "-",
             bool(g.port) and self._copy_item(g),
-            Item(T.groups.menu_port if g.port else T.groups.menu_set_port, lambda: self._edit.on_edit(g.id, "port"),
-                 "pencil", str(g.port or "")),
+            bool(g.port) and Item(T.groups.menu_port, lambda: self._edit.on_edit(g.id, "port"), "pencil", str(g.port)),
+            Item(T.groups.menu_release_port, lambda: release_port(self._win, g), "close") if g.port
+            else Item(T.groups.open_port, lambda: open_port(self._win, g.id), "plus"),
             "-",
             up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
             down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),

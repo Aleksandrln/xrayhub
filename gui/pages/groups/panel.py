@@ -19,11 +19,11 @@ from .cards import Cards
 from .menu import GroupMenu
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
-from .shared import proxy_url
+from .shared import open_port, proxy_url
 
 if TYPE_CHECKING:
     from app.controller import Controller
-    from engine.status import PortStats
+    from engine.status import GroupStats
     from gui.window import MainWindow
 
 
@@ -51,7 +51,7 @@ class GroupsPanel:
         self._menu = GroupMenu(win, self._edit, self._apps)
         self._group_query = ""  # поиск групп, casefold
         g = win.ui.Groups
-        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy,
+        win.bind(g, power=self._on_power, menu=self._on_menu, switch=self._on_switch, copy=self._on_copy, open_port=self._on_open_port,
                  toggle=self._on_toggle, all_apps=self._on_all_apps,
                  search_edited=self._on_search, reset_volume=self._on_reset_volume)
         self._traffic = Rows()  # ячейки TrafficBox плашки
@@ -105,7 +105,7 @@ class GroupsPanel:
             clock = fmt_clock(0)
         ui.power_tone, ui.power_on, ui.state = tone, bool(since), caption
         ui.timer, ui.timer_tone = f"{clock} · {running}", tone if tone != GREY else MUTED
-        stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.port))]
+        stats = [s for g in groups if g.id in since and (s := ctrl.ports.stats.get(g.id))]
         up, down = sum(s.up for s in stats), sum(s.down for s in stats)
         sent, got = self._counters.total
         self._traffic.show(traffic_cells((up, down) if stats else None, (sent, got)) if stats or sent or got else [])
@@ -116,9 +116,9 @@ class GroupsPanel:
         """Таймеры плашки и карточек; состояния групп обновляют события контроллера."""
         self.refresh()
 
-    def add_traffic(self, ports: dict[int, PortStats]) -> None:
+    def add_traffic(self, stats: dict[str, GroupStats]) -> None:
         """Объём за интервал из события ядра "stats" (Ports.stats)."""
-        self._counters.add(self._win.ctrl.store.groups, ports)
+        self._counters.add(self._win.ctrl.store.groups, stats)
 
     def _on_reset_volume(self, group_id: str) -> None:
         """Объём группы; "" — плашка: всех групп."""
@@ -159,6 +159,9 @@ class GroupsPanel:
     def _on_switch(self, group_id: str, on: bool) -> None:
         self._win.ctrl.groups.set_enabled(group_id, on)
         self.refresh()  # группу без сервера не включить: кнопка остаётся выключенной
+
+    def _on_open_port(self, group_id: str) -> None:
+        open_port(self._win, group_id)
 
     def _on_copy(self, group_id: str) -> None:
         if (g := self._win.ctrl.store.groups.get(group_id)) and g.port:

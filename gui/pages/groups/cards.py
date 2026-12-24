@@ -45,13 +45,13 @@ class Cards:
         status, tone = group_status(ctrl, g)
         live = tone == GREEN
         found = store.catalog.found(g)
-        stats = ctrl.ports.stats.get(g.port) if live else None
+        stats = ctrl.ports.stats.get(g.id) if live else None
         up, down = counters.volume.get(g.id, (0, 0))
         return self._edit.fields(g) | {
             "id": g.id, "name": group_title(g), "live": live, "enabled": g.enabled,
             "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
             "port": str(g.port) if g.port else "",
-            "dim": not g.port, "selected": store.selected_group() is g, "locked": g.locked,
+            "dim": not g.refs, "selected": store.selected_group() is g, "locked": g.locked,
             "status": status, "status_tone": tone, "fate": "" if g.enabled else fate,
             "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
             "timer_tone": ACCENT if live else GREY,

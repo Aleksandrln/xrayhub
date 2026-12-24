@@ -36,10 +36,10 @@ def free_port(store: Store) -> int:
 
 
 def server_group(store: Store, server: Server, name: str = "", auto_port: bool = False) -> Group:
-    """Новая группа первой в списке: сервер в свободном слоте, свободный порт, включена; name "" — имя сервера.
-    auto_port — под приложения: удалится без правил (Group.auto_port)."""
+    """Новая группа первой в списке: сервер в свободном слоте, включена; name "" — имя сервера. auto_port —
+    под приложения: без порта и удалится без правил (Group.auto_port); иначе со свободным портом."""
     g = Group(store.groups.unique_name(name.strip() or server.name), free=store.catalog.ref(server),
-              working=server.id, port=free_port(store), enabled=True, auto_port=auto_port)
+              working=server.id, port=0 if auto_port else free_port(store), enabled=True, auto_port=auto_port)
     store.groups.insert(0, g)
     return g
 
@@ -63,8 +63,8 @@ class Groups:
         return g if g and not g.locked else None
 
     def add(self, name: str) -> Group:
-        """Пустая группа без порта, первой в списке; она становится выбранной."""
-        g = Group(self._store.groups.unique_name(name.strip() or T.groups.blank_name))
+        """Пустая группа со свободным портом, первой в списке; она становится выбранной."""
+        g = Group(self._store.groups.unique_name(name.strip() or T.groups.blank_name), port=free_port(self._store))
         self._store.groups.insert(0, g)
         self._store.selected = g.id
         self._changes.groups()
@@ -90,8 +90,8 @@ class Groups:
 
     def set_free(self, group_id: str, server: Server) -> FreeChange | None:
         """Сервер группы становится рабочим. Остальные встают в свободный слот вместо прежнего и становятся рабочим,
-        если рабочий — не закреплённый: закреплённый рабочий не переключается и включение порта не меняется. Группа
-        становится выбранной, в остальных случаях порт включается."""
+        если рабочий — не закреплённый: закреплённый рабочий не переключается и включение группы не меняется. Группа
+        становится выбранной, в остальных случаях включается."""
         if not (g := self._open(group_id)):
             return None
         self._store.selected = g.id
@@ -125,7 +125,7 @@ class Groups:
             if not keep:
                 g.working = server.id
         if not keep:
-            g.enabled = bool(g.port)
+            g.enabled = True
         self._changes.groups()
         return change
 
@@ -136,11 +136,11 @@ class Groups:
             self._changes.groups()
 
     def pick(self, group_id: str, server_id: str) -> None:
-        """Клик по серверу в карточке: он рабочий, порт группы включается."""
+        """Клик по серверу в карточке: он рабочий, группа включается."""
         g = self._open(group_id)
         if g and g.ref(server_id):
             g.working = server_id
-            g.enabled = bool(g.port)
+            g.enabled = True
             self._changes.groups()
 
     def pin(self, group_id: str) -> None:
@@ -199,9 +199,6 @@ class Groups:
         self._changes.groups()
         return ""
 
-    def free_port(self) -> int:
-        return free_port(self._store)
-
     def set_locked(self, group_id: str, on: bool) -> None:
         """Замок карточки: серверы и рабочий сервер группы не меняются."""
         if g := self._store.groups.get(group_id):
@@ -238,20 +235,17 @@ class Groups:
             self._changes.groups()
 
     def set_enabled(self, group_id: str, on: bool) -> None:
-        """Кнопка питания группы — только порт (power), как set_all: Rule.enabled не меняется, правила выключенной
+        """Кнопка питания — только группа (power), как set_all: Rule.enabled не меняется, правила выключенной
         группы пропускаются (Store.rule_on)."""
         if g := self._store.groups.get(group_id):
             self.power(g, on)
             self._changes.groups()
 
     def power(self, g: Group, on: bool) -> bool:
-        """Только порт группы, без правил и без сохранения; False — не включилась: нет рабочего сервера. Включение
-        группы без порта назначает ей свободный порт."""
+        """Только группа, без правил и без сохранения; False — не включилась: нет рабочего сервера."""
         if on and self._store.catalog.resolve(g) is None:
             g.enabled = False
             return False
-        if on and not g.port:
-            g.port = self.free_port()
         g.enabled = on
         return True
 
@@ -267,12 +261,39 @@ class Groups:
         self._changes.groups()
         return ""
 
+    def open_port(self, group_id: str) -> int:
+        """«Включить порт»: группе без порта — свободный (set_port); 0 — не назначен."""
+        g = self._store.groups.get(group_id)
+        if not g or g.port or self.set_port(group_id, free_port(self._store)):
+            return 0
+        return g.port
+
+    def release_port(self, group_id: str) -> int:
+        """«Освободить порт»: группа работает без порта — для правил приложений. Прежний порт; 0 — его не было."""
+        g = self._store.groups.get(group_id)
+        if not g or not g.port:
+            return 0
+        port, g.port = g.port, 0
+        self._changes.groups()
+        return port
+
+    def revert_port(self, group_id: str, port: int) -> str:
+        """«Вернуть» после release_port; auto_port не меняется. '' или текст ошибки: порт уже у другой группы."""
+        g = self._store.groups.get(group_id)
+        if not g or g.port:
+            return ""
+        if err := _port_error(self._store, g, port):
+            return err
+        g.port = port
+        self._changes.groups()
+        return ""
+
     def set_all(self, on: bool) -> None:
         """Выключить все, запомнив включённые (Group.resume), или включить запомненные; запомненных нет — все.
-        Включаются только группы с портом и сервером."""
+        Включаются только группы с сервером."""
         groups = self._store.groups
         if on:
-            ready = [g for g in groups if g.port and self._store.catalog.resolve(g) is not None]
+            ready = [g for g in groups if self._store.catalog.resolve(g) is not None]
             for g in [g for g in ready if g.resume] or ready:
                 g.enabled = True
             for g in groups:

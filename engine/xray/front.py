@@ -3,8 +3,9 @@
 слушает отдельный процесс: его перезапуск или остановка закрывает соединения только этого порта."""
 from __future__ import annotations
 
+import contextlib
 import threading
-from typing import Callable
+from typing import Callable, Iterator
 
 from common import loopback
 from common.texts import T
@@ -66,6 +67,17 @@ class Fronts:
                     f.xray.stop()
                     f.backoff.reset()
                     self._start(f)
+
+    @contextlib.contextmanager
+    def temporary(self, spec: FrontSpec) -> Iterator[int]:
+        """Передний на свободном порту на время with — запросы программы через группу без порта. OSError — не
+        открылся. Из любого потока."""
+        port = loopback.free_port()
+        with Xray(self._exe, self._output(port)) as x:
+            x.start(front_config(port, spec, self._loglevel))
+            if not x.wait_until(lambda: loopback.listening(port), _OPEN_TIMEOUT, 0.02):
+                raise OSError(T.xray.front_failed)
+            yield port
 
     def stop(self) -> None:
         """Остановить все передние; apply запускает их снова."""

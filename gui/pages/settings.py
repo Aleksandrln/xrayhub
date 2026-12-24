@@ -157,10 +157,9 @@ class SettingsPage:
         ctrl = self._win.ctrl
         url = self._win.ui.Prefs.probe_url.strip() or ctrl.store.settings.probe_url
         groups = [g for g in ctrl.store.groups if ctrl.ports.group_up(g)][:_CHECK_GROUPS]
-        labels = [T.settings.check_direct, *(T.settings.check_group.format(group=group_title(g), port=g.port)
-                                             for g in groups)]
+        labels = [T.settings.check_direct, *(T.settings.check_group.format(group=group_title(g)) for g in groups)]
         self._checks.show([{"text": T.settings.check_running, "tone": GREY}])
-        self._win.background(lambda: ctrl.probe.check_url(url, [g.port for g in groups]),
+        self._win.background(lambda: ctrl.probe.check_url(url, groups),
                              lambda results: self._on_url_checked(labels, results))
 
     def _on_url_checked(self, labels: list[str], results: list[UrlCheck]) -> None:

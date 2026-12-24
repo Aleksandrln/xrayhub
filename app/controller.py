@@ -35,6 +35,8 @@ from .state.models import CORE_SETTINGS, Settings, View
 from .state.store import Store
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
     from common.runtime.guard import Guard
     from common.runtime.updater import Report
 
@@ -110,10 +112,10 @@ class Controller:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""
         return exes.missing(self.store.settings.xray_path)
 
-    def _group_port(self) -> int:
-        """Порт работающей группы для запросов программы: выбранной, иначе первой; 0 — ни одной."""
+    def _group_port(self) -> AbstractContextManager[int] | None:
+        """Порт работающей группы для запросов программы (Ports.open): выбранной, иначе первой; None — ни одной."""
         groups = sorted(self.store.groups, key=lambda g: g.id != self.store.selected)
-        return next((g.port for g in groups if self.ports.group_up(g)), 0)
+        return next((self.ports.open(g) for g in groups if self.ports.group_up(g)), None)
 
     def _block_network(self) -> Guard | None:
         s = self.store.settings
@@ -159,19 +161,19 @@ class Controller:
     # --- ядро ---
 
     def sync(self) -> None:
-        """Привести ядро к желаемому состоянию: включённые группы → порты в xray, правила → хаб xray и sing-box."""
+        """Привести ядро к желаемому состоянию: включённые группы → серверы и порты в xray,
+        правила → хаб xray и sing-box."""
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
-        """Порты и пользователи хаба уходят в xray одним применением (Routing.sync → Ports.push)."""
-        want = {g.port: srv for g in self.store.groups
-                if g.enabled and g.port and (srv := self.store.catalog.resolve(g))}
+        """Группы и пользователи хаба уходят в xray одним применением (Routing.sync → Ports.push)."""
+        want = [(g, srv) for g in self.store.groups if g.enabled and (srv := self.store.catalog.resolve(g))]
         s = self.store.settings
         self.ports.apply(want, s.listen, s.port_auth)
         try:
             self.routing.sync()
         finally:
-            self.ports.push()  # маршрутизация не дошла до хаба — порты всё равно в ядро
+            self.ports.push()  # маршрутизация не дошла до хаба — группы всё равно в ядро
 
     def restart_core(self) -> None:
         """Пересоздать ядро и передние процессы (после смены пути к xray, loglevel, адреса проверки)."""

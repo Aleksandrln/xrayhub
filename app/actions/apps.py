@@ -90,7 +90,7 @@ class Apps:
 
     def move_to_server(self, rule_ids: list[str], server: Server, exe: str = "") -> MoveChange | None:
         """«Через» → сервер, «Новая группа…»: приложения — в группу только этого сервера (Store.server_group); её
-        нет — новая с сервером в свободном слоте, свободным портом и auto_port, включённая. Остальные приложения
+        нет — новая с сервером в свободном слоте, без порта, с auto_port, включённая. Остальные приложения
         прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe). Своя группа приложений
         (_own_group) остаётся и при готовой группе сервера: в ней меняется сервер, имя и порт остаются; None — сервер
         уже её."""
@@ -158,7 +158,7 @@ class Apps:
         for i, old in change.groups:
             if not s.groups.get(old.id):
                 g = copy.deepcopy(old)
-                if not self._port_reusable(g.port):
+                if g.port and not self._port_reusable(g.port):
                     moved.append((g, g.port))
                     g.port = free_port(s)
                 s.groups.insert(min(i, len(s.groups)), g)
@@ -168,4 +168,4 @@ class Apps:
     def _port_reusable(self, port: int) -> bool:
         """Порт удалённой группы: не у другой группы и не занят другой программой (ядро может ещё держать его)."""
         return (not any(g.port == port for g in self._store.groups)
-                and (loopback.port_free(port) or self._ports.up(port)))
+                and (loopback.port_free(port) or self._ports.holds(port)))

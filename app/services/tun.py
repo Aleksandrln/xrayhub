@@ -91,8 +91,8 @@ class Tun:
         stopped, self._stopped = self._stopped, False
         return stopped
 
-    def update(self, s: Settings, plan: Plan | None, switched: set[int] | None = None) -> None:
-        """План → sing-box; None — sing-box останавливается. switched — порты, где ядро сменило сервер: соединения
+    def update(self, s: Settings, plan: Plan | None, switched: set[str] | None = None) -> None:
+        """План → sing-box; None — sing-box останавливается. switched — группы, где ядро сменило сервер: соединения
         правил, ведущих туда, закрываются."""
         config = None
         if not s.routing_enabled and self.conflicts:
@@ -117,7 +117,7 @@ class Tun:
         except (OSError, ClashError) as e:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=e))
 
-    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[int], revive: bool) -> None:
+    def _apply(self, config: dict | None, plan: Plan | None, problem: str, switched: set[str], revive: bool) -> None:
         """Новая раскладка — файлы правил до запуска sing-box; selector выставляет _select по запуску."""
         with self._rules_errors():
             self._live.revive(revive)

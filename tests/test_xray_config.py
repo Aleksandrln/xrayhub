@@ -50,8 +50,8 @@ def test_front_config():
 
 
 def test_batch_config_binds_rules_to_own_inbound():
-    frags = [xray_config.fragment(Server("a", "vless", "h", 1, raw="a", outbound={"protocol": "vless"}), p, 0)
-             for p in (30001, 30002)]
+    frags = {p: xray_config.fragment(Server("a", "vless", "h", 1, raw="a", outbound={"protocol": "vless"}), str(p), 0)
+             for p in (30001, 30002)}
     c = xray_config.batch_config(frags)
     assert [i["port"] for i in c["inbounds"]] == [30001, 30002]
     assert [r["inboundTag"] for r in c["routing"]["rules"]] == [["in-30001"], ["in-30002"]]

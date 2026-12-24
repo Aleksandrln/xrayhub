@@ -62,10 +62,10 @@ class LiveRules:
         self._live, self._selected = plan, {}
         self._reconnect.reset()
 
-    def apply(self, plan: Plan, api: _Api | None, switched: set[int] | frozenset[int] = frozenset()) -> None:
+    def apply(self, plan: Plan, api: _Api | None, switched: set[str] | frozenset[str] = frozenset()) -> None:
         """От применённого плана к plan той же раскладки. api None — sing-box не работает: только файлы, selector
         выставит select при запуске. В конце — всё, что не записалось и не выбралось прежде (OSError, ClashError),
-        затем закрываются соединения, путь которых изменился; switched — порты, где ядро сменило сервер."""
+        затем закрываются соединения, путь которых изменился; switched — группы, где ядро сменило сервер."""
         prev = self._live
         old = prev.entries if prev else {}
         self._live, self._rewritten = plan, False

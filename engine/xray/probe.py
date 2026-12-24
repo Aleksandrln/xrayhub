@@ -124,33 +124,34 @@ class Pings(ThreadPool):
                    url: str) -> bool:
         """False — временный xray не запустился."""
         targets = [(s.id, ports[s.id]) for s in servers if s.id in ports]
-        pairs = []
+        batch: dict[int, tuple[str, xray_config.Fragment]] = {}   # порт временного xray → id сервера, фрагмент
         for s in servers:
             if s.id in ports:
                 continue
             try:
-                pairs.append((s, xray_config.fragment(s, loopback.free_port(), 0)))
+                port = loopback.free_port()
+                batch[port] = s.id, xray_config.fragment(s, str(port), 0)
             except (ValueError, KeyError, TypeError):
                 self._set(s.id, None)
-        if not pairs:
+        if not batch:
             self._probe(targets, url)
             return True
         started = True
         with Xray(xray) as x:
             try:
-                x.start(xray_config.batch_config([f for _, f in pairs], url))
+                x.start(xray_config.batch_config({port: f for port, (_, f) in batch.items()}, url))
             except OSError as e:
                 started = False
                 self._post_event(Event.ERROR, start_error(e))
-                for s, _ in pairs:
-                    self._restore(s.id, prev)
+                for sid, _ in batch.values():
+                    self._restore(sid, prev)
             else:
                 # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-                if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
-                    targets += [(s.id, f.port) for s, f in pairs]
+                if x.wait_until(lambda: loopback.listening([*batch][-1]), 10, 0.1):
+                    targets += [(sid, port) for port, (sid, _) in batch.items()]
                 else:
-                    for s, _ in pairs:
-                        self._set(s.id, None)
+                    for sid, _ in batch.values():
+                        self._set(sid, None)
             self._probe(targets, url)
         return started
 

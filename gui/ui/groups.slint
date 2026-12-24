@@ -113,6 +113,7 @@ export global Groups {
     callback lock(string, bool);
     callback copy(string);
     callback edit(string, string);  // группа, port или name
+    callback open-port(string);
     callback save-edit(string, string, string);
     callback cancel-edit();
     callback edit-typed(string);
@@ -1174,11 +1175,11 @@ component CardAddress inherits Rectangle {
         if root.absent: VerticalLayout {
             alignment: center;
             SmallButton {
-                width: 120px;
-                icon: @image-url("icons/pencil.svg");
-                text: T.groups.set_port;
-                hint: T.hint.set_port;
-                clicked => { Groups.edit(root.card.id, "port"); }
+                width: 136px;
+                icon: @image-url("icons/plus.svg");
+                text: T.groups.open_port;
+                hint: T.hint.open_port;
+                clicked => { Groups.open-port(root.card.id); }
                 menu => { Groups.menu(root.card.id); }
             }
         }
