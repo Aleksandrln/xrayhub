@@ -105,3 +105,15 @@
 | `kit/menu.py` | пункты списков (`Item`, `Label`, `Fold`), шапка меню `MenuHead`, `ItemList` — пункты → строки `ListRow`, действие по id строки, поиск, высота |
 | `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
 
+`router/` — xrayhub-router на Go, отдельный процесс (`docs/router.md`):
+
+| Файл | Назначение |
+|---|---|
+| `main.go` | запуск, команды и события (строки JSON) |
+| `router.go` | `router` — outbound sing-box: цель соединения, список соединений, смена правил |
+| `registry.go` | части sing-box, доступные конфигу |
+| `ping.go` | `pinger` — ping напрямую и через группу |
+| `rules.go` | правила: разбор и выбор (`ruleSet.decide`) |
+| `tree.go` | `procTree` — процессы и их предки, в том числе завершившиеся |
+| `platform.go` | поиск программы соединения и адреса TUN для sing-box |
+| `proc_windows.go`, `proc_linux.go` | PID по сокету, процесс, события о запусках (ETW, опрос `/proc`) |
