@@ -31,6 +31,7 @@ _API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черн
 _PERIOD = 24 * 3600                           # с: автоматическая проверка — не чаще
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = paths.CONFIG / "version.txt"
+_CHECK_ERRORS = (OSError, ValueError, KeyError, TypeError)   # нет связи, код ответа, непонятный ответ
 
 IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, PREPARING, READY, UNGUARDED, FAILED = \
     "", "checking", "latest", "available", "downloading", "preparing", "ready", "unguarded", "failed"
@@ -126,34 +127,50 @@ class Updates:
             self._set(CHECKING, auto)
             self._pool.submit(self._fetch_latest, auto)
 
-    def _fetch_latest(self, auto: bool) -> None:
+    def _latest(self) -> _Release | None:
+        """Последний релиз; None — он не новее установленной версии. Не удалось узнать — _CHECK_ERRORS."""
         headers = {"Accept": "application/vnd.github+json", "User-Agent": f"XrayHub/{self.version}"}
         culture = self._culture()
         try:
             release = self._any_way(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
         except HttpStatus as e:
             if e.status != 404:   # 404 — опубликованных релизов нет
-                return self._check_failed(e, auto)
+                raise
             release = None
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            return self._check_failed(e, auto)
         self._store.update_checked = time.time()
         self._store.save()
-        newer = release is not None and _number(release.version) > _number(self.version)
-        self.release = release if newer else None
-        self._set(AVAILABLE if newer else LATEST, auto)
+        return release if release and _number(release.version) > _number(self.version) else None
 
-    def _check_failed(self, e: Exception, auto: bool) -> None:
-        self.error, self.release = T.update.check_failed.format(error=e), None
-        self._set(FAILED, auto)
+    def _fetch_latest(self, auto: bool) -> None:
+        try:
+            self.release = self._latest()
+        except _CHECK_ERRORS as e:
+            self.error, self.release = T.update.check_failed.format(error=e), None
+            self._set(FAILED, auto)
+            return
+        self._set(AVAILABLE if self.release else LATEST, auto)
 
     def download(self) -> None:
-        """MSI найденной версии → _DOWNLOADS, сверка SHA-256; затем READY и install_command."""
+        """MSI последнего релиза → _DOWNLOADS, сверка SHA-256; затем READY и install_command."""
         if self.release and self.release.msi and not self.busy:
-            self.progress = 0.0
-            self._cancelled = threading.Event()
-            self._set(DOWNLOADING)
-            self._pool.submit(self._download, self.release, self._cancelled)
+            self._set(CHECKING)
+            self._pool.submit(self._download_latest)
+
+    def _download_latest(self) -> None:
+        """С найденной версии мог выйти релиз новее: проверка повторяется. Не удалась (например, лимит запросов API
+        GitHub) — скачивается найденная."""
+        try:
+            self.release = self._latest()
+        except _CHECK_ERRORS as e:
+            self._post_event(Event.LOG, T.update.check_failed.format(error=e))
+        release = self.release
+        if not release or not release.msi:
+            self._set(AVAILABLE if release else LATEST)
+            return
+        self.progress = 0.0
+        self._cancelled = cancelled = threading.Event()
+        self._set(DOWNLOADING)
+        self._download(release, cancelled)
 
     def cancel(self) -> None:
         """Отменить загрузку MSI; после неё (PREPARING) — ничего."""

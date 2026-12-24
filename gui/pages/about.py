@@ -51,7 +51,8 @@ class AboutPage:
         self._dir = win.ctrl.store.home
         win.bind(win.ui.About, open_license=self._on_open_license, open_source=self._on_open_source,
                  open_dir=self._on_open_dir, spawn=self._on_spawn, update=self._on_update,
-                 cancel_update=self._on_cancel_update, open_release=self._on_open_release)
+                 cancel_update=self._on_cancel_update, recheck_update=self._on_recheck_update,
+                 open_release=self._on_open_release)
         self.show_update()
         self._due = slint.Timer()
         self._due.start(slint.TimerMode.Repeated, _DUE_EVERY, self._on_due)
@@ -95,12 +96,12 @@ class AboutPage:
         r = u.release
         version = r.version if r else ""
         msi = bool(r and r.msi)
+        found = T.update.install if msi else T.update.open_page if r else T.update.check
         text, tone, action = {
             updates.IDLE: ("", GREY, T.update.check),
-            updates.CHECKING: (T.update.checking, GREY, T.update.check),
+            updates.CHECKING: (T.update.checking, GREY, found),
             updates.LATEST: (T.update.latest, GREEN, T.update.check),
-            updates.AVAILABLE: (T.update.available.format(version=version), ACCENT,
-                                T.update.install if msi else T.update.open_page),
+            updates.AVAILABLE: (T.update.available.format(version=version), ACCENT, found),
             updates.DOWNLOADING: (T.update.downloading.format(version=version, percent=int(u.progress * 100)), GREY,
                                   T.update.install),
             updates.PREPARING: (T.update.preparing.format(version=version), GREY, T.update.install),
@@ -112,13 +113,15 @@ class AboutPage:
         a.update_busy = u.busy or u.state == updates.READY
         a.update_cancel = u.state == updates.DOWNLOADING
         a.update_notes = bool(r) and u.state != updates.LATEST
+        a.update_recheck = bool(r) and u.state in (updates.AVAILABLE, updates.CHECKING, updates.UNGUARDED,
+                                                   updates.FAILED)
 
     def _on_due(self) -> None:
         if self._updates.due():
             self._updates.check(auto=True)
 
     def _on_update(self) -> None:
-        """Кнопка действия: проверить; найдена версия — скачать MSI (без MSI — страница релиза); сбой — повторить.
+        """Кнопка действия: проверить; найдена версия — скачать последнюю (без MSI — страница релиза); сбой — повторить.
         sing-box работает — сначала предупреждение: на время установки сеть блокируется."""
         u = self._updates
         r = u.release
@@ -137,6 +140,9 @@ class AboutPage:
 
     def _on_cancel_update(self) -> None:
         self._updates.cancel()
+
+    def _on_recheck_update(self) -> None:
+        self._updates.check()
 
     def _on_open_release(self) -> None:
         if self._updates.release:

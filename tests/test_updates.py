@@ -105,6 +105,31 @@ def test_download(tmp_path, monkeypatch):
     assert u.release is None                      # повтор — с новой проверки: у файла другой digest
 
 
+def test_download_latest(tmp_path, monkeypatch):
+    """После найденной версии вышла новее — скачивается она; у неё нет MSI — страница релиза; релиз отозван —
+    LATEST; проверка не удалась — скачивается найденная."""
+    found = updates._Release("0.2.0", "page", "https://x/XrayHub-0.2.0-ru-RU.msi", "XrayHub-0.2.0-ru-RU.msi")
+    loaded = []
+
+    def load(url, path, on_progress, headers, **kw):
+        loaded.append(path.name)
+        path.write_bytes(b"msi")
+        return path.name   # _answer: digest — имя файла
+
+    monkeypatch.setattr(updates, "download", load)
+    for body, state, version, files in (
+            (_answer("0.3.0", "XrayHub-0.3.0-ru-RU.msi"), updates.READY, "0.3.0", ["XrayHub-0.3.0-ru-RU.msi"]),
+            (_answer("0.3.0"), updates.AVAILABLE, "0.3.0", []),
+            (_answer("0.1.0", "XrayHub-0.1.0-ru-RU.msi"), updates.LATEST, None, []),
+            ("not json", updates.READY, "0.2.0", ["XrayHub-0.2.0-ru-RU.msi"])):
+        loaded.clear()
+        u, _, events = _updates(tmp_path, monkeypatch, body)
+        u.release, u.state = found, updates.AVAILABLE
+        u.download()
+        assert (u.state, u.release and u.release.version, loaded) == (state, version, files)
+        assert any(e[0] == "log" for e in events) == (body == "not json")
+
+
 def test_cancel(tmp_path, monkeypatch):
     """Отмена при загрузке — сразу AVAILABLE, другие пути не пробуются, файл удалён; скачанное уже не отменить."""
     release = updates._Release("0.2.0", "page", "https://x/a.msi", hashlib.sha256(b"msi").hexdigest())
