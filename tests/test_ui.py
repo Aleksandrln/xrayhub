@@ -8,17 +8,18 @@ import pytest
 
 import slint
 
-from app.state.models import GROUP, Group, Ref, Rule, Settings
+from app.state.models import GROUP, OTHERS, Group, Ref, Rule, Settings
 from app.state.store import Store
 from common import texts
 from common.texts import T
+from engine.routing.plan import BLOCK, DIRECT
 from gui import procs
 from gui.dialogs import layer as dialogs
 from gui.dialogs import rule
 from gui.kit import menu, ui
 from gui.kit.theme import GREEN, YELLOW
 from gui.pages import connections, servers, settings
-from gui.pages.groups import panel
+from gui.pages.groups import apps, panel
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 _VERSIONS = "xray 1.0"   # строка версий из заглушки Controller.check_cores
@@ -275,6 +276,22 @@ def test_rule_dialog_new_group_name():
         rule.RuleDialog._on_ok(page, Rule(), saved.append)
     assert created == ["Claude, steam", "Игры", ""]
     assert all(r.action == GROUP and r.group_id == "g" and not r.children for r in saved)
+
+
+def test_others_chip_menu(tmp_path):
+    """Меню чипа «Все остальные»: без «Выключить правило», с «Напрямую» и «Блокировать»."""
+    store = Store(tmp_path)
+    g = Group("g", port=10808)
+    store.groups.append(g)
+    store.rules.others.action, store.rules.others.group_id = GROUP, g.id
+    routed = []
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _on_others=routed.append,
+                           _move_item=lambda *a: menu.Item(T.groups.to_group, []))
+    items = [i for i in apps.Apps._app_items(page, g.id, OTHERS) if i != "-"]
+    assert [i.text for i in items] == [T.groups.to_group, T.rules.direct, T.rules.block, T.groups.select_many]
+    items[1].action()
+    items[2].action()
+    assert routed == [DIRECT, BLOCK]
 
 
 def test_subscription_dialog_server_link(tmp_path):

@@ -367,9 +367,12 @@ def test_others_through_group(tmp_path, monkeypatch):
     c.ports._ports[10808] = ports._Port(("", ""), None)
     c.routing.sync()
     assert c.routing.targets[OTHERS] == 10808 and c.routing._planner.current.app_rules == {"slot-others": 10808}
+    others.enabled = False                                    # из прежней версии: при загрузке включается
+    c.store.save()
     s = Store(tmp_path)
     s.load()
     assert (s.rules.others.action, s.rules.others.group_id, s.settings.on_port_down) == (GROUP, g.id, DIRECT)
+    assert s.rules.others.enabled
 
     (srv,) = c.store.catalog.servers_in(MANUAL)
     assert c.apps.move_to_server([OTHERS], srv) is None       # «Через» → сервер: группа только из него — g, уже там
@@ -378,6 +381,12 @@ def test_others_through_group(tmp_path, monkeypatch):
     c.apps.move_to_server([OTHERS], srv)                      # новая группа сервера держится на «Все остальные»
     auto = c.store.server_group(srv)
     assert auto.auto_port and c.store.rules.of(auto) == [others]
+
+    change = c.apps.move_others(BLOCK)                        # из группы — в «Блокировать», группа опустела
+    assert (others.action, others.group_id) == (BLOCK, "") and not c.store.groups.get(auto.id)
+    assert c.routing.targets[OTHERS] == BLOCK and c.apps.move_others(DIRECT) is None
+    c.apps.revert(change)
+    assert (others.action, others.group_id) == (GROUP, auto.id) and c.store.groups.get(auto.id)
 
 
 def test_core_failed_port_down(tmp_path, monkeypatch):

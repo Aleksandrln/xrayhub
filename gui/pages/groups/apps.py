@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING
 from app.actions.apps import MoveChange
 from app.state.models import GROUP, OTHERS, Group, Rule
 from common.parser.models import Server
+from engine.routing.plan import BLOCK, DIRECT
 from gui.kit.menu import Item, MenuHead, MenuItem
 from gui.rows import new_group_item
 from common.texts import T
 from gui.kit.theme import fmt_speed
-from gui.present import apps_text, exe_name, group_title, rule_speeds, rule_title
+from gui.present import action_name, apps_text, exe_name, group_title, rule_speeds, rule_title
 from .shared import address, group_items, set_rule_enabled, undo_move, warn_group_off
 
 if TYPE_CHECKING:
@@ -63,28 +64,37 @@ class Apps:
                 new_group_item(lambda: self._on_move_panel(rule_ids), panel=False)]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
-        """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор
-        нескольких."""
+        """Меню приложения: «Изменить правило…», включение правила, перенос, выбор нескольких. «Все остальные» не
+        правятся и не выключаются: вместо этого «Напрямую» и «Блокировать»."""
+        many = Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select")
+        if rule_id == OTHERS:
+            return [
+                self._move_item([rule_id], group_id),
+                Item(action_name(DIRECT), lambda: self._on_others(DIRECT), "go"),
+                Item(action_name(BLOCK), lambda: self._on_others(BLOCK), "block"),
+                "-",
+                many,
+            ]
         r = self._win.ctrl.store.rules.get(rule_id)
         on = bool(r and r.enabled)
         return [
-            rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
+            Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
             Item(T.groups.app_off if on else T.groups.app_on, lambda: self._on_rule_enable(rule_id, not on), "power"),
             "-",
             self._move_item([rule_id], group_id),
             "-",
-            Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select"),
+            many,
         ]
 
     def _on_rule_enable(self, rule_id: str, on: bool) -> None:
         set_rule_enabled(self._win, rule_id, on)
 
-    def _moved(self, change: MoveChange, target: Group | None) -> None:
-        """Тост переноса: «exe → цель», с удалённым источником, «Перенесено N приложений → цель». Режим выбора
-        завершается."""
+    def _moved(self, change: MoveChange, target: Group | str | None) -> None:
+        """Тост переноса в target (группа или название действия): «exe → цель», с удалённым источником, «Перенесено
+        N приложений → цель». Режим выбора завершается."""
         store = self._win.ctrl.store
         self._picked = None
-        name = group_title(target) if target else ""
+        name = group_title(target) if isinstance(target, Group) else target or ""
         apps = [rule_title(r) for rule_id, *_ in change.targets if (r := store.rules.get(rule_id))]
         gone = [group_title(old) for _, old in change.groups if not store.groups.get(old.id)]
         if len(apps) > 1:
@@ -130,6 +140,10 @@ class Apps:
         ctrl = self._win.ctrl
         if change := ctrl.apps.move_apps(rule_ids, group_id):
             self._moved(change, ctrl.store.groups.get(group_id))
+
+    def _on_others(self, action: str) -> None:
+        if change := self._win.ctrl.apps.move_others(action):
+            self._moved(change, action_name(action))
 
     def _on_drop(self, rule_id: str, exe: str, group_id: str) -> None:
         """Бросок чипа: вне группы и на свою — ничего; exe — чип exe раскрытой группы: переносится только он

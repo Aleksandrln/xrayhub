@@ -60,6 +60,17 @@ class Apps:
         self._changes.rules()
         return change
 
+    def move_others(self, action: str) -> MoveChange | None:
+        """«Все остальные» — из группы в DIRECT или BLOCK; опустевшая группа с auto_port удаляется. None — они
+        не в группе."""
+        others = self._store.rules.others
+        if others.action != GROUP:
+            return None
+        change = self._rules_change([others])
+        others.action, others.group_id = action, ""
+        self._changes.rules()
+        return change
+
     def move_exe(self, rule_id: str, exe: str, group_id: str) -> MoveChange | None:
         """Перенос одного exe правила нескольких (чип раскрытой группы): оно уходит из правила в своё, с теми же
         условиями и включением (RuleList.detach); exe "" или правило одного exe — перенос правила."""
