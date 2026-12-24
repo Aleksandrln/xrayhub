@@ -258,14 +258,20 @@ def transition(old: dict[int, Fragment], old_users: dict[str, int],
                        sorted(old_tags - new_tags))
 
 
-def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: str = "warning",
-                 auth: tuple[str, str] | None = None) -> dict:
-    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id. auth — логин
-    и пароль порта (SOCKS5 и HTTP), None — без пароля."""
-    c = _render(_TEMPLATES["front"], port=port, listen=listen, hub_port=hub_port, user_id=user_id,
-                loglevel=loglevel)
-    if auth:
-        login, password = auth
+@dataclass(frozen=True)
+class FrontSpec:
+    """Что у переднего процесса порта группы может смениться; при той же спецификации он не перезапускается."""
+    listen: str
+    hub_port: int
+    user_id: str
+    auth: tuple[str, str] | None = None  # логин и пароль порта (SOCKS5 и HTTP); None — без пароля
+
+
+def front_config(port: int, spec: FrontSpec, loglevel: str = "warning") -> dict:
+    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id."""
+    c = _render(_TEMPLATES["front"], port=port, loglevel=loglevel, **vars(spec))
+    if spec.auth:
+        login, password = spec.auth
         c["inbounds"][0]["settings"] |= {"auth": "password", "accounts": [{"user": login, "pass": password}]}
     return c
 

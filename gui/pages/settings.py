@@ -108,29 +108,24 @@ class SettingsPage:
 
     def _on_save(self) -> None:
         p, win = self._win.ui.Prefs, self._win
-        first_port, clash_port = _port_number(p.first_port), _port_number(p.clash_port)
-        if not first_port:
-            win.toast(T.settings.first_port_error)
-            return
-        if not clash_port:
-            win.toast(T.settings.clash_port_error)
-            return
-        if not (poll := _poll_seconds(p.process_poll)):
-            win.toast(T.settings.process_poll_error)
-            return
-        login, password = p.port_login.strip(), p.port_password.strip()
-        if p.port_lock and not (_LOGIN.fullmatch(login) and _PASSWORD.fullmatch(password)):
-            win.toast(T.settings.port_auth_error)
-            return
-        self._on_apply_language()
         ctrl = win.ctrl
+        first_port, clash_port = _port_number(p.first_port), _port_number(p.clash_port)
+        poll = _poll_seconds(p.process_poll)
+        login, password = (p.port_login.strip(), p.port_password.strip()) if p.port_lock \
+            else (ctrl.store.settings.port_login, "")
+        auth_ok = not p.port_lock or _LOGIN.fullmatch(login) and _PASSWORD.fullmatch(password)
+        for ok, error in ((first_port, T.settings.first_port_error), (clash_port, T.settings.clash_port_error),
+                          (poll, T.settings.process_poll_error), (auth_ok, T.settings.port_auth_error)):
+            if not ok:
+                win.toast(error)
+                return
+        self._on_apply_language()
         old = ctrl.store.settings
         ctrl.update_settings(replace(
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
-            port_login=login if p.port_lock else old.port_login, port_password=password if p.port_lock else "",
-            probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
-            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp,
+            port_login=login, port_password=password, probe_url=p.probe_url.strip() or old.probe_url,
+            first_port=first_port, close_to_tray=p.tray, singbox_path=p.singbox.strip(), clash_api_port=clash_port,
+            children=p.children, block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp,
             auto_refresh=p.auto_refresh))
         if p.autostart != autostart.enabled():
             try:

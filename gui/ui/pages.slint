@@ -126,6 +126,25 @@ component Field inherits VerticalLayout {
     }
 }
 
+component TextField inherits Field {
+    in-out property <string> text;
+    TextLine { text <=> root.text; }
+}
+
+// Путь к файлу: поле и, где есть диалог выбора, «Обзор…».
+component PathField inherits Field {
+    in-out property <string> path;
+    callback browse();
+    HorizontalLayout {
+        spacing: 6px;
+        TextLine { text <=> root.path; }
+        if Prefs.can-browse: Button {
+            text: T.settings.browse;
+            clicked => { root.browse(); }
+        }
+    }
+}
+
 // Подпись и короткое поле в одной строке, подсказка — под ними.
 component RowField inherits VerticalLayout {
     in property <string> label;
@@ -277,29 +296,17 @@ export component SettingsPage inherits Rectangle {
                     Section {
                         vertical-stretch: 1;
                         title: T.settings.cores;
-                        Field {
+                        PathField {
                             label: T.settings.xray;
                             hint: T.settings.xray_hint;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                TextLine { text <=> Prefs.xray; }
-                                if Prefs.can-browse: Button {
-                                    text: T.settings.browse;
-                                    clicked => { Prefs.browse-xray(); }
-                                }
-                            }
+                            path <=> Prefs.xray;
+                            browse => { Prefs.browse-xray(); }
                         }
-                        Field {
+                        PathField {
                             label: T.settings.singbox;
                             hint: T.settings.singbox_hint;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                TextLine { text <=> Prefs.singbox; }
-                                if Prefs.can-browse: Button {
-                                    text: T.settings.browse;
-                                    clicked => { Prefs.browse-singbox(); }
-                                }
-                            }
+                            path <=> Prefs.singbox;
+                            browse => { Prefs.browse-singbox(); }
                         }
                     }
                     Section {
@@ -313,15 +320,13 @@ export component SettingsPage inherits Rectangle {
                         }
                         if Prefs.port-lock: HorizontalLayout {
                             spacing: 16px;
-                            Field {
-                                horizontal-stretch: 1;
+                            TextField {
                                 label: T.settings.port_login;
-                                TextLine { text <=> Prefs.port-login; }
+                                text <=> Prefs.port-login;
                             }
-                            Field {
-                                horizontal-stretch: 1;
+                            TextField {
                                 label: T.settings.port_pass;
-                                TextLine { text <=> Prefs.port-password; }
+                                text <=> Prefs.port-password;
                             }
                         }
                     }

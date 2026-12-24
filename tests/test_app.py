@@ -214,6 +214,14 @@ def test_check_cores(tmp_path, monkeypatch):
     assert c.check_cores() == (False, "Не найден", "")
 
 
+def _drain(c):
+    """События из очереди контроллера."""
+    events = []
+    while not c.events.empty():
+        events.append(c.events.get())
+    return events
+
+
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     """hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
     в Ports._ports)."""
@@ -437,17 +445,17 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
 
 def test_port_password(tmp_path, monkeypatch):
     """Пароль портов: передним процессам, запросам программы и в скопированный адрес; основной xray не меняется."""
-    monkeypatch.setattr(loopback, "_port_auth", None)
+    monkeypatch.setattr(loopback, "port_headers", {})
     c = _ctrl(tmp_path, monkeypatch)
     core, fronts = _Core(c.ports), _Fronts(c.ports)
     srv = parse_text("trojan://pass@h.com:443#a")[0][0]
     c.ports.apply({1: srv}, loopback.HOST)
     c.ports.push()
-    assert fronts.specs[1].auth is None and loopback.auth_headers() == {}
+    assert fronts.specs[1].auth is None and loopback.port_headers == {}
     live = core.live[1]
     c.ports.apply({1: srv}, loopback.HOST, ("me", "a@b"))
     assert c.ports.push() == set() and core.live[1] is live
-    assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.auth_headers()
+    assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.port_headers
     g = Group("g", port=1)
     assert proxy_url(c, g, "http") == "http://127.0.0.1:1"
     c.store.settings.port_password = "a@b"
@@ -459,14 +467,11 @@ def test_exit_ip(tmp_path, monkeypatch):
     monkeypatch.setattr(c.pings, "submit", lambda fn, *args: fn(*args))
     answers = ["fl=1\nip=1.2.3.4\nloc=DE\n", "<html>"]
     monkeypatch.setattr(probe_actions, "fetch", lambda url, parse, timeout, port: parse(answers.pop(0), None))
-    while not c.events.empty():
-        c.events.get()
-    g = Group("g", port=1)
-    c.probe.exit_ip(g)
-    kind, text = c.events.get()
-    assert kind == Event.INFO and "1.2.3.4" in text and "DE" in text
-    c.probe.exit_ip(g)
-    assert c.events.get()[0] == Event.ERROR
+    _drain(c)
+    for _ in range(2):
+        c.probe.exit_ip(Group("g", port=1))
+    (found, text), (failed, _) = _drain(c)
+    assert found == Event.INFO and "1.2.3.4" in text and "DE" in text and failed == Event.ERROR
 
 
 def test_routing_off(tmp_path, monkeypatch):
@@ -484,9 +489,7 @@ def test_conflicts(tmp_path, monkeypatch):
     monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
     c.routing.sync()
     assert c.tun.conflicts == ["Happ", "Proxifier"]
-    events = []
-    while not c.events.empty():
-        events.append(c.events.get())
+    events = _drain(c)
     assert any(kind == "error" and "Happ, Proxifier" in args[0] for kind, *args in events)
     c.set_routing(False)
     assert c.tun.conflicts == []
@@ -903,9 +906,7 @@ def test_choose_fastest(tmp_path, monkeypatch):
     c.pings.ms.update({x.id: None, y.id: None, z.id: None})    # все недоступны — рабочий прежний
     c.probe.choose_fastest(g.id)
     assert g.working == y.id
-    events = []
-    while not c.events.empty():
-        events.append(c.events.get())
+    events = _drain(c)
     assert ("info", f"Рабочий: {z.name} · 80 мс") in events and events[-1] == ("error", "Нет доступных серверов")
 
 

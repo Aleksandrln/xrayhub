@@ -68,7 +68,7 @@ def test_delay_https_connect_refused(proxy):
 
 def test_port_password(proxy, monkeypatch):
     """Пароль — только порту: HTTPS — в CONNECT, HTTP — в самом запросе; напрямую не отправляется."""
-    monkeypatch.setattr(loopback, "_port_auth", None)
+    monkeypatch.setattr(loopback, "port_headers", {})
     loopback.use_port_auth(("xrayhub", "s:1"))
     auth = b"Proxy-Authorization: Basic " + base64.b64encode(b"xrayhub:s:1") + b"\r\n"
     https, plain, direct = (proxy(b"HTTP/1.1 503 x\r\n\r\n") for _ in range(3))

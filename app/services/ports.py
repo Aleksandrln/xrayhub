@@ -14,7 +14,7 @@ from common.texts import T
 from engine.status import CoreEvent, PortStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
-from engine.xray.front import Fronts, FrontSpec
+from engine.xray.front import Fronts
 from app.state.models import Group, Settings
 
 if TYPE_CHECKING:
@@ -148,9 +148,9 @@ class Ports:
         for p in [p for p in self._front_errors if p not in self._ports]:
             del self._front_errors[p]
         loopback.use_port_auth(self._auth)
-        self._fronts.apply({p: FrontSpec(self._listen, self.hub_port,
-                                        loopback.user_id(self.secret, xray_config.port_user(p)), self._auth)
-                           for p in self._ports})
+        self._fronts.apply({p: xray_config.FrontSpec(
+            self._listen, self.hub_port, loopback.user_id(self.secret, xray_config.port_user(p)), self._auth)
+            for p in self._ports})
         self._fronts.restart(switched)
 
     def restart(self, settings: Settings) -> None:

@@ -1,4 +1,6 @@
 """Шаблоны assets/xray.toml и подстановка ${имя}."""
+from dataclasses import replace
+
 import pytest
 
 from common import loopback
@@ -32,17 +34,18 @@ def test_base_config_substitution():
 
 
 def test_front_config():
-    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1", "error")
+    spec = xray_config.FrontSpec("0.0.0.0", 20001, "uuid-1")
+    c = xray_config.front_config(10808, spec, "error")
     ib, ob = c["inbounds"][0], c["outbounds"][0]
     assert (ib["listen"], ib["port"], ib["protocol"], ib["settings"]) == ("0.0.0.0", 10808, "mixed",
                                                                           {"auth": "noauth", "udp": True})
     assert ob["protocol"] == "vless" and ob["settings"]["vnext"] == [
         {"address": "127.0.0.1", "port": 20001, "users": [{"id": "uuid-1", "encryption": "none"}]}]
     assert c["log"] == {"loglevel": "error", "access": "none"}
-    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1", auth=("u", "p"))
+    c = xray_config.front_config(10808, replace(spec, auth=("u", "p")))
     assert c["inbounds"][0]["settings"] == {"auth": "password", "udp": True,
                                             "accounts": [{"user": "u", "pass": "p"}]}
-    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1")   # шаблон не изменился
+    c = xray_config.front_config(10808, spec)   # шаблон не изменился
     assert c["inbounds"][0]["settings"]["auth"] == "noauth"
 
 
