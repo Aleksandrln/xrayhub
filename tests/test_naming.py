@@ -6,6 +6,7 @@
 ложных срабатываний.
 """
 import ast
+import functools
 import re
 from pathlib import Path
 
@@ -19,6 +20,7 @@ _OVERRIDES = {"row_data"}
 _CONST = re.compile(r"_?[A-Z][A-Z0-9_]*$")
 
 
+@functools.cache
 def _refs(tree: ast.AST) -> set[str]:
     out = set()
     for n in ast.walk(tree):

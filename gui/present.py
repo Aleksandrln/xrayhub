@@ -1,6 +1,7 @@
 """Состояние контроллера → текст и цвет для виджетов."""
 from __future__ import annotations
 
+import functools
 import time
 from pathlib import PurePath, PureWindowsPath
 
@@ -121,6 +122,7 @@ def action_name(action: str) -> str:
     return T.rules.block if action == BLOCK else T.rules.direct
 
 
+@functools.lru_cache(4096)
 def exe_name(path: str) -> str:
     return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
 

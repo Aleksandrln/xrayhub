@@ -53,6 +53,31 @@ def _exe_chips(r: Rule, checked: bool) -> list[dict]:
     return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
+def _size(r: Rule) -> int:
+    """Чипов exe правила в раскрытой группе; у «Все остальные» — один."""
+    return max(1, len(r.processes))
+
+
+def _fitting(rules: list[Rule], limit: int) -> list[Rule]:
+    """Правила раскрытой группы: нескольких exe — первыми, не больше limit чипов; правило — целиком, первое — всегда."""
+    out, n = [], 0
+    for r in sorted(rules, key=lambda r: len(r.processes) < 2):
+        n += _size(r)
+        if out and n > limit:
+            break
+        out.append(r)
+    return out
+
+
+def _flow(head: dict, apps: list[dict], note: str) -> list[dict]:
+    """Правило в потоке apps_row: head — его чип, apps — чипы exe правила нескольких exe (у остальных пусто)."""
+    if not apps:
+        return [{"app": head, "head": head, "framed": False, "first": True, "last": True, "note": ""}]
+    head = head | {"hint": ""}
+    return [{"app": a, "head": head, "framed": True, "first": i == 0, "last": i == len(apps) - 1, "note": note}
+            for i, a in enumerate(apps)]
+
+
 def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, fate: str = "") -> dict:
     """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — один поток (flow): правила
     нескольких exe — чип на каждый exe на кусках общей подложки (head — чип правила без подсказки, first/last —
@@ -64,26 +89,12 @@ def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: boo
     fate, dim = (fate, {}) if g.enabled else ("", {"off": True})
     checked = {r.id: r.id in (picked or ()) for r in rules}
     heads = {r.id: _rule_chip(r, checked[r.id], fate) | dim for r in rules}
-    total = sum(max(1, len(r.processes)) for r in rules)
+    total = sum(map(_size, rules))
     cut = picked is None and total > _APPS_MAX
-    shown, n = [], 0
-    for r in sorted(rules, key=lambda r: len(r.processes) < 2):
-        size = max(1, len(r.processes))
-        if cut and shown and n + size > _APPS_MAX:
-            break
-        shown.append(r)
-        n += size
     flow = []
-    for r in shown:
-        if len(r.processes) < 2:
-            flow.append({"app": heads[r.id], "head": heads[r.id], "framed": False, "first": True, "last": True,
-                         "note": ""})
-            continue
-        head = heads[r.id] | {"hint": ""}
-        note = T.groups.rule_off.format(fate=fate) if fate and not r.enabled else ""
-        apps = [a | dim for a in _exe_chips(r, checked[r.id])]
-        flow += [{"app": a, "head": head, "framed": True, "first": i == 0, "last": i == len(apps) - 1, "note": note}
-                 for i, a in enumerate(apps)]
+    for r in _fitting(rules, _APPS_MAX if cut else total):
+        apps = [a | dim for a in _exe_chips(r, checked[r.id])] if len(r.processes) > 1 else []
+        flow += _flow(heads[r.id], apps, T.groups.rule_off.format(fate=fate) if fate and not r.enabled else "")
     return {"chips": list(heads.values())[:2],
             "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "", "flow": flow,
             "rest": T.groups.apps_all.format(n=total) if cut else "", "expanded": expanded or picked is not None,

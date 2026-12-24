@@ -16,9 +16,9 @@ from pathlib import Path
 
 from common.parser.models import Server
 from common.texts import T
-from .catalog import MANUAL
+from .catalog import MANUAL, Catalog
 from .groups import GroupList
-from .models import Group, Rule, Settings, Subscription, new_id
+from .models import Group, Ref, Rule, Settings, Subscription, new_id
 from .rules import RuleList
 from .store import Store
 
@@ -158,7 +158,7 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
                 continue
             sub.id = old.id
             if lst is None:
-                lst, sub.updated, sub.info = cat.server_lists().get(old.id, []), old.updated, old.info
+                lst, sub.updated, sub.info = cat.servers_in(old.id, gone=True), old.updated, old.info
         else:
             if any(s.id == sub.id for s in cat.subscriptions + out):
                 sub.id = new_id()
@@ -168,14 +168,14 @@ def put_subscriptions(store: Store, found: Archive, servers: bool, replace_all: 
         cat.set_servers(sub.id, lst)
         if not lst:
             load.append(sub.id)
+    manual = found.servers.get(MANUAL, [])
     if replace_all:
         for old in free:
             store.remove_subscription(old.id)
-    cat.subscriptions = out if replace_all else cat.subscriptions + out
-    manual = found.servers.get(MANUAL, [])
-    if replace_all:
+        cat.subscriptions = out
         cat.set_servers(MANUAL, manual)
     else:
+        cat.subscriptions = cat.subscriptions + out
         cat.add_manual(manual)
     return load
 
@@ -204,20 +204,26 @@ def _add_groups(store: Store, groups: GroupList, found: Archive, new_port: Calla
     return added
 
 
+def _missing(cat: Catalog, r: Ref) -> bool:
+    """У ссылки нет сервера: подписки нет или в загруженной подписке нет сервера. Подписка ещё загружается — нет."""
+    if r.sub_id != MANUAL:
+        if not cat.subscription(r.sub_id):
+            return True
+        if not cat.servers_in(r.sub_id):
+            return False
+    return not cat.find(r)
+
+
 def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callable[[], int]) -> int:
     """Группы и правила архива; ссылка групп переходит на подписку с URL из sources (её нет — id прежний).
     replace_all — вместо текущих групп, правил, «Все остальные» и выбранной. Иначе добавляются: занятые id, имя
     и порт (new_port) заменяются; правила — после текущих своего вида (RuleList.add: exe, у которого уже есть
     правило, остаётся в нём); выбранная — из архива, только если её нет.
-    Возвращает число ссылок добавленных групп без сервера: подписки нет или в загруженной подписке нет сервера
-    (подписки, которые ещё загружаются, не считаются)."""
+    Возвращает число ссылок добавленных групп без сервера (_missing)."""
     cat = store.catalog
-    by_url: dict[str, str] = {}
-    for s in cat.subscriptions:
-        by_url.setdefault(s.url, s.id)
-    ids = {s.id for s in cat.subscriptions}
-    move = {old: old if old in ids and cat.subscription(old).url == url else by_url.get(url, old)
-            for old, url in found.sources.items()}
+    urls = {s.id: s.url for s in cat.subscriptions}
+    by_url = {s.url: s.id for s in reversed(cat.subscriptions)}  # URL у двух подписок — первая
+    move = {old: old if urls.get(old) == url else by_url.get(url, old) for old, url in found.sources.items()}
     groups = GroupList(found.groups or [])
     for g in groups:
         for r in g.refs:
@@ -229,5 +235,4 @@ def put_groups(store: Store, found: Archive, replace_all: bool, new_port: Callab
         store.selected = found.selected
     else:
         groups = _add_groups(store, groups, found, new_port)
-    return sum(1 for g in groups for r in g.refs if r.sub_id != MANUAL and r.sub_id not in ids
-               or (r.sub_id == MANUAL or cat.servers_in(r.sub_id)) and not cat.find(r))
+    return sum(_missing(cat, r) for g in groups for r in g.refs)

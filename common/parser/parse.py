@@ -112,6 +112,11 @@ def _name(fragment: str) -> str:
     return f"{name} · {desc}" if desc else name
 
 
+def _link_server(fragment: str, proto: str, host: str, port: int, link: str, ob: dict) -> Server:
+    """Сервер ссылки; имени нет — адрес."""
+    return Server(_name(fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+
+
 def _vless_trojan(link: str, proto: str) -> Server:
     u = urlsplit(link)
     host, port = _hostport(u)
@@ -127,7 +132,7 @@ def _vless_trojan(link: str, proto: str) -> Server:
         settings = {"servers": [{"address": host, "port": port, "password": secret}]}
         q.setdefault("security", "tls")
     ob = {"protocol": proto, "settings": settings, "streamSettings": _stream(q, host)}
-    return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+    return _link_server(u.fragment, proto, host, port, link, ob)
 
 
 def _vmess(link: str) -> Server:
@@ -148,7 +153,7 @@ def _vmess(link: str) -> Server:
     ob = {"protocol": "vmess", "settings": {"vnext": [{"address": host, "port": port, "users": [{
         "id": j["id"], "alterId": int(j.get("aid") or 0), "security": j.get("scy") or "auto",
     }]}]}, "streamSettings": _stream(q, host)}
-    return Server(_name(j.get("ps") or "") or f"{host}:{port}", "vmess", host, port, link, outbound=ob)
+    return _link_server(j.get("ps") or "", "vmess", host, port, link, ob)
 
 
 def _userinfo(raw: str) -> tuple[str, str]:
@@ -170,7 +175,7 @@ def _shadowsocks(link: str) -> Server:
     host, port = _hostport(u)
     ob = {"protocol": "shadowsocks", "settings": {"servers": [
         {"address": host, "port": port, "method": method, "password": password}]}}
-    return Server(_name(frag) or f"{host}:{port}", "shadowsocks", host, port, link, outbound=ob)
+    return _link_server(frag, "shadowsocks", host, port, link, ob)
 
 
 def _socks_http(link: str, proto: str) -> Server:
@@ -183,7 +188,7 @@ def _socks_http(link: str, proto: str) -> Server:
     ob = {"protocol": proto, "settings": {"servers": [srv]}}
     if proto == "http" and link.startswith("https://"):
         ob["streamSettings"] = {"security": "tls", "tlsSettings": {"serverName": host}}
-    return Server(_name(u.fragment) or f"{host}:{port}", proto, host, port, link, outbound=ob)
+    return _link_server(u.fragment, proto, host, port, link, ob)
 
 
 def _hysteria2(link: str) -> Server:
@@ -206,7 +211,7 @@ def _hysteria2(link: str) -> Server:
     if q.get("obfs") == "salamander":
         ss["finalmask"] = {"udp": [{"type": "salamander", "settings": {"password": q.get("obfs-password") or ""}}]}
     ob = {"protocol": "hysteria", "settings": {"version": 2, "address": host, "port": port}, "streamSettings": ss}
-    return Server(_name(u.fragment) or f"{host}:{port}", "hysteria", host, port, link, outbound=ob)
+    return _link_server(u.fragment, "hysteria", host, port, link, ob)
 
 
 def _wireguard(link: str) -> Server:
@@ -229,7 +234,7 @@ def _wireguard(link: str) -> Server:
         "peers": [peer], "mtu": mtu, "reserved": reserved,
     })
     ob = {"protocol": "wireguard", "settings": settings}
-    return Server(_name(u.fragment) or f"{host}:{port}", "wireguard", host, port, link, outbound=ob)
+    return _link_server(u.fragment, "wireguard", host, port, link, ob)
 
 
 def _parse_link(link: str) -> Server:
@@ -265,36 +270,26 @@ def _server_from_json(cfg: dict, index: int = 0) -> Server:
     return Server(name, ob["protocol"], host, port, raw, config=cfg)
 
 
-def parse_text(text: str) -> tuple[list[Server], list[str]]:
-    """Тело подписки или вставленный текст → (серверы, ошибки).
-
-    Поддерживается: xray-JSON (объект или массив конфигов), список ссылок, base64 списка ссылок.
-    """
-    text = text.strip().lstrip("\ufeff")
-    if text[:1] in "[{":
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as e:
-            return [], [f"JSON: {e}"]
-        configs = data if isinstance(data, list) else [data]
-        servers, errors = [], []
-        for i, cfg in enumerate(configs):
-            try:
-                servers.append(_server_from_json(cfg, i))
-            except (LinkError, AttributeError, TypeError, ValueError) as e:
-                errors.append(f"JSON #{i + 1}: {e}")
-        return servers, errors
-
-    if "://" not in text:
-        try:
-            text = _b64decode(text).decode()
-        except (LinkError, UnicodeDecodeError):
-            return [], [T.parse.unknown_format]
-
+def _parse_json(text: str) -> tuple[list[Server], list[str]]:
+    """xray-JSON: объект или массив конфигов."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        return [], [f"JSON: {e}"]
     servers, errors = [], []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "://" not in line:
+    for i, cfg in enumerate(data if isinstance(data, list) else [data]):
+        try:
+            servers.append(_server_from_json(cfg, i))
+        except (LinkError, AttributeError, TypeError, ValueError) as e:
+            errors.append(f"JSON #{i + 1}: {e}")
+    return servers, errors
+
+
+def _parse_links(text: str) -> tuple[list[Server], list[str]]:
+    """Ссылки по строкам; пустые строки, комментарии и строки без «://» пропускаются."""
+    servers, errors = [], []
+    for line in map(str.strip, text.splitlines()):
+        if line.startswith("#") or "://" not in line:
             continue
         if line.startswith("happ://"):
             kind = line[len("happ://"):].split("/", 1)[0] or "…"
@@ -305,6 +300,22 @@ def parse_text(text: str) -> tuple[list[Server], list[str]]:
         except LinkError as e:
             errors.append(f"{line[:40]}…: {e}")
     return servers, errors
+
+
+def parse_text(text: str) -> tuple[list[Server], list[str]]:
+    """Тело подписки или вставленный текст → (серверы, ошибки).
+
+    Поддерживается: xray-JSON (объект или массив конфигов), список ссылок, base64 списка ссылок.
+    """
+    text = text.strip().lstrip("\ufeff")
+    if text[:1] in "[{":
+        return _parse_json(text)
+    if "://" not in text:
+        try:
+            text = _b64decode(text).decode()
+        except (LinkError, UnicodeDecodeError):
+            return [], [T.parse.unknown_format]
+    return _parse_links(text)
 
 
 def subscription_url(line: str) -> str | None:

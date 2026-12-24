@@ -45,10 +45,11 @@ class AppPicker:
         if self._loading:
             return [Label(T.groups.apps_loading)]
         store = self._win.ctrl.store
+        bound = store.rules.bindings()
         out: list[MenuItem] = []
         for p in self._procs:
             if p.fits(query):
-                g = (r := store.rules.bound(p.exe)) and store.groups.get(r.group_id)
+                g = store.groups.get(bound.get(p.exe, ""))
                 out.append(p.row(lambda exe=p.exe: self._on_pick(exe), hint=group_title(g) if g else ""))
         return out
 

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from common import loopback, paths
-from common.parser.models import Server
+from common.parser.models import Server, ob_tls
 from common.texts import T
 
 _OBS_PREFIX = "obs-"
@@ -104,79 +104,77 @@ def _front_rules(rules: list[PortRule], fragments: list[Fragment], users: list[s
     return out
 
 
+def _balancers(items: list[dict], port: int, gen: int, prefix: str, tags: dict[str, str]) -> dict[str, dict]:
+    """Балансировщики xray-JSON: прежний тег → балансировщик с новыми тегами. tags — новые теги outbounds. Без
+    fallbackTag — первый outbound первого селектора."""
+    out = {}
+    for b in items:
+        orig = b["tag"]
+        b["tag"] = f"bl-{port}-{gen}-{orig}"
+        b["selector"] = [prefix + s for s in b.get("selector", [])]
+        if fallback := b.get("fallbackTag"):
+            b["fallbackTag"] = tags.get(fallback, fallback)
+        elif b["selector"] and (first := next((t for t in tags.values() if t.startswith(b["selector"][0])), None)):
+            b["fallbackTag"] = first
+        out[orig] = b
+    return out
+
+
+def _own_rules(items: list[dict], local: set[str], tags: dict[str, str], balancers: dict[str, dict]) -> list[dict]:
+    """Правила xray-JSON для входов local (и без входа) с новыми тегами; правило, цели которого нет, пропускается."""
+    out = []
+    for r in items:
+        inbounds = r.get("inboundTag")
+        if r.get("type", "field") != "field" or inbounds and not set(inbounds) & local:
+            continue
+        r = {k: v for k, v in r.items() if k not in ("type", "inboundTag", "user")}
+        if "outboundTag" in r:
+            if r["outboundTag"] not in tags:
+                continue
+            r["outboundTag"] = tags[r["outboundTag"]]
+        if "balancerTag" in r:
+            if r["balancerTag"] not in balancers:
+                continue
+            r["balancerTag"] = balancers[r["balancerTag"]]["tag"]
+        out.append(r)
+    return out
+
+
 def _json_fragment(cfg: dict, port: int, gen: int) -> Fragment:
     """Полный xray-JSON из подписки → фрагмент. Сохраняются outbounds, правила и балансировщики; правила чужих
     inbound (api, dns, tun) отбрасываются. dns/observatory и sniffing локального inbound не переносятся: они общие
     для процесса или для входа хаба."""
     c = copy.deepcopy(cfg)
     routing = c.get("routing") or {}
-    has_balancers = bool(routing.get("balancers"))
-    prefix = f"{_OBS_PREFIX if has_balancers else 'px-'}{port}-{gen}-"
-    local_tags = {i.get("tag") for i in c.get("inbounds", []) if i.get("protocol") in _LOCAL_PROTOCOLS}
+    prefix = f"{_OBS_PREFIX if routing.get('balancers') else 'px-'}{port}-{gen}-"
+    local = {i.get("tag") for i in c.get("inbounds", []) if i.get("protocol") in _LOCAL_PROTOCOLS}
 
-    outbounds, tag_map = [], {}
-    for i, ob in enumerate(c.get("outbounds", [])):
-        orig = ob.get("tag") or f"ob{i}"
-        ob["tag"] = tag_map[orig] = prefix + orig
-        outbounds.append(ob)
+    outbounds = c.get("outbounds", [])
     if not outbounds:
         raise ValueError(T.xray.no_outbounds)
-
-    def remap(tag):
-        return tag_map.get(tag)
-
+    tags = {}  # прежний тег outbound → новый
+    for i, ob in enumerate(outbounds):
+        orig = ob.get("tag") or f"ob{i}"
+        ob["tag"] = tags[orig] = prefix + orig
     for ob in outbounds:
-        if (ps := ob.get("proxySettings")) and ps.get("tag"):
-            ps["tag"] = remap(ps["tag"]) or ps["tag"]
-        sock = (ob.get("streamSettings") or {}).get("sockopt") or {}
-        if sock.get("dialerProxy"):
-            sock["dialerProxy"] = remap(sock["dialerProxy"]) or sock["dialerProxy"]
+        sockopt = (ob.get("streamSettings") or {}).get("sockopt") or {}
+        for node, key in ((ob.get("proxySettings") or {}, "tag"), (sockopt, "dialerProxy")):
+            if node.get(key):
+                node[key] = tags.get(node[key], node[key])
 
-    bal_map = {}
-    balancers = []
-    for b in routing.get("balancers", []):
-        b = copy.deepcopy(b)
-        bal_map[b["tag"]] = b["tag"] = f"bl-{port}-{gen}-{b['tag']}"
-        b["selector"] = [prefix + s for s in b.get("selector", [])]
-        if b.get("fallbackTag"):
-            b["fallbackTag"] = remap(b["fallbackTag"]) or b["fallbackTag"]
-        elif b["selector"]:
-            first = next((o["tag"] for o in outbounds if o["tag"].startswith(b["selector"][0])), None)
-            if first:
-                b["fallbackTag"] = first
-        balancers.append(b)
-
-    rules = []
-    for r in routing.get("rules", []):
-        if r.get("type", "field") != "field":
-            continue
-        tags = r.get("inboundTag")
-        if tags and not (set(tags) & local_tags):
-            continue  # правило для чужих inbound (api, dns-in, tun)
-        r = copy.deepcopy(r)
-        for k in ("type", "inboundTag", "user"):
-            r.pop(k, None)
-        if "outboundTag" in r:
-            if not (t := remap(r["outboundTag"])):
-                continue
-            r["outboundTag"] = t
-        if "balancerTag" in r:
-            if not (t := bal_map.get(r["balancerTag"])):
-                continue
-            r["balancerTag"] = t
-        r["ruleTag"] = f"r-{port}-{gen}-{len(rules)}"
-        rules.append(r)
-
+    balancers = _balancers(routing.get("balancers", []), port, gen, prefix, tags)
+    rules = _own_rules(routing.get("rules", []), local, tags, balancers)
     # Остальной трафик порта — в первый outbound конфига (в xray он маршрут по умолчанию).
-    rules.append({"ruleTag": f"r-{port}-{gen}-{len(rules)}", "outboundTag": outbounds[0]["tag"]})
-    return Fragment(port, outbounds, rules, balancers)
+    rules.append({"outboundTag": outbounds[0]["tag"]})
+    return Fragment(port, outbounds, [r | {"ruleTag": f"r-{port}-{gen}-{i}"} for i, r in enumerate(rules)],
+                    list(balancers.values()))
 
 
 def _drop_removed(outbounds: list[dict]) -> None:
     """allowInsecure удалён в xray 26: с ним outbound не загружается. Есть в xray-JSON подписок и в серверах,
     сохранённых прежними версиями."""
     for ob in outbounds:
-        (((ob or {}).get("streamSettings") or {}).get("tlsSettings") or {}).pop("allowInsecure", None)
+        ob_tls(ob or {}).pop("allowInsecure", None)
 
 
 def digest(server: Server) -> str:
@@ -225,9 +223,11 @@ def routing(fragments: list[Fragment], users: dict[str, int], port_rules: list[P
     пользователь хаба → порт группы; правила порта — для входа hub и его пользователей, у порта без пользователей
     правил нет. port_rules — первыми, для передних процессов портов; перед ними — правило отказа (hub_config)."""
     by_port: dict[int, list[str]] = {}
+    fronts = []
     for u, p in sorted(users.items()):
         by_port.setdefault(p, []).append(u)
-    fronts = [u for u, p in sorted(users.items()) if u == port_user(p)]
+        if u == port_user(p):
+            fronts.append(u)
     return {"rules": [dict(_REFUSE_RULE)] + _front_rules(list(port_rules), fragments, fronts) +
                      [r | {"inboundTag": [HUB_TAG], "user": by_port[f.port]}
                       for f in fragments if f.port in by_port for r in f.routing_rules],

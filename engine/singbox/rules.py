@@ -64,19 +64,16 @@ def conditions(processes: list[str], domains: list[str], ip_cidr: list[str], por
     """Условия правила (AND, значения внутри списка — OR, пустой список условием не считается) → headless rules.
     В одном правиле sing-box domain_suffix и ip_cidr объединяются через OR, поэтому при обоих ip_cidr уходит
     во вложенное правило logical and. Без условий — MATCH_ALL."""
-    main, extra = process_rule(processes) if processes else {}, []
+    main = process_rule(processes) if processes else {}
     if domains:
         main["domain_suffix"] = domains
-    if ip_cidr:
-        if domains:
-            extra.append({"ip_cidr": ip_cidr})
-        else:
-            main["ip_cidr"] = ip_cidr
+    elif ip_cidr:
+        main["ip_cidr"] = ip_cidr
     port, port_range = port_items(ports)
     if port:
         main["port"] = port
     if port_range:
         main["port_range"] = port_range
-    if extra:
-        main = {"type": "logical", "mode": "and", "rules": [main, *extra]}
+    if domains and ip_cidr:
+        main = {"type": "logical", "mode": "and", "rules": [main, {"ip_cidr": ip_cidr}]}
     return [main or MATCH_ALL]

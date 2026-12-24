@@ -80,6 +80,11 @@ def _inherit(specs: list[Spec], tree: dict[int, Node]) -> tuple[dict[tuple[str, 
     return out, owned
 
 
+def _exe_names(tree: dict[int, Node]) -> set[str]:
+    """Имена exe в нижнем регистре."""
+    return {n.name.lower() for n in tree.values() if n.name}
+
+
 class Children:
     """Свой поток опрашивает дерево процессов раз в every с (Settings.process_poll), пока есть правило с children.
     Новый набор имён потомков — on_change (пересчитать маршрутизацию), известных программ — on_known. Процессы те же
@@ -183,8 +188,7 @@ class Children:
 
     def _refresh(self, tree: dict[int, Node], now: float) -> bool:
         """Новое дерево: завершившиеся программы — в _gone, потомки — заново. True — имена потомков изменились."""
-        old = {n.name.lower() for n in self._tree.values() if n.name}
-        new = {n.name.lower() for n in tree.values() if n.name}
+        old, new = _exe_names(self._tree), _exe_names(tree)
         self._gone.update(dict.fromkeys(old - new, now))
         for name in new:
             self._gone.pop(name, None)
@@ -203,8 +207,7 @@ class Children:
             now = time.monotonic()
             settle = {name: self._given.get(name, now) + _SETTLE for _, name in self._seen}
             inherited = {name for name, at in settle.items() if at > now}
-            running = {n.name.lower() for n in self._tree.values() if n.name}
-            known = sorted((running | self._gone.keys()) - inherited)
+            known = sorted((_exe_names(self._tree) | self._gone.keys()) - inherited)
             self._due = min([*(settle[n] for n in inherited), *(at + _KNOWN_FOR for at in self._gone.values())],
                             default=math.inf)
         if known != self._known:

@@ -35,9 +35,9 @@ class Catalog:
             out.append(MANUAL)
         return out
 
-    def servers_in(self, sub_id: str) -> list[Server]:
-        """Серверы источника по порядку, без пропавших из подписки (Server.gone); пусто — нет или ещё не загружены."""
-        return [s for s in list(self._servers.get(sub_id, {}).values()) if not s.gone]
+    def servers_in(self, sub_id: str, gone: bool = False) -> list[Server]:
+        """Серверы источника по порядку; пусто — нет или ещё не загружены. gone — вместе с пропавшими из подписки."""
+        return [s for s in list(self._servers.get(sub_id, {}).values()) if gone or not s.gone]
 
     def server_lists(self) -> dict[str, list[Server]]:
         """Серверы всех источников, с пропавшими из подписки, для записи в файл."""
@@ -54,7 +54,7 @@ class Catalog:
         (если он у одного сервера), иначе имя. Поэтому ссылки групп после обновления подписки не устаревают.
         Пропавший сервер с id из keep остаётся с пометкой gone. Возвращает помеченные сейчас."""
         with self._lock:
-            pool, rest = list(self._servers.get(sub_id, {}).values()), []
+            pool, rest = self.servers_in(sub_id, gone=True), []
             for s in servers:
                 s.source = sub_id
                 if old := next((o for o in pool if o.raw == s.raw), None):

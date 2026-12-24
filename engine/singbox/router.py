@@ -18,6 +18,12 @@ _POLL_INTERVAL = 2.0
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
+def clash_access(config: dict) -> tuple[int, str]:
+    """Порт и секрет Clash API из конфига sing-box."""
+    api = config["experimental"]["clash_api"]
+    return int(api["external_controller"].rsplit(":", 1)[1]), api["secret"]
+
+
 class BaseRouter(ABC):
     """Управление sing-box, как его видит Tun. Процесс — свой (Router) или в посреднике (remote.RemoteRouter)."""
     declined = False   # запрос UAC отклонён или остался без ответа; у Router запроса нет
@@ -97,21 +103,19 @@ class Router(BaseRouter):
     def _launch(self) -> None:
         self._box.stop()  # TUN и порт Clash API прежнего процесса заняты до его завершения
         self._events.set_state(State.STARTING)
-        cfg = self._config
-        api = cfg["experimental"]["clash_api"]
-        port = int(api["external_controller"].rsplit(":", 1)[1])
+        port, secret = clash_access(self._config)
         if not loopback.port_free(port):   # иначе wait_api примет ответ чужого процесса за свой
             self._fail(T.singbox.api_port_busy.format(port=port))
             return
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), "utf-8")
+            self._path.write_text(json.dumps(self._config, ensure_ascii=False, indent=1), "utf-8")
             if err := self._box.check(self._path):
                 self._backoff.give_up()
                 self._events.set_state(State.FAILED, T.singbox.check_failed.format(error=err))
                 self._events.log(f"[sing-box] check: {err}")
                 return
-            self._box.start(self._path, port, api["secret"])
+            self._box.start(self._path, port, secret)
         except (OSError, TimeoutError) as e:
             self._fail(T.singbox.start_failed.format(error=e))
             return

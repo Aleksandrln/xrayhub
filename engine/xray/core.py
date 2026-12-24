@@ -249,17 +249,10 @@ class XrayCore:
         prev_t, prev = self._prev or (now, stats)
         dt = max(now - prev_t, 1e-6)
         self._prev = (now, stats)
-        names: dict[int, list[str]] = {p: [] for p in self._live}
+        up, down = dict.fromkeys(self._live, 0), dict.fromkeys(self._live, 0)
         for user, p in dict(self._live_users).items():
-            if p in names:
-                names[p].append(f"user>>>{user}")
-
-        def grown(keys: list[str], direction: str) -> int:
-            keys = [f"{k}>>>traffic>>>{direction}" for k in keys]
-            return sum(max(stats.get(k, 0) - prev.get(k, stats.get(k, 0)), 0) for k in keys)
-
-        out = {}
-        for port, keys in names.items():
-            up, down = grown(keys, "uplink"), grown(keys, "downlink")
-            out[port] = PortStats(up / dt, down / dt, up, down)
-        return out
+            for total, direction in ((up, "uplink"), (down, "downlink")):
+                key = f"user>>>{user}>>>traffic>>>{direction}"
+                if p in total and key in stats:
+                    total[p] += max(stats[key] - prev.get(key, stats[key]), 0)
+        return {p: PortStats(up[p] / dt, down[p] / dt, up[p], down[p]) for p in up}

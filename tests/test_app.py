@@ -1005,9 +1005,8 @@ def test_new_app_rule_takes_exes(tmp_path, monkeypatch):
     c.apps.move_to_server([chat.id], y)
     new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
     c.rules.save(new)
-    bound = c.store.rules.bound
     assert c.store.rules == [web, chat, new] and chat.processes == ["slack.exe"]
-    assert bound("telegram.exe") is new and bound("zoom.exe") is new and bound("slack.exe") is chat
+    assert c.store.rules.bindings() == {"slack.exe": chat.group_id, "telegram.exe": g.id, "zoom.exe": g.id}
     assert c.store.apps["telegram.exe"] == "C:\\Apps\\Telegram.exe"
     steam = Rule("", ["steam.exe", "slack.exe"], action=GROUP, group_id=g.id)
     c.rules.save(steam)                                          # chat опустело — удалено, его группа y тоже
@@ -1049,8 +1048,7 @@ def test_bound_apps(tmp_path, monkeypatch):
     c.rules.save(Rule("web", ["firefox.exe"], action=GROUP, group_id=g.id))
     c.rules.save(Rule("direct", ["curl.exe"]))
     off, chat, web, direct = c.store.rules
-    bound = c.store.rules.bound
-    assert bound("SKYPE.exe") is None and bound("zoom.exe") is chat and bound("curl.exe") is None
+    assert c.store.rules.bindings() == {"slack.exe": h.id, "zoom.exe": h.id, "firefox.exe": g.id}
     assert c.store.rules.apps_of(h.id) == ["slack.exe", "zoom.exe"] and c.store.rules.apps_of(g.id) == ["firefox.exe"]
     assert c.store.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe" and c.store.apps["skype.exe"] == ""
     _saved(c)
@@ -1107,7 +1105,7 @@ def test_saves_batched(tmp_path, monkeypatch):
     c = Controller(Store(tmp_path))
     gate, writes = threading.Event(), []
     monkeypatch.setattr(controller.time, "sleep", lambda _s: gate.wait(5))
-    monkeypatch.setattr(Store, "save", lambda self: writes.append(self.view.sort))
+    monkeypatch.setattr(c.store, "save", lambda: writes.append(c.store.view.sort))   # не записи прежних тестов
     c.set_view(sort="ping")
     c.set_collapsed("country:DE", True)
     c.set_view(sort="name")

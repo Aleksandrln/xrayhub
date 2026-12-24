@@ -1,6 +1,7 @@
 """Тона цветов и форматирование для GUI. Сами цвета — в ui/theme.slint (Theme.tone)."""
 from __future__ import annotations
 
+import functools
 import re
 import zlib
 
@@ -20,12 +21,19 @@ _FLAG = re.compile("([\U0001F1E6-\U0001F1FF])([\U0001F1E6-\U0001F1FF])")
 _ASTRAL = re.compile("[\U00010000-\U0010FFFF️‍]")
 
 
+def _country(flag: re.Match[str]) -> str:
+    """Код страны флага-эмодзи (_FLAG): 🇧🇷 → BR."""
+    return "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in flag.groups())
+
+
+@functools.lru_cache(8192)
 def split_flag(name: str) -> tuple[str, str]:
     """'🇧🇷 Brazil 🚀' → ('BR', 'Brazil'). Цветные эмодзи шрифт может не нарисовать, поэтому флаг становится
-    кодом страны для картинки (flags.flag), остальные эмодзи убираются."""
+    кодом страны для картинки (flags.flag), остальные эмодзи убираются. С кэшем: списки серверов перерисовываются
+    целиком."""
     cc = ""
     if m := _FLAG.search(name):
-        cc = "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups())
+        cc = _country(m)
         name = name[:m.start()] + name[m.end():]
     name = " ".join(_ASTRAL.sub("", name).split())
     return cc, name
@@ -38,8 +46,7 @@ def app_hue(name: str) -> int:
 
 def plain(text: str) -> str:
     """Все флаги → коды стран, прочие символы вне BMP убираются (для сообщений с именами серверов)."""
-    text = _FLAG.sub(lambda m: "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in m.groups()), text)
-    return _ASTRAL.sub("", text)
+    return _ASTRAL.sub("", _FLAG.sub(_country, text))
 
 
 def _units() -> tuple[str, ...]:

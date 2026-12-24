@@ -133,23 +133,24 @@ class Pings(ThreadPool):
         if not pairs:
             self._probe(targets, url)
             return True
+        started = True
         with Xray(xray) as x:
             try:
                 x.start(xray_config.batch_config([f for _, f in pairs], url))
             except OSError as e:
+                started = False
                 self._post_event(Event.ERROR, start_error(e))
                 for s, _ in pairs:
                     self._restore(s.id, prev)
-                self._probe(targets, url)
-                return False
-            # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
-            if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
-                self._probe(targets + [(s.id, f.port) for s, f in pairs], url)
-                return True
-        for s, _ in pairs:
-            self._set(s.id, None)
-        self._probe(targets, url)
-        return True
+            else:
+                # xray открывает inbounds по порядку конфига: слушает последний — готовы все.
+                if x.wait_until(lambda: loopback.listening(pairs[-1][1].port), 10, 0.1):
+                    targets += [(s.id, f.port) for s, f in pairs]
+                else:
+                    for s, _ in pairs:
+                        self._set(s.id, None)
+            self._probe(targets, url)
+        return started
 
     def _probe(self, targets: list[tuple[str, int]], url: str) -> None:
         """Пары (server_id, порт) — в пуле ping-port; возврат — когда проверены все."""

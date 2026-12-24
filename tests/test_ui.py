@@ -137,8 +137,8 @@ def test_group_search(tmp_path):
     store.groups.append(g)
     store.rules.append(Rule("r", ["/opt/Zoom.exe"], action=GROUP, group_id=g.id))
     ctrl = SimpleNamespace(store=store)
-    assert all(panel._matches(ctrl, g, q) for q in ("браузер", "233", "poland", "zoom"))
-    assert not panel._matches(ctrl, g, "ssh")
+    assert all(panel._found(ctrl, q) == [g] for q in ("", "браузер", "233", "poland", "zoom"))
+    assert panel._found(ctrl, "ssh") == []
 
 
 def test_procs_snapshot_in_background(tmp_path, monkeypatch):
