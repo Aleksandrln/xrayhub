@@ -230,7 +230,7 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
-        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen, password: None)
+        monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen, auth: None)
         monkeypatch.setattr(ports.Ports, "push", lambda self: set())
     applied = []
     c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
@@ -437,17 +437,17 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
 
 def test_port_password(tmp_path, monkeypatch):
     """Пароль портов: передним процессам, запросам программы и в скопированный адрес; основной xray не меняется."""
-    monkeypatch.setattr(loopback, "_port_password", "")
+    monkeypatch.setattr(loopback, "_port_auth", None)
     c = _ctrl(tmp_path, monkeypatch)
     core, fronts = _Core(c.ports), _Fronts(c.ports)
     srv = parse_text("trojan://pass@h.com:443#a")[0][0]
     c.ports.apply({1: srv}, loopback.HOST)
     c.ports.push()
-    assert fronts.specs[1].password == "" and loopback.port_auth() == {}
+    assert fronts.specs[1].auth is None and loopback.auth_headers() == {}
     live = core.live[1]
-    c.ports.apply({1: srv}, loopback.HOST, "a@b")
+    c.ports.apply({1: srv}, loopback.HOST, ("me", "a@b"))
     assert c.ports.push() == set() and core.live[1] is live
-    assert fronts.specs[1].password == "a@b" and "Proxy-Authorization" in loopback.port_auth()
+    assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.auth_headers()
     g = Group("g", port=1)
     assert proxy_url(c, g, "http") == "http://127.0.0.1:1"
     c.store.settings.port_password = "a@b"

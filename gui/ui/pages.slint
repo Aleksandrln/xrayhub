@@ -70,7 +70,8 @@ export global Prefs {
     in-out property <string> singbox;
     in-out property <string> clash-port;
     in-out property <bool> lan;
-    in-out property <bool> port-lock;  // порты групп — по паролю port-password
+    in-out property <bool> port-lock;  // порты групп — по логину и паролю
+    in-out property <string> port-login;
     in-out property <string> port-password;
     callback port-lock-toggled();
     in-out property <string> first-port;
@@ -150,7 +151,6 @@ component RowField inherits VerticalLayout {
     }
 }
 
-// Дочерние элементы — поле перед выключателем.
 component SwitchField inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
@@ -172,7 +172,6 @@ component SwitchField inherits HorizontalLayout {
             wrap: word-wrap;
         }
     }
-    @children
     Switch {
         checked <=> root.checked;
         toggled => { root.toggled(); }
@@ -311,9 +310,18 @@ export component SettingsPage inherits Rectangle {
                             hint: T.settings.port_password_hint;
                             checked <=> Prefs.port-lock;
                             toggled => { Prefs.port-lock-toggled(); }
-                            if Prefs.port-lock: TextLine {
-                                width: 180px;
-                                text <=> Prefs.port-password;
+                        }
+                        if Prefs.port-lock: HorizontalLayout {
+                            spacing: 16px;
+                            Field {
+                                horizontal-stretch: 1;
+                                label: T.settings.port_login;
+                                TextLine { text <=> Prefs.port-login; }
+                            }
+                            Field {
+                                horizontal-stretch: 1;
+                                label: T.settings.port_pass;
+                                TextLine { text <=> Prefs.port-password; }
                             }
                         }
                     }

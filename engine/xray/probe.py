@@ -45,7 +45,7 @@ def check_url(url: str, port: int = 0, timeout: float = 6.0) -> UrlCheck:
     u = urlsplit(url)
     host = u.hostname or ""
     tls = u.scheme == "https"
-    auth = "".join(f"{k}: {v}\r\n" for k, v in loopback.port_auth().items()) if port else ""
+    auth = "".join(f"{k}: {v}\r\n" for k, v in loopback.auth_headers().items()) if port else ""
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
     t0 = time.perf_counter()
     try:

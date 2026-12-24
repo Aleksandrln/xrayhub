@@ -39,9 +39,9 @@ def test_front_config():
     assert ob["protocol"] == "vless" and ob["settings"]["vnext"] == [
         {"address": "127.0.0.1", "port": 20001, "users": [{"id": "uuid-1", "encryption": "none"}]}]
     assert c["log"] == {"loglevel": "error", "access": "none"}
-    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1", password="p")
+    c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1", auth=("u", "p"))
     assert c["inbounds"][0]["settings"] == {"auth": "password", "udp": True,
-                                            "accounts": [{"user": "xrayhub", "pass": "p"}]}
+                                            "accounts": [{"user": "u", "pass": "p"}]}
     c = xray_config.front_config(10808, "0.0.0.0", 20001, "uuid-1")   # шаблон не изменился
     assert c["inbounds"][0]["settings"]["auth"] == "noauth"
 

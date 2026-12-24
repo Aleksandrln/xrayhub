@@ -61,7 +61,7 @@ class Ports:
         self._gen = itertools.count(1)
         self._ports: dict[int, _Port] = {}   # что передано ядру
         self._listen = loopback.HOST
-        self._password = ""                  # Settings.port_password
+        self._auth: tuple[str, str] | None = None  # Settings.port_auth
         self._app_users: dict[str, int] = {}  # пользователь хаба правила приложений → порт группы
         self._port_rules: list[xray_config.PortRule] = []  # правила без приложений для портов
         self._dirty = False                  # apply, set_app_users или set_port_rules не переданы ядру
@@ -100,13 +100,13 @@ class Ports:
         return {p.key[0]: port for port, p in self._ports.items()
                 if live.get(port) is p.fragment and self._fronts.up(port)}
 
-    def apply(self, want: dict[int, Server], listen: str, password: str = "") -> None:
-        """Набор «порт → сервер», адрес прослушивания и пароль портов; ядру — push."""
+    def apply(self, want: dict[int, Server], listen: str, auth: tuple[str, str] | None = None) -> None:
+        """Набор «порт → сервер», адрес прослушивания, логин и пароль портов; ядру — push."""
         for port in [p for p in self.errors if p not in want]:
             del self.errors[port]
         self._ports, errors = _plan(want, self._ports, self._gen)
         self.errors.update(errors)
-        self._listen, self._password = listen, password
+        self._listen, self._auth = listen, auth
         self._dirty = True
 
     def set_app_users(self, users: dict[str, int]) -> None:
@@ -147,9 +147,9 @@ class Ports:
         """Передние процессы портов; switched — перезапустить."""
         for p in [p for p in self._front_errors if p not in self._ports]:
             del self._front_errors[p]
-        loopback.use_port_password(self._password)
+        loopback.use_port_auth(self._auth)
         self._fronts.apply({p: FrontSpec(self._listen, self.hub_port,
-                                        loopback.user_id(self.secret, xray_config.port_user(p)), self._password)
+                                        loopback.user_id(self.secret, xray_config.port_user(p)), self._auth)
                            for p in self._ports})
         self._fronts.restart(switched)
 

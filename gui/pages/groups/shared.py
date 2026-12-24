@@ -31,8 +31,8 @@ def address(g: Group) -> str:
 
 def proxy_url(ctrl: Controller, g: Group, scheme: str) -> str:
     """Адрес порта группы для копирования: с логином и паролем, если пароль портов задан."""
-    password = ctrl.store.settings.port_password
-    login = f"{loopback.PORT_LOGIN}:{quote(password, safe='')}@" if password else ""
+    auth = ctrl.store.settings.port_auth
+    login = ":".join(quote(x, safe="") for x in auth) + "@" if auth else ""
     return f"{scheme}://{login}{address(g)}"
 
 

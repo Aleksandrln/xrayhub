@@ -20,11 +20,10 @@ from . import winapi
 
 HOST = "127.0.0.1"
 MAX_PORT = 65535
-PORT_LOGIN = "xrayhub"  # логин портов групп, пароль — Settings.port_password
 REFUSE_USER = "refuse"  # пользователь хаба xray: его трафик — outbound refuse (отказ UDP sing-box, сеанс держится)
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
-_port_password = ""
+_port_auth: tuple[str, str] | None = None  # логин и пароль портов групп
 
 
 def addr(port: int) -> str:
@@ -37,18 +36,17 @@ def user_id(secret: str, login: str) -> str:
     return str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_OID, secret), login))
 
 
-def use_port_password(password: str) -> None:
-    """Пароль портов групп для запросов самой программы через них; "" — порты без пароля."""
-    global _port_password
-    _port_password = password
+def use_port_auth(auth: tuple[str, str] | None) -> None:
+    """Логин и пароль портов групп для запросов самой программы через них; None — порты без пароля."""
+    global _port_auth
+    _port_auth = auth
 
 
-def port_auth() -> dict[str, str]:
+def auth_headers() -> dict[str, str]:
     """Заголовок запроса через порт группы как HTTP-прокси; {} — порты без пароля."""
-    if not _port_password:
+    if not _port_auth:
         return {}
-    login = base64.b64encode(f"{PORT_LOGIN}:{_port_password}".encode()).decode()
-    return {"Proxy-Authorization": f"Basic {login}"}
+    return {"Proxy-Authorization": f"Basic {base64.b64encode(':'.join(_port_auth).encode()).decode()}"}
 
 
 def connect(port: int, timeout: float) -> socket.socket:
@@ -107,7 +105,7 @@ def proxied_get(port: int, url: str, headers: dict[str, str],
     """GET url через порт как HTTP-прокси (inbound mixed): HTTPS — туннелем CONNECT, переадресации на другие хосты —
     тоже через порт. urllib3 не читает NO_PROXY и системный прокси. Тело читать внутри with. Ответ с любым кодом —
     r.status; OSError — нет связи, обрыв при чтении."""
-    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout), proxy_headers=port_auth(),
+    with urllib3.ProxyManager(f"http://{addr(port)}", timeout=urllib3.Timeout(timeout), proxy_headers=auth_headers(),
                               retries=urllib3.Retry(_REDIRECTS, connect=0, read=0, other=0, status=0)) as pool:
         try:
             r = pool.request("GET", url, headers=headers, preload_content=False)

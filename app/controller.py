@@ -167,7 +167,7 @@ class Controller:
         want = {g.port: srv for g in self.store.groups
                 if g.enabled and g.port and (srv := self.store.catalog.resolve(g))}
         s = self.store.settings
-        self.ports.apply(want, s.listen, s.port_password)
+        self.ports.apply(want, s.listen, s.port_auth)
         try:
             self.routing.sync()
         finally:

@@ -24,7 +24,7 @@ class FrontSpec:
     listen: str
     hub_port: int
     user_id: str
-    password: str = ""
+    auth: tuple[str, str] | None = None  # логин и пароль порта
 
 
 class _Front:
@@ -101,7 +101,7 @@ class Fronts:
             self._failed(f, T.xray.port_busy, T.xray.port_busy)
             return
         cfg = xray_config.front_config(f.port, f.spec.listen, f.spec.hub_port, f.spec.user_id, self._loglevel,
-                                       f.spec.password)
+                                       f.spec.auth)
         try:
             f.xray.start(cfg)
         except OSError as e:

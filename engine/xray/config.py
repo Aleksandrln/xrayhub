@@ -259,14 +259,14 @@ def transition(old: dict[int, Fragment], old_users: dict[str, int],
 
 
 def front_config(port: int, listen: str, hub_port: int, user_id: str, loglevel: str = "warning",
-                 password: str = "") -> dict:
-    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id. password — вход
-    в порт (SOCKS5 и HTTP) с логином loopback.PORT_LOGIN; "" — без пароля."""
+                 auth: tuple[str, str] | None = None) -> dict:
+    """Передний процесс порта группы: mixed на listen:port → VLESS в хаб с пользователем user_id. auth — логин
+    и пароль порта (SOCKS5 и HTTP), None — без пароля."""
     c = _render(_TEMPLATES["front"], port=port, listen=listen, hub_port=hub_port, user_id=user_id,
                 loglevel=loglevel)
-    if password:
-        c["inbounds"][0]["settings"] |= {"auth": "password",
-                                         "accounts": [{"user": loopback.PORT_LOGIN, "pass": password}]}
+    if auth:
+        login, password = auth
+        c["inbounds"][0]["settings"] |= {"auth": "password", "accounts": [{"user": login, "pass": password}]}
     return c
 
 

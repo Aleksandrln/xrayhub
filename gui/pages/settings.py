@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import slint
 
+from app.state.models import Settings
 from common import autostart, loopback, texts, winapi
 from common.texts import T
 from engine import exes
@@ -21,7 +22,9 @@ if TYPE_CHECKING:
 
 
 _CHECK_GROUPS = 2  # «Проверить» URL пробы: через сколько работающих групп
-_PASSWORD = re.compile(r"[!-~]{1,255}")  # печатные ASCII без пробелов; длина — предел SOCKS5
+# Логин и пароль портов — печатные ASCII без пробелов, в логине нет «:» (разделитель в HTTP); длина — предел SOCKS5.
+_LOGIN = re.compile(r"[!-9;-~]{1,255}")
+_PASSWORD = re.compile(r"[!-~]{1,255}")
 
 
 def _check_line(label: str, r: UrlCheck) -> dict:
@@ -83,7 +86,7 @@ class SettingsPage:
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
         p.lan, p.first_port, p.probe_url = s.listen_lan, str(s.first_port), s.probe_url
-        p.port_password, p.port_lock = s.port_password, bool(s.port_password)
+        p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
         p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
         p.process_poll, p.revive_udp, p.auto_refresh = f"{s.process_poll:g}", s.revive_udp, s.auto_refresh
         p.autostart = autostart.enabled()
@@ -115,15 +118,16 @@ class SettingsPage:
         if not (poll := _poll_seconds(p.process_poll)):
             win.toast(T.settings.process_poll_error)
             return
-        password = p.port_password.strip() if p.port_lock else ""
-        if p.port_lock and not _PASSWORD.fullmatch(password):
-            win.toast(T.settings.port_password_error)
+        login, password = p.port_login.strip(), p.port_password.strip()
+        if p.port_lock and not (_LOGIN.fullmatch(login) and _PASSWORD.fullmatch(password)):
+            win.toast(T.settings.port_auth_error)
             return
         self._on_apply_language()
         ctrl = win.ctrl
         old = ctrl.store.settings
         ctrl.update_settings(replace(
-            old, xray_path=p.xray.strip(), listen_lan=p.lan, port_password=password, loglevel=p.loglevel,
+            old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
+            port_login=login if p.port_lock else old.port_login, port_password=password if p.port_lock else "",
             probe_url=p.probe_url.strip() or old.probe_url, first_port=first_port, close_to_tray=p.tray,
             singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
             block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp,
@@ -147,10 +151,11 @@ class SettingsPage:
         self._apply_language()
 
     def _on_port_lock(self) -> None:
-        """Пароль портов включён впервые — готовый случайный, его можно заменить."""
+        """Пароль портов включён: пустые поля — логин по умолчанию и случайный пароль, их можно заменить."""
         p = self._win.ui.Prefs
-        if p.port_lock and not p.port_password:
-            p.port_password = secrets.token_urlsafe(9)
+        if p.port_lock:
+            p.port_login = p.port_login or Settings.port_login
+            p.port_password = p.port_password or secrets.token_urlsafe(9)
 
     def _on_check_url(self) -> None:
         """URL из поля (пусто — из настроек) напрямую и через первые _CHECK_GROUPS работающих групп, в пуле окна."""
