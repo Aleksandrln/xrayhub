@@ -15,6 +15,10 @@ export struct ServerRow {
     title: string,
     count: string,
     meta: string,
+    meta_tone: string,
+    hint: string,
+    usage: string,  // трафик и срок подписки
+    usage_tone: string,
     collapsed: bool,
     sub: bool,
     // row
@@ -68,6 +72,7 @@ component SectionHead inherits Rectangle {
     background: Theme.panel;
     area := MenuArea {
         mouse-cursor: pointer;
+        hint: root.item.hint;
         clicked => { Servers.toggle(root.item.key); }
         menu => { Servers.head-menu(root.item.key); }
     }
@@ -97,10 +102,16 @@ component SectionHead inherits Rectangle {
             color: Theme.muted;
             vertical-alignment: center;
         }
+        if root.item.usage != "": Text {
+            text: root.item.usage;
+            font-size: Theme.small;
+            color: Theme.tone(root.item.usage_tone);
+            vertical-alignment: center;
+        }
         Text {
             text: root.item.meta;
             font-size: Theme.small;
-            color: Theme.muted;
+            color: Theme.tone(root.item.meta_tone);
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;

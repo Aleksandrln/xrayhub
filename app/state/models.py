@@ -72,6 +72,7 @@ class Settings(_Record):
     children: bool = False  # TUN: правило приложений с Rule.children — и для их потомков (Children)
     block_unknown: bool = True  # TUN: отказ невиданной программе вместо «Все остальные», пока действует children
     process_poll: float = 2.0  # с: опрос процессов (Children) для children и block_unknown
+    auto_refresh: bool = True  # обновлять подписки по расписанию (Loader.due)
     revive_udp: bool = False  # TUN: UDP «Блокировать» — в отказ xray, сеанс закрывается после снятия
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска
@@ -82,13 +83,29 @@ class Settings(_Record):
 
 
 @dataclass
+class SubInfo(_Record):
+    """Что панель сообщила о подписке в заголовках ответа; 0 — не сообщила."""
+    used: int = 0         # байт
+    total: int = 0        # байт
+    expire: float = 0     # time.time() окончания
+    interval: float = 0   # ч: как часто обновлять
+
+
+@dataclass
 class Subscription(_Record):
     name: str
     url: str
     user_agent: str = DEFAULT_UA
     hwid: str = ""  # пусто — заголовки x-hwid не отправляются
     updated: float = 0  # time.time() последней загрузки серверов, 0 — не загружалась
+    info: SubInfo = field(default_factory=SubInfo)
     id: str = field(default_factory=new_id)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Self:
+        """info не словарём — пустой."""
+        info = d.get("info")
+        return super().from_dict(d | {"info": SubInfo.from_dict(info if isinstance(info, dict) else {})})
 
     @property
     def headers(self) -> dict[str, str]:

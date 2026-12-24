@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _Port:
-    key: tuple[str, str]   # (server_id, raw): при том же ключе фрагмент не пересоздаётся
+    key: tuple[str, str]   # (server_id, digest): при том же ключе фрагмент не пересоздаётся
     fragment: xray_config.Fragment
 
 
@@ -33,7 +33,7 @@ def _plan(want: dict[int, Server], prev: dict[int, _Port],
     с новым gen ядро увидело бы новые теги и переключило порт заново."""
     ports, errors = {}, {}
     for port, srv in want.items():
-        key = (srv.id, srv.raw)
+        key = (srv.id, xray_config.digest(srv))
         if (p := prev.get(port)) and p.key == key:
             ports[port] = p
             continue

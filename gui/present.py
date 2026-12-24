@@ -1,17 +1,21 @@
 """Состояние контроллера → текст и цвет для виджетов."""
 from __future__ import annotations
 
+import time
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
-from app.state.models import GROUP, OTHERS, Group, Rule
+from app.state.models import GROUP, OTHERS, Group, Rule, SubInfo
 from app.state.catalog import MANUAL
 from engine.routing.plan import BLOCK, DIRECT
 from engine.status import State
 from common.texts import T, plural
-from .kit.theme import GREEN, GREY, RED, YELLOW, fmt_bytes, fmt_uptime, ping_text, split_flag
+from .kit.theme import GREEN, GREY, MUTED, RED, YELLOW, fmt_bytes, fmt_pair, fmt_uptime, ping_text, split_flag
 
 CORES = "cores"  # conn_rule: соединение ядра XrayHub (первое правило sing-box — ядра в общий direct)
+
+# Подписка заканчивается: осталось меньше доли трафика или времени, с.
+_LOW_TRAFFIC, _LOW_TIME = 0.1, 3 * 86400
 
 # Тон состояния ядра и sing-box; остальные — GREY.
 _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
@@ -53,6 +57,23 @@ def ago(sec: float) -> str:
     if sec < 86400:
         return T.ago.hours.format(n=int(sec // 3600))
     return T.ago.days.format(n=int(sec // 86400))
+
+
+def sub_usage(info: SubInfo) -> tuple[str, str]:
+    """Трафик и срок подписки: «42 из 100 ГБ · до 15.01.2027»; панель не сообщила — пусто. Тон: заканчивается —
+    YELLOW, закончилось — RED."""
+    parts, tones = [], {MUTED}
+    if info.total:
+        used, total, unit = fmt_pair(info.used, info.total)
+        parts.append(T.section.traffic.format(used=used.removesuffix(".0"), total=total.removesuffix(".0"), unit=unit))
+        left = info.total - info.used
+        tones.add(RED if left <= 0 else YELLOW if left < info.total * _LOW_TRAFFIC else MUTED)
+    if info.expire:
+        left = info.expire - time.time()
+        date = time.strftime(T.units.date, time.localtime(info.expire))
+        parts.append((T.section.until if left > 0 else T.section.expired).format(date=date))
+        tones.add(RED if left <= 0 else YELLOW if left < _LOW_TIME else MUTED)
+    return " · ".join(parts), next(t for t in (RED, YELLOW, MUTED) if t in tones)
 
 
 def apps_text(n: int) -> str:

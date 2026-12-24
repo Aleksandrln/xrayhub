@@ -17,6 +17,8 @@ gen растёт при каждой смене сервера на порту: 
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -175,6 +177,14 @@ def _drop_removed(outbounds: list[dict]) -> None:
     сохранённых прежними версиями."""
     for ob in outbounds:
         (((ob or {}).get("streamSettings") or {}).get("tlsSettings") or {}).pop("allowInsecure", None)
+
+
+def digest(server: Server) -> str:
+    """Хеш того, что fragment берёт из сервера. Имени и описания в нём нет: переименование в подписке не должно
+    переключать порт."""
+    node = {k: server.config.get(k) for k in ("outbounds", "routing", "inbounds")} if server.is_json \
+        else server.outbound
+    return hashlib.sha256(json.dumps(node, sort_keys=True).encode()).hexdigest()
 
 
 def fragment(server: Server, port: int, gen: int) -> Fragment:
