@@ -301,7 +301,8 @@ class ConnectionsPage:
             self.poll()
 
     def _on_sort(self, key: str) -> None:
-        self._sort = self._win.ui.Conns.sort = key
+        self._sort = key
+        self._win.ui.Conns.sort = f"-{key}" if _SORTS[key][1] else key
         self.show()
 
     def _on_search(self, _text: str) -> None:

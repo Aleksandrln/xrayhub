@@ -3,8 +3,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
-    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, PowerButton, Pill, MenuArea, Dashed, InlineLine,
-    PromptLine,
+    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, FlatButton, PowerButton, Pill, AppTile, Tip, HintArea,
+    MenuArea, Dashed, InlineLine, PromptLine,
 } from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
@@ -209,7 +209,7 @@ component AddressButton inherits Rectangle {
             padding-right: 8px;
             Text {
                 text: root.listen;
-                font-size: 14px;
+                font-size: Theme.lead;
                 font-weight: 600;
                 font-family: Theme.mono;
                 color: Theme.grey;
@@ -219,7 +219,7 @@ component AddressButton inherits Rectangle {
             }
             Text {
                 text: root.port;
-                font-size: 14px;
+                font-size: Theme.lead;
                 font-weight: 600;
                 font-family: Theme.mono;
                 color: Theme.text;
@@ -227,21 +227,11 @@ component AddressButton inherits Rectangle {
                 horizontal-stretch: 1;
             }
         }
-        area := TouchArea {
+        area := MenuArea {
             mouse-cursor: pointer;
-            clicked => {
-                Hint.text = "";
-                Groups.copy(root.group);
-            }
-            changed has-hover => {
-                if (self.has-hover) {
-                    Hint.text = T.hint.copy;
-                    Hint.x = face.absolute-position.x;
-                    Hint.y = face.absolute-position.y + face.height + 4px;
-                } else if (Hint.text == T.hint.copy) {
-                    Hint.text = "";
-                }
-            }
+            hint: T.hint.copy;
+            clicked => { Groups.copy(root.group); }
+            menu => { Groups.menu(root.group); }
         }
     }
 }
@@ -279,7 +269,7 @@ component FieldEditor inherits Rectangle {
             spacing: 4px;
             if root.listen != "": Text {
                 text: root.listen;
-                font-size: 14px;
+                font-size: Theme.lead;
                 font-family: Theme.mono;
                 color: Theme.grey;
                 vertical-alignment: center;
@@ -290,7 +280,7 @@ component FieldEditor inherits Rectangle {
                     width: root.field == "port" ? 64px : 180px;
                     input-type: root.field == "port" ? InputType.number : InputType.text;
                     mono: root.field == "port";
-                    font-size: root.field == "port" ? 14px : Theme.title;
+                    font-size: root.field == "port" ? Theme.lead : Theme.title;
                     font-weight: root.field == "port" ? 600 : 700;
                     text: root.draft;
                     init => {
@@ -373,6 +363,7 @@ component ListHead inherits Rectangle {
                 size: 14px;
                 hint: T.hint.group_ping;
                 clicked => { Groups.ping(root.group); }
+                menu => { Groups.menu(root.group); }
             }
         }
     }
@@ -397,8 +388,6 @@ component ServerSelect inherits Rectangle {
     in property <string> source;
     in property <bool> missing;  // сервера нет в подписке: имя зачёркнуто
     in property <bool> empty;
-    in property <length> font-size: 14px;
-    in property <int> font-weight: 600;
     in property <bool> enabled: true;  // false — без ▾, щелчок не открывает список
     callback clicked();
     callback menu();  // правый щелчок, см. MenuArea
@@ -432,8 +421,7 @@ component ServerSelect inherits Rectangle {
             max-width: self.preferred-width;
             horizontal-stretch: 1;
             text: root.name;
-            font-size: root.empty ? Theme.small : root.font-size;
-            font-weight: root.empty ? 400 : root.font-weight;
+            font-size: root.empty ? Theme.small : Theme.body;
             color: root.missing || root.empty ? Theme.muted : Theme.text;
             vertical-alignment: center;
             overflow: elide;
@@ -464,29 +452,16 @@ component ServerSelect inherits Rectangle {
     }
     area := MenuArea {
         mouse-cursor: root.enabled ? pointer : default;
+        hint: root.empty ? "" : root.name;
         clicked => {
-            if !root.enabled {
-                return;
-            }
-            Hint.text = "";
-            Side.x = root.absolute-position.x;
-            Side.left = root.absolute-position.x + root.width;
-            Side.y = root.absolute-position.y + root.height + 4px;
-            root.clicked();
-        }
-        menu => {
-            Hint.text = "";
-            root.menu();
-        }
-        changed has-hover => {
-            if (self.has-hover && !root.empty) {
-                Hint.text = root.name;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.name) {
-                Hint.text = "";
+            if root.enabled {
+                Side.x = root.absolute-position.x;
+                Side.left = root.absolute-position.x + root.width;
+                Side.y = root.absolute-position.y + root.height + 4px;
+                root.clicked();
             }
         }
+        menu => { root.menu(); }
     }
 }
 
@@ -530,6 +505,7 @@ component SlotLine inherits Rectangle {
             tint: root.free ? Theme.grey : Theme.accent;
             hint: root.free ? T.hint.pin : T.hint.unpin;
             clicked => { Groups.slot-pin(root.group, root.s.key); }
+            menu => { Groups.slot-menu(root.group, root.s.key); }
         }
         // кружок: сервер рабочий
         if !root.empty: Rectangle {
@@ -560,8 +536,6 @@ component SlotLine inherits Rectangle {
                 missing: root.s.missing;
                 empty: root.empty;
                 enabled: !root.locked;
-                font-size: Theme.body;
-                font-weight: 400;
                 clicked => { Groups.change-free(root.group); }
                 menu => { Groups.slot-menu(root.group, root.s.key); }
             }
@@ -605,6 +579,7 @@ component SlotLine inherits Rectangle {
                 size: 14px;
                 hint: T.section.check_ping;
                 clicked => { Groups.slot-ping(root.group, root.s.key); }
+                menu => { Groups.slot-menu(root.group, root.s.key); }
             }
         }
     }
@@ -615,32 +590,15 @@ component SlotLine inherits Rectangle {
     }
 }
 
-// Значок приложения: первая буква на цветном квадрате.
-component AppIcon inherits Rectangle {
-    in property <string> letter;
-    in property <int> hue;
-    in property <length> size: 16px;
-    in property <bool> dim;
-    width: size;
-    min-height: size;
-    Rectangle {
-        width: root.size;
-        height: root.size;
-        border-radius: root.size / 4;
-        background: root.dim ? Theme.badge : Theme.app(root.hue);
-        Text {
-            text: root.letter;
-            font-size: root.size * 0.62;
-            font-weight: 700;
-            color: root.dim ? Theme.muted : Theme.text;
-        }
-    }
+component AppIcon inherits AppTile {
+    size: 16px;
+    font-size: 10px;
 }
 
 // Нажатие на приложение группы: щелчок — меню приложения (в режиме выбора — отметка), сдвиг на 6px с зажатой
 // кнопкой — перетаскивание на другую группу (Groups.drag-*), отпускание — Groups.drop. gone — имя группы, если она
 // опустеет без этого приложения; dragged — тянут этот чип.
-component AppGrip inherits TouchArea {
+component AppGrip inherits HintArea {
     in property <string> group;
     in property <string> gone;
     in property <AppChip> app;
@@ -650,21 +608,15 @@ component AppGrip inherits TouchArea {
     property <bool> moving;  // нажатие ушло дальше 6px: это не щелчок
     mouse-cursor: Groups.selecting ? MouseCursor.pointer
         : root.dragged ? MouseCursor.grabbing : MouseCursor.grab;
+    hint: Groups.drag-app == "" && !Menu.shown ? root.app.hint : "";
     changed has-hover => {
         if self.has-hover {
             Groups.hover-app = root.app.key;
         } else if Groups.hover-app == root.app.key {
             Groups.hover-app = "";
         }
-        if self.has-hover && root.app.hint != "" && Groups.drag-app == "" && !Menu.shown {
-            Hint.text = root.app.hint;
-            Hint.x = self.absolute-position.x;
-            Hint.y = self.absolute-position.y + self.height + 4px;
-        } else if !self.has-hover && Hint.text == root.app.hint {
-            Hint.text = "";
-        }
     }
-    function open-menu() {
+    public function open-menu() {
         Hint.text = "";
         Groups.menu-app = root.app.key;
         Groups.app-menu(root.group, root.app.key);
@@ -701,7 +653,6 @@ component AppGrip inherits TouchArea {
         if !Groups.selecting && !root.moving
                 && (Math.abs(self.mouse-x - root.press-x) > 6px || Math.abs(self.mouse-y - root.press-y) > 6px) {
             root.moving = true;
-            Hint.text = "";
             Groups.drag-from = root.group;
             Groups.drag-name = root.app.name;
             Groups.drag-letter = root.app.letter;
@@ -741,38 +692,36 @@ component CheckMark inherits Rectangle {
     }
 }
 
-// Число exe у чипа свёрнутого правила: щелчок раскрывает группу, как «ещё N». Поверх AppGrip: щелчок не открывает
-// меню.
-component CountBadge inherits Rectangle {
-    in property <string> group;
+// Число exe у чипа.
+component CountMark inherits Rectangle {
     in property <string> count;
-    out property <bool> hovered: area.has-hover;
+    in property <bool> hot;
     width: 20px;
     height: 16px;
     border-radius: 4px;
-    background: area.has-hover ? Theme.border : Theme.badge;
+    background: root.hot ? Theme.border : Theme.badge;
     Text {
         text: root.count;
         font-size: Theme.tiny;
         font-weight: 600;
-        color: area.has-hover ? Theme.text : Theme.muted;
+        color: root.hot ? Theme.text : Theme.muted;
     }
-    area := TouchArea {
+}
+
+// Число exe у чипа свёрнутого правила: щелчок раскрывает группу, как «ещё N». Поверх AppGrip: щелчок не открывает
+// меню, правый — открывает.
+component CountBadge inherits CountMark {
+    in property <string> group;
+    callback menu();
+    out property <bool> hovered: area.has-hover;
+    hot: area.has-hover;
+    area := MenuArea {
         enabled: Groups.drag-app == "" && !Groups.selecting;
         mouse-cursor: pointer;
-        clicked => {
-            Hint.text = "";
-            Groups.toggle(root.group);
-        }
-        changed has-hover => {
-            if self.has-hover {
-                Hint.text = T.hint.unfold_apps;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 8px;
-            } else if Hint.text == T.hint.unfold_apps {
-                Hint.text = "";
-            }
-        }
+        hint: T.hint.unfold_apps;
+        hint-gap: 8px;
+        clicked => { Groups.toggle(root.group); }
+        menu => { root.menu(); }
     }
 }
 
@@ -831,6 +780,7 @@ component Chip inherits Rectangle {
         visible: root.badge && !root.hole;
         group: root.group;
         count: root.app.count;
+        menu => { grip.open-menu(); }
     }
 }
 
@@ -851,51 +801,6 @@ component SlotChip inherits Rectangle {
     }
 }
 
-// Кнопка плашки режима выбора: обычная или акцентная (primary), неактивная — бледная.
-component BarButton inherits Rectangle {
-    in property <string> text;
-    in property <bool> primary;
-    in property <bool> enabled: true;
-    in property <image> icon;
-    in property <bool> has-icon;
-    callback clicked();
-    height: 28px;
-    border-radius: 4px;
-    border-width: root.primary ? 0 : 1px;
-    border-color: Theme.border;
-    opacity: root.enabled ? 1 : 0.45;
-    background: root.primary ? (area.has-hover && root.enabled ? Theme.accent.brighter(0.1) : Theme.accent)
-        : area.has-hover ? Theme.border : Theme.badge;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
-        alignment: center;
-        Text {
-            text: root.text;
-            font-size: Theme.body;
-            font-weight: root.primary ? 600 : 400;
-            color: root.primary ? Theme.bg : Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        if root.has-icon: Icon {
-            source: root.icon;
-            size: 12px;
-            tint: root.primary ? Theme.bg : Theme.text;
-        }
-    }
-    area := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {
-            Anchor.x = root.absolute-position.x;
-            Anchor.y = root.absolute-position.y + root.height;
-            root.clicked();
-        }
-    }
-}
-
 component TrafficCell inherits Text {
     font-family: Theme.mono;
     horizontal-alignment: right;
@@ -912,6 +817,7 @@ component TrafficBox inherits Rectangle {
     in property <length> font-size: Theme.tiny;
     in property <string> hint;
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     property <color> tint: area.has-hover ? Theme.text : Theme.muted;
     property <bool> speed: root.cells[0] != "";
     horizontal-stretch: 0;
@@ -941,21 +847,11 @@ component TrafficBox inherits Rectangle {
             }
         }
     }
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
-        clicked => {
-            Hint.text = "";
-            root.clicked();
-        }
-        changed has-hover => {
-            if (self.has-hover && root.hint != "") {
-                Hint.text = root.hint;
-                Hint.x = root.absolute-position.x;
-                Hint.y = root.absolute-position.y + root.height + 4px;
-            } else if (Hint.text == root.hint) {
-                Hint.text = "";
-            }
-        }
+        hint: root.hint;
+        clicked => { root.clicked(); }
+        menu => { root.menu(); }
     }
 }
 
@@ -964,6 +860,7 @@ component TextButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
     width: 92px;
     height: 24px;
     border-radius: 6px;
@@ -986,9 +883,28 @@ component TextButton inherits Rectangle {
         }
         Rectangle { horizontal-stretch: 1; }
     }
-    area := TouchArea {
+    area := MenuArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        menu => { root.menu(); }
+    }
+}
+
+// Источник, который опустеет без перетаскиваемого приложения.
+component GoneLine inherits HorizontalLayout {
+    spacing: 4px;
+    Text {
+        text: Groups.drag-gone;
+        font-size: Theme.small;
+        color: Theme.yellow;
+        overflow: elide;
+        horizontal-stretch: 0;
+    }
+    Text {
+        text: T.groups.drop_gone;
+        font-size: Theme.small;
+        color: Theme.yellow;
+        horizontal-stretch: 0;
     }
 }
 
@@ -1046,20 +962,7 @@ component DropPlate inherits Rectangle {
                 overflow: elide;
             }
             if Groups.drag-gone != "": HorizontalLayout {
-                spacing: 4px;
-                Text {
-                    text: Groups.drag-gone;
-                    font-size: Theme.small;
-                    color: Theme.yellow;
-                    overflow: elide;
-                    horizontal-stretch: 0;
-                }
-                Text {
-                    text: T.groups.drop_gone;
-                    font-size: Theme.small;
-                    color: Theme.yellow;
-                    horizontal-stretch: 0;
-                }
+                GoneLine { }
                 Rectangle { horizontal-stretch: 1; }
             }
         }
@@ -1086,17 +989,13 @@ component AppPiece inherits HorizontalLayout {
     }
     property <bool> noted: root.seg.last && root.seg.note != "" && Groups.hover-app == root.seg.head.key
         && Groups.drag-app == "" && !Menu.shown;
-    changed noted => {
-        if self.noted {
-            Hint.text = root.seg.note;
-            Hint.x = back.absolute-position.x + back.width + 6px;
-            Hint.y = back.absolute-position.y + 2px;
-        } else if Hint.text == root.seg.note {
-            Hint.text = "";
-        }
-    }
     back := Rectangle {
         clip: true;
+        Tip {
+            text: root.noted ? root.seg.note : "";
+            at-x: back.absolute-position.x + back.width + 6px;
+            at-y: back.absolute-position.y + 2px;
+        }
         // контур правила: у кусков посреди правила выходит за край и обрезается — на переносе строки открыт
         if root.seg.framed && !root.hole: Rectangle {
             x: root.seg.first ? 0 : -8px;
@@ -1145,17 +1044,259 @@ component AppPiece inherits HorizontalLayout {
     if root.seg.last: Rectangle { width: 6px; }
 }
 
-// «все N — в «Правилах»»: у раскрытой группы показаны не все приложения.
-component RestButton inherits HorizontalLayout {
-    in property <string> group;
-    in property <string> text;
-    TextButton {
-        width: 220px;
-        text: root.text;
-        icon: @image-url("icons/caret-right.svg");
-        clicked => { Groups.all-apps(root.group); }
+// Имя группы, состояние и кнопки. У выключенной группы над плашкой состояния — куда идёт трафик её приложений; курсор
+// над плашкой — по pointer-x/y (место в окне) от карточки: своя TouchArea забрала бы щелчок и меню карточки.
+component CardTitle inherits HorizontalLayout {
+    in property <GroupCard> card;
+    in property <bool> hovered;  // курсор над карточкой
+    in property <length> pointer-x;
+    in property <length> pointer-y;
+    height: 28px;
+    spacing: 8px;
+    // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
+    if root.card.editing != "name": HorizontalLayout {
+        horizontal-stretch: 0;
+        Text {
+            // при нехватке места раньше сжимается плашка состояния
+            min-width: min(self.preferred-width, 160px);
+            text: root.card.name;
+            font-size: Theme.title;
+            font-weight: 700;
+            color: root.card.dim ? Theme.muted : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            icon: @image-url("icons/pencil.svg");
+            size: 14px;
+            hint: T.groups.rename;
+            clicked => { Groups.edit(root.card.id, "name"); }
+            menu => { Groups.menu(root.card.id); }
+        }
+    }
+    if root.card.editing == "name": FieldEditor {
+        horizontal-stretch: 0;
+        group: root.card.id;
+        field: "name";
+        area-origin: self.absolute-position;
+        area-width: self.width;
+        area-height: self.height;
+        draft: root.card.draft;
+        error: root.card.error;
+    }
+    if root.card.editing != "name": status := Pill {
+        text: root.card.status;
+        tone: root.card.status_tone;
+        horizontal-stretch: 0;
+        Tip {
+            text: root.card.fate != "" && root.hovered && !Menu.shown
+                && root.pointer-x >= status.absolute-position.x
+                && root.pointer-x < status.absolute-position.x + status.width
+                && root.pointer-y >= status.absolute-position.y
+                && root.pointer-y < status.absolute-position.y + status.height ? root.card.fate : "";
+            at-x: status.absolute-position.x;
+            at-y: status.absolute-position.y + (status.height - 20px) / 2;
+            above: true;
+        }
     }
     Rectangle { horizontal-stretch: 1; }
+    if root.card.chips.length == 0 && !root.card.expanded: IconButton {
+        icon: @image-url("icons/plus.svg");
+        hint: T.hint.add_app;
+        clicked => { Groups.add-app(root.card.id); }
+        menu => { Groups.menu(root.card.id); }
+    }
+    IconButton {
+        icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
+        tint: root.card.locked ? Theme.accent : Theme.muted;
+        hint: root.card.locked ? T.hint.unlock : T.hint.lock;
+        clicked => { Groups.lock(root.card.id, !root.card.locked); }
+        menu => { Groups.menu(root.card.id); }
+    }
+    IconButton {
+        icon: @image-url("icons/more.svg");
+        hint: T.hint.group_menu;
+        clicked => { Groups.menu(root.card.id); }
+        menu => { Groups.menu(root.card.id); }
+    }
+}
+
+// Адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени) и скорость.
+component CardAddress inherits Rectangle {
+    in property <GroupCard> card;
+    property <bool> editing: root.card.editing == "port";
+    property <bool> shown: !root.editing && root.card.has_port;
+    property <bool> absent: !root.editing && !root.card.has_port;
+    height: 28px;
+    HorizontalLayout {
+        x: root.shown ? -8px : 0;
+        width: parent.width - self.x;
+        spacing: 4px;
+        if root.editing: FieldEditor {
+            horizontal-stretch: 0;
+            group: root.card.id;
+            area-origin: root.absolute-position;
+            area-width: root.width;
+            area-height: root.height;
+            listen: root.card.listen;
+            draft: root.card.draft;
+            error: root.card.error;
+        }
+        if root.shown: AddressButton {
+            group: root.card.id;
+            listen: root.card.listen;
+            port: root.card.port;
+        }
+        if root.shown: IconButton {
+            icon: @image-url("icons/pencil.svg");
+            size: 14px;
+            hint: T.hint.edit_port;
+            clicked => { Groups.edit(root.card.id, "port"); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        if root.shown: IconButton {
+            icon: @image-url("icons/copy.svg");
+            size: 14px;
+            hint: T.hint.copy;
+            clicked => { Groups.copy(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        if root.absent: Text {
+            text: T.groups.no_port;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+        if root.absent: Rectangle { width: 6px; }
+        if root.absent: VerticalLayout {
+            alignment: center;
+            SmallButton {
+                width: 120px;
+                icon: @image-url("icons/pencil.svg");
+                text: T.groups.set_port;
+                hint: T.hint.set_port;
+                clicked => { Groups.edit(root.card.id, "port"); }
+                menu => { Groups.menu(root.card.id); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        // скорость, под ней объём
+        if root.card.traffic.length > 0: TrafficBox {
+            cells: root.card.traffic;
+            hint: T.hint.reset_volume;
+            clicked => { Groups.reset-volume(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+    }
+}
+
+// Свободный слот, затем закреплённые.
+component CardServers inherits Rectangle {
+    in property <GroupCard> card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.hover;
+    clip: true;
+    VerticalLayout {
+        padding: 1px;
+        ListHead {
+            icon: @image-url("icons/slot.svg");
+            text: T.groups.free;
+            group: root.card.id;
+        }
+        SlotLine {
+            group: root.card.id;
+            s: root.card.free;
+            free: true;
+            last: true;
+            locked: root.card.locked;
+        }
+        if root.card.pinned.length > 0: ListHead {
+            icon: @image-url("icons/pin-filled.svg");
+            text: root.card.pinned_title;
+            top-line: true;
+        }
+        for s[i] in root.card.pinned: SlotLine {
+            group: root.card.id;
+            s: s;
+            last: i == root.card.pinned.length - 1;
+            locked: root.card.locked;
+        }
+    }
+}
+
+// Приложения: свёрнуто — первые два, «ещё N» и «+»; раскрыто — блоки правил нескольких exe, за ними остальные, ширина —
+// по имени. over — над карточкой тянут приложение.
+component CardApps inherits VerticalLayout {
+    in property <GroupCard> card;
+    in property <bool> over;
+    spacing: 12px;
+    if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
+        spacing: 6px;
+        for a in root.card.chips: Chip {
+            group: root.card.id;
+            gone: root.card.gone;
+            app: a;
+        }
+        if root.over: SlotChip { }
+        if root.card.more != "": TextButton {
+            text: root.card.more;
+            icon: @image-url("icons/caret.svg");
+            clicked => { Groups.toggle(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        if root.card.chips.length > 0 && !root.over: IconButton {
+            icon: @image-url("icons/plus.svg");
+            size: 14px;
+            hint: T.hint.add_app;
+            clicked => { Groups.add-app(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    // правила нескольких exe, за ними остальные — в строку, не влезающие — на следующей
+    if root.card.expanded && root.card.flow.length > 0: FlexboxLayout {
+        flex-wrap: wrap;
+        alignment: start;
+        spacing-vertical: 4px;
+        for a in root.card.flow: AppPiece {
+            group: root.card.id;
+            gone: root.card.gone;
+            seg: a;
+        }
+    }
+    // показаны не все приложения: остальные — в «Правилах»
+    if root.card.expanded && root.card.rest != "": HorizontalLayout {
+        TextButton {
+            width: 220px;
+            text: root.card.rest;
+            icon: @image-url("icons/caret-right.svg");
+            clicked => { Groups.all-apps(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.over: DropPlate {
+        drop: root.card.drop;
+        port: root.card.drop_port;
+    }
+    if root.card.expanded && !Groups.selecting: HorizontalLayout {
+        TextButton {
+            text: T.groups.collapse;
+            icon: @image-url("icons/caret-up.svg");
+            clicked => { Groups.toggle(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            icon: @image-url("icons/plus.svg");
+            size: 14px;
+            hint: T.hint.add_app;
+            clicked => { Groups.add-app(root.card.id); }
+            menu => { Groups.menu(root.card.id); }
+        }
+    }
 }
 
 // Карточка группы. Под перетаскиваемым приложением — акцентный пунктир 2px, «+ сюда» и плашка цели.
@@ -1211,6 +1352,7 @@ component Card inherits Rectangle {
                                 on: root.card.enabled;
                                 hint: T.hint.group_power;
                                 clicked => { Groups.switch(root.card.id, !root.card.enabled); }
+                                menu => { Groups.menu(root.card.id); }
                             }
                         }
                         Text {
@@ -1225,140 +1367,13 @@ component Card inherits Rectangle {
                         alignment: center;
                         spacing: 6px;
                         horizontal-stretch: 1;
-                        HorizontalLayout {
-                            height: 28px;
-                            spacing: 8px;
-                            // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
-                            if root.card.editing != "name": HorizontalLayout {
-                                horizontal-stretch: 0;
-                                Text {
-                                    // при нехватке места раньше сжимается плашка состояния
-                                    min-width: min(self.preferred-width, 160px);
-                                    text: root.card.name;
-                                    font-size: Theme.title;
-                                    font-weight: 700;
-                                    color: root.card.dim ? Theme.muted : Theme.text;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                IconButton {
-                                    icon: @image-url("icons/pencil.svg");
-                                    size: 14px;
-                                    hint: T.groups.rename;
-                                    clicked => { Groups.edit(root.card.id, "name"); }
-                                }
-                            }
-                            if root.card.editing == "name": FieldEditor {
-                                horizontal-stretch: 0;
-                                group: root.card.id;
-                                field: "name";
-                                area-origin: self.absolute-position;
-                                area-width: self.width;
-                                area-height: self.height;
-                                draft: root.card.draft;
-                                error: root.card.error;
-                            }
-                            // выключенная группа: над плашкой — куда идёт трафик её приложений. Курсор над плашкой —
-                            // по координатам area: своя TouchArea забрала бы щелчок и меню карточки
-                            if root.card.editing != "name": Pill {
-                                property <bool> told: root.card.fate != "" && area.has-hover && !Menu.shown
-                                    && area.absolute-position.x + area.mouse-x >= self.absolute-position.x
-                                    && area.absolute-position.x + area.mouse-x < self.absolute-position.x + self.width
-                                    && area.absolute-position.y + area.mouse-y >= self.absolute-position.y
-                                    && area.absolute-position.y + area.mouse-y < self.absolute-position.y + self.height;
-                                text: root.card.status;
-                                tone: root.card.status_tone;
-                                horizontal-stretch: 0;
-                                changed told => {
-                                    if self.told {
-                                        Hint.text = root.card.fate;
-                                        Hint.x = self.absolute-position.x;
-                                        Hint.y = self.absolute-position.y + (self.height - 20px) / 2;
-                                    } else if Hint.text == root.card.fate {
-                                        Hint.text = "";
-                                    }
-                                    Hint.above = self.told;
-                                }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                            if root.card.chips.length == 0 && !root.card.expanded: IconButton {
-                                icon: @image-url("icons/plus.svg");
-                                hint: T.hint.add_app;
-                                clicked => { Groups.add-app(root.card.id); }
-                            }
-                            IconButton {
-                                icon: root.card.locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg");
-                                tint: root.card.locked ? Theme.accent : Theme.muted;
-                                hint: root.card.locked ? T.hint.unlock : T.hint.lock;
-                                clicked => { Groups.lock(root.card.id, !root.card.locked); }
-                            }
-                            IconButton {
-                                icon: @image-url("icons/more.svg");
-                                hint: T.hint.group_menu;
-                                clicked => { Groups.menu(root.card.id); }
-                            }
+                        CardTitle {
+                            card: root.card;
+                            hovered: area.has-hover;
+                            pointer-x: area.absolute-position.x + area.mouse-x;
+                            pointer-y: area.absolute-position.y + area.mouse-y;
                         }
-                        // адрес порта (у кнопки адреса внутренний отступ — сдвиг влево ровняет текст по имени)
-                        // и скорость
-                        addr := Rectangle {
-                            height: 28px;
-                            HorizontalLayout {
-                                x: root.card.editing != "port" && root.card.has_port ? -8px : 0;
-                                width: parent.width - self.x;
-                                spacing: 4px;
-                                if root.card.editing == "port": FieldEditor {
-                                    horizontal-stretch: 0;
-                                    group: root.card.id;
-                                    area-origin: addr.absolute-position;
-                                    area-width: addr.width;
-                                    area-height: addr.height;
-                                    listen: root.card.listen;
-                                    draft: root.card.draft;
-                                    error: root.card.error;
-                                }
-                                if root.card.editing != "port" && root.card.has_port: AddressButton {
-                                    group: root.card.id;
-                                    listen: root.card.listen;
-                                    port: root.card.port;
-                                }
-                                if root.card.editing != "port" && root.card.has_port: IconButton {
-                                    icon: @image-url("icons/pencil.svg");
-                                    size: 14px;
-                                    hint: T.hint.edit_port;
-                                    clicked => { Groups.edit(root.card.id, "port"); }
-                                }
-                                if root.card.editing != "port" && root.card.has_port: IconButton {
-                                    icon: @image-url("icons/copy.svg");
-                                    size: 14px;
-                                    hint: T.hint.copy;
-                                    clicked => { Groups.copy(root.card.id); }
-                                }
-                                if root.card.editing != "port" && !root.card.has_port: Text {
-                                    text: T.groups.no_port;
-                                    font-size: Theme.small;
-                                    color: Theme.grey;
-                                    vertical-alignment: center;
-                                }
-                                if root.card.editing != "port" && !root.card.has_port: Rectangle { width: 6px; }
-                                if root.card.editing != "port" && !root.card.has_port: VerticalLayout {
-                                    alignment: center;
-                                    SmallButton {
-                                        width: 120px;
-                                        icon: @image-url("icons/pencil.svg");
-                                        text: T.groups.set_port;
-                                        hint: T.hint.set_port;
-                                        clicked => { Groups.edit(root.card.id, "port"); }
-                                    }
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                                // скорость, под ней объём
-                                if root.card.traffic.length > 0: TrafficBox {
-                                    cells: root.card.traffic;
-                                    hint: T.hint.reset_volume;
-                                    clicked => { Groups.reset-volume(root.card.id); }
-                                }
-                            }
-                        }
+                        CardAddress { card: root.card; }
                     }
                 }
                 if root.card.error != "": HorizontalLayout {
@@ -1371,95 +1386,11 @@ component Card inherits Rectangle {
                     }
                 }
             }
-            // свободный слот, затем закреплённые
-            Rectangle {
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: Theme.border;
-                background: Theme.hover;
-                clip: true;
-                VerticalLayout {
-                    padding: 1px;
-                    ListHead {
-                        icon: @image-url("icons/slot.svg");
-                        text: T.groups.free;
-                        group: root.card.id;
-                    }
-                    SlotLine {
-                        group: root.card.id;
-                        s: root.card.free;
-                        free: true;
-                        last: true;
-                        locked: root.card.locked;
-                    }
-                    if root.card.pinned.length > 0: ListHead {
-                        icon: @image-url("icons/pin-filled.svg");
-                        text: root.card.pinned_title;
-                        top-line: true;
-                    }
-                    for s[i] in root.card.pinned: SlotLine {
-                        group: root.card.id;
-                        s: s;
-                        last: i == root.card.pinned.length - 1;
-                        locked: root.card.locked;
-                    }
-                }
-            }
-            // приложения: свёрнуто — первые два, «ещё N» и «+» (без приложений строки нет, «+» — в заголовке),
-            // раскрыто — блоки правил нескольких exe, за ними остальные; ширина — по имени, не влезающие — ниже
-            if !root.card.expanded && (root.card.chips.length > 0 || root.over): HorizontalLayout {
-                spacing: 6px;
-                for a in root.card.chips: Chip {
-                    group: root.card.id;
-                    gone: root.card.gone;
-                    app: a;
-                }
-                if root.over: SlotChip { }
-                if root.card.more != "": TextButton {
-                    text: root.card.more;
-                    icon: @image-url("icons/caret.svg");
-                    clicked => { Groups.toggle(root.card.id); }
-                }
-                if root.card.chips.length > 0 && !root.over: IconButton {
-                    icon: @image-url("icons/plus.svg");
-                    size: 14px;
-                    hint: T.hint.add_app;
-                    clicked => { Groups.add-app(root.card.id); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-            }
-            // правила нескольких exe, за ними остальные — в строку, не влезающие — на следующей
-            if root.card.expanded && root.card.flow.length > 0: FlexboxLayout {
-                flex-wrap: wrap;
-                alignment: start;
-                spacing-vertical: 4px;
-                for a in root.card.flow: AppPiece {
-                    group: root.card.id;
-                    gone: root.card.gone;
-                    seg: a;
-                }
-            }
-            if root.card.expanded && root.card.rest != "": RestButton {
-                group: root.card.id;
-                text: root.card.rest;
-            }
-            if root.over: DropPlate {
-                drop: root.card.drop;
-                port: root.card.drop_port;
-            }
-            if root.card.expanded && !Groups.selecting: HorizontalLayout {
-                TextButton {
-                    text: T.groups.collapse;
-                    icon: @image-url("icons/caret-up.svg");
-                    clicked => { Groups.toggle(root.card.id); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                IconButton {
-                    icon: @image-url("icons/plus.svg");
-                    size: 14px;
-                    hint: T.hint.add_app;
-                    clicked => { Groups.add-app(root.card.id); }
-                }
+            CardServers { card: root.card; }
+            // без приложений строки нет, «+» — в заголовке
+            if root.card.chips.length > 0 || root.over || (root.card.expanded && !Groups.selecting): CardApps {
+                card: root.card;
+                over: root.over;
             }
         }
     }
@@ -1525,23 +1456,7 @@ component NewDrop inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.over && Groups.drag-gone != "": HorizontalLayout {
-            spacing: 4px;
-            alignment: center;
-            Text {
-                text: Groups.drag-gone;
-                font-size: Theme.small;
-                color: Theme.yellow;
-                overflow: elide;
-                horizontal-stretch: 0;
-            }
-            Text {
-                text: T.groups.drop_gone;
-                font-size: Theme.small;
-                color: Theme.yellow;
-                horizontal-stretch: 0;
-            }
-        }
+        if root.over && Groups.drag-gone != "": GoneLine { alignment: center; }
     }
 }
 
@@ -1690,21 +1605,22 @@ export component GroupsPanel inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
-                        BarButton {
+                        FlatButton {
                             width: 80px;
+                            height: 28px;
                             text: T.dialog.cancel;
                             clicked => { Groups.select-cancel(); }
                         }
                     }
                     VerticalLayout {
                         alignment: center;
-                        BarButton {
+                        FlatButton {
                             width: 150px;
-                            primary: true;
+                            height: 28px;
+                            kind: "primary";
                             enabled: Groups.picked > 0;
                             text: T.groups.move_to;
                             icon: @image-url("icons/caret.svg");
-                            has-icon: true;
                             clicked => { Groups.select-move(); }
                         }
                     }
@@ -1753,7 +1669,7 @@ export component GroupsPanel inherits Rectangle {
         transform-rotation: -3deg;
         drop-shadow-blur: 20px;
         drop-shadow-offset-y: 8px;
-        drop-shadow-color: #0000008c;
+        drop-shadow-color: Theme.shadow;
         HorizontalLayout {
             padding-left: 4px;
             padding-right: 8px;
@@ -1771,18 +1687,7 @@ export component GroupsPanel inherits Rectangle {
             }
             if Groups.drag-count != "": VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    width: 20px;
-                    height: 16px;
-                    border-radius: 4px;
-                    background: Theme.badge;
-                    Text {
-                        text: Groups.drag-count;
-                        font-size: Theme.tiny;
-                        font-weight: 600;
-                        color: Theme.muted;
-                    }
-                }
+                CountMark { count: Groups.drag-count; }
             }
         }
     }
