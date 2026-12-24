@@ -32,12 +32,13 @@ def _twin(rule: Rule, **changes: object) -> Rule:
 
 class RuleList(list[Rule]):
     """Порядок списка — порядок проверки: сначала адреса и сети, затем приложения. others — «Все
-    остальные»: трафик, не попавший под правила. В списке его нет, get и of его находят."""
+    остальные»: трафик, не попавший под правила, всегда включено. В списке его нет, get и of его находят."""
 
     def __init__(self, rules: Iterable[Rule] = (), others: Rule | None = None) -> None:
         super().__init__(rules)
         self.others = others or Rule()
         self.others.id = OTHERS
+        self.others.enabled = True
 
     @property
     def sites(self) -> list[Rule]:

@@ -68,7 +68,7 @@ class RulesPage:
         g.conflict_lines = self._note
         g.conflict_open = True
         win.bind(g, add=self._on_add, routing_changed=win.on_set_routing, open=self._on_open, menu=self._on_menu,
-                 toggle=self._on_toggle, route=self._on_route, clear_filter=self._on_clear_filter,
+                 toggle=self._on_toggle, route=self.on_route, clear_filter=self._on_clear_filter,
                  search_edited=self._on_search, fallback_changed=self._on_fallback,
                  conflict_fold=self._on_conflict_fold)
 
@@ -149,7 +149,8 @@ class RulesPage:
     def _on_toggle(self, rule_id: str, on: bool) -> None:
         set_rule_enabled(self._win, rule_id, on)
 
-    def _on_route(self, rule_id: str) -> None:
+    def on_route(self, rule_id: str) -> None:
+        """Окно цели правила: «Через» и «Выключить правило…» чипа «Все остальные»."""
         if rule := self._win.ctrl.store.rules.get(rule_id):
             title = T.target.title_others if rule.id == OTHERS else T.target.title.format(app=rule_title(rule))
             self._win.dialogs.target(title, rule_choice(rule), lambda gid: self._on_route_group(rule_id, gid),

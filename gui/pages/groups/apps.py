@@ -64,11 +64,12 @@ class Apps:
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
         """Меню приложения: «Изменить правило…» (у «Все остальные» нет), включение правила, перенос, выбор
-        нескольких."""
+        нескольких. «Все остальные» не выключаются — без них трафику некуда идти: вместо этого окно выбора цели."""
         r = self._win.ctrl.store.rules.get(rule_id)
         on = bool(r and r.enabled)
         return [
             rule_id != OTHERS and Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
+            Item(T.groups.others_off, lambda: self._win.rules.on_route(OTHERS), "power") if rule_id == OTHERS else
             Item(T.groups.app_off if on else T.groups.app_on, lambda: self._on_rule_enable(rule_id, not on), "power"),
             "-",
             self._move_item([rule_id], group_id),

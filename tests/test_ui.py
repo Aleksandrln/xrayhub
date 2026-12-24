@@ -8,7 +8,7 @@ import pytest
 
 import slint
 
-from app.state.models import GROUP, Group, Ref, Rule, Settings
+from app.state.models import GROUP, OTHERS, Group, Ref, Rule, Settings
 from app.state.store import Store
 from common import texts
 from common.texts import T
@@ -18,7 +18,7 @@ from gui.dialogs import rule
 from gui.kit import menu, ui
 from gui.kit.theme import GREEN, YELLOW
 from gui.pages import connections, servers, settings
-from gui.pages.groups import panel
+from gui.pages.groups import apps, panel
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
 _VERSIONS = "xray 1.0"   # строка версий из заглушки Controller.check_cores
@@ -275,6 +275,21 @@ def test_rule_dialog_new_group_name():
         rule.RuleDialog._on_ok(page, Rule(), saved.append)
     assert created == ["Claude, steam", "Игры", ""]
     assert all(r.action == GROUP and r.group_id == "g" and not r.children for r in saved)
+
+
+def test_others_chip_off_asks_target(tmp_path):
+    """«Выключить правило…» чипа «Все остальные» — окно цели; правило меняется только после выбора."""
+    store = Store(tmp_path)
+    g = Group("g", port=10808)
+    store.groups.append(g)
+    others = store.rules.others
+    others.action, others.group_id = GROUP, g.id
+    asked = []
+    win = SimpleNamespace(ctrl=SimpleNamespace(store=store), rules=SimpleNamespace(on_route=asked.append))
+    page = SimpleNamespace(_win=win, _move_item=lambda *a: None)
+    item = next(i for i in apps.Apps._app_items(page, g.id, OTHERS) if getattr(i, "text", "") == T.groups.others_off)
+    item.action()
+    assert asked == [OTHERS] and others.enabled and others.group_id == g.id
 
 
 def test_subscription_dialog_server_link(tmp_path):
