@@ -476,14 +476,16 @@ export global About {
     callback open-source();
     callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
     // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Отменить» — при загрузке,
-    // «Что нового» — страница релиза.
+    // «Что нового» — страница релиза, значок справа от кнопки действия — проверить снова.
     in property <string> update-text;
     in property <string> update-tone;
     in property <string> update-action;
     in property <bool> update-busy;
     in property <bool> update-cancel;
     in property <bool> update-notes;
+    in property <bool> update-recheck;
     callback update();
+    callback recheck-update();
     callback cancel-update();
     callback open-release();
     callback spawn(float, float);  // точка мира
@@ -553,6 +555,12 @@ export component AboutPage inherits Rectangle {
                             text: About.update-action;
                             enabled: !About.update-busy;
                             clicked => { About.update(); }
+                        }
+                        if About.update-recheck: IconButton {
+                            icon: @image-url("icons/refresh.svg");
+                            hint: T.update.check;
+                            anchor: false;
+                            clicked => { About.recheck-update(); }
                         }
                     }
                     HorizontalLayout {
