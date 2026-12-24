@@ -25,8 +25,9 @@ _APPS_MAX = 12  # приложений в раскрытой группе
 
 
 def address(g: Group) -> str:
-    """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0."""
-    return loopback.addr(g.port) if g.port else T.groups.no_port
+    """Адрес порта в меню и при копировании: 127.0.0.1 — с этой машины, даже когда порт слушает 0.0.0.0;
+    пусто — порта нет."""
+    return loopback.addr(g.port) if g.port else ""
 
 
 def proxy_url(ctrl: Controller, g: Group, scheme: str) -> str:
@@ -164,6 +165,24 @@ def _on_undo_move(win: MainWindow, change: MoveChange) -> None:
 def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
     """Тост переноса или удаления приложения с «Вернуть»."""
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
+
+
+def open_port(win: MainWindow, group_id: str) -> None:
+    """«Локальный прокси» в карточке, «Включить локальный прокси» в меню."""
+    if port := win.ctrl.groups.open_port(group_id):
+        win.toast(T.groups.port_opened.format(port=port), GREEN)
+
+
+def _on_undo_port(win: MainWindow, group_id: str, port: int) -> None:
+    if error := win.ctrl.groups.revert_port(group_id, port):
+        win.toast(error, YELLOW)
+
+
+def release_port(win: MainWindow, g: Group) -> None:
+    """«Освободить порт» в меню: тост с «Вернуть»."""
+    if port := win.ctrl.groups.release_port(g.id):
+        win.toast(T.groups.port_released.format(port=port), GREEN,
+                  (T.section.revert, lambda: _on_undo_port(win, g.id, port)))
 
 
 def on_group_on(win: MainWindow, group_id: str, server: Server | None = None) -> None:

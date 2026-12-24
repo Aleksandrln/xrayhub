@@ -2,6 +2,7 @@
 запросы через порт группы (локальный HTTP-прокси), коды ответа (HttpStatus)."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.server
 import json
@@ -14,6 +15,7 @@ from app.services import updates
 from common import fetch
 from common.runtime.guard import Guard
 from app.state.store import Store
+from common.texts import T
 
 
 def _answer(version: str, *names: str, digest: bool = True) -> str:
@@ -37,7 +39,8 @@ def test_parse_release():
 def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0, block=lambda: None):
     events = []
     store = Store(tmp_path)
-    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)), lambda: port, block)
+    u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)),
+                        lambda: contextlib.nullcontext(port) if port else None, block)
     u.version = "0.1.0"
     monkeypatch.setattr(u._pool, "submit", lambda fn, *args: fn(*args))
     monkeypatch.setattr(u, "_culture", lambda: culture)
@@ -227,7 +230,7 @@ def test_any_way(tmp_path, monkeypatch):
         return url
 
     assert u._any_way(call, "x") == "x" and calls == [0, 1080] and events[-1][0] == "log"
-    assert "1080" in events[-1][1]
+    assert T.fetch.via_group in events[-1][1]
 
     def status(url, proxy=True, port=0):
         raise fetch.HttpStatus(404, "Not Found")

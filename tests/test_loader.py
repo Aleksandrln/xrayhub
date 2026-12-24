@@ -35,7 +35,7 @@ def env(tmp_path, monkeypatch):
         return parse(answer["body"], answer["headers"])
 
     monkeypatch.setattr(loader, "any_way", fake)
-    ld = loader.Loader(store, lambda *e: events.append(e), lambda: None, lambda: 0)
+    ld = loader.Loader(store, lambda *e: events.append(e), lambda: None, lambda: None)
     monkeypatch.setattr(ld._pool, "submit", lambda fn, *args: fn(*args))
     sub = Subscription("s", "https://a.example.ru/1")
     store.catalog.subscriptions.append(sub)

@@ -7,7 +7,7 @@ from app.state.models import GROUP, Group, Rule, SubInfo
 from app.state.store import Store
 from common.parser.models import Server
 from engine.routing.plan import BLOCK
-from engine.status import PortStats
+from engine.status import GroupStats
 from common.texts import T
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
@@ -41,20 +41,19 @@ def test_rule_on():
 
 
 def test_counters_volume():
-    """Объём за интервал — к группе по её текущему порту; сброс группы не меняет общий объём, сброс всех — обнуляет."""
-    a, b = Group("a", port=1), Group("b", port=2)
+    """Объём за интервал — к группе по её id; сброс группы не меняет общий объём, сброс всех — обнуляет."""
+    a, b = Group("a", id="a"), Group("b", id="b")
     c = counters.Counters()
 
-    def tick(**ports):
-        c.add([a, b], {int(p[1:]): PortStats(up_bytes=u, down_bytes=d) for p, (u, d) in ports.items()})
+    def tick(**groups):
+        c.add([a, b], {g: GroupStats(up_bytes=u, down_bytes=d) for g, (u, d) in groups.items()})
 
-    tick(p1=(10, 100), p2=(1, 10), p3=(500, 500))
+    tick(a=(10, 100), b=(1, 10), gone=(500, 500))
     assert c.volume == {a.id: (10, 100), b.id: (1, 10)} and c.total == (11, 110)
-    a.port = 3
-    tick(p1=(7, 7), p3=(10, 20))
+    tick(a=(10, 20))
     assert c.volume[a.id] == (20, 120) and c.total == (21, 130)
     c.reset(a.id)
-    tick(p3=(1, 0))
+    tick(a=(1, 0))
     assert c.volume[a.id] == (1, 0) and c.total == (22, 130)
     c.reset()
     assert c.volume == {} and c.total == (0, 0)

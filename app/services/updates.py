@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import paths, winapi
 from common.events import Event
-from common.fetch import HttpStatus, any_way, download, fetch
+from common.fetch import GroupPort, HttpStatus, any_way, download, fetch
 from common.runtime import updater
 from common.texts import T
 from common.threads import ThreadPool
@@ -81,10 +81,10 @@ class _Cancelled(Exception):
 
 class Updates:
     """Состояние — state (IDLE … FAILED), release, progress (0–1), error; изменение — событие update(auto).
-    group_port() — порт работающей группы, 0 — нет такой. block() — Tun.block_network. PREPARING — MSI скачан,
-    сеть блокируется. UNGUARDED — заблокировать её не удалось (error): ставить ли — решает пользователь."""
+    group_port — для common.fetch.any_way. block() — Tun.block_network. PREPARING — MSI скачан, сеть
+    блокируется. UNGUARDED — заблокировать её не удалось (error): ставить ли — решает пользователь."""
 
-    def __init__(self, store: Store, post_event: PostEvent, group_port: Callable[[], int],
+    def __init__(self, store: Store, post_event: PostEvent, group_port: GroupPort,
                  block: Callable[[], Guard | None]) -> None:
         self._store = store
         self._post_event = post_event
@@ -208,7 +208,7 @@ class Updates:
             self._set(READY)
 
     def _any_way[R](self, call: Callable[..., R], url: str, *args) -> R:
-        return any_way(call, url, *args, port=self._group_port(),
+        return any_way(call, url, *args, group_port=self._group_port,
                        on_fallback=lambda way, errors: self._post_event(
                            Event.LOG, T.update.fallback.format(way=way, errors=errors)))
 

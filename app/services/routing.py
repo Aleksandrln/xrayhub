@@ -14,7 +14,7 @@ from .tun import Tun
 
 class Routing:
     """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от серверов групп в ядре, пользователи
-    хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в порт, хаб отклоняет).
+    хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в группу, хаб отклоняет).
     rule_of и targets — из GUI, по последнему плану."""
 
     def __init__(self, store: Store, ports: Ports, tun: Tun, children: Children) -> None:
@@ -23,8 +23,8 @@ class Routing:
         self._inherited: dict[str, list[str]] = {}  # id правила → имена exe потомков (Children.update)
 
     @property
-    def targets(self) -> dict[str, int | str]:
-        """id правила → цель в последнем плане: порт, DIRECT или BLOCK."""
+    def targets(self) -> dict[str, str]:
+        """id правила → цель в последнем плане: id группы, DIRECT или BLOCK."""
         return plan.targets if (plan := self._planner.current) else {}
 
     def rule_of(self, chains: list[str]) -> str:
@@ -35,8 +35,8 @@ class Routing:
     def sync(self) -> None:
         """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —
         плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
-        не подхватится. План и правила портов считаются до применения портов; сервер группы не поднялся (xray
-        не принял) — пересчитываются. sing-box получает и порты, где ядро сменило сервер: их соединения закрываются.
+        не подхватится. План и правила портов считаются до применения групп; сервер группы не поднялся (xray
+        не принял) — пересчитываются. sing-box получает и группы, где ядро сменило сервер: их соединения закрываются.
         Имена потомков — по последнему опросу Children: появился или ушёл потомок — он снова вызывает sync."""
         s = self._store.settings
         ready = self._tun.ready(s)
@@ -55,8 +55,8 @@ class Routing:
             switched |= self._push(plan, rules_again)
         self._tun.update(s, plan, switched)
 
-    def _push(self, plan: Plan | None, port_rules: list[PortRule]) -> set[int]:
-        """Пользователи хаба и правила портов → xray; порты, где ядро сменило сервер (Ports.push)."""
+    def _push(self, plan: Plan | None, port_rules: list[PortRule]) -> set[str]:
+        """Пользователи хаба и правила портов → xray; группы, где ядро сменило сервер (Ports.push)."""
         self._ports.set_app_users(plan.app_rules if plan else {})
         self._ports.set_port_rules(port_rules)
         return self._ports.push()
@@ -79,9 +79,9 @@ class Routing:
         on = [r for r in self._store.rules if self._store.rule_on(r) and not r.processes and r.via_ports]
         return [pr for r in self._as_routes(on) if (pr := port_rule(r))]
 
-    def _target(self, rule: Rule) -> int | str:
-        """Куда правило отправляет трафик сейчас: порт группы, DIRECT или BLOCK."""
+    def _target(self, rule: Rule) -> str:
+        """Куда правило отправляет трафик сейчас: id группы, DIRECT или BLOCK."""
         if rule.action != GROUP:
             return rule.action
         g = self._store.groups.get(rule.group_id)
-        return g.port if g and self._ports.route_up(g) else self._store.settings.on_port_down
+        return g.id if g and self._ports.route_up(g) else self._store.settings.on_port_down

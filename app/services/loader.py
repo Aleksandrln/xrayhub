@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Callable
 
 from common import certpin
 from common.events import Event
-from common.fetch import any_way, fetch
+from common.fetch import GroupPort, any_way, fetch
 from common.parser.models import Server, ob_address, ob_tls
 from common.parser.parse import parse_text
 from common.texts import T
@@ -141,10 +141,10 @@ def _names(names: list[str]) -> str:
 
 class Loader:
     """До четырёх подписок одновременно. Серверы подписки заменяются в store, затем вызывается on_loaded.
-    group_port() — порт работающей группы, 0 — нет такой."""
+    group_port — для common.fetch.any_way."""
 
     def __init__(self, store: Store, post_event: PostEvent, on_loaded: Callable[[], None],
-                 group_port: Callable[[], int]) -> None:
+                 group_port: GroupPort) -> None:
         self._store = store
         self._post_event = post_event
         self._on_loaded = on_loaded
@@ -205,7 +205,7 @@ class Loader:
 
     def _load_servers(self, sub: Subscription, auto: bool) -> None:
         try:
-            answer = any_way(fetch, sub.url, _parse_answer, sub.headers, port=self._group_port(),
+            answer = any_way(fetch, sub.url, _parse_answer, sub.headers, group_port=self._group_port,
                              on_fallback=lambda way, errors: self._post_event(
                                  Event.LOG, T.subs.fallback.format(name=sub.name, way=way, errors=errors)))
         except (OSError, ValueError) as e:  # ValueError — недопустимый URL или заголовок

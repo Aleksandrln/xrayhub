@@ -1,5 +1,5 @@
 """Счётчики групп: время работы — с перехода в «работает» (у плашки — пока работает хоть одна группа); объём
-трафика — с запуска приложения или сброса: сумма объёмов за интервал из событий ядра "stats" по порту группы."""
+трафика — с запуска приложения или сброса: сумма объёмов за интервал из событий ядра "stats"."""
 from __future__ import annotations
 
 import time
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     from app.controller import Controller
     from app.state.models import Group
-    from engine.status import PortStats
+    from engine.status import GroupStats
 
 
 def traffic_cells(speed: tuple[float, float] | None, volume: tuple[int, int]) -> list[str]:
@@ -37,10 +37,10 @@ class Counters:
         now = time.monotonic()
         self.since = {g.id: self.since.get(g.id, now) for g in ctrl.store.groups if group_status(ctrl, g)[1] == GREEN}
 
-    def add(self, groups: Iterable[Group], ports: dict[int, PortStats]) -> None:
-        """ports — объём портов за интервал (Ports.stats): к группе — по её текущему порту."""
+    def add(self, groups: Iterable[Group], stats: dict[str, GroupStats]) -> None:
+        """stats — объём групп за интервал (Ports.stats)."""
         for g in groups:
-            if s := ports.get(g.port):
+            if s := stats.get(g.id):
                 up, down = self.volume.get(g.id, (0, 0))
                 self.volume[g.id] = (up + s.up_bytes, down + s.down_bytes)
                 self.total = (self.total[0] + s.up_bytes, self.total[1] + s.down_bytes)

@@ -23,14 +23,12 @@ _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: Y
 
 
 def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
-    """Состояние порта группы."""
+    """Состояние группы и её порта."""
     if not g.refs:
         return T.status.empty, GREY
-    if not g.port:
-        return T.status.no_port, GREY
     if not g.enabled:
         return T.status.off, GREY
-    if error := ctrl.ports.error(g.port):
+    if error := ctrl.ports.error(g):
         return error, RED
     if not ctrl.store.catalog.resolve(g):
         return T.status.server_missing, RED
@@ -152,15 +150,13 @@ def conn_rule(ctrl: Controller, c: dict) -> str:
 
 
 def conn_out(ctrl: Controller, rule_id: str) -> str:
-    """Выход соединения правила rule_id — текущая цель правила: группа порта, «Напрямую» или порт, если группы
-    с ним нет. Соединение, открытое до смены цели, остаётся на прежней."""
+    """Выход соединения правила rule_id — текущая цель правила: группа или «Напрямую»; "" — группы уже нет.
+    Соединение, открытое до смены цели, остаётся на прежней."""
     target = DIRECT if rule_id == CORES else ctrl.routing.targets.get(rule_id)
     if target == DIRECT:
         return T.rules.direct
-    if isinstance(target, int):
-        g = next((g for g in ctrl.store.groups if g.port == target), None)
-        return group_title(g) if g else T.conns.port.format(port=target)
-    return ""
+    g = ctrl.store.groups.get(target) if target else None
+    return group_title(g) if g else ""
 
 
 def rule_speeds(ctrl: Controller) -> dict[str, float]:
@@ -187,7 +183,7 @@ def off_fate(ctrl: Controller) -> str:
 
 
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
-    """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему порт
+    """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему группа
     не работает и что вместо него: у выключенной группы — как у «Все остальные» (off_fate), иначе запасное
     действие."""
     out = {"target": action_name(rule.action), "detail": "", "detail_tone": GREY, "dot_tone": GREY}
@@ -203,7 +199,7 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
     if ctrl.ports.group_up(g):
         ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
         name = split_flag(srv.name)[1] if srv else ""
-        detail = " · ".join(x for x in (name, ping, f":{g.port}") if x)
+        detail = " · ".join(x for x in (name, ping, f":{g.port}" if g.port else "") if x)
         return out | {"detail": detail, "dot_tone": GREEN}
     status, tone = group_status(ctrl, g)
     action = fallback if g.enabled or rule.id == OTHERS else off_fate(ctrl)

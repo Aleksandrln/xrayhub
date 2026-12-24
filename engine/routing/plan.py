@@ -1,7 +1,7 @@
 """План маршрутизации по приложениям: правила XrayHub (Route) → слоты раскладки sing-box и пользователи хаба xray.
 
-Цель правила — порт группы в xray, DIRECT или BLOCK. Через прокси sing-box шлёт трафик слота по VLESS в хаб xray
-с пользователем слота, хаб ведёт его по правилам порта группы.
+Цель правила — группа (её id), DIRECT или BLOCK. Через прокси sing-box шлёт трафик слота по VLESS в хаб xray
+с пользователем слота, хаб ведёт его по правилам группы.
 
 Правила адресов и сетей с via_ports действуют и на трафик портов групп — в xray (port_rule); правила приложений —
 только в sing-box: приложение видит только он.
@@ -21,16 +21,21 @@ from engine.singbox import rules
 from engine.xray.config import PortRule
 from engine.singbox.layout import OTHERS, Layout, Slot, slot_user
 
-DIRECT, BLOCK = "direct", "block"  # цели правила, кроме порта xray
+DIRECT, BLOCK = "direct", "block"  # цели правила, кроме группы
 _MIN_SLOTS = 16
 _STEP = 2  # промежуток между правилами новой раскладки: место для вставки
 
 
+def is_group(target: str) -> bool:
+    """Цель правила — id группы, не DIRECT и не BLOCK."""
+    return target not in (DIRECT, BLOCK)
+
+
 @dataclass
 class Route:
-    """Правило XrayHub для sing-box. target — локальный порт xray, DIRECT или BLOCK.
+    """Правило XrayHub для sing-box. target — id группы, DIRECT или BLOCK.
     Условия — AND, значения внутри списка — OR; пустой список условием не считается."""
-    target: int | str
+    target: str
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы
     ip_cidr: list[str] = field(default_factory=list)
@@ -67,7 +72,7 @@ class Entry:
     """Правило в слоте: условия (headless rules sing-box) и цель."""
     rule_id: str
     rules: list[dict]
-    target: int | str
+    target: str
 
 
 @dataclass(frozen=True)
@@ -76,13 +81,13 @@ class Plan:
     entries: dict[Slot, Entry]  # OTHERS — всегда
 
     @property
-    def app_rules(self) -> dict[str, int]:
-        """Правила приложений через прокси: пользователь слота в хабе xray → порт группы. У слота без порта
+    def app_rules(self) -> dict[str, str]:
+        """Правила приложений через прокси: пользователь слота в хабе xray → id группы. У слота без группы
         пользователя нет: хаб его отклоняет (блокировка)."""
-        return {slot_user(s): e.target for s, e in self.entries.items() if isinstance(e.target, int)}
+        return {slot_user(s): e.target for s, e in self.entries.items() if is_group(e.target)}
 
     @cached_property
-    def targets(self) -> dict[str, int | str]:
+    def targets(self) -> dict[str, str]:
         """id правила → цель."""
         return {e.rule_id: e.target for e in self.entries.values()}
 

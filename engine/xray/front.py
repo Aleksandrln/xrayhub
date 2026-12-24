@@ -3,8 +3,9 @@
 слушает отдельный процесс: его перезапуск или остановка закрывает соединения только этого порта."""
 from __future__ import annotations
 
+import contextlib
 import threading
-from typing import Callable
+from typing import Callable, Iterator
 
 from common import loopback
 from common.texts import T
@@ -67,6 +68,17 @@ class Fronts:
                     f.backoff.reset()
                     self._start(f)
 
+    @contextlib.contextmanager
+    def temporary(self, spec: FrontSpec) -> Iterator[int]:
+        """Передний на свободном порту на время with — запросы программы через группу без порта. OSError — не
+        открылся. Из любого потока."""
+        port = loopback.free_port()
+        with Xray(self._exe, self._output(port)) as x:
+            if detail := self._open(x, port, spec):
+                self._events.log(T.xray.front_failed_log.format(port=port, error=detail))
+                raise OSError(T.xray.front_failed)
+            yield port
+
     def stop(self) -> None:
         """Остановить все передние; apply запускает их снова."""
         with self._lock:
@@ -84,6 +96,16 @@ class Fronts:
         prefix = f"[xray :{port}] "
         return lambda line: self._events.log(log_line(prefix, line))
 
+    def _open(self, x: Xray, port: int, spec: FrontSpec) -> str:
+        """Запустить x и дождаться порта; пусто — слушает, иначе причина для лога, x остановлен. OSError — нет файла."""
+        x.start(front_config(port, spec, self._loglevel))
+        if x.wait_until(lambda: loopback.listening(port), _OPEN_TIMEOUT, 0.02):
+            return ""
+        if x.alive:
+            x.stop()
+            return T.xray.front_timeout.format(sec=_OPEN_TIMEOUT)
+        return T.xray.exited_at_start.format(lines=x.last_lines(8))
+
     def _start(self, f: _Front, check_busy: bool = False) -> None:
         """check_busy — порт, который не слушал свой передний: занят ли он другой программой. После своего процесса
         не проверяется: ОС может освободить порт не сразу."""
@@ -91,16 +113,11 @@ class Fronts:
             self._failed(f, T.xray.port_busy, T.xray.port_busy)
             return
         try:
-            f.xray.start(front_config(f.port, f.spec, self._loglevel))
+            detail = self._open(f.xray, f.port, f.spec)
         except OSError as e:
             self._failed(f, start_error(e), T.xray.front_failed, retry=False)
             return
-        if not f.xray.wait_until(lambda: loopback.listening(f.port), _OPEN_TIMEOUT, 0.02):
-            if f.xray.alive:
-                f.xray.stop()
-                detail = T.xray.front_timeout.format(sec=_OPEN_TIMEOUT)
-            else:
-                detail = T.xray.exited_at_start.format(lines=f.xray.last_lines(8))
+        if detail:
             self._failed(f, detail, T.xray.front_failed)
             return
         f.error = ""

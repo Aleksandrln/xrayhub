@@ -96,7 +96,7 @@ def test_restart_writes_all_files(rules):
     r, log, api, folder = rules
     (folder / "old").mkdir(parents=True)
     (folder / "old" / "slot-0.json").write_text("{}")
-    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(BLOCK, ["b.exe"], id="b")], _others(BLOCK))
+    plan = r.plan([Route("g1", ["a.exe"], id="a"), Route(BLOCK, ["b.exe"], id="b")], _others(BLOCK))
     r.restart(plan)
     assert [f.name for f in folder.iterdir()] == [plan.layout.gen]  # набор прежней раскладки удалён
     files = {f.stem: json.loads(f.read_text())["rules"] for f in (folder / plan.layout.gen).iterdir()}
@@ -113,7 +113,7 @@ def test_transitions_never_bypass(rules):
     """Промежуточное состояние — прежний или новый план, мимо прокси трафик не уходит."""
     r, log, api, _ = rules
     a = lambda target, *procs: Route(target, list(procs) or ["a.exe"], id="a")  # noqa: E731
-    r.restart(r.plan([a(10808)], _others()))
+    r.restart(r.plan([a("g1")], _others()))
     r.select(api)
 
     def step(*routes, others=DIRECT):
@@ -122,24 +122,24 @@ def test_transitions_never_bypass(rules):
         return list(log)
 
     assert step(a(DIRECT)) == [("select", "1", "direct")]                     # условия те же — только выбор
-    assert step(a(10808)) == [("select", "1", "xr")]
+    assert step(a("g1")) == [("select", "1", "xr")]
     assert step(a(DIRECT, "a.exe", "b.exe")) == [("write", "slot-1", 1), ("select", "1", "direct")]
     assert step(a(BLOCK)) == [("select", "1", "xr"),                                  # хаб без порта: блок
                               ("write", "slot-1-block", 1), ("write", "slot-1", 0)]
-    assert step(a(10808)) == [("write", "slot-1", 1), ("write", "slot-1-block", 0)]
+    assert step(a("g1")) == [("write", "slot-1", 1), ("write", "slot-1-block", 0)]
     b = Route(DIRECT, ["b.exe"], id="b")
-    assert step(b, a(10808)) == [("select", "0", "direct"), ("write", "slot-0", 1)]  # вставка перед
-    assert step(a(10808)) == [("write", "slot-0", 0)]                                 # удаление
-    assert step(a(10808), b) == [("select", "3", "direct"), ("write", "slot-3", 1)]
-    assert step(b, a(10808)) == [("select", "5", "xr"), ("write", "slot-5", 1),      # перенос: сначала новое
+    assert step(b, a("g1")) == [("select", "0", "direct"), ("write", "slot-0", 1)]  # вставка перед
+    assert step(a("g1")) == [("write", "slot-0", 0)]                                 # удаление
+    assert step(a("g1"), b) == [("select", "3", "direct"), ("write", "slot-3", 1)]
+    assert step(b, a("g1")) == [("select", "5", "xr"), ("write", "slot-5", 1),      # перенос: сначала новое
                                  ("write", "slot-1", 0)]                              # место, потом старое
-    assert step(b, a(10808), others=BLOCK) == [("select", "others", "xr"), ("write", "slot-others-block", 1)]
+    assert step(b, a("g1"), others=BLOCK) == [("select", "others", "xr"), ("write", "slot-others-block", 1)]
 
 
 def test_apply_without_api_selects_on_start(rules):
     r, log, api, _ = rules
     r.restart(r.plan([Route(DIRECT, ["a.exe"], id="a")], _others()))
-    r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others()), None)
+    r.apply(r.plan([Route("g1", ["a.exe"], id="a")], _others()), None)
     assert not [x for x in log if x[0] == "select"]
     r.select(api)
     assert ("select", "1", "xr") in log and ("select", "others", "direct") in log
@@ -155,7 +155,7 @@ def test_failed_select_retried(rules):
         def select(self, selector, outbound):
             raise ClashError("PUT: HTTP 500")
 
-    plan = r.plan([Route(10808, ["a.exe"], id="a")], _others())
+    plan = r.plan([Route("g1", ["a.exe"], id="a")], _others())
     with pytest.raises(ClashError):
         r.apply(plan, Failing())
     log.clear()
@@ -169,9 +169,9 @@ def _rule_of(plan, chains):
 
 def test_app_users_and_rule_of(rules):
     r, *_ = rules
-    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b"),
-                   Route(BLOCK, ["c.exe"], id="c")], _others(10900))
-    assert plan.app_rules == {"slot-1": 10808, "slot-others": 10900}  # у блокирующего пользователя в хабе нет
+    plan = r.plan([Route("g1", ["a.exe"], id="a"), Route(DIRECT, ["b.exe"], id="b"),
+                   Route(BLOCK, ["c.exe"], id="c")], _others("g2"))
+    assert plan.app_rules == {"slot-1": "g1", "slot-others": "g2"}  # у блокирующего пользователя в хабе нет
     gen = plan.layout.gen
     assert _rule_of(plan, [f"xr-{gen}-1", f"sel-{gen}-1"]) == "a"
     assert _rule_of(plan, [DIRECT, f"sel-{gen}-others"]) == "others"
@@ -189,26 +189,26 @@ _C = dict(processPath="/x/c.exe", host="c.com", network="tcp", destinationPort="
 
 @pytest.mark.parametrize("case, routes, others, switched, closed", [
     ("ничего не изменилось", None, DIRECT, set(), []),
-    ("перенос правила в другую группу", [Route(10900, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
+    ("перенос правила в другую группу", [Route("g2", ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
     ("правило → «Напрямую»", [Route(DIRECT, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
     ("правило → «Блокировать»", [Route(BLOCK, ["a.exe", "z.exe"], id="a")], DIRECT, set(), ["ca", "cz"]),
     ("правило удалено → «Все остальные»", [], DIRECT, set(), ["ca", "cz"]),
-    ("правило удалено, «Все остальные» туда же", [], 10808, set(), ["cc"]),
+    ("правило удалено, «Все остальные» туда же", [], "g1", set(), ["cc"]),
     ("перенос одного exe в правило другой группы",
-     [Route(10900, ["a.exe"], id="n"), Route(10808, ["z.exe"], id="a")], DIRECT, set(), ["ca"]),
+     [Route("g2", ["a.exe"], id="n"), Route("g1", ["z.exe"], id="a")], DIRECT, set(), ["ca"]),
     ("перенос одного exe в правило той же цели",
-     [Route(10808, ["a.exe"], id="n"), Route(10808, ["z.exe"], id="a")], DIRECT, set(), []),
+     [Route("g1", ["a.exe"], id="n"), Route("g1", ["z.exe"], id="a")], DIRECT, set(), []),
     ("новое правило для приложения из «Все остальные»",
-     [Route(10808, ["a.exe", "z.exe"], id="a"), Route(10900, ["c.exe"], id="c")], DIRECT, set(), ["cc"]),
-    ("сменился сервер группы правила", None, DIRECT, {10808}, ["ca", "cz"]),
-    ("сменился сервер другой группы", None, DIRECT, {10900}, []),
-    ("смена цели «Все остальные»", None, 10900, set(), ["cc"]),
+     [Route("g1", ["a.exe", "z.exe"], id="a"), Route("g2", ["c.exe"], id="c")], DIRECT, set(), ["cc"]),
+    ("сменился сервер группы правила", None, DIRECT, {"g1"}, ["ca", "cz"]),
+    ("сменился сервер другой группы", None, DIRECT, {"g2"}, []),
+    ("смена цели «Все остальные»", None, "g2", set(), ["cc"]),
 ])
 def test_reconnect(rules, case, routes, others, switched, closed):
     """Закрываются открытые соединения, чей путь по новому плану другой: другая цель первого подходящего правила
     или порт, где ядро сменило сервер. Соединения ядер (не слоты) — никогда."""
     r, log, api, _ = rules
-    start = [Route(10808, ["a.exe", "z.exe"], id="a")]
+    start = [Route("g1", ["a.exe", "z.exe"], id="a")]
     plan = r.plan(start, _others())
     r.restart(plan)
     r.select(api)
@@ -224,11 +224,11 @@ def test_reconnect_after_rule_gone(rules):
     """Правило удалено, его соединение осталось на той же цели («Все остальные» туда же): при следующей смене
     цели оно проверяется по цели ушедшего правила."""
     r, log, api, _ = rules
-    plan = r.plan([Route(10808, ["c.exe"], id="c")], _others(10808))
+    plan = r.plan([Route("g1", ["c.exe"], id="c")], _others("g1"))
     r.restart(plan)
     g = plan.layout.gen
     api.conns = [_conn("cc", f"xr-{g}-1", g, 1, **_C)]
-    r.apply(r.plan([], _others(10808)), api)
+    r.apply(r.plan([], _others("g1")), api)
     assert not [x for x in log if x[0] == "close"]
     r.apply(r.plan([], _others(BLOCK)), api)
     assert [x[1] for x in log if x[0] == "close"] == ["cc"]
@@ -237,16 +237,16 @@ def test_reconnect_after_rule_gone(rules):
 def test_reconnect_unknown_process(rules):
     """Путь процесса не найден: условие не проверить — правило то же, если оно не изменилось, иначе закрыть."""
     r, log, api, _ = rules
-    plan = r.plan([Route(10808, ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
+    plan = r.plan([Route("g1", ["a.exe"], id="a"), Route(DIRECT, domains=["b.com"], id="b")], _others())
     r.restart(plan)
     g = plan.layout.gen
     api.conns = [_conn("c1", f"xr-{g}-1", g, 1, host="a.com", network="tcp"),
                  _conn("c3", DIRECT, g, 3, host="b.com", network="tcp")]
-    r.apply(r.plan([Route(10808, ["a.exe"], id="a"), Route(10900, domains=["b.com"], id="b")], _others()), api)
+    r.apply(r.plan([Route("g1", ["a.exe"], id="a"), Route("g2", domains=["b.com"], id="b")], _others()), api)
     assert [x[1] for x in log if x[0] == "close"] == ["c3"]
     log.clear()
     api.conns = api.conns[:1]
-    r.apply(r.plan([Route(10900, ["a.exe"], id="a"), Route(10900, domains=["b.com"], id="b")], _others()), api)
+    r.apply(r.plan([Route("g2", ["a.exe"], id="a"), Route("g2", domains=["b.com"], id="b")], _others()), api)
     assert [x[1] for x in log if x[0] == "close"] == ["c1"]
 
 
@@ -260,11 +260,11 @@ def test_reconnect_refused_udp(rules):
     plan = r.plan([Route(BLOCK, ["a.exe"], id="a")], _others(BLOCK))
     r.restart(plan)
     api.conns = [_refused("ra", processPath="/x/a.exe"), _refused("rc", processPath="/x/c.exe")]
-    r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(BLOCK)), api)   # с a.exe блокировка снята
+    r.apply(r.plan([Route("g1", ["a.exe"], id="a")], _others(BLOCK)), api)   # с a.exe блокировка снята
     assert [x[1] for x in log if x[0] == "close"] == ["ra"]
     log.clear()
     api.conns.append(_refused("ra", processPath="/x/a.exe"))
-    r.apply(r.plan([Route(10808, ["a.exe"], id="a")], _others(DIRECT)), api)  # «Все остальные» — напрямую
+    r.apply(r.plan([Route("g1", ["a.exe"], id="a")], _others(DIRECT)), api)  # «Все остальные» — напрямую
     assert sorted(x[1] for x in log if x[0] == "close") == ["ra", "rc"]
 
 
@@ -346,8 +346,8 @@ def test_port_rule():
     """Правило для портов в xray: только без приложений и с условием; суффиксы и диапазоны — как в sing-box."""
     assert routing.port_rule(Route(DIRECT, ["a.exe"], domains=["x.com"])) is None
     assert routing.port_rule(Route(DIRECT)) is None
-    pr = routing.port_rule(Route(10808, domains=["Example.com", ".sub.org"], ip_cidr=["1.2.3.4"],
+    pr = routing.port_rule(Route("g1", domains=["Example.com", ".sub.org"], ip_cidr=["1.2.3.4"],
                                  ports=[443, "8000-9000", ":1024", "60000:"]))
-    assert pr.target == 10808 and pr.match == {
+    assert pr.target == "g1" and pr.match == {
         "domain": ["domain:example.com", "regexp:\\.sub\\.org$"], "ip": ["1.2.3.4"],
         "port": "443,8000-9000,1-1024,60000-65535"}
