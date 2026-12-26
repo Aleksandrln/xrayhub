@@ -6,8 +6,8 @@ from engine.routing.plan import BLOCK, DIRECT, HubGroup, Route
 def test_router_state():
     """Формат команды apply (docs/router.md): программы — отдельно от адресов и сетей, диапазоны портов — через «:»."""
     routes = [Route("s", BLOCK, domains=[" a.com", ".b.com"], ip_cidr=["10.0.0.0/8"], ports=[443, "8000-9000", ":1024"]),
-              Route("a", "g1", ["a.exe", "C:\\B\\b.exe"], children=True, override=True),
-              Route("b", DIRECT, ["c.exe"], override=True)]
+              Route("a", "g1", ["a.exe", "C:\\B\\b.exe"], children=True),
+              Route("b", DIRECT, ["c.exe"], obey=True)]
     state = routing.router_state(routes, "g1", {"g1": HubGroup("uuid", 7, "ssh")}, 20001, ["xray.exe"])
     assert state == {
         "hub_port": 20001, "groups": {"g1": {"name": "ssh", "user": "uuid", "rev": 7}}, "protect": ["xray.exe"],
@@ -15,8 +15,8 @@ def test_router_state():
         "rules": [{"id": "s", "action": "block", "domains": ["a.com", ".b.com"], "cidrs": ["10.0.0.0/8"],
                    "ports": ["443", "8000:9000", ":1024"]},
                   {"id": "a", "action": "group", "group": "g1", "apps": ["a.exe", "C:\\B\\b.exe"], "children": True,
-                   "override": True},
-                  {"id": "b", "action": "direct", "apps": ["c.exe"], "children": False, "override": False}]}
+                   "obey": False},
+                  {"id": "b", "action": "direct", "apps": ["c.exe"], "children": False, "obey": True}]}
 
 
 def test_port_rule():

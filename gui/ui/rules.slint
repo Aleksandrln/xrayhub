@@ -25,7 +25,7 @@ export struct RuleRow {
     dot_tone: string,
     traffic: string,
     children: bool,  // правило приложений действует и на запущенные ими процессы
-    override: bool,  // даже если у тех есть своё правило
+    obey: bool,  // правило запустившей программы важнее этого
 }
 
 // Строка рамки о других перехватчиках: kind — head (подзаголовок), text, ok (как надо), bad (как не надо).
@@ -188,10 +188,19 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
+        if !root.site: Rectangle {  // место есть и без значка: столбцы не сдвигаются
+            width: 28px;
+            if root.r.obey: IconButton {
+                icon: @image-url("icons/obey.svg");
+                hint: T.hint.obey;
+                tint: Theme.grey;
+                clicked => { Rules.open(root.r.id); }
+                menu => { root.open-menu(); }
+            }
+        }
         if !root.site: IconButton {
-            icon: root.r.children && root.r.override ? @image-url("icons/children-all.svg")
-                : @image-url("icons/children.svg");
-            hint: !root.r.children ? T.hint.children_off : root.r.override ? T.hint.children_all : T.hint.children_on;
+            icon: @image-url("icons/children.svg");
+            hint: root.r.children ? T.hint.children_on : T.hint.children_off;
             on: root.r.children;
             anchor: false;
             tint: Theme.grey;

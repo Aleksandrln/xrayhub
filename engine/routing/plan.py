@@ -29,7 +29,7 @@ class Route:
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"
     children: bool = False
-    override: bool = False  # вместе с children: и потомкам со своим правилом
+    obey: bool = False  # правило предка с children важнее этого
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ def _rule_spec(r: Route) -> dict:
     """ValueError — неверный порт."""
     out = {"id": r.id, **_goal(r.target)}
     if r.processes:
-        return out | {"apps": r.processes, "children": r.children, "override": r.children and r.override}
+        return out | {"apps": r.processes, "children": r.children, "obey": r.obey}
     single, ranges = rules.port_items(r.ports)
     return out | {"domains": [d.strip() for d in r.domains], "cidrs": r.ip_cidr, "ports": [*map(str, single), *ranges]}
 

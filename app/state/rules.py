@@ -139,14 +139,13 @@ class RuleList(list[Rule]):
         return True
 
     def mergeable(self, rule_id: str) -> list[Rule]:
-        """Правила приложений, которые можно объединить с этим: цель, включённость и флажки дочерних
-        процессов те же."""
+        """Правила приложений, которые можно объединить с этим: цель, включённость, children и obey те же."""
         r = self.get(rule_id)
         if r not in self or is_site(r):
             return []
 
         def key(x: Rule) -> tuple:
-            return x.action, x.group_id, x.enabled, x.children, x.children and x.override
+            return x.action, x.group_id, x.enabled, x.children, x.obey
 
         return [x for x in self.apps if x is not r and key(x) == key(r)]
 

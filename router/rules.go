@@ -34,8 +34,8 @@ type target struct {
 type ruleSpec struct {
 	ID       string   `json:"id"`
 	Apps     []string `json:"apps"`     // «имя.exe», полный путь или папка — с разделителем на конце
-	Children bool     `json:"children"` // и потомкам без своего правила
-	Override bool     `json:"override"` // вместе с Children: и потомкам со своим правилом
+	Children bool     `json:"children"` // и потомкам
+	Obey     bool     `json:"obey"`     // правило предка с Children важнее этого
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
 	CIDRs    []string `json:"cidrs"`
 	Ports    []string `json:"ports"` // «443», «8000:9000», «:1024», «1024:»
@@ -65,8 +65,7 @@ type ruleSet struct {
 	protect map[string]bool
 	others  target
 
-	inherit  bool // есть правило с Children
-	override bool // есть правило с Children и Override
+	inherit bool // есть правило с Children
 }
 
 type verdict struct {
@@ -192,7 +191,6 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			continue
 		}
 		s.inherit = s.inherit || r.Children
-		s.override = s.override || r.Children && r.Override
 		for _, a := range r.Apps {
 			key := normPath(a)
 			if key == "" {
@@ -274,21 +272,19 @@ func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verd
 		}
 	}
 	v = verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
-	found := false // решает ближайшее правило с Override, нет такого — просто ближайшее
-	for i, path := range chain {
+	for i, path := range chain { // вверх до первого правила без Obey
 		r, reason := s.own(normPath(path))
-		switch {
-		case r == nil:
+		if r == nil {
 			continue
-		case i == 0:
+		}
+		if i == 0 {
 			v = verdict{target: r.target, Rule: r.ID, Reason: reason}
-		case r.Children && (!found || r.Override):
+		} else if r.Children {
 			v = verdict{target: r.target, Rule: r.ID, Reason: reasonChild, By: path}
 		}
-		if !s.override || r.Children && r.Override {
+		if !r.Obey {
 			return v, true
 		}
-		found = true
 	}
 	return v, !s.inherit
 }

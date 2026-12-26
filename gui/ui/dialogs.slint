@@ -31,7 +31,7 @@ export global Dialogs {
     in-out property <string> procs;
     in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
     in-out property <bool> rule-children;  // правило приложений действует и на запущенные ими процессы
-    in-out property <bool> rule-override;  // даже если у тех есть своё правило
+    in-out property <bool> rule-over-parent;  // оно важнее правила запустившей программы (не Rule.obey)
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
@@ -383,15 +383,15 @@ component RuleForm inherits Card {
         }
         CheckField {
             text: T.rule_dialog.children;
-            hint: Dialogs.rule-override ? T.rule_dialog.children_all : T.rule_dialog.children_hint;
+            hint: T.rule_dialog.children_hint;
             hint-width: root.inner;
             checked <=> Dialogs.rule-children;
         }
-        if Dialogs.rule-children: CheckField {
-            text: T.rule_dialog.override;
-            hint: T.rule_dialog.override_hint;
+        CheckField {
+            text: T.rule_dialog.over_parent;
+            hint: T.rule_dialog.over_parent_hint;
             hint-width: root.inner;
-            checked <=> Dialogs.rule-override;
+            checked <=> Dialogs.rule-over-parent;
         }
     }
     if Dialogs.rule-site: VerticalLayout {

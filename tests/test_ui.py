@@ -270,13 +270,13 @@ def test_rule_dialog_new_group_name():
     page = SimpleNamespace(_win=SimpleNamespace(ctrl=ctrl), _layer=layer, _server=object(), _site=False,
                            _choice=(rule._NEW, ""))
     page._g = g = SimpleNamespace(ports="", domains="", ip="", rule_tun=True, rule_ports=False, rule_children=False,
-                                  rule_override=False)
+                                  rule_over_parent=False)
     saved = []
     for g.rule_name, g.procs in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe"), (" Игры ", "steam.exe"),
                                  ("", "")]:
         rule.RuleDialog._on_ok(page, Rule(), saved.append)
     assert created == ["Claude, steam", "Игры", ""]
-    assert all(r.action == GROUP and r.group_id == "g" and not r.children for r in saved)
+    assert all(r.action == GROUP and r.group_id == "g" and not r.children and r.obey for r in saved)
 
 
 def test_others_chip_menu(tmp_path):

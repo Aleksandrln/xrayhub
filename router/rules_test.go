@@ -57,39 +57,33 @@ func TestDecideByProgram(t *testing.T) {
 	}
 }
 
-// Правило с Override важнее правил потомков, кроме таких же: из нескольких решает ближайшее.
-func TestOverride(t *testing.T) {
+// Правило с Obey уступает правилу предка с Children; решает ближайшее правило без Obey, нет такого — последнее найденное.
+func TestObey(t *testing.T) {
 	const term, cmd, shell = `C:\Apps\term.exe`, `C:\Windows\cmd.exe`, `C:\Windows\explorer.exe`
-	override := func(id, app string, children bool) ruleSpec {
-		r := appRule(id, children, app)
-		r.Override = true
-		return r
-	}
+	obey := func(r ruleSpec) ruleSpec { r.Obey = true; return r }
 	site := ruleSpec{ID: "site", Ports: []string{"53"}, target: target{Action: actionDirect}}
-	own, plainCmd := appRule("curl", false, curl), appRule("cmd", false, cmd)
-	strong := override("term", term, true)
+	own, tree, top := appRule("curl", false, curl), appRule("term", true, term), appRule("shell", true, shell)
+	alone, plainCmd := appRule("term", false, term), appRule("cmd", false, cmd)
 	for _, c := range []struct {
 		name, rule, reason string
 		rules              []ruleSpec
 		chain              []string
 	}{
-		{"важнее своего правила", "term", reasonChild, []ruleSpec{own, strong}, []string{curl, term}},
-		{"через программу без правила", "term", reasonChild, []ruleSpec{own, strong}, []string{curl, cmd, term}},
-		{"через правило без children", "term", reasonChild, []ruleSpec{plainCmd, strong}, []string{curl, cmd, term}},
-		{"тот же exe без предка", "curl", reasonExe, []ruleSpec{own, strong}, []string{curl, shell}},
-		{"без children не действует", "curl", reasonExe, []ruleSpec{own, override("term", term, false)},
-			[]string{curl, term}},
-		{"дальний предок без override", "curl", reasonExe, []ruleSpec{own, strong, appRule("shell", true, shell)},
-			[]string{curl, shell}},
-		{"ближний без override", "others", reasonOthers, []ruleSpec{plainCmd, strong, appRule("shell", true, shell)},
-			[]string{curl, cmd, shell}},
-		{"из двух — ближний", "term", reasonChild, []ruleSpec{own, strong, override("shell", shell, true)},
+		{"своё важнее", "curl", reasonExe, []ruleSpec{own, tree}, []string{curl, term}},
+		{"уступает предку", "term", reasonChild, []ruleSpec{obey(own), tree}, []string{curl, term}},
+		{"через программу без правила", "term", reasonChild, []ruleSpec{obey(own), tree}, []string{curl, cmd, term}},
+		{"предков с правилом нет", "curl", reasonExe, []ruleSpec{obey(own), tree}, []string{curl, shell}},
+		{"правило предка — не для потомков", "curl", reasonExe, []ruleSpec{obey(own), alone, top},
 			[]string{curl, term, shell}},
-		{"своё с override важнее предка", "term", reasonExe, []ruleSpec{strong, override("shell", shell, true)},
-			[]string{term, shell}},
-		{"предок — та же программа", "term", reasonExe, []ruleSpec{strong}, []string{term, term}},
-		{"ядро", "", reasonProtect, []ruleSpec{strong}, []string{"xray.exe", term}},
-		{"правило адреса", "site", reasonSite, []ruleSpec{strong, site}, []string{curl, term}},
+		{"решает ближайший", "term", reasonChild, []ruleSpec{obey(own), tree, top}, []string{curl, term, shell}},
+		{"предок тоже уступает", "shell", reasonChild, []ruleSpec{obey(own), obey(tree), top},
+			[]string{curl, term, shell}},
+		{"предку уступать некому", "term", reasonChild, []ruleSpec{obey(own), obey(tree)}, []string{curl, term, shell}},
+		{"уступающий предок не для потомков", "term", reasonChild, []ruleSpec{obey(plainCmd), tree},
+			[]string{curl, cmd, term}},
+		{"и выше правил нет", "others", reasonOthers, []ruleSpec{obey(plainCmd), tree}, []string{curl, cmd}},
+		{"ядро", "", reasonProtect, []ruleSpec{obey(own), tree}, []string{"xray.exe", term}},
+		{"правило адреса", "site", reasonSite, []ruleSpec{obey(own), tree, site}, []string{curl, term}},
 	} {
 		dst := netip.MustParseAddrPort("1.1.1.1:53")
 		if v := mustRules(t, c.rules...).decide(c.chain, "", dst); v.Rule != c.rule || v.Reason != c.reason {
@@ -102,8 +96,8 @@ func TestOverride(t *testing.T) {
 func TestRouteIsFinal(t *testing.T) {
 	tree := appRule("tree", true, tg)
 	site := ruleSpec{ID: "site", Ports: []string{"53"}, target: target{Action: actionDirect}}
-	strong := tree
-	strong.Override = true
+	obey := appRule("own", false, curl)
+	obey.Obey = true
 	for _, c := range []struct {
 		name  string
 		rules []ruleSpec
@@ -114,10 +108,9 @@ func TestRouteIsFinal(t *testing.T) {
 		{"правила нет, но предок может решить", []ruleSpec{tree}, []string{curl}, 443, false},
 		{"правил для потомков нет", []ruleSpec{appRule("alone", false, tg)}, []string{curl}, 443, true},
 		{"своё правило", []ruleSpec{tree, appRule("own", false, curl)}, []string{curl}, 443, true},
-		{"своё правило, но предок может быть важнее", []ruleSpec{strong, appRule("own", false, curl)}, []string{curl},
-			443, false},
-		{"своё правило с override", []ruleSpec{strong}, []string{tg}, 443, true},
-		{"решил предок с override", []ruleSpec{strong, appRule("own", false, curl)}, []string{curl, tg}, 443, true},
+		{"своё правило уступает предку", []ruleSpec{tree, obey}, []string{curl}, 443, false},
+		{"уступает, но правил для потомков нет", []ruleSpec{obey}, []string{curl}, 443, true},
+		{"уступило предку", []ruleSpec{tree, obey}, []string{curl, tg}, 443, true},
 		{"решил предок", []ruleSpec{tree}, []string{curl, tg}, 443, true},
 		{"правило адреса", []ruleSpec{tree, site}, []string{curl}, 53, true},
 		{"ядро", []ruleSpec{tree}, []string{"xray.exe"}, 443, true},

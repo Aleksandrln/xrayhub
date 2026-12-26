@@ -124,7 +124,7 @@ class RulesPage:
         letter = str(number) if number else title[:1].upper()
         return t | {"id": r.id, "key": _target_key(store, r), "letter": letter, "hue": app_hue(title),
                     "title": title, "path": path, "enabled": r.enabled,
-                    "active": store.rule_on(r), "children": r.children, "override": r.override,
+                    "active": store.rule_on(r), "children": r.children, "obey": r.obey,
                     "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
