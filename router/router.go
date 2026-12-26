@@ -32,6 +32,7 @@ const (
 
 // hubGroup — группа XrayHub в хабе xray.
 type hubGroup struct {
+	Name string `json:"name"` // для лога
 	User string `json:"user"` // UUID пользователя хаба
 	Rev  int    `json:"rev"`  // другой — у группы сменился сервер: её соединения закрываются
 }
@@ -116,6 +117,7 @@ func (r *router) exit(v verdict) (adapter.Outbound, error) {
 func (r *router) NewConnection(ctx context.Context, conn net.Conn, md adapter.InboundContext,
 	onClose N.CloseHandlerFunc) {
 	c, v := r.open(N.NetworkTCP, md, unbuffered(conn))
+	r.explain(ctx, c, v)
 	onClose = r.closed(c, onClose)
 	out, err := r.exit(v)
 	if err != nil {
@@ -129,6 +131,7 @@ func (r *router) NewConnection(ctx context.Context, conn net.Conn, md adapter.In
 func (r *router) NewPacketConnection(ctx context.Context, conn N.PacketConn, md adapter.InboundContext,
 	onClose N.CloseHandlerFunc) {
 	c, v := r.open(N.NetworkUDP, md, unbuffered(conn))
+	r.explain(ctx, c, v)
 	onClose = r.closed(c, onClose)
 	out, err := r.exit(v)
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +136,24 @@ func (p *process) walk() (paths []string, top *process) {
 		paths, top = append(paths, n.path), n
 	}
 	return paths, top
+}
+
+// describe — для лога: «curl.exe ← bash.exe ← ?»; «?» — родитель неизвестен: завершился до запуска router.
+func (t *procTree) describe(p *process) string {
+	if p == nil {
+		return "программа неизвестна"
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	paths, top := p.walk()
+	names := make([]string, 0, len(paths)+1)
+	for _, path := range paths {
+		names = append(names, cmp.Or(exeName(normPath(path)), "?"))
+	}
+	if top.parent == nil && (top.ppid != 0 || top.started.IsZero()) {
+		names = append(names, "?")
+	}
+	return strings.Join(names, " ← ")
 }
 
 // paths — то же для открытого соединения: предки, о которых событие пришло позже, уже видны.

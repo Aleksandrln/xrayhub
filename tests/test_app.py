@@ -279,9 +279,11 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert applied[-1]["protect"] == ["my-xray", exes.exe_name("xray")]
 
     c.ports._loaded[g.id] = _LOADED                          # сервер передан ядру
+    c.ports._titles[g.id] = "ssh"
     c.routing.sync()
     assert _verdicts(c) == [g.id, BLOCK]
-    assert applied[-1]["groups"] == {g.id: {"user": loopback.user_id(c.ports.secret, f"app-{g.id}"), "rev": 1}}
+    assert applied[-1]["groups"] == {
+        g.id: {"name": "ssh", "user": loopback.user_id(c.ports.secret, f"app-{g.id}"), "rev": 1}}
     c.ports._front_errors[10808] = "порт занят другой программой"                    # приложения — мимо порта
     c.routing.sync()
     assert _verdicts(c)[0] == g.id

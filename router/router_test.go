@@ -444,6 +444,37 @@ func TestVanishedProcess(t *testing.T) {
 	}
 }
 
+// TestExplain — строка лога о соединении: цель, правило, предки.
+func TestExplain(t *testing.T) {
+	now := time.Now().Add(-time.Hour)
+	tree := newProcTree(fakeOS{1: proc(1, 0, now, "term.exe"), 2: proc(2, 1, now.Add(time.Second), "curl.exe")}.query)
+	var out bytes.Buffer
+	factory := log.NewDefaultFactory(context.Background(), log.Formatter{DisableColors: true, DisableTimestamp: true}, &out,
+		"", nil, false)
+	if err := factory.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := &router{logger: factory.Logger(), tree: tree, conns: map[uint64]*conn{},
+		groups: map[string]hubGroup{"g1": {Name: "браузер", User: user1}}}
+	rule := ruleSpec{ID: "t", Apps: []string{"term.exe"}, target: target{Action: actionGroup, Group: "g1"}}
+	for _, children := range []bool{true, false} {
+		rule.Children = children
+		var err error
+		if r.rules, err = compileRules([]ruleSpec{rule}, nil, target{Action: actionDirect}); err != nil {
+			t.Fatal(err)
+		}
+		c, v := r.open(N.NetworkTCP, adapter.InboundContext{Domain: "a.com", Destination: M.ParseSocksaddr("198.18.0.2:80"),
+			ProcessInfo: &adapter.ConnectionOwner{ProcessID: 2}}, func() {})
+		r.explain(context.Background(), c, v)
+	}
+	for _, want := range []string{"a.com:80 → группа браузер, правило term.exe; curl.exe ← term.exe",
+		"a.com:80 → напрямую, «Все остальные»; curl.exe ← term.exe"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("нет %q в:\n%s", want, out.String())
+		}
+	}
+}
+
 // fakeIPConn — как соединение FakeIP в sing-box: буфер первого пакета — под обёрткой.
 type fakeIPConn struct{ N.NetPacketConn }
 

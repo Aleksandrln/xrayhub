@@ -85,3 +85,21 @@ func TestExitedProcessIsForgotten(t *testing.T) {
 		t.Errorf("в памяти %d процессов", len(tree.byPid))
 	}
 }
+
+func TestDescribe(t *testing.T) {
+	now := time.Now().Add(-time.Hour)
+	tree := newProcTree(fakeOS{
+		1: proc(1, 0, now, `C:\Term.exe`),
+		2: proc(2, 1, now.Add(time.Second), `C:\bin\curl.exe`),
+		4: proc(4, 3, now, `C:\bin\bash.exe`), // родитель завершился до запуска router
+	}.query)
+	never := func([]string) bool { return false }
+	app, _ := tree.find(2, never)
+	orphan, _ := tree.find(4, never)
+	for want, p := range map[string]*process{"curl.exe ← term.exe": app, "bash.exe ← ?": orphan,
+		"программа неизвестна": nil, "gone.exe ← ?": {procInfo: procInfo{pid: 9, path: `C:\gone.exe`}}} {
+		if got := tree.describe(p); got != want {
+			t.Errorf("%q, ждали %q", got, want)
+		}
+	}
+}

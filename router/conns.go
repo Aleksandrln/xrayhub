@@ -1,9 +1,13 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"io"
+	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -95,6 +99,22 @@ func (r *router) open(network string, md adapter.InboundContext, closeConn func(
 	c.id = r.next
 	r.conns[c.id] = c
 	return c, c.verdict
+}
+
+// explain — строка лога: куда идёт соединение, по какому правилу и какие предки программы известны.
+func (r *router) explain(ctx context.Context, c *conn, v verdict) {
+	host := c.host
+	if host == "" {
+		host = c.dst.Addr().String()
+	}
+	goal := map[string]string{actionDirect: "напрямую", actionBlock: "отказ"}[v.Action]
+	if v.Action == actionGroup {
+		r.mu.Lock()
+		goal = "группа " + cmp.Or(r.groups[v.Group].Name, v.Group)
+		r.mu.Unlock()
+	}
+	r.logger.InfoContext(ctx, net.JoinHostPort(host, strconv.Itoa(int(c.dst.Port()))), " → ", goal, ", ", v.why(), "; ",
+		r.tree.describe(c.proc))
 }
 
 func (r *router) closed(c *conn, onClose N.CloseHandlerFunc) N.CloseHandlerFunc {

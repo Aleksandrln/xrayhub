@@ -133,7 +133,8 @@ class Ports:
     def hub_groups(self) -> dict[str, HubGroup]:
         """Группы для роутера по id: пользователь хаба и rev — gen сервера, который держит ядро."""
         live = self.core.live
-        return {g: HubGroup(loopback.user_id(self.secret, xray_config.app_user(g)), live.get(g, p.fragment).gen)
+        return {g: HubGroup(loopback.user_id(self.secret, xray_config.app_user(g)), live.get(g, p.fragment).gen,
+                            self._titles.get(g, ""))
                 for g, p in self._loaded.items()}
 
     def set_port_rules(self, rules: list[xray_config.PortRule]) -> None:

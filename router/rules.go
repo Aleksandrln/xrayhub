@@ -76,6 +76,25 @@ type verdict struct {
 	By     string // reasonChild: exe предка
 }
 
+// why — причина для лога.
+func (v verdict) why() string {
+	switch v.Reason {
+	case reasonProtect:
+		return "ядро XrayHub"
+	case reasonSite:
+		return "правило адресов и сетей"
+	case reasonExe:
+		return "своё правило"
+	case reasonFolder:
+		return "правило папки"
+	case reasonChild:
+		return "правило " + exeName(normPath(v.By))
+	case reasonOthers:
+		return "«Все остальные»"
+	}
+	return "правил ещё нет"
+}
+
 // normPath — путь для сравнения: регистр и вид разделителя в Windows не важны.
 func normPath(p string) string {
 	p = strings.ToLower(strings.ReplaceAll(strings.Trim(strings.TrimSpace(p), `"`), "/", `\`))

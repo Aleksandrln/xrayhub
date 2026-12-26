@@ -22,6 +22,7 @@
 4. `others`.
 
 - Правил ещё нет или группы нет в `groups` — отказ.
+- Лог, уровень info — строка на соединение (`explain`): `ifconfig.me:80 → группа браузер, правило mobaxterm.exe; curl.exe ← bash.exe ← mobaxterm.exe`. `?` в конце — родитель неизвестен (завершился до запуска router); у `explorer.exe` так всегда.
 - Отказ TCP — сброс. UDP — сеанс держится, пакеты отбрасываются; после снятия блокировки `apply` закрывает сеанс, и тот же сокет программы идёт по новым правилам.
 - Домен — из sniff, иначе из FakeIP, как в sing-box.
 
@@ -81,7 +82,7 @@
 События без команды: `ready`, `failed` (затем выход с кодом 1), `warning`. Нулевые и пустые поля опускаются.
 
 ```
-state: hub_port, groups {id: {user — UUID пользователя хаба, rev — другой, если сменился сервер}}, protect [имя или путь exe],
+state: hub_port, groups {id: {name — для лога, user — UUID пользователя хаба, rev — другой, если сменился сервер}}, protect [имя или путь exe],
        others {action, group}, rules[]: id, action ("direct" | "block" | "group"), group,
          apps [«имя.exe», путь или папка с «\» на конце], children, override — программы
          domains [«a.com», «.a.com»], cidrs, ports [«443», «8000:9000»]      — или адреса и сети (И)

@@ -34,9 +34,10 @@ class Route:
 
 @dataclass(frozen=True)
 class HubGroup:
-    """Группа в хабе xray. rev другой — у неё сменился сервер: роутер закрывает её соединения."""
+    """Группа в хабе xray. rev другой — у неё сменился сервер: роутер закрывает её соединения. name — для лога."""
     user_id: str
     rev: int
+    name: str = ""
 
 
 def _goal(target: str) -> dict:
@@ -56,7 +57,8 @@ def router_state(routes: list[Route], others: str, groups: dict[str, HubGroup], 
                  protect: list[str]) -> dict:
     """others — цель «Все остальные»; groups — группы, чей сервер в ядре, по id; protect — имена exe, которые всегда
     идут напрямую (xray: иначе петля). ValueError — неверный порт в правиле."""
-    return {"hub_port": hub_port, "groups": {g: {"user": h.user_id, "rev": h.rev} for g, h in groups.items()},
+    return {"hub_port": hub_port, "groups": {g: {"name": h.name, "user": h.user_id, "rev": h.rev}
+                                             for g, h in groups.items()},
             "protect": protect, "rules": [_rule_spec(r) for r in routes], "others": _goal(others)}
 
 
