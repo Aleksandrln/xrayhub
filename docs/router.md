@@ -83,7 +83,7 @@
 ```
 state: hub_port, groups {id: {user — UUID пользователя хаба, rev — другой, если сменился сервер}}, protect [имя или путь exe],
        others {action, group}, rules[]: id, action ("direct" | "block" | "group"), group,
-         apps [«имя.exe», путь или папка с «\» на конце], children      — программы
+         apps [«имя.exe», путь или папка с «\» на конце], children          — программы
          domains [«a.com», «.a.com»], cidrs, ports [«443», «8000:9000»]     — или адреса и сети (И)
 conns[]: id, network, source, host, ip, port, pid, chain [exe, предки], action, group, rule,
          reason ("exe" | "folder" | "child" | "site" | "others" | "protect"), by (exe предка), started, up, down
