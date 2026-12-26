@@ -1,38 +1,7 @@
-"""Условия правил в синтаксисе sing-box."""
-import re
-
+"""Проверка условий правил: порты, адреса и подсети."""
 import pytest
 
 from engine.singbox import rules
-from engine.singbox.rules import MATCH_ALL, conditions
-
-
-def _cond(processes=(), domains=(), ip_cidr=(), ports=()):
-    return conditions(list(processes), list(domains), list(ip_cidr), list(ports))
-
-
-def test_conditions_and_or():
-    """В одном правиле sing-box domain_suffix и ip_cidr — OR; правило пользователя требует AND."""
-    (r,) = _cond(["a.exe"], ["example.com"], ["1.2.3.0/24"], [443])
-    assert r["type"] == "logical" and r["mode"] == "and"
-    main, extra = r["rules"]
-    assert main["domain_suffix"] == ["example.com"] and main["port"] == [443] and "ip_cidr" not in main
-    assert extra == {"ip_cidr": ["1.2.3.0/24"]}
-    assert "type" not in _cond(ip_cidr=["1.2.3.4"])[0]
-    assert _cond() == [MATCH_ALL]
-
-
-@pytest.mark.parametrize("proc, path, match", [
-    ("claude.exe", r"C:\Users\u\AppData\Local\AnthropicClaude\app-1.2\claude.exe", True),
-    ("claude.exe", r"C:\Apps\Claude.EXE", True),
-    ("claude.exe", r"C:\Apps\myclaude.exe", False),
-    ("xray", "/usr/local/bin/xray", True),
-    (r"C:\Program Files\App (x86)\a+b.exe", r"c:\program files\app (x86)\a+b.exe", True),
-    (r"C:\Program Files\App (x86)\a+b.exe", r"D:\Program Files\App (x86)\a+b.exe", False),
-])
-def test_process_regex(proc, path, match):
-    # синтаксис Python re здесь совпадает с RE2 (Go): экранирование пунктуации, (?i), классы
-    assert bool(re.search(rules._process_regex(proc), path)) == match
 
 
 def test_port_items():
@@ -47,4 +16,3 @@ def test_check_cidr():
     rules.check_cidr(["1.2.3.4", "10.0.0.0/8", "fd00::/8", "10.0.0.1/8"])
     with pytest.raises(ValueError):
         rules.check_cidr(["example.com"])
-

@@ -1,25 +1,10 @@
-"""Конфиг sing-box (1.14): TUN перехватывает трафик, правила по приложениям раскладывают его по портам xray,
-direct или reject. Конфиг — раскладка layout.Layout: слоты правил, их условия и выходы меняются без
-перезапуска (engine.routing.live). Синтаксис — sing-box 1.14 (rule actions, DNS-серверы формата 1.12).
-
-DNS — FakeIP (_Dns): домен резолвится по маршруту приложения, а не там, куда шлёт запросы служба DNS Windows.
-
-Порядок route.rules фиксирован: sniff → hijack-dns → свои процессы (xray, sing-box) в direct → слоты правил (отказ
-по slot-i-block, _block_rules, затем selector по slot-i) → отказ неизвестной программе (_unknown_rules) → отказ
-«Все остальные» по slot-others-block → final — selector «Все остальные».
-
-Отказ — после установки соединения (docs/engine.md, «Отказ и UDP»): отказ pre-match sing-tun запоминает для потока,
-UDP-сокет остался бы глухим и после снятия. UDP неизвестной программы и, с revive-udp, «Блокировать» уходит в REFUSE
-(хаб xray: сеанс держится, пакеты отбрасываются), снятый отказ — сеанс закрывает engine.routing (Reconnect,
-LiveRules.known).
+"""Конфиг sing-box (1.14) для xrayhub-router: TUN перехватывает трафик, DNS — FakeIP, весь трафик — в outbound
+router. Куда идёт соединение, решает он по правилам XrayHub, их задаёт команда apply (engine.routing.plan): конфиг
+от правил и групп не зависит.
 """
 from __future__ import annotations
 
 from enum import Enum
-
-from common import loopback
-from .layout import DIRECT, KNOWN, OTHERS, REFUSE, REVIVE, Layout, Slot, allow_tag, block_tag, slot_user
-from .rules import process_rule
 
 _CACHE_FILE = "cache.db"  # рядом с конфигом (sing-box запускается с -D каталог конфига): соответствие FakeIP → домен
 # Домены с настоящими адресами: локальные имена и проверка интернета Windows (NCSI сверяет адрес dns.msftncsi.com).
@@ -45,50 +30,6 @@ class _FakeIP(str, Enum):
     V6 = "fc00::/18"
 
 
-def _slot_outbounds(lay: Layout, slot: Slot) -> list[dict]:
-    """VLESS в хаб xray с пользователем слота и selector: xr или direct. default — xr: до выбора через Clash API
-    трафик слота уходит в хаб, а там пользователь без порта отклоняется. packet_encoding xudp — UDP так, как его
-    ждёт xray."""
-    xr = {"type": "vless", "tag": lay.xr(slot), "server": loopback.HOST, "server_port": lay.upstream_port,
-          "uuid": loopback.user_id(lay.upstream_secret, slot_user(slot)), "packet_encoding": "xudp"}
-    sel = {"type": "selector", "tag": lay.sel(slot), "outbounds": [lay.xr(slot), DIRECT], "default": lay.xr(slot),
-           "interrupt_exist_connections": False}
-    return [xr, sel]
-
-
-def _rule_set(lay: Layout, tag: str) -> dict:
-    return {"type": "local", "tag": tag, "format": "source", "path": lay.path(tag)}
-
-
-def _refuse(lay: Layout) -> dict:
-    """VLESS в хаб с пользователем loopback.REFUSE_USER: xray ведёт его в outbound refuse (freedom с блоком):
-    UDP отбрасывается, сеанс держится 30–90 с."""
-    return {"type": "vless", "tag": REFUSE, "server": loopback.HOST, "server_port": lay.upstream_port,
-            "uuid": loopback.user_id(lay.upstream_secret, loopback.REFUSE_USER), "packet_encoding": "xudp"}
-
-
-def _all_of(conds: list[dict], **action: str) -> dict:
-    return conds[0] | action if len(conds) == 1 else {"type": "logical", "mode": "and", "rules": conds, **action}
-
-
-def _refusal(conds: list[dict], udp_if: tuple[dict, ...] = ()) -> list[dict]:
-    """Отказ соединению под conds: UDP (и udp_if) — в REFUSE, остальное — reject."""
-    return [_all_of([*conds, {"network": ["udp"]}, *udp_if], action="route", outbound=REFUSE),
-            _all_of(conds, action="reject")]
-
-
-def _block_rules(tag: str) -> list[dict]:
-    """Отказ по rule-set tag; UDP в REFUSE — при непустом REVIVE."""
-    return _refusal([{"rule_set": tag}], ({"rule_set": REVIVE},))
-
-
-def _unknown_rules() -> list[dict]:
-    """Соединение, не подошедшее ни под одно правило, от программы, которой нет в KNOWN, — отказ: только что
-    запущенный потомок приложения правила не уходит в «Все остальные», пока XrayHub не занёс его в правило предка.
-    Процесс не найден (process_path пуст) — не трогается. Настройка выключена — KNOWN подходит под любую программу."""
-    return _refusal([{"process_path_regex": [".+"]}, {"rule_set": KNOWN, "invert": True}])
-
-
 class _Tun:
     """Адрес IPv6 нужен и без маршрута IPv6: без него strict_route в Windows запрещает фильтром WFP весь IPv6,
     включая ::1 (localhost). Без маршрута IPv6 в TUN не идёт: direct его не дозвонится, приложение увидело бы
@@ -106,7 +47,7 @@ class _Tun:
 
 class _Dns:
     """Запросы приходят от службы DNS Windows (svchost), не от приложения, поэтому адрес — FakeIP: соединение
-    приложения на него sing-box сопоставляет с доменом и отправляет по правилу приложения. Через порт xray уходит
+    приложения на него sing-box сопоставляет с доменом и отправляет по правилу приложения. В хаб xray уходит
     домен, его резолвит сервер прокси; напрямую — системный DNS из sing-box (default_domain_resolver). Записи HTTPS
     (браузеры) — пустые: иначе они ушли бы напрямую. Соответствие FakeIP → домен хранится в cache_file: после
     перезапуска sing-box адреса из кэша DNS приложений остаются верными."""
@@ -129,32 +70,16 @@ class _Dns:
         return dns
 
 
-def config(lay: Layout, protect: list[str], api_port: int, secret: str, loglevel: str = "warning",
-           ipv6: IPv6 = IPv6.ROUTE) -> dict:
-    """protect — имена exe, которые всегда идут в direct (xray и сам sing-box: иначе петля). Пути rule-set —
-    от каталога конфига: sing-box запускается с -D каталог конфига. find_process — явно: при запуске в rule-set
-    может не быть правил по процессам, а sing-box решает, искать ли процесс, по конфигу при запуске."""
-    slots = range(lay.slots)
-    rules = [
-        {"action": "sniff"},
-        {"protocol": "dns", "action": "hijack-dns"},
-        process_rule(protect) | {"action": "route", "outbound": DIRECT},
-    ]
-    for s in slots:
-        rules += [*_block_rules(block_tag(s)), {"rule_set": allow_tag(s), "action": "route", "outbound": lay.sel(s)}]
-    rules += [*_unknown_rules(), *_block_rules(block_tag(OTHERS))]
+def config(loglevel: str = "warning", ipv6: IPv6 = IPv6.ROUTE) -> dict:
+    """Пути — от каталога конфига: роутер запускается с -D каталог конфига."""
     level = _LEVELS.get(loglevel)
     return {
         "log": {"level": level} if level else {"disabled": True},
         "dns": _Dns.config(ipv6),
         "inbounds": [_Tun.inbound(ipv6)],
-        "outbounds": [*(o for s in lay.keys for o in _slot_outbounds(lay, s)), {"type": "direct", "tag": DIRECT},
-                      _refuse(lay)],
-        "route": {"auto_detect_interface": True, "find_process": True,
-                  "rule_set": [*(_rule_set(lay, t) for s in slots for t in (block_tag(s), allow_tag(s))),
-                               _rule_set(lay, block_tag(OTHERS)), _rule_set(lay, KNOWN),
-                               _rule_set(lay, REVIVE)],
-                  "rules": rules, "final": lay.sel(OTHERS), "default_domain_resolver": "local"},
-        "experimental": {"clash_api": {"external_controller": loopback.addr(api_port), "secret": secret},
-                         "cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},
+        "outbounds": [{"type": "xrayhub", "tag": "router"}, {"type": "direct", "tag": "direct"}],
+        "route": {"auto_detect_interface": True, "find_process": True, "final": "router",
+                  "rules": [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}],
+                  "default_domain_resolver": "local"},
+        "experimental": {"cache_file": {"enabled": True, "path": _CACHE_FILE, "store_fakeip": True}},
     }

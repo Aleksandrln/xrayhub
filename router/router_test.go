@@ -286,7 +286,7 @@ func TestRouting(t *testing.T) {
 			{ID: "games", Apps: []string{filepath.Join(dir, "games") + string(filepath.Separator)}, target: folderTo},
 		}
 	}
-	st := state{HubPort: startHub(t), Groups: map[string]string{"g1": user1}, Rules: rules(g1, direct), Others: block}
+	st := state{HubPort: startHub(t), Groups: map[string]hubGroup{"g1": {User: user1}}, Rules: rules(g1, direct), Others: block}
 	s, port := startSession(t, st)
 	rule := func(want, reason string) {
 		t.Helper()
@@ -313,7 +313,7 @@ func TestRouting(t *testing.T) {
 	orphan.want(t, "ok")
 	time.Sleep(5 * pollGap) // лаунчер завершился: дальше его помнит только дерево процессов
 
-	st.Groups, st.Rules = map[string]string{"g1": user1, "g2": user2}, rules(g2, direct)
+	st.Groups, st.Rules = map[string]hubGroup{"g1": {User: user1}, "g2": {User: user2}}, rules(g2, direct)
 	if n := s.apply(st); n != 2 {
 		t.Errorf("закрыто %d, ждали 2: TCP и UDP потомков", n)
 	}
@@ -333,11 +333,13 @@ func TestRouting(t *testing.T) {
 
 	fresh := spawn(t, "launch", launcher, child, port, "tcp", addr)
 	fresh.want(t, "ok")
-	if e := s.ask(command{Cmd: "switched", Groups: []string{"g1"}}); e.Closed != 0 {
-		t.Errorf("g1 пуста, а закрыто %d", e.Closed)
+	st.Groups = map[string]hubGroup{"g1": {User: user1, Rev: 1}, "g2": {User: user2}}
+	if n := s.apply(st); n != 0 {
+		t.Errorf("g1 пуста, а закрыто %d", n)
 	}
-	if e := s.ask(command{Cmd: "switched", Groups: []string{"g2"}}); e.Closed == 0 {
-		t.Error("соединения g2 не закрыты")
+	st.Groups = map[string]hubGroup{"g1": {User: user1, Rev: 1}, "g2": {User: user2, Rev: 1}}
+	if n := s.apply(st); n == 0 {
+		t.Error("сменился сервер g2, а её соединения не закрыты")
 	}
 	fresh.want(t, "closed")
 	game.want(t, "ok")
@@ -500,14 +502,18 @@ func TestServeReportsBadCommands(t *testing.T) {
 	var out bytes.Buffer
 	a := &app{events: &events{out: json.NewEncoder(&out)}, router: &router{}}
 	in := strings.NewReader(`{
-{"cmd":"x"}
-{"cmd":"apply","state":{}}
-{"cmd":"apply"}
+{"n":1,"cmd":"x"}
+{"n":2,"cmd":"apply","state":{}}
+{"n":3,"cmd":"apply"}
 `)
 	if err := a.serve(in); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.String(), `"error"`); n != 4 || strings.Count(out.String(), `"applied"`) != 2 {
-		t.Errorf("ошибок %d: %s", n, out.String())
+	answers := json.NewDecoder(&out)
+	for n, kind := range []string{"rejected", "rejected", "applied", "applied"} {
+		var e event
+		if err := answers.Decode(&e); err != nil || e.N != uint64(n) || e.Event != kind || e.Error == "" {
+			t.Errorf("ответ %d: %+v, %v", n, e, err)
+		}
 	}
 }

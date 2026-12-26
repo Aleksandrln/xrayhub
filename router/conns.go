@@ -4,7 +4,6 @@ import (
 	"io"
 	"net/netip"
 	"os"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -152,14 +151,6 @@ func (r *router) closeWhere(match func(*conn) bool) int {
 	r.mu.Unlock()
 	closeAll(found)
 	return len(found)
-}
-
-// switched — у групп сменился сервер: их соединения закрываются.
-func (r *router) switched(groups []string) int {
-	r.pings.drop(func(id string) bool { return slices.Contains(groups, id) })
-	return r.closeWhere(func(c *conn) bool {
-		return c.verdict.Action == actionGroup && slices.Contains(groups, c.verdict.Group)
-	})
 }
 
 // connView — соединение в ответе на команду conns.

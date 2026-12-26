@@ -13,7 +13,7 @@ from engine.status import State
 from common.texts import T, plural
 from .kit.theme import GREEN, GREY, MUTED, RED, YELLOW, fmt_bytes, fmt_pair, fmt_uptime, ping_text, split_flag
 
-CORES = "cores"  # conn_rule: соединение ядра XrayHub (первое правило sing-box — ядра в общий direct)
+CORES = "cores"  # conn_rule: соединение ядра XrayHub (роутер всегда ведёт их напрямую)
 
 # Подписка заканчивается: осталось меньше доли трафика или времени, с.
 _LOW_TRAFFIC, _LOW_TIME = 0.1, 3 * 86400
@@ -105,7 +105,7 @@ def core_status(ctrl: Controller, sys_stats: dict) -> tuple[str, str]:
 
 
 def tun_status(ctrl: Controller) -> tuple[str, str]:
-    """Состояние sing-box; при ошибке — вторая строка с причиной."""
+    """Состояние роутера sing-box; при ошибке — вторая строка с причиной."""
     st = ctrl.tun.status.state
     color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
@@ -142,20 +142,16 @@ def rule_title(rule: Rule) -> str:
     return rule.name or ", ".join(exe_name(p) for p in rule.processes) or rule_conditions(rule) or T.rules.unnamed
 
 
-def conn_rule(ctrl: Controller, c: dict) -> str:
-    """id правила XrayHub соединения (Clash API) — по selector слота правила в chains (Routing.rule_of);
-    CORES — ядра XrayHub (их правило — общий direct без selector)."""
-    chains = c.get("chains") or []
-    return CORES if chains == [DIRECT] else ctrl.routing.rule_of(chains)
+def conn_rule(c: Conn) -> str:
+    """id правила XrayHub соединения; CORES — ядра XrayHub."""
+    return CORES if c.reason == "protect" else c.rule
 
 
-def conn_out(ctrl: Controller, rule_id: str) -> str:
-    """Выход соединения правила rule_id — текущая цель правила: группа или «Напрямую»; "" — группы уже нет.
-    Соединение, открытое до смены цели, остаётся на прежней."""
-    target = DIRECT if rule_id == CORES else ctrl.routing.targets.get(rule_id)
-    if target == DIRECT:
-        return T.rules.direct
-    g = ctrl.store.groups.get(target) if target else None
+def conn_out(ctrl: Controller, c: Conn) -> str:
+    """Куда идёт соединение: группа или действие; "" — группы уже нет."""
+    if not c.group:
+        return action_name(c.action)
+    g = ctrl.store.groups.get(c.group)
     return group_title(g) if g else ""
 
 
@@ -163,9 +159,9 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
     """id правила → скорость загрузки его соединений (conn_rule). Вызывается в GUI-потоке на каждый опрос."""
     out: dict[str, float] = {}
     for c in ctrl.conns.items:
-        if not (speed := ctrl.conns.speeds.get(c.get("id", ""))):
+        if not (speed := ctrl.conns.speeds.get(c.id)):
             continue
-        if (rule_id := conn_rule(ctrl, c)) not in ("", CORES):
+        if (rule_id := conn_rule(c)) not in ("", CORES):
             out[rule_id] = out.get(rule_id, 0) + speed.down
     return out
 

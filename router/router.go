@@ -30,13 +30,19 @@ const (
 	hubPackets = "xudp" // UDP так, как его ждёт хаб xray
 )
 
+// hubGroup — группа XrayHub в хабе xray.
+type hubGroup struct {
+	User string `json:"user"` // UUID пользователя хаба
+	Rev  int    `json:"rev"`  // другой — у группы сменился сервер: её соединения закрываются
+}
+
 // state — всё, что задаёт XrayHub командой apply: всегда целиком.
 type state struct {
-	HubPort uint16            `json:"hub_port"`
-	Groups  map[string]string `json:"groups"`  // id группы → UUID пользователя хаба
-	Protect []string          `json:"protect"` // программы, которые всегда идут напрямую: xray
-	Rules   []ruleSpec        `json:"rules"`
-	Others  target            `json:"others"`
+	HubPort uint16              `json:"hub_port"`
+	Groups  map[string]hubGroup `json:"groups"`  // по id
+	Protect []string            `json:"protect"` // программы, которые всегда идут напрямую: xray
+	Rules   []ruleSpec          `json:"rules"`
+	Others  target              `json:"others"`
 }
 
 // router — единственный выход sing-box: сам решает, куда идёт соединение (ruleSet.decide), и передаёт его в хаб
@@ -52,7 +58,7 @@ type router struct {
 	mu       sync.Mutex
 	rules    *ruleSet
 	hubPort  uint16
-	groups   map[string]string
+	groups   map[string]hubGroup
 	conns    map[uint64]*conn
 	next     uint64
 	up, down atomic.Int64
@@ -87,7 +93,7 @@ func (r *router) decide(chain []string, host string, dst netip.AddrPort) verdict
 		return verdict{target: target{Action: actionBlock}}
 	}
 	v := r.rules.decide(chain, host, dst)
-	if v.Action == actionGroup && r.groups[v.Group] == "" {
+	if v.Action == actionGroup && r.groups[v.Group].User == "" {
 		v.target = target{Action: actionBlock}
 	}
 	return v
@@ -222,12 +228,14 @@ func (r *router) apply(s state) (int, error) {
 		return 0, fmt.Errorf("группы без порта хаба")
 	}
 	renewed := map[string]bool{}
-	for id, user := range s.Groups {
-		if r.groups[id] == user && r.hubPort == s.HubPort {
+	for id, g := range s.Groups {
+		old := r.groups[id]
+		if old.User != g.User || r.hubPort != s.HubPort {
+			if err := r.addGroup(id, g.User, s.HubPort); err != nil {
+				return 0, fmt.Errorf("группа %s: %w", id, err)
+			}
+		} else if old.Rev == g.Rev {
 			continue
-		}
-		if err := r.addGroup(id, user, s.HubPort); err != nil {
-			return 0, fmt.Errorf("группа %s: %w", id, err)
 		}
 		renewed[id] = true
 	}
@@ -237,7 +245,7 @@ func (r *router) apply(s state) (int, error) {
 	stale := r.recheck(renewed)
 	r.mu.Unlock()
 	closeAll(stale)
-	r.pings.drop(func(id string) bool { return renewed[id] || s.Groups[id] == "" })
+	r.pings.drop(func(id string) bool { return renewed[id] || s.Groups[id].User == "" })
 	for id := range old {
 		if _, ok := s.Groups[id]; !ok {
 			if err := r.outbounds().Remove(groupTag + id); err != nil {

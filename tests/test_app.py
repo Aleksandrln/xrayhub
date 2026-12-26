@@ -14,9 +14,9 @@ from app.actions.groups import free_port
 from app.actions.subs import Subscriptions
 from app import controller
 from app.controller import Controller
-from app.services import children, ports, tun
+from app.services import ports, tun
 from app.services import conns
-from app.services.conns import Connections, Proc, _Traffic, _Totals
+from app.services.conns import Conn, Connections, _Traffic, _Totals
 from app.services.loader import _parse_answer
 from app.state.models import GROUP, OTHERS, Group, Rule, Subscription, device_hwid
 from app.state.catalog import MANUAL, Catalog
@@ -26,12 +26,11 @@ from common import certpin, loopback
 from common.events import Event
 from common.parser.models import Server
 from common.parser.parse import parse_text
-from common.processes import Node
 from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.routing.plan import BLOCK, DIRECT
-from engine.singbox import layout
+from engine.singbox.program import RouterError
 from engine.status import State, Status
 from engine.xray import config as xray_config
 from gui.pages.groups.shared import proxy_url
@@ -141,7 +140,7 @@ def test_sync_reuses_unchanged_fragments(tmp_path, monkeypatch):
     gb = Group("b", [Catalog.ref(a), Catalog.ref(b)], working=a.id, port=1081, enabled=True)
     c.store.groups[:] = [ga, gb]
     c._sync()
-    assert core.applied[0][1] == {f"port-{g.id}": g.id for g in (ga, gb)} and set(fronts.specs) == {1080, 1081}
+    assert core.applied[0][1] == {f"{kind}-{g.id}": g.id for g in (ga, gb) for kind in ("port", "app")} and set(fronts.specs) == {1080, 1081}
     gb.working = b.id
     c._sync()
     (first, _), (second, _) = core.applied
@@ -193,7 +192,7 @@ def test_group_port(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     ga, gb, gc = Group("a", port=1080, enabled=True), Group("b", port=1081, enabled=True), Group("c", port=1082)
     c.store.groups.extend([ga, gb, gc])
-    c.ports._loaded = {g.id: ports._Loaded(("", ""), None) for g in (ga, gb, gc)}
+    c.ports._loaded = {g.id: _LOADED for g in (ga, gb, gc)}
 
     def port():
         if not (opening := c._group_port()):
@@ -209,20 +208,17 @@ def test_group_port(tmp_path, monkeypatch):
 
 
 def test_check_cores(tmp_path, monkeypatch):
-    """Версии ядер для тоста «Сохранено»: номера, предупреждение о непроверенной версии и о sing-box, который не
-    запускается; ошибка xray — без версий."""
+    """Версии ядер для тоста «Сохранено»: номера, предупреждение о непроверенной версии xray и о роутере, которого нет
+    или который не запускается; ошибка xray — без версий."""
     c = _ctrl(tmp_path, monkeypatch)
-    s = c.store.settings
-    s.xray_path, s.singbox_path = "/c/xray", "/c/sing-box"
-    xray, singbox = exes._tested("xray"), exes._tested("sing-box")
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))
-    monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box version 1.13.0"))
+    xray = exes._tested("xray")
+    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 1.2.3 (Xray, Penetrates Everything.)"))
+    monkeypatch.setattr(exes, "check_router", lambda path: (True, "xrayhub-router, sing-box v1.14.2"))
     ok, versions, notes = c.check_cores()
-    assert ok and versions == f"xray {xray} · sing-box 1.13.0" and "1.13.0" in notes and singbox in notes
-    monkeypatch.setattr(exes, "check_singbox", lambda path: (False, "нет"))
+    assert ok and versions == "xray 1.2.3 · sing-box 1.14.2" and "1.2.3" in notes and xray in notes
+    monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))
+    monkeypatch.setattr(exes, "check_router", lambda path: (False, "нет"))
     assert c.check_cores() == (True, f"xray {xray}", "нет")
-    s.singbox_path = ""
-    assert c.check_cores() == (True, f"xray {xray}", "")
     monkeypatch.setattr(exes, "check_xray", lambda path: (False, "Не найден"))
     assert c.check_cores() == (False, "Не найден", "")
 
@@ -235,8 +231,11 @@ def _drain(c):
     return events
 
 
+_LOADED = ports._Loaded(("", ""), xray_config.Fragment("", gen=1))   # сервер передан ядру
+
+
 def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
-    """hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
+    """applied — правила, переданные роутеру (None — остановлен). hub_stub — ядру ничего не уходит: Ports.apply и push пропускаются (порт «передан ядру» — тест кладёт его
     в Ports._loaded)."""
     c = _ctrl(tmp_path, monkeypatch)
     c.store.catalog.set_servers(MANUAL, parse_text("trojan://pass@h.com:443#a\n")[0])
@@ -244,25 +243,30 @@ def _routing_ctrl(tmp_path, monkeypatch, hub_stub=True):
     g = Group("g", [Catalog.ref(srv)], working=srv.id, port=10808, enabled=True)
     c.store.groups[:] = [g]
     c.store.settings.routing_enabled = True
-    c.store.settings.xray_path, c.store.settings.singbox_path = "/opt/core/xray", "/opt/core/sing-box"
+    c.store.settings.xray_path = "/opt/core/my-xray"
     monkeypatch.setattr(tun.processes, "running", lambda: [])
-    monkeypatch.setattr(children.Children, "_poll", lambda self: None)   # опрос дерева — тест вызывает _step
-    monkeypatch.setattr(children.processes, "tree", lambda: {})
-    monkeypatch.setattr(exes, "check_singbox", lambda path: (True, "sing-box 1.14.2"))
+    monkeypatch.setattr(exes, "router_missing", lambda path: "")
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
     if hub_stub:
         monkeypatch.setattr(ports.Ports, "apply", lambda self, want, listen, auth: None)
-        monkeypatch.setattr(ports.Ports, "push", lambda self: set())
+        monkeypatch.setattr(ports.Ports, "push", lambda self: None)
     applied = []
-    c.tun._router = SimpleNamespace(apply=applied.append, stop=lambda: None, close=lambda: None, api=None,
-                                    declined=False)
+    c.tun._router = SimpleNamespace(apply=lambda config, state: applied.append(state), stop=lambda: None,
+                                    close=lambda: None, running=False, declined=False, applied=applied)
     return c, g, applied
 
 
+def _aim(target: dict) -> str:
+    return target.get("group") or target["action"]
+
+
 def _verdicts(c: Controller) -> list[str]:
-    """Цели правил пользователя в плане по порядку слотов: id группы, DIRECT или BLOCK."""
-    entries = c.routing._planner.current.entries
-    return [entries[s].target for s in sorted(s for s in entries if s != layout.OTHERS)]
+    """Цели действующих правил пользователя у роутера по порядку: id группы, DIRECT или BLOCK."""
+    return [_aim(r) for r in c.tun._router.applied[-1]["rules"] if not r.get("off")]
+
+
+def _others(c: Controller) -> str:
+    return _aim(c.tun._router.applied[-1]["others"])
 
 
 def test_rule_target_follows_port_state(tmp_path, monkeypatch):
@@ -271,15 +275,13 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     c.rules.save(Rule("torrent", ["qbittorrent.exe"], action=BLOCK))
     c.rules.save(Rule("off", ["x.exe"], enabled=False))
-    rules = applied[-1]["route"]["rules"]
     assert _verdicts(c) == [DIRECT, BLOCK]                                             # порт не поднят
-    assert {"(?i)(^|[\\\\/])xray$", "(?i)(^|[\\\\/])sing\\-box$"} <= set(rules[2]["process_path_regex"])
+    assert applied[-1]["protect"] == ["my-xray", exes.exe_name("xray")]
 
-    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)                          # сервер передан ядру
+    c.ports._loaded[g.id] = _LOADED                          # сервер передан ядру
     c.routing.sync()
     assert _verdicts(c) == [g.id, BLOCK]
-    assert c.routing.targets[c.store.rules[0].id] == g.id
-    assert list(c.routing._planner.current.app_rules.values()) == [g.id]
+    assert applied[-1]["groups"] == {g.id: {"user": loopback.user_id(c.ports.secret, f"app-{g.id}"), "rev": 1}}
     c.ports._front_errors[10808] = "порт занят другой программой"                    # приложения — мимо порта
     c.routing.sync()
     assert _verdicts(c)[0] == g.id
@@ -303,82 +305,39 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
     assert _verdicts(c) == [BLOCK]
 
 
-def test_children_follow_parent_rule(tmp_path, monkeypatch):
-    """Потомок без своего правила — в условиях правила предка (имя exe), пока включены настройка и флажок у правила."""
-    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    c.store.settings.children = True
-    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
-                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
-    c.children._step()
-
-    def regex() -> list[str]:
-        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
-        return e.rules[0]["process_path_regex"]
-
-    c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
-    c.store.rules[0].children = False
-    c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$"]
-    c.store.rules[0].children = True
-    c.store.settings.children = False
-    c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$"]
-
-
-def test_block_unknown_needs_children(tmp_path, monkeypatch):
-    """Отказ неизвестным — только пока действует правило с «Включая дочерние процессы»."""
-    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    assert c.store.settings.block_unknown                                       # включено по умолчанию
-    monkeypatch.setattr(children.processes, "tree", lambda: {})
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
-    assert not c.children._hold                                                 # настройка children выключена
-    c.store.settings.children = True
-    c.routing.sync()
-    assert c.children._hold
-    c.store.rules[0].children = False
-    c.routing.sync()
-    assert not c.children._hold
-
-
-def test_children_skip_rule_of_disabled_group(tmp_path, monkeypatch):
-    """Своё правило, даже недействующее (выключено или его группа), отменяет наследование: процесс и его потомки
-    идут по «Все остальные»."""
-    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
-    c.store.settings.children = True
-    monkeypatch.setattr(children.processes, "tree", lambda: {10: children.Node(1, "steam", "/usr/bin/steam", 10),
-                                                             11: children.Node(10, "game", "/opt/games/game", 11)})
+def test_children(tmp_path, monkeypatch):
+    """Потомкам — правило предка, пока включены настройка и флажок у правила. Недействующее правило (выключено или его
+    группа) роутер получает с off: его приложение чужого правила не наследует."""
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
+
+    def rules() -> list[tuple]:
+        return [(r["apps"], r["children"], r["off"]) for r in applied[-1]["rules"]]
+
+    assert rules() == [(["steam"], False, False), (["game"], False, False)]
+    c.store.settings.children = True
     c.groups.power(g, False)
-    c.children._step()
-
-    def regex() -> list[str]:
-        (e,) = [e for e in c.routing._planner.current.entries.values() if e.rule_id != OTHERS]
-        return e.rules[0]["process_path_regex"]
-
     c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$"]
+    assert rules() == [(["steam"], True, False), (["game"], False, True)]
     c.groups.power(g, True)
-    c.store.rules[1].enabled = False
+    c.rules.set_enabled(c.store.rules[1].id, False)
+    assert rules() == [(["steam"], True, False), (["game"], False, True)]
+    c.store.rules[0].children = False
     c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$"]
-    c.store.rules.delete({c.store.rules[1].id})
-    c.routing.sync()
-    assert regex() == ["(?i)(^|[\\\\/])steam$", "(?i)(^|[\\\\/])game$"]
+    assert rules()[0] == (["steam"], False, False)
 
 
 def test_others_through_group(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     others = c.store.rules.others
     c.rules.route_to_group(OTHERS, g.id)
-    assert c.routing.targets[OTHERS] == BLOCK
+    assert _others(c) == BLOCK
     c.rules.set_on_port_down(DIRECT)                                                 # порт не поднят
-    assert c.routing.targets[OTHERS] == DIRECT
-    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
+    assert _others(c) == DIRECT
+    c.ports._loaded[g.id] = _LOADED
     c.routing.sync()
-    assert c.routing.targets[OTHERS] == g.id and c.routing._planner.current.app_rules == {"slot-others": g.id}
+    assert _others(c) == g.id
     others.enabled = False                                    # из прежней версии: при загрузке включается
     c.store.save()
     s = Store(tmp_path)
@@ -396,7 +355,7 @@ def test_others_through_group(tmp_path, monkeypatch):
 
     change = c.apps.move_others(BLOCK)                        # из группы — в «Блокировать», группа опустела
     assert (others.action, others.group_id) == (BLOCK, "") and not c.store.groups.get(auto.id)
-    assert c.routing.targets[OTHERS] == BLOCK and c.apps.move_others(DIRECT) is None
+    assert _others(c) == BLOCK and c.apps.move_others(DIRECT) is None
     c.apps.revert(change)
     assert (others.action, others.group_id) == (GROUP, auto.id) and c.store.groups.get(auto.id)
 
@@ -406,7 +365,7 @@ def test_core_failed_port_down(tmp_path, monkeypatch):
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.set_on_port_down(DIRECT)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
+    c.ports._loaded[g.id] = _LOADED
     c.routing.sync()
     assert _verdicts(c) == [g.id]
     c.ports._on_core("state", {"state": State.FAILED, "detail": "не найден xray.exe"})
@@ -416,28 +375,37 @@ def test_core_failed_port_down(tmp_path, monkeypatch):
 
 
 def test_hub_port_moved(tmp_path, monkeypatch):
-    """Ядро сменило порт хаба (прежний занят) — новая раскладка sing-box с новым портом."""
+    """Ядро сменило порт хаба (прежний занят) — роутер получает новый."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
-    c.ports._loaded[g.id] = ports._Loaded(("", ""), None)
+    c.ports._loaded[g.id] = _LOADED
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
-    lay = c.routing._planner.current.layout
-    assert lay.upstream_port == c.ports.hub_port
+    assert applied[-1]["hub_port"] == c.ports.hub_port
     c.ports.core.hub_port += 1
     c.ports._on_core("hub", {"port": c.ports.core.hub_port})
-    new = c.routing._planner.current.layout
-    assert new.upstream_port == c.ports.hub_port and new.gen != lay.gen and _verdicts(c) == [g.id]
+    assert applied[-1]["hub_port"] == c.ports.hub_port and _verdicts(c) == [g.id]
 
 
-def test_new_layout_after_singbox_stop(tmp_path, monkeypatch):
-    """Выбор selector sing-box хранит в cache.db: после его остановки или сбоя план — с новой раскладкой (gen)."""
-    c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
-    c.rules.save(Rule("claude", ["claude.exe"], action=DIRECT))
-    gen = c.routing._planner.current.layout.gen
-    c.routing.sync()
-    assert c.routing._planner.current.layout.gen == gen
-    c.tun._on_router("state", {"state": State.FAILED, "detail": "x"})
-    c.routing.sync()
-    assert c.routing._planner.current.layout.gen != gen
+def test_group_rev(tmp_path, monkeypatch):
+    """Сменился сервер группы — у роутера другой rev: он закроет её соединения. xray новый сервер не принял — группа
+    на прежнем, rev тот же."""
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    core, _ = _Core(c.ports), _Fronts(c.ports)
+    c.store.catalog.set_servers(MANUAL, parse_text("trojan://p@h.com:443#a\ntrojan://p@h.com:444#b\n"
+                                                   "trojan://p@h.com:445#c\n")[0])
+    refs = [Catalog.ref(s) for s in c.store.catalog.servers_in(MANUAL)]
+    g.pinned = refs
+
+    def rev(ref) -> int:
+        g.working = ref.server_id
+        c.sync()
+        return applied[-1]["groups"][g.id]["rev"]
+
+    first = rev(refs[0])
+    c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
+    assert rev(refs[0]) == first and (second := rev(refs[1])) != first
+    held = core.live[g.id]
+    core._on_apply = lambda frags: core.live.update({g.id: held})
+    assert rev(refs[2]) == second
 
 
 def _want(servers: dict[int, Server]) -> list[tuple[Group, Server]]:
@@ -453,18 +421,17 @@ def test_push_restarts_switched_fronts(tmp_path, monkeypatch):
     core, fronts = _Core(p), _Fronts(p)
     trojan = parse_text("trojan://pass@h.com:443#a\ntrojan://pass@h.com:444#b\n")[0]
     p.apply(_want({1: trojan[0], 2: trojan[0]}), "0.0.0.0")
-    assert p.push() == set() and fronts.restarted == [set()]
+    p.push()
+    assert fronts.restarted == [set()]
     spec = fronts.specs[1]
     assert (spec.listen, spec.hub_port) == ("0.0.0.0", 20001) and spec.user_id == loopback.user_id(p.secret, "port-1")
     p.apply(_want({1: trojan[1], 2: trojan[0]}), "0.0.0.0")
-    assert p.push() == {1} and fronts.restarted[-1] == {1}
+    p.push()
+    assert fronts.restarted[-1] == {1}
     p._front_errors[2] = "порт занят другой программой"
     p.apply(_want({1: trojan[1]}), "0.0.0.0")
     p.push()
-    assert set(fronts.specs) == {1} and not p._front_errors and core.applied[-1][1] == {"port-1": 1}
-    p.set_app_users({"slot-1": 1})
-    p.push()
-    assert core.applied[-1][1] == {"port-1": 1, "slot-1": 1}
+    assert set(fronts.specs) == {1} and not p._front_errors and core.applied[-1][1] == {"port-1": 1, "app-1": 1}
     p.apply(_want({}), "0.0.0.0")
     p.push()
     assert core.live == {} and fronts.specs == {}
@@ -481,7 +448,8 @@ def test_port_password(tmp_path, monkeypatch):
     assert fronts.specs[1].auth is None and loopback.port_headers == {}
     live = core.live[1]
     c.ports.apply(_want({1: srv}), loopback.HOST, ("me", "a@b"))
-    assert c.ports.push() == set() and core.live[1] is live
+    c.ports.push()
+    assert not any(fronts.restarted) and core.live[1] is live
     assert fronts.specs[1].auth == ("me", "a@b") and "Proxy-Authorization" in loopback.port_headers
     g = Group("g", port=1)
     assert proxy_url(c, g, "http") == "http://127.0.0.1:1"
@@ -523,13 +491,13 @@ def test_routing_off(tmp_path, monkeypatch):
     c, _, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.set_routing(False)
     assert applied[-1] is None
-    monkeypatch.setattr(exes, "check_singbox", lambda path: (False, "Не найден sing-box.exe"))
+    monkeypatch.setattr(exes, "router_missing", lambda path: "Не найден роутер")
     c.set_routing(True)
-    assert applied[-1] is None and c.tun.status == Status(State.FAILED, "Не найден sing-box.exe")
+    assert applied[-1] is None and c.tun.status == Status(State.FAILED, "Не найден роутер")
 
 
 def test_conflicts(tmp_path, monkeypatch):
-    """Другие перехватчики — при запуске sing-box: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
+    """Другие перехватчики — при запуске роутера: короткое предупреждение и Tun.conflicts для рамки «Правил»."""
     c, _, _ = _routing_ctrl(tmp_path, monkeypatch)
     monkeypatch.setattr(tun.processes, "running", lambda: [("Proxifier.exe", ""), ("happ.exe", ""), ("a.exe", "")])
     c.routing.sync()
@@ -589,7 +557,11 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     """Правило и группа включаются независимо: выключение всех правил группу не выключает (порт может быть нужен
     не только правилам), кнопка группы правил не меняет, включение правила группу не включает; правила выключенной
     группы пропускаются, как выключенные."""
-    c, g, _ = _routing_ctrl(tmp_path, monkeypatch)
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
+
+    def live() -> set[str]:
+        return {r["id"] for r in applied[-1]["rules"] if not r["off"]}
+
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)
     c.rules.save(b)
@@ -597,14 +569,14 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     c.rules.set_enabled(b.id, False)
     assert g.enabled and g.port == 10808
     c.rules.set_enabled(a.id, True)
-    assert c.routing.targets.keys() >= {a.id} and b.id not in c.routing.targets
+    assert live() == {a.id}
     c.groups.set_enabled(g.id, False)                           # правила выключенной группы пропускаются
-    assert (g.enabled, a.enabled, b.enabled) == (False, True, False) and a.id not in c.routing.targets
+    assert (g.enabled, a.enabled, b.enabled) == (False, True, False) and not live()
     c.groups.set_enabled(g.id, True)
-    assert (g.enabled, a.enabled, b.enabled) == (True, True, False) and a.id in c.routing.targets
+    assert (g.enabled, a.enabled, b.enabled) == (True, True, False) and live() == {a.id}
     c.groups.set_enabled(g.id, False)
     c.rules.set_enabled(b.id, True)                             # группа остаётся выключенной
-    assert (g.enabled, a.enabled, b.enabled) == (False, True, True) and b.id not in c.routing.targets
+    assert (g.enabled, a.enabled, b.enabled) == (False, True, True) and not live()
 
 
 def test_rules_merge_split(tmp_path, monkeypatch):
@@ -635,25 +607,42 @@ def test_traffic_speed():
     assert _Totals(12.0, 3000, 500).speed(_Totals(10.0, 1000, 700)) == _Traffic(1000.0, 0.0)   # счётчик сброшен
 
 
-def test_conn_procs(monkeypatch):
-    """Процесс — по локальному адресу соединения, затем по сокету на всех адресах; ищется один раз. Родитель
-    и предки — по дереву процессов, только с parents."""
-    calls, trees = [], []
-    monkeypatch.setattr(conns.processes, "socket_owners",
-                        lambda: calls.append(1) or {("tcp", "172.19.0.1", 5): 7, ("udp", "", 6): 8})
-    monkeypatch.setattr(conns.processes, "tree", lambda: trees.append(1) or {
-        7: Node(3, "git.exe", "", 5), 3: Node(1, "cmd.exe", "", 2), 1: Node(0, "explorer.exe", "", 1)})
-    monkeypatch.setattr(conns.processes, "command_line", lambda pid: f"cmd{pid}")
-    c = Connections(lambda *a: None)
-    items = [{"id": "a", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "5"}},
-             {"id": "b", "metadata": {"network": "udp", "sourceIP": "172.19.0.1", "sourcePort": "6"}},
-             {"id": "c", "metadata": {"network": "tcp", "sourceIP": "172.19.0.1", "sourcePort": "9"}}]
-    assert c._find_procs(items, False) == {} and not calls                  # не на странице «Соединения»
-    assert c._find_procs(items, True)["a"] == Proc(7, "cmd7") and not trees    # наследования нет — без предков
-    c.procs = c._find_procs(items, True, True)
-    git = Proc(7, "cmd7", "cmd.exe", ((3, 2), (1, 1)))
-    assert c.procs == {"a": git, "b": Proc(8, "cmd8"), "c": Proc()}
-    assert c._find_procs(items[:2], True) == {"a": git, "b": Proc(8, "cmd8")} and len(calls) == 2 and trees == [1]
+def test_connections(monkeypatch):
+    """Опрос роутера: поля ответа, скорость по приросту, строка запуска — раз на процесс и только для страницы
+    «Соединения». Роутер не ответил — пусто, его остановили — тоже."""
+    clock, read, events = [10.0], [], []
+    monkeypatch.setattr(conns.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(conns.processes, "command_line", lambda pid: read.append(pid) or f"cmd{pid}")
+    monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: fn(*args))
+    answer = {"n": 1, "event": "conns", "up": 100, "down": 200, "conns": [
+        {"id": 1, "action": "group", "group": "g", "rule": "r", "reason": "child", "by": "/a", "pid": 7, "port": 443,
+         "network": "tcp", "source": "1.1.1.1:5", "host": "x.com", "chain": ["/c", "/a"], "started": 5, "up": 10,
+         "down": 20, "later": "незнакомое поле"},
+        {"id": 2, "action": "direct", "reason": "protect", "port": 1, "started": 5}]}
+    asked = []
+    c = Connections(lambda command: asked.append(command) or answer, lambda *e: events.append(e))
+    c.poll(True)
+    assert c.items == [Conn(1, "group", "g", "r", "child", "/a", "tcp", "1.1.1.1:5", "x.com", "", 443, 7, ("/c", "/a"),
+                            5, 10, 20), Conn(2, "direct", reason="protect", port=1, started=5)]
+    assert c.cmdlines == {} and not read and c.speeds == {}
+    clock[0] = 12.0
+    answer |= {"up": 300, "down": 200}
+    answer["conns"] = [answer["conns"][0] | {"up": 30}, {"id": 3, "action": "block", "pid": 7}]
+    c.poll(True, True)
+    assert c.traffic == _Traffic(100.0, 0.0) and c.speeds == {1: _Traffic(10.0, 0.0)} and c.cmdlines == {7: "cmd7"}
+    c.poll(True)
+    assert c.cmdlines == {7: "cmd7"} and read == [7]
+    c.disconnect([1, 3])
+    c.disconnect()
+    assert [a for a in asked if a["cmd"] == "close"] == [{"cmd": "close", "ids": [1, 3]}, {"cmd": "close", "all": True}]
+
+    def broken(command: dict) -> dict:
+        raise RouterError("нет связи")
+    c._ask = broken
+    c.disconnect([1])
+    assert c.items == [] and c.speeds == {} and [k for k, *_ in events[-3:]] == ["error", "log", "conns"]
+    c.poll(False)
+    assert c.cmdlines == {} and c.traffic == _Traffic()
     c.close()
 
 
@@ -661,14 +650,13 @@ def test_conn_poll_not_queued_twice(monkeypatch):
     """Пока опрос в очереди или идёт, новый не ставится; после него — снова."""
     queued = []
     monkeypatch.setattr(ThreadPool, "submit", lambda self, fn, *args: queued.append((fn, args)))
-    c = Connections(lambda *a: None)
-    api = SimpleNamespace(connections=lambda: {"connections": []})
-    c.poll(api)
-    c.poll(api)
+    c = Connections(lambda command: {}, lambda *a: None)
+    c.poll(True)
+    c.poll(True)
     assert len(queued) == 1
     fn, args = queued.pop()
     fn(*args)
-    c.poll(api)
+    c.poll(True)
     assert len(queued) == 1
 
 
@@ -1261,8 +1249,8 @@ def test_store_creates_state_dir(tmp_path):
 
 
 def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
-    """Порты и пользователи хаба — одним apply ядра; сервер не поднялся — план пересчитывается, слот уходит без
-    пользователя."""
+    """Порты и пользователи хаба — одним apply ядра, правила приложений его не трогают; сервер не поднялся — у правила
+    другая цель."""
     c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
     rejected = set()
 
@@ -1275,28 +1263,28 @@ def test_ports_and_hub_users_in_one_push(tmp_path, monkeypatch):
     core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
     c.rules.save(Rule("claude", ["claude.exe"], action=GROUP, group_id=g.id))
     frags, users = core.applied[-1]
-    assert len(core.applied) == 1 and g.id in frags and users == {f"port-{g.id}": g.id, "slot-1": g.id}
+    assert len(core.applied) == 1 and g.id in frags and users == {f"port-{g.id}": g.id, f"app-{g.id}": g.id}
     assert _verdicts(c) == [g.id]
 
     c.ports.restart(c.store.settings)
     core, _ = _Core(c.ports, on_apply), _Fronts(c.ports)
     rejected.add(g.id)
     c.sync()
-    assert len(core.applied) == 2 and core.applied[-1][1] == {f"port-{g.id}": g.id}
+    assert len(core.applied) == 1
     assert _verdicts(c) == [BLOCK]
 
 
 def test_port_rules_without_tun(tmp_path, monkeypatch):
     """Правила адресов и сетей с via_ports — правила портов в xray, при выключенной маршрутизации тоже; цель —
     по состоянию группы."""
-    c, g, _ = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
+    c, g, applied = _routing_ctrl(tmp_path, monkeypatch, hub_stub=False)
     c.store.settings.routing_enabled = False
     core, _ = _Core(c.ports), _Fronts(c.ports)
     c.rules.save(Rule("hosts", domains=["x.com"], ports=["443"], action=GROUP, group_id=g.id, via_ports=True))
     c.rules.save(Rule("ip", ip_cidr=["10.0.0.0/8"], action=BLOCK, via_tun=False, via_ports=True))
     c.rules.save(Rule("tun", domains=["z.com"], action=BLOCK))
     c.rules.save(Rule("app", ["a.exe"], action=DIRECT, via_ports=True))
-    assert c.routing._planner.current is None
+    assert applied[-1] is None
     assert [(r.match, r.target) for r in core.port_rules] == [
         ({"domain": ["domain:x.com"], "port": "443"}, g.id), ({"ip": ["10.0.0.0/8"]}, BLOCK)]
 

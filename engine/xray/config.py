@@ -1,8 +1,8 @@
 """Сборка конфигов xray.
 
 Основной процесс — серверы всех групп и вход hub (VLESS): в него приходят передние процессы портов групп
-(front_config, пользователь port_user) и sing-box (правила приложений, пользователь слота). Правило выбирается
-по пользователю. Схема тегов основного процесса (у каждой группы свой набор объектов, group — её id):
+(front_config, пользователь port_user) и роутер sing-box (правила приложений, пользователь app_user). Правило
+выбирается по пользователю. Схема тегов основного процесса (у каждой группы свой набор объектов, group — её id):
   hub                              — вход хаба
   px-{group}-{gen}[-{orig}]        — outbound сервера
   obs-{group}-{gen}-{orig}         — outbound JSON-конфига с балансировщиком (попадает под burstObservatory)
@@ -31,7 +31,6 @@ from common.texts import T
 
 _OBS_PREFIX = "obs-"
 HUB_TAG = "hub"
-_REFUSE_RULE = {"ruleTag": "refuse", "inboundTag": [HUB_TAG], "user": [loopback.REFUSE_USER], "outboundTag": "refuse"}
 _OWN_OUTBOUNDS = ("direct", "block")  # цели PortRule, кроме групп
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
@@ -71,14 +70,20 @@ def port_user(group: str) -> str:
     return f"port-{group}"
 
 
+def app_user(group: str) -> str:
+    """Пользователь хаба роутера sing-box: трафик правил приложений в группу."""
+    return f"app-{group}"
+
+
 @dataclass
 class Fragment:
-    """Сервер группы (group — её id) в основном процессе. Правила — без входа и пользователя: их задаёт сборка
+    """Сервер группы (group — её id) в основном процессе, gen — в тегах: у каждого сервера свой. Правила — без входа и пользователя: их задаёт сборка
     (routing — вход hub и пользователи группы, batch_config — свой inbound)."""
     group: str
     outbounds: list[dict] = field(default_factory=list)
     routing_rules: list[dict] = field(default_factory=list)
     balancers: list[dict] = field(default_factory=list)
+    gen: int = 0
 
 
 @dataclass
@@ -168,7 +173,7 @@ def _json_fragment(cfg: dict, group: str, gen: int) -> Fragment:
     # Остальной трафик группы — в первый outbound конфига (в xray он маршрут по умолчанию).
     rules.append({"outboundTag": outbounds[0]["tag"]})
     return Fragment(group, outbounds, [r | {"ruleTag": f"r-{group}-{gen}-{i}"} for i, r in enumerate(rules)],
-                    list(balancers.values()))
+                    list(balancers.values()), gen)
 
 
 def _drop_removed(outbounds: list[dict]) -> None:
@@ -194,7 +199,7 @@ def fragment(server: Server, group: str, gen: int) -> Fragment:
     ob = copy.deepcopy(server.outbound)
     _drop_removed([ob])
     ob["tag"] = f"px-{group}-{gen}"
-    return Fragment(group, [ob], [{"ruleTag": f"r-{group}-{gen}-0", "outboundTag": ob["tag"]}])
+    return Fragment(group, [ob], [{"ruleTag": f"r-{group}-{gen}-0", "outboundTag": ob["tag"]}], gen=gen)
 
 
 def hub_inbound(port: int, users: list[str], secret: str) -> dict:
@@ -211,25 +216,23 @@ def _base_config(api_port: int, loglevel: str = "warning", probe_url: str = DEFA
 
 def hub_config(api_port: int, hub_port: int, secret: str, loglevel: str = "warning",
                probe_url: str = DEFAULT_PROBE_URL) -> dict:
-    """Основной процесс при запуске: вход хаба с пользователем отказа (loopback.REFUSE_USER) и его правило —
-    в outbound refuse; routing правило сохраняет."""
+    """Основной процесс при запуске: вход хаба без пользователей."""
     c = _base_config(api_port, loglevel, probe_url)
-    c["inbounds"].append(hub_inbound(hub_port, [loopback.REFUSE_USER], secret))
-    c["routing"]["rules"] = [dict(_REFUSE_RULE)]
+    c["inbounds"].append(hub_inbound(hub_port, [], secret))
     return c
 
 
 def routing(fragments: list[Fragment], users: dict[str, str], port_rules: list[PortRule] = ()) -> dict:
     """Правила и балансировщики основного процесса: горячая перенастройка заменяет ими routing целиком. users —
     пользователь хаба → id группы; правила группы — для входа hub и её пользователей, у группы без пользователей
-    правил нет. port_rules — первыми, для передних процессов портов; перед ними — правило отказа (hub_config)."""
+    правил нет. port_rules — первыми, для передних процессов портов."""
     by_group: dict[str, list[str]] = {}
     fronts = []
     for u, g in sorted(users.items()):
         by_group.setdefault(g, []).append(u)
         if u == port_user(g):
             fronts.append(u)
-    return {"rules": [dict(_REFUSE_RULE)] + _front_rules(list(port_rules), fragments, fronts) +
+    return {"rules": _front_rules(list(port_rules), fragments, fronts) +
                      [r | {"inboundTag": [HUB_TAG], "user": by_group[f.group]}
                       for f in fragments if f.group in by_group for r in f.routing_rules],
             "balancers": [b for f in fragments for b in f.balancers]}

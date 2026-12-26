@@ -12,6 +12,7 @@ from common import loopback
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
+from engine.routing.plan import HubGroup
 from engine.status import CoreEvent, GroupStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
@@ -66,9 +67,8 @@ class Ports:
         self._titles: dict[str, str] = {}     # id группы → имя, для лога
         self._listen = loopback.HOST
         self._auth: tuple[str, str] | None = None  # Settings.port_auth
-        self._app_users: dict[str, str] = {}  # пользователь хаба правила приложений → id группы
         self._port_rules: list[xray_config.PortRule] = []  # правила без приложений для портов
-        self._dirty = False                  # apply, set_app_users или set_port_rules не переданы ядру
+        self._dirty = False                  # apply или set_port_rules не переданы ядру
         self.core, self._fronts = self._new_core(settings)
 
     def _new_core(self, s: Settings) -> tuple[XrayCore, Fronts]:
@@ -130,22 +130,21 @@ class Ports:
         self._listen, self._auth = listen, auth
         self._dirty = True
 
-    def set_app_users(self, users: dict[str, str]) -> None:
-        """Пользователи хаба правил приложений → id группы (Plan.app_rules). Ядру — push."""
-        if users != self._app_users:
-            self._app_users, self._dirty = dict(users), True
+    def hub_groups(self) -> dict[str, HubGroup]:
+        """Группы для роутера по id: пользователь хаба и rev — gen сервера, который держит ядро."""
+        live = self.core.live
+        return {g: HubGroup(loopback.user_id(self.secret, xray_config.app_user(g)), live.get(g, p.fragment).gen)
+                for g, p in self._loaded.items()}
 
     def set_port_rules(self, rules: list[xray_config.PortRule]) -> None:
         """Правила без приложений для портов групп (plan.port_rule). Ядру — push."""
         if rules != self._port_rules:
             self._port_rules, self._dirty = list(rules), True
 
-    def push(self) -> set[str]:
-        """Группы и пользователи хаба → ядро, передние процессы — по портам. Возвращает группы, где ядро сменило сервер:
-        передние их портов перезапущены (закрыты открытые соединения)."""
-        switched = self._push_core() if self._dirty else set()
-        self._push_fronts(switched)
-        return switched
+    def push(self) -> None:
+        """Группы и пользователи хаба → ядро, передние процессы — по портам; где ядро сменило сервер, передний
+        перезапускается (закрыты открытые соединения)."""
+        self._push_fronts(self._push_core() if self._dirty else set())
 
     def _push_core(self) -> set[str]:
         """Групп нет — ядро останавливается. Возвращает группы, где ядро сменило сервер."""
@@ -158,7 +157,8 @@ class Ports:
             self.core.apply({}, {})
             self.errors.clear()
         else:
-            self.core.apply(frags, {xray_config.port_user(g): g for g in frags} | self._app_users, self._port_rules)
+            users = {user(g): g for g in frags for user in (xray_config.port_user, xray_config.app_user)}
+            self.core.apply(frags, users, self._port_rules)
             if self.status.state == State.STOPPED:
                 self.core.start()
         self._post_event(Event.GROUPS)
@@ -174,11 +174,11 @@ class Ports:
 
     def restart(self, settings: Settings) -> None:
         """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Группы и пользователи хаба
-        передаются заново: apply, set_app_users, set_port_rules."""
+        передаются заново: apply, set_port_rules."""
         self.core.stop()
         self._fronts.close()
         self._loaded, self._ports = {}, {}
-        self._app_users, self._port_rules, self._dirty = {}, [], False
+        self._port_rules, self._dirty = [], False
         self._front_errors.clear()
         self.core, self._fronts = self._new_core(settings)
 

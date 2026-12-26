@@ -12,7 +12,7 @@ from common.texts import T
 from .singbox.program import SingBox
 from .xray.program import Xray
 
-XRAY, SINGBOX = "xray", "sing-box"   # имена ядер: exe без .exe, каталоги bin\<имя>\, разделы cores.toml
+XRAY, ROUTER = "xray", "xrayhub-router"   # имена ядер: exe без .exe, каталоги bin\<имя>\; xray — и раздел cores.toml
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 _CORES = paths.CONFIG / "cores.toml"  # версии ядер сборки (deploy/fetch_cores.py) — проверенные
 _NUMBER = re.compile(r"\d+(?:\.\d+)+")
@@ -22,25 +22,29 @@ def exe_name(name: str) -> str:
     return f"{name}.exe" if sys.platform == "win32" else name
 
 
-def find_exe(name: str, near: str = "") -> str:
-    """name без .exe: рядом с near (путь к другому exe), рядом с run.pyw, в bin\\<name>\\ (ядра сборки),
-    в core\\ (ядра при запуске из исходников), в PATH."""
+def find_exe(name: str) -> str:
+    """name без .exe: рядом с run.pyw, в bin\\<name>\\ (ядра сборки),
+    в core\\ и router\\build\\ (ядра при запуске из исходников), в PATH."""
     exe = exe_name(name)
-    dirs = ([Path(near).parent] if near else []) + [_DIR, _DIR / "bin" / name, _DIR / "core"]
-    for d in dirs:
+    for d in (_DIR, _DIR / "bin" / name, _DIR / "core", _DIR / "router" / "build"):
         if (d / exe).is_file():
             return str(d / exe)
     return shutil.which(exe) or ""
 
 
-def missing(path: str, name: str = XRAY) -> str:
-    """Что не так с путём к name.exe, без запуска; пусто — файл есть."""
-    return "" if path and Path(path).is_file() else T.process.exe_missing.format(name=name)
+def missing(path: str) -> str:
+    """Что не так с путём к xray, без запуска; пусто — файл есть."""
+    return "" if path and Path(path).is_file() else T.process.exe_missing.format(name=XRAY)
 
 
-def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[bool, str]:
-    if msg := missing(path, name):
-        return False, msg
+def router_missing(path: str) -> str:
+    """То же для роутера: его ставит сама программа, в настройках пути к нему нет."""
+    return "" if path and Path(path).is_file() else T.singbox.exe_missing.format(name=exe_name(ROUTER))
+
+
+def _check(path: str, problem: str, runtime: type[Xray] | type[SingBox]) -> tuple[bool, str]:
+    if problem:
+        return False, problem
     try:
         return True, runtime(path).version()
     except RuntimeError as e:
@@ -49,11 +53,12 @@ def _check(path: str, name: str, runtime: type[Xray] | type[SingBox]) -> tuple[b
 
 def check_xray(path: str) -> tuple[bool, str]:
     """(True, версия) или (False, что не так)."""
-    return _check(path, XRAY, Xray)
+    return _check(path, missing(path), Xray)
 
 
-def check_singbox(path: str) -> tuple[bool, str]:
-    return _check(path, SINGBOX, SingBox)
+def check_router(path: str) -> tuple[bool, str]:
+    """(True, строка с версией sing-box) или (False, что не так)."""
+    return _check(path, router_missing(path), SingBox)
 
 
 def _tested(name: str) -> str:
@@ -65,7 +70,7 @@ def _tested(name: str) -> str:
 
 
 def number(version: str) -> str:
-    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «sing-box version 1.14.2»; нет — вся строка."""
+    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «xrayhub-router, sing-box v1.14.2»; нет — вся строка."""
     return m.group() if (m := _NUMBER.search(version)) else version
 
 

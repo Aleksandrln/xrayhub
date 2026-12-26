@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +59,26 @@ func TestDecideByProgram(t *testing.T) {
 	} {
 		if v := s.decide(c.chain, "", netip.AddrPort{}); v.Rule != c.rule || v.Reason != c.reason {
 			t.Errorf("%s: %+v", c.name, v)
+		}
+	}
+}
+
+// Выключенное правило не заслоняет действующее правило той же программы.
+func TestOffRuleGivesWay(t *testing.T) {
+	off := func(app string) ruleSpec {
+		r := appRule("off", false, app)
+		r.Off = true
+		return r
+	}
+	for name, rules := range map[string][]ruleSpec{
+		"имя и путь":         {off(tg), appRule("on", false, "telegram.exe")},
+		"одно имя":           {off("telegram.exe"), appRule("on", false, "Telegram.exe")},
+		"папка":              {off("telegram.exe"), appRule("on", false, tg[:strings.LastIndexByte(tg, '\\')+1])},
+		"две папки":          {off(tg[:strings.LastIndexByte(tg, '\\')+1]), appRule("on", false, `C:\`)},
+		"действующее раньше": {appRule("on", false, "telegram.exe"), off("telegram.exe")},
+	} {
+		if v := mustRules(t, rules...).decide([]string{tg}, "", netip.AddrPort{}); v.Rule != "on" {
+			t.Errorf("%s: %+v", name, v)
 		}
 	}
 }

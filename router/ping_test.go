@@ -118,7 +118,7 @@ func TestPingThroughGroup(t *testing.T) {
 	defer func() { pingPorts = ports }()
 
 	group, block := target{actionGroup, "g1"}, target{Action: actionBlock}
-	st := state{HubPort: startHub(t), Groups: map[string]string{"g1": user1}, Others: group,
+	st := state{HubPort: startHub(t), Groups: map[string]hubGroup{"g1": {User: user1}}, Others: group,
 		Rules: []ruleSpec{{ID: "blocked", CIDRs: []string{"10.0.0.0/8"}, target: block}}}
 	s, _ := startSession(t, st)
 	back := make(tunReturn, 10)
@@ -141,7 +141,8 @@ func TestPingThroughGroup(t *testing.T) {
 	if opened.Load() != 1 || requests.Load() != 3 {
 		t.Errorf("соединений %d, запросов %d — ждали 1 и 3", opened.Load(), requests.Load())
 	}
-	s.ask(command{Cmd: "switched", Groups: []string{"g1"}})
+	st.Groups = map[string]hubGroup{"g1": {User: user1, Rev: 1}}
+	s.apply(st)
 	if _, ok, _ := ping("127.0.0.1", 3*time.Second); !ok || opened.Load() != 2 {
 		t.Errorf("после смены сервера группы: ответ %v, соединений %d — ждали 2", ok, opened.Load())
 	}

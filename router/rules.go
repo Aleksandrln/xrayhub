@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -179,7 +180,7 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			}
 			if strings.HasSuffix(key, `\`) {
 				s.folders = append(s.folders, folder{key, r})
-			} else if s.exes[key] == nil {
+			} else if old := s.exes[key]; old == nil || old.Off && !r.Off {
 				s.exes[key] = r
 			}
 		}
@@ -216,23 +217,26 @@ func (r *siteRule) matches(host string, dst netip.AddrPort) bool {
 	})
 }
 
-// own — правило самой программы, без предков.
-func (s *ruleSet) own(norm string) (*ruleSpec, string) {
+// own — правило самой программы, без предков. Выключенное — только если другого, действующего, у неё нет.
+func (s *ruleSet) own(norm string) (off *ruleSpec, reason string) {
 	if norm == "" {
 		return nil, ""
 	}
-	if r := s.exes[norm]; r != nil {
-		return r, reasonExe
-	}
-	if r := s.exes[exeName(norm)]; r != nil {
-		return r, reasonExe
+	for _, r := range []*ruleSpec{s.exes[norm], s.exes[exeName(norm)]} {
+		if r != nil && !r.Off {
+			return r, reasonExe
+		}
+		off = cmp.Or(off, r)
 	}
 	for _, f := range s.folders {
 		if strings.HasPrefix(norm, f.prefix) {
-			return f.rule, reasonFolder
+			if !f.rule.Off {
+				return f.rule, reasonFolder
+			}
+			off = cmp.Or(off, f.rule)
 		}
 	}
-	return nil, ""
+	return off, ""
 }
 
 // decide — куда идёт соединение. chain — пути exe от самой программы к предкам (пусто — программа не найдена),

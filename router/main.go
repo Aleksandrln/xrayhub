@@ -28,15 +28,17 @@ import (
 const maxCommand = 16 << 20 // байт в строке команды
 
 type command struct {
-	Cmd    string   `json:"cmd"`    // apply | switched | close | conns
-	State  state    `json:"state"`  // apply
-	Groups []string `json:"groups"` // switched
-	IDs    []uint64 `json:"ids"`    // close
-	All    bool     `json:"all"`    // close
+	N     uint64   `json:"n"`     // номер: он же — в ответе
+	Cmd   string   `json:"cmd"`   // apply | close | conns
+	State state    `json:"state"` // apply
+	IDs   []uint64 `json:"ids"`   // close
+	All   bool     `json:"all"`   // close
 }
 
+// event — ответ на команду (applied, closed, conns, rejected) или событие без неё (ready, failed, warning).
 type event struct {
-	Event  string     `json:"event"` // ready | failed | warning | applied | closed | conns
+	N      uint64     `json:"n,omitempty"`
+	Event  string     `json:"event"`
 	Error  string     `json:"error,omitempty"`
 	Closed int        `json:"closed,omitempty"`
 	Conns  []connView `json:"conns,omitempty"`
@@ -107,7 +109,7 @@ func newApp(config []byte, ev *events) (_ *app, err error) {
 	if options.Log == nil {
 		options.Log = &option.LogOptions{}
 	}
-	options.Log.Output = "stderr"
+	options.Log.Output, options.Log.DisableColor = "stderr", true
 	service.MustRegister[adapter.PlatformInterface](ctx, &platform{tunAddresses: tunAddresses(options)})
 	if a.box, err = box.New(box.Options{Context: ctx, Options: options}); err != nil {
 		return nil, err
@@ -131,29 +133,28 @@ func newApp(config []byte, ev *events) (_ *app, err error) {
 	return a, nil
 }
 
-func (a *app) handle(line []byte) (event, error) {
+// handle — ответ на команду; Error — команда не выполнена, всё осталось как было.
+func (a *app) handle(line []byte) event {
 	var c command
 	if err := json.Unmarshal(line, &c); err != nil {
-		return event{}, err
+		return event{N: c.N, Event: "rejected", Error: err.Error()}
 	}
 	r := a.router
 	switch c.Cmd {
 	case "apply":
 		n, err := r.apply(c.State)
 		if err != nil {
-			return event{Event: "applied", Error: err.Error()}, err
+			return event{N: c.N, Event: "applied", Error: err.Error()}
 		}
-		return event{Event: "applied", Closed: n}, nil
-	case "switched":
-		return event{Event: "closed", Closed: r.switched(c.Groups)}, nil
+		return event{N: c.N, Event: "applied", Closed: n}
 	case "close":
-		return event{Event: "closed", Closed: r.closeWhere(func(x *conn) bool {
+		return event{N: c.N, Event: "closed", Closed: r.closeWhere(func(x *conn) bool {
 			return c.All || slices.Contains(c.IDs, x.id)
-		})}, nil
+		})}
 	case "conns":
-		return event{Event: "conns", Conns: r.list(), Up: r.up.Load(), Down: r.down.Load()}, nil
+		return event{N: c.N, Event: "conns", Conns: r.list(), Up: r.up.Load(), Down: r.down.Load()}
 	}
-	return event{}, fmt.Errorf("неизвестная команда %q", c.Cmd)
+	return event{N: c.N, Event: "rejected", Error: fmt.Sprintf("неизвестная команда %q", c.Cmd)}
 }
 
 // serve — команды до конца in. sing-box запускается после первой принятой apply: с первого соединения TUN правила
@@ -163,12 +164,9 @@ func (a *app) serve(in io.Reader) error {
 	lines.Buffer(nil, maxCommand)
 	started := false
 	for lines.Scan() {
-		ev, err := a.handle(lines.Bytes())
-		if ev.Event == "" {
-			ev = event{Event: "warning", Error: err.Error()}
-		}
+		ev := a.handle(lines.Bytes())
 		a.events.send(ev)
-		if started || err != nil || ev.Event != "applied" {
+		if started || ev.Event != "applied" || ev.Error != "" {
 			continue
 		}
 		if err := a.box.Start(); err != nil {

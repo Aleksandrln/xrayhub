@@ -1,5 +1,6 @@
 """Проверка xrayhub-router на Windows (docs/router.md): потомки и папки, первые соединения после запуска, смена правил,
-UDP после блокировки, FakeIP, хаб xray, ping, скорость. XrayHub эту программу пока не использует.
+UDP после блокировки, FakeIP, хаб xray, ping, скорость. Процесс запускает и правила ему передаёт код XrayHub
+(engine.singbox.program.SingBox).
 
 Часть 1 — в TUN только 1.1.1.1 и 162.159.200.123 (NTP). Часть 2 — весь трафик компьютера около минуты идёт через TUN
 напрямую, страница или звонок могут прерваться; без неё — --part1. Маршрутизацию в XrayHub и другие VPN выключить.
@@ -8,10 +9,8 @@ UDP после блокировки, FakeIP, хаб xray, ping, скорость
 xrayhub-router.exe без пути ищется рядом со скриптом и в router\\build\\, xray.exe — как в XrayHub.
 """
 import argparse
-import contextlib
 import ctypes
 import json
-import queue
 import shutil
 import socket
 import subprocess
@@ -63,57 +62,43 @@ def elevate() -> None:
 
 
 class Router:
-    """Процесс xrayhub-router: команда — ответ (docs/router.md, «Команды»)."""
+    """Процесс xrayhub-router: запускает его первая apply."""
 
     def __init__(self, exe: str, config: dict, work: Path, hub_port: int, protect: list[str]) -> None:
         from common import loopback
-        path = work / "router.json"
-        path.write_text(json.dumps(config, indent=1), "utf-8")
+        from engine.singbox.program import SingBox
+        self._path = work / "router.json"
+        self._path.write_text(json.dumps(config, indent=1), "utf-8")
         self._state = {"hub_port": hub_port, "protect": protect,
-                       "groups": {g: loopback.user_id(SECRET, f"port-{g}") for g in ("g1", "g2")}}
+                       "groups": {g: {"user": loopback.user_id(SECRET, f"app-{g}"), "rev": 1} for g in ("g1", "g2")}}
+        self._log = work / "router.log"
         self.warnings: list[str] = []
-        self._events: queue.Queue = queue.Queue()
-        with (work / "router.log").open("a", encoding="utf-8") as log:
-            self.proc = subprocess.Popen([exe, "run", "-c", str(path), "-D", str(work)], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8")
-        threading.Thread(target=self._read, daemon=True).start()
+        self._box = SingBox(exe, self._line)
 
-    def _read(self) -> None:
-        for line in self.proc.stdout:
-            event = json.loads(line)
-            if event["event"] == "warning":
-                self.warnings.append(event["error"])
-            else:
-                self._events.put(event)
-        self._events.put({"event": "failed", "error": "процесс завершился, см. router.log"})
+    def _line(self, line: str) -> None:
+        if line.startswith("WARN "):  # событие warning; у строк лога sing-box — «WARN[0005]»
+            self.warnings.append(line.removeprefix("WARN "))
+        with self._log.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
 
-    def wait(self, kind: str, timeout: float = 30) -> dict:
-        event = self._events.get(timeout=timeout)
-        if event["event"] != kind or event.get("error"):
-            raise OSError(f"xrayhub-router: ждали {kind}, пришло {event}")
-        return event
-
-    def ask(self, kind: str, **command) -> dict:
-        self.proc.stdin.write(json.dumps(command) + "\n")
-        self.proc.stdin.flush()
-        return self.wait(kind)
+    @property
+    def process(self) -> psutil.Process:
+        return psutil.Process(self._box._proc._p.pid)
 
     def apply(self, rules: list[dict], others: dict) -> float:
-        """Момент отправки (perf_counter)."""
-        t = time.perf_counter()
-        self.ask("applied", cmd="apply", state=self._state | {"rules": rules, "others": others})
+        """Момент отправки (perf_counter); первая — до работающего TUN."""
+        t, state = time.perf_counter(), self._state | {"rules": rules, "others": others}
+        if self._box.alive:
+            self._box.apply(state)
+        else:
+            self._box.start(self._path, state)
         return t
 
     def close(self) -> tuple[int | None, float]:
-        """Закрыть stdin — штатный выход: (код, секунды); None — пришлось завершить."""
+        """Штатный выход, как в XrayHub: (код, секунды)."""
         t = time.perf_counter()
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()
-        try:
-            return self.proc.wait(10), time.perf_counter() - t
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-            return None, time.perf_counter() - t
+        self._box.stop()
+        return self._box.returncode, time.perf_counter() - t
 
 
 def http_once() -> str:
@@ -250,27 +235,21 @@ def speed() -> float:
 
 
 def router_config(ipv6, only_targets: bool) -> dict:
-    """TUN и DNS — из конфига XrayHub, вместо слотов — router. only_targets — в TUN только адреса проверки."""
+    """Конфиг XrayHub; only_targets — в TUN только адреса проверки."""
     from engine.singbox import config as singbox_config
-    from engine.singbox.layout import Layout
-    base = singbox_config.config(Layout(1, "check", 1, SECRET), [], 1, SECRET, ipv6=ipv6)
-    inbound = base["inbounds"][0]
+    c = singbox_config.config(ipv6=ipv6)
     if only_targets:
+        inbound = c["inbounds"][0]
         inbound |= {"route_address": [f"{TCP_TARGET}/32", f"{UDP_TARGET}/32"], "strict_route": False}
         inbound.pop("route_exclude_address", None)
-    return {"log": {"level": "warn", "timestamp": True}, "dns": base["dns"], "inbounds": [inbound],
-            "outbounds": [{"type": "xrayhub", "tag": "router"}, {"type": "direct", "tag": "direct"}],
-            "route": {"auto_detect_interface": True, "find_process": True, "final": "router",
-                      "rules": [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}],
-                      "default_domain_resolver": "local"},
-            "experimental": {"cache_file": {"enabled": True, "path": "cache.db", "store_fakeip": True}}}
+    return c
 
 
 def start_hub(xray: str, work: Path) -> tuple[subprocess.Popen, int]:
     """Хаб с конфигом XrayHub: пользователи групп g1 и g2 — напрямую."""
     from common import loopback
     from engine.xray import config as xray_config
-    port, users = loopback.free_port(), ["port-g1", "port-g2"]
+    port, users = loopback.free_port(), ["app-g1", "app-g2"]
     c = xray_config.hub_config(loopback.free_port(), port, SECRET, "warning")
     c["inbounds"][-1]["settings"]["clients"] += xray_config.hub_inbound(port, users, SECRET)["settings"]["clients"]
     c["routing"]["rules"].append({"type": "field", "inboundTag": ["hub"], "user": users, "outboundTag": "direct"})
@@ -293,7 +272,6 @@ def part1(start, work: Path) -> None:
     t = time.perf_counter()
     router = start(True)
     router.apply([me | DIRECT], BLOCK)
-    router.wait("ready")
     ready = time.perf_counter()
     time.sleep(4)
     results = [(at - t, r) for at, r in probe.finish() if at >= t]
@@ -363,11 +341,11 @@ def part1(start, work: Path) -> None:
         check(got == want, f"{text}: {'ответ есть' if got else 'ответа нет'}")
 
     out("\n6. Сбой и выход")
-    router.proc.kill()
-    router.proc.wait(10)
+    process = router.process
+    process.kill()
+    process.wait(10)
     router = start(True)
     router.apply([me | DIRECT], BLOCK)
-    router.wait("ready")
     check(not router.warnings and http_once() == "ok",
           f"запуск после аварийного завершения {router.warnings or ''}")
     code, sec = router.close()
@@ -379,14 +357,13 @@ def part2(start) -> None:
     before = speed()
     router = start(False)
     router.apply([], DIRECT)
-    router.wait("ready")
     time.sleep(2)
     subprocess.run(["ipconfig", "/flushdns"], stdout=subprocess.DEVNULL)
     ip = socket.gethostbyname(DOMAIN)
     check(ip.startswith(("198.18.", "198.19.")), f"DNS: {DOMAIN} → {ip} (ждём FakeIP 198.18.0.0/15)")
     check(curl(f"https://{DOMAIN}/")[0] == 0, f"https://{DOMAIN}/ напрямую")
     check(ping(DOMAIN), f"ping {DOMAIN} напрямую")
-    proc = psutil.Process(router.proc.pid)
+    proc = router.process
     cpu, t = sum(proc.cpu_times()[:2]), time.perf_counter()
     now = speed()
     load = 100 * (sum(proc.cpu_times()[:2]) - cpu) / (time.perf_counter() - t)
@@ -444,7 +421,7 @@ def main() -> None:
     RESULT.unlink(missing_ok=True)
     near = [HERE / "xrayhub-router.exe", ROOT / "router" / "build" / "xrayhub-router.exe"]
     args.router = args.router or next((str(p) for p in near if p.is_file()), "")
-    args.xray = args.xray or exes.find_exe("xray", "")
+    args.xray = args.xray or exes.find_exe(exes.XRAY)
     for name, path in (("xrayhub-router", args.router), ("xray", args.xray)):
         if not Path(path).is_file():
             out(f"Не найден {name}.exe ({path or 'путь не задан'}): укажите --{name.removeprefix('xrayhub-')}")

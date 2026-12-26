@@ -158,7 +158,7 @@ Telegram в своих группах этого не заметят.
 | Сменить или освободить порт | Только соединения через этот порт                                    |
 | Изменить правило приложения | Только соединения, у которых сменился маршрут                        |
 | Обновить подписку           | Соединения группы, если у её сервера сменились параметры подключения |
-| Перезапустить sing-box      | Все соединения через TUN. Нужно редко, например при смене настроек   |
+| Перезапустить sing-box      | Все соединения через TUN. Нужно редко, например при смене уровня лога |
 
 Приложение открывает закрытое соединение заново, уже по новому маршруту.
 
@@ -202,10 +202,13 @@ python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
 ```
 
-Ядра версий из [`deploy/config/cores.toml`](deploy/config/cores.toml) (с ними XrayHub проверен): `xray.exe` с
-`geoip.dat` и `geosite.dat` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases) (`Xray-windows-64.zip`)
-и `sing-box.exe` из [sing-box releases](https://github.com/SagerNet/sing-box/releases) (`windows-amd64`) — в `core\`
-рядом с `run.pyw`. Другой путь задаётся в «Настройках».
+Ядра:
+
+- `xray.exe` с `geoip.dat` и `geosite.dat` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases)
+  (`Xray-windows-64.zip`) — в `core\` рядом с `run.pyw`. Проверенная версия — в
+  [`deploy/config/cores.toml`](deploy/config/cores.toml), другой путь задаётся в «Настройках».
+- `xrayhub-router.exe` (sing-box) — соберите: `router\build.bat`, нужен [Go](https://go.dev/dl/) 1.25+
+  ([docs/router.md](docs/router.md)).
 
 Тесты — `python -m pytest tests`.
 
@@ -215,7 +218,7 @@ pythonw run.pyw --minimized  # сразу в трей
 <summary><b>Сборка</b></summary>
 
 ```
-pip install -r requirements-build.txt
+pip install -r requirements-build.txt   # и Go 1.25+
 deploy\run_build.bat              # exe → deploy\dist\XrayHub\
 deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\XrayHub-<версия>-<культура>.msi
 ```
@@ -232,7 +235,8 @@ deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\Xr
 | [docs/usage.md](docs/usage.md)               | руководство пользователя                              |
 | [docs/architecture.md](docs/architecture.md) | пакеты и модули                                       |
 | [docs/engine.md](docs/engine.md)             | xray, sing-box, схема маршрутизации                   |
-| [docs/api.md](docs/api.md)                   | команды API xray, Clash API и файлы rule-set sing-box |
+| [docs/api.md](docs/api.md)                   | команды API xray, запуск и команды роутера            |
+| [docs/router.md](docs/router.md)             | xrayhub-router: sing-box с правилами XrayHub, Go      |
 | [docs/state.md](docs/state.md)               | группы, правила, форматы `state.json` и архива        |
 | [docs/gui.md](docs/gui.md)                   | интерфейс на Slint                                    |
 | [docs/windows.md](docs/windows.md)           | WinAPI, лог, сборка, MSI, выпуск                      |
@@ -249,8 +253,8 @@ AleksandrLn. Её можно распространять и изменять н
 
 - [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии; для второй виджет `AboutSlint` на странице «О
   программе» обязателен.
-- Ядра xray (MPL-2.0) и sing-box (GPL-3.0-or-later) в сборке — отдельные программы без изменений: лицензии — в `bin\`,
-  ссылки на исходники — в `bin\THIRD-PARTY.txt`.
+- xray (MPL-2.0) в сборке — отдельная программа без изменений; `xrayhub-router` — часть XrayHub на основе
+  [sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0-or-later). Ссылки на исходники — в `bin\THIRD-PARTY.txt`.
 - [psutil](https://github.com/giampaolo/psutil) — BSD-3-Clause, [urllib3](https://github.com/urllib3/urllib3) — MIT,
   загрузчик PyInstaller — GPL с исключением для собранных программ,
   флаги [flag-icons](https://github.com/lipis/flag-icons) — MIT.

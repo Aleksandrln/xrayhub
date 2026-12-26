@@ -22,6 +22,7 @@ class CoreEvent(StrEnum):
     # xray: {"group": id, "ok": bool, "error": str, "detail": str — вывод xray, если ok False}: сервер группы применён
     SERVER = "server"
     FRONT = "front"   # передний процесс порта: {"port": int, "ok": bool, "error": str} — открыл порт или почему нет
+    REJECTED = "rejected"  # роутер sing-box: {"error": str} — правила не приняты, действуют прежние
     HUB = "hub"       # xray: {"port": int} — порт хаба занят при запуске, выбран новый
 
 

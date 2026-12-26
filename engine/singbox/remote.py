@@ -1,13 +1,13 @@
-"""sing-box с правами администратора при обычных правах приложения.
+"""Роутер (sing-box) с правами администратора при обычных правах приложения.
 
 TUN требует прав администратора, а XrayHub работает без них. Через UAC запускается только посредник
 (командная строка — common/runtime/helper.py): он подключается к 127.0.0.1:<порт> приложения, предъявляет
-токен и держит `Router` — процесс sing-box. По сокету — строки JSON:
-  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "lang": код языка},
-                          {"guard": guard.Args} — запустить сторожа обновления
-  посредник → приложение  {"token"}, затем события Router {"kind", "data"}
+токен и держит `Router` — процесс xrayhub-router. По сокету — строки JSON:
+  приложение → посредник  {"init": {"exe", "config_path"}}, {"apply": конфиг | null, "state": правила, "lang": код языка},
+                          {"ask": команда роутеру, "n": номер}, {"guard": guard.Args} — запустить сторожа обновления
+  посредник → приложение  {"token"}, затем события Router {"kind", "data"} и ответы на ask {"n", …} или {"n", "error"}
 Язык сообщений посредника — "lang" последнего apply (common.texts.current приложения).
-Сокет закрылся (XrayHub завершился или упал) — посредник останавливает sing-box и выходит.
+Сокет закрылся (XrayHub завершился или упал) — посредник останавливает роутер и выходит.
 """
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from common.loopback import JsonLines
 from common.runtime import guard, helper
 from common.texts import T
 from engine.status import CoreEvent, CoreEvents, EventCb, State
-from .program import ClashApi
-from .router import BaseRouter, Router, clash_access
+from .program import Answers, RouterError
+from .router import BaseRouter, Router
 
 _ACCEPT_TIMEOUT = 120  # ответ на запрос UAC может занять время
 _EXIT_TIMEOUT = 5      # с: close ждёт выхода посредника — до тех пор он держит файлы программы
@@ -49,13 +49,13 @@ def main(args: helper.Args) -> None:
             elif "apply" in msg and router:
                 if msg["lang"] != texts.current():
                     texts.use(msg["lang"])
+                router.apply(msg["apply"], msg["state"])
+            elif "ask" in msg and router:
                 try:
-                    if not isinstance(msg["apply"], dict | None):
-                        raise TypeError(T.singbox.not_json)
-                    router.apply(msg["apply"])  # синтаксис проверяет sing-box check
-                except (TypeError, ValueError) as e:
-                    router.stop()
-                    send(CoreEvent.STATE, {"state": State.FAILED, "detail": str(e)})
+                    reply = router.ask(msg["ask"])
+                except RouterError as e:
+                    reply = {"error": str(e)}
+                link.send(reply | {"n": msg["n"]})
     except (OSError, ValueError):
         pass  # приложение пропало — остановиться
     finally:
@@ -65,10 +65,10 @@ def main(args: helper.Args) -> None:
 
 
 class RemoteRouter(BaseRouter):
-    """sing-box — в посреднике с правами администратора.
+    """Роутер — в посреднике с правами администратора.
 
     Посредник запускается через UAC (`helper.spawn`) и живёт, пока не вызван `close`: повторный запуск
-    sing-box не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`;
+    роутера не спрашивает UAC снова. После отказа UAC посредник не запрашивается, пока не сброшен `declined`;
     после `close` — никогда (задача, начатая до выхода, не запросит UAC снова)."""
 
     def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
@@ -77,25 +77,27 @@ class RemoteRouter(BaseRouter):
         self._handle = 0   # дескриптор процесса посредника (winapi.wait_process)
         self._closed = False
         self._lock = threading.RLock()
-        self._config: dict | None = None
+        self._answers = Answers()
 
     @property
-    def api(self) -> ClashApi | None:
-        if self._events.state != State.RUNNING or not self._config:
-            return None
-        return ClashApi(*clash_access(self._config))
+    def running(self) -> bool:
+        return self._events.state == State.RUNNING
 
-    def apply(self, config: dict | None) -> None:
+    def apply(self, config: dict | None, state: dict | None = None) -> None:
         with self._lock:
             if config is None and self._link is None:
-                self._config = None
                 if self._events.state != State.STOPPED and not self.declined:  # отказ UAC остаётся в состоянии
                     self._events.set_state(State.STOPPED)
                 return
             if self._link is None and not self._connect():
                 return
-            self._config = config
-            self._send({"apply": config, "lang": texts.current()})
+            self._send({"apply": config, "state": state, "lang": texts.current()})
+
+    def ask(self, command: dict) -> dict:
+        link = self._link
+        if not (link and self.running):
+            raise RouterError(T.singbox.not_running)
+        return self._answers.ask(lambda c: link.send({"ask": command, "n": c["n"]}), command)
 
     def stop(self) -> None:
         self.apply(None)
@@ -108,11 +110,11 @@ class RemoteRouter(BaseRouter):
                 raise OSError(T.singbox.helper_exited)
 
     def close(self) -> None:
-        """Остановить sing-box и дождаться выхода посредника: после close файлы программы свободны (обновление)."""
+        """Остановить роутер и дождаться выхода посредника: после close файлы программы свободны (обновление)."""
         with self._lock:
             self._closed = True
             if self._link:
-                self._send({"apply": None, "lang": texts.current()})
+                self._send({"apply": None, "state": None, "lang": texts.current()})
                 self._drop()
             process, self._handle = self._handle, 0
         winapi.wait_process(process, _EXIT_TIMEOUT)
@@ -161,6 +163,9 @@ class RemoteRouter(BaseRouter):
     def _read(self, link: JsonLines) -> None:
         try:
             for msg in link:
+                if "kind" not in msg:
+                    self._answers.put(msg)
+                    continue
                 kind, data = CoreEvent(msg["kind"]), msg["data"]
                 if kind == CoreEvent.STATE:
                     self._events.set_state(State(data["state"]), data["detail"])
@@ -168,6 +173,7 @@ class RemoteRouter(BaseRouter):
                     self._events.send(kind, data)
         except (OSError, ValueError, KeyError):
             pass
+        self._answers.fail(T.singbox.helper_exited)
         with self._lock:
             if self._link is link:   # посредник завершился сам, а не через close
                 self._drop()
