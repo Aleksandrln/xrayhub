@@ -306,7 +306,7 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
 
 
 def test_children(tmp_path, monkeypatch):
-    """Потомкам — правило предка, пока включены настройка и флажок у правила. Недействующее правило (выключено или его
+    """Потомкам — правило предка, если у него флажок. Недействующее правило (выключено или его
     группа) роутер получает с off: его приложение чужого правила не наследует."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
@@ -315,8 +315,7 @@ def test_children(tmp_path, monkeypatch):
     def rules() -> list[tuple]:
         return [(r["apps"], r["children"], r["off"]) for r in applied[-1]["rules"]]
 
-    assert rules() == [(["steam"], False, False), (["game"], False, False)]
-    c.store.settings.children = True
+    assert rules() == [(["steam"], True, False), (["game"], False, False)]
     c.groups.power(g, False)
     c.routing.sync()
     assert rules() == [(["steam"], True, False), (["game"], False, True)]
@@ -587,10 +586,10 @@ def test_rules_merge_split(tmp_path, monkeypatch):
               Rule("", ["d.exe"], enabled=False), Rule("", ["b.exe"], action=BLOCK)):
         c.rules.save(r)
     site, a, cc, *_ = rules
-    assert rules.mergeable(cc.id, True) == [a] and not rules.mergeable(site.id, True)
-    assert not rules.mergeable(rules.others.id, True)
+    assert rules.mergeable(cc.id) == [a] and not rules.mergeable(site.id)
+    assert not rules.mergeable(rules.others.id)
     a.children = True
-    assert rules.mergeable(cc.id, True) == [] and rules.mergeable(cc.id, False) == [a]  # флажок скрыт — не мешает
+    assert not rules.mergeable(cc.id)                            # флажок дочерних процессов разный
     a.children = False
     c.rules.merge(cc.id, {a.id, site.id})
     assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules

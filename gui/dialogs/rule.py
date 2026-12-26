@@ -70,7 +70,6 @@ class RuleDialog:
         g.domains = ", ".join(host_text(d) for d in r.domains)
         g.ip, g.ports = ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
         g.rule_tun, g.rule_ports, g.rule_children = r.via_tun, r.via_ports, r.children
-        g.children_on = ctrl.store.settings.children
         self._server = None
         known = r.action in (DIRECT, BLOCK) or r.action == GROUP and ctrl.store.groups.get(r.group_id) is not None
         self._choose(rule_choice(r if known else None))

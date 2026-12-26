@@ -199,8 +199,7 @@ class RulesPage:
 
     def _merge_items(self, rule_id: str) -> list[MenuItem]:
         """«Сгруппировать с ›»: правила приложений с той же целью (RuleList.mergeable), при нескольких — сначала все."""
-        store = self._win.ctrl.store
-        rules = store.rules.mergeable(rule_id, store.settings.children)
+        rules = self._win.ctrl.store.rules.mergeable(rule_id)
         each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
                      hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in rules]
         every = Item(T.rules.merge_all.format(n=len(rules)), lambda: self._on_merge(rule_id, {r.id for r in rules}))

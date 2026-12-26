@@ -77,7 +77,6 @@ export global Prefs {
     in-out property <string> ip-url;
     in-out property <string> loglevel: "warning";
     in-out property <bool> tray;
-    in-out property <bool> children;
     in-out property <bool> auto-refresh;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
@@ -274,15 +273,6 @@ export component SettingsPage inherits Rectangle {
                         Field {
                             label: T.settings.router;
                             hint: T.settings.router_note;
-                        }
-                    }
-                    Section {
-                        vertical-stretch: 0;
-                        title: T.settings.routing;
-                        SwitchField {
-                            label: T.settings.children;
-                            hint: T.settings.children_hint;
-                            checked <=> Prefs.children;
                         }
                     }
                     Section {

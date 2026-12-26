@@ -72,7 +72,7 @@ class SettingsPage:
         p.xray = s.xray_path
         p.lan, p.first_port, p.probe_url, p.ip_url = s.listen_lan, str(s.first_port), s.probe_url, s.ip_url
         p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
-        p.loglevel, p.tray, p.children, p.auto_refresh = s.loglevel, s.close_to_tray, s.children, s.auto_refresh
+        p.loglevel, p.tray, p.auto_refresh = s.loglevel, s.close_to_tray, s.auto_refresh
         p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
@@ -102,7 +102,7 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             port_login=login, port_password=password, probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
-            children=p.children, auto_refresh=p.auto_refresh))
+            auto_refresh=p.auto_refresh))
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)

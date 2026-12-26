@@ -51,7 +51,7 @@ class Routing:
     def _route(self, r: Rule) -> Route:
         on = self._store.rule_on(r)
         return Route(r.id, self._target(r) if on else DIRECT, r.processes, r.domains, r.ip_cidr, r.ports,
-                     r.children and self._store.settings.children, not on)
+                     r.children, not on)
 
     def _target(self, rule: Rule) -> str:
         """Куда правило отправляет трафик сейчас: id группы, DIRECT или BLOCK."""

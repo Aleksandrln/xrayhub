@@ -68,7 +68,6 @@ class Settings(_Record):
     close_to_tray: bool = True
     routing_enabled: bool = True
     on_port_down: str = BLOCK  # вместо группы правила, если её нет или её сервер не поднят
-    children: bool = False  # TUN: правило приложений с Rule.children — и для их потомков
     auto_refresh: bool = True  # обновлять подписки по расписанию (Loader.due)
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска
