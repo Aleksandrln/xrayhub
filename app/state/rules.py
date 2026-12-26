@@ -176,14 +176,16 @@ class RuleList(list[Rule]):
         self[i:i + 1] = parts
         return parts
 
-    def detach(self, rule_id: str, process: str) -> Rule | None:
-        """Приложение правила нескольких — в своё правило сразу перед исходным (порядок проверки тот же), прочие
-        поля копируются, имя — нет; None — правила или приложения нет, или оно одно."""
+    def detach(self, rule_id: str, processes: Iterable[str]) -> Rule | None:
+        """Часть приложений правила — в своё правило сразу перед исходным (порядок проверки тот же), прочие поля
+        копируются, имя — нет; None — правила или приложений в нём нет, или это все его приложения."""
         r = self.get(rule_id)
-        if r not in self or len(r.processes) < 2 or process not in r.processes:
+        taken = set(processes)
+        moved = [p for p in r.processes if p in taken] if r in self else []
+        if not moved or len(moved) == len(r.processes):
             return None
-        part = _twin(r, name="", processes=[process])
-        r.processes = [p for p in r.processes if p != process]
+        part = _twin(r, name="", processes=moved)
+        r.processes = [p for p in r.processes if p not in taken]
         self.insert(self.index(r), part)
         return part
 

@@ -1331,16 +1331,39 @@ def test_move_exe(tmp_path, monkeypatch):
     g = c.groups.new(a)
     c.rules.save(Rule("moba", ["a.exe", "b.exe", "c.exe"], domains=["x.com"], enabled=False))
     (moba,) = c.store.rules
-    change = c.apps.move_exe(moba.id, "b.exe", g.id)
+    change = c.apps.move_apps([moba.id], g.id, {moba.id: ["b.exe"]})
     part, rest = c.store.rules
     assert rest is moba and moba.processes == ["a.exe", "c.exe"] and (moba.action, moba.group_id) == (DIRECT, "")
     assert (part.name, part.processes, part.domains, part.enabled) == ("", ["b.exe"], ["x.com"], False)
     assert (part.action, part.group_id) == (GROUP, g.id) and part.domains is not moba.domains
     c.apps.revert(change)
     assert c.store.rules == [moba] and moba.processes == ["a.exe", "b.exe", "c.exe"]
-    assert c.apps.move_exe(moba.id, "nope.exe", g.id) is None
-    c.apps.move_exe(moba.id, "", g.id)                                   # без exe — правило целиком
-    assert c.store.rules.of(g) == [moba] and c.apps.move_exe(moba.id, "a.exe", g.id) is None  # уже в цели
+    assert c.apps.move_apps([moba.id], g.id, {moba.id: ["nope.exe"]}) is None
+    c.apps.move_apps([moba.id], g.id, {moba.id: []})                     # без exe — правило целиком
+    assert c.store.rules.of(g) == [moba] and c.apps.move_apps([moba.id], g.id, {moba.id: ["a.exe"]}) is None  # уже там
+
+
+def test_move_picked_exes(tmp_path, monkeypatch):
+    """Часть exe нескольких правил одним переносом: отмеченные exe правила — вместе в новом правиле, полностью
+    отмеченное переносится само; «Вернуть» собирает всё обратно. Часть exe своей группы не меняет её сервер."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(a)
+    c.rules.save(Rule("ide", ["a.exe", "b.exe", "c.exe"]))
+    c.rules.save(Rule("web", ["d.exe", "e.exe"]))
+    c.rules.save(Rule("two", ["f.exe", "g.exe"]))
+    ide, web, two = c.store.rules
+    c.apps.move_to_server([ide.id], x)
+    gx = c.store.groups.get(ide.group_id)
+    picks = {ide.id: ["a.exe", "c.exe"], web.id: ["d.exe", "e.exe"], two.id: ["g.exe"]}
+    change = c.apps.move_apps(list(picks), g.id, picks)
+    assert [r.processes for r in c.store.rules.of(g)] == [["a.exe", "c.exe"], ["d.exe", "e.exe"], ["g.exe"]]
+    assert web in c.store.rules.of(g) and c.store.rules.of(gx) == [ide] and ide.processes == ["b.exe"]
+    c.apps.revert(change)
+    assert c.store.rules == [ide, web, two] and not c.store.rules.of(g)
+    assert [len(r.processes) for r in c.store.rules] == [3, 2, 2] and c.store.rules.of(gx) == [ide]
+    c.apps.move_to_server([ide.id], y, {ide.id: ["b.exe"]})
+    assert c.store.catalog.resolve(gx) is x and ide.group_id == gx.id and ide.processes == ["a.exe", "c.exe"]
+    assert [r.processes for r in c.store.rules.of(c.store.server_group(y))] == [["b.exe"]]
 
 
 @pytest.mark.parametrize("platform", ["win32", "linux"])

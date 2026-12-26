@@ -74,7 +74,7 @@ def test_chips():
     off = _rule_chip(many, False, "fate")
     assert off["off"] and off["hint"] == f"{T.groups.app_disabled.format(fate='fate')}\na.exe, b.exe"
     assert (off["name"], off["count"], off["exe"]) == ("a.exe", "2", "")
-    a, b = _exe_chips(many, False)
+    a, b = _exe_chips(many, set())
     assert (a["name"], b["name"], a["count"]) == ("a.exe", "b.exe", "")
     assert a["key"] == b["key"] == many.id and (a["exe"], b["exe"]) == ("a.exe", "b.exe")
     assert a["stay"] == T.groups.drop_stay.format(n=1) and a["off"] and a["hint"] == ""
@@ -105,6 +105,9 @@ def test_apps_row():
     chips = [apps_row(Group("g", enabled=on), [one], None, False)["chips"][0]["off"] for on in (True, False)]
     assert chips == [False, True] and all(s["app"]["off"] for s in rows[1])  # выключенная группа — все серые
     assert len(apps_row(Group("g"), [one, big, two], set(), True)["flow"]) == 13  # режим выбора — все
+    flow = apps_row(Group("g"), [one, many], {(many.id, "a.exe"), (one.id, "d.exe")}, False)["flow"]
+    assert [s["app"]["checked"] for s in flow] == [True, False, False, True]      # exe правила — по одному
+    assert not flow[0]["head"]["checked"]
 
 
 def test_off_fate():

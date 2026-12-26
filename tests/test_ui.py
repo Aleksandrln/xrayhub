@@ -294,6 +294,31 @@ def test_others_chip_menu(tmp_path):
     assert routed == [DIRECT, BLOCK]
 
 
+def test_pick_exes(tmp_path):
+    """Режим выбора: exe правила нескольких отмечаются по одному, подложка — все сразу; в перенос идут отмеченные."""
+    store = Store(tmp_path)
+    g = Group("g", port=10808)
+    store.groups.append(g)
+    ide = Rule(processes=["a.exe", "b.exe"], action=GROUP, group_id=g.id)
+    one = Rule(processes=["c.exe"], action=GROUP, group_id=g.id)
+    store.rules[:] = [ide, one]
+    moves = []
+    win = SimpleNamespace(ctrl=SimpleNamespace(store=store), groups=SimpleNamespace(refresh=lambda: None),
+                          menu=lambda items: None)
+    page = SimpleNamespace(_win=win, _picked=set(), _move_item=lambda picks, skip: moves.append(picks))
+
+    def picked(*clicks: tuple[str, str]) -> dict:
+        for click in clicks:
+            apps.Apps._on_pick_app(page, *click)
+        apps.Apps._on_select_move(page)
+        return moves[-1]
+    assert picked((ide.id, "b.exe"), (one.id, "")) == {ide.id: ["b.exe"], one.id: ["c.exe"]}
+    assert picked((ide.id, ""), (one.id, "")) == {ide.id: ["a.exe", "b.exe"]}      # отмечено не всё — отметить всё
+    assert picked((ide.id, "a.exe")) == {ide.id: ["b.exe"]}
+    ide.processes = ["a.exe"]                                                      # exe ушёл из правила — отметка снята
+    assert apps.Apps.picked(page, [g]) == set()
+
+
 def test_subscription_dialog_server_link(tmp_path):
     """Новая подписка принимает и ссылку на сервер, правка подписки — только URL."""
     store = Store(tmp_path)
