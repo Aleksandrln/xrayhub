@@ -48,7 +48,7 @@ class Tun:
     Роутер запускает и правила ему передаёт только свой однопоточный пул tun: запуск и UAC долгие."""
 
     def __init__(self, exe: str, config_path: Path, post_event: PostEvent, on_declined: Callable[[], None]) -> None:
-        """exe — xrayhub-router. on_declined — запрос UAC отклонён или остался без ответа: маршрутизацию выключить."""
+        """exe — sb-router. on_declined — запрос UAC отклонён или остался без ответа: маршрутизацию выключить."""
         self._post_event = post_event
         self._on_declined = on_declined
         self.exe = exe

@@ -213,7 +213,7 @@ def test_check_cores(tmp_path, monkeypatch):
     c = _ctrl(tmp_path, monkeypatch)
     xray = exes._tested("xray")
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 1.2.3 (Xray, Penetrates Everything.)"))
-    monkeypatch.setattr(exes, "check_router", lambda path: (True, "xrayhub-router, sing-box v1.14.2"))
+    monkeypatch.setattr(exes, "check_router", lambda path: (True, "sb-router, sing-box v1.14.2"))
     ok, versions, notes = c.check_cores()
     assert ok and versions == "xray 1.2.3 · sing-box 1.14.2" and "1.2.3" in notes and xray in notes
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))

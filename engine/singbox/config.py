@@ -1,4 +1,4 @@
-"""Конфиг sing-box (1.14) для xrayhub-router: TUN перехватывает трафик, DNS — FakeIP, весь трафик — в outbound
+"""Конфиг sing-box (1.14) для sb-router: TUN перехватывает трафик, DNS — FakeIP, весь трафик — в outbound
 router. Куда идёт соединение, решает он по правилам XrayHub, их задаёт команда apply (engine.routing.plan): конфиг
 от правил и групп не зависит.
 """

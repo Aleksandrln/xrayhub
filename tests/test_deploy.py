@@ -51,7 +51,7 @@ def test_fetch_from_cache(tmp_path):
     assert sorted(p.name for p in (dest / "xray").iterdir()) == ["LICENSE", "xray.exe"]
     notice = (dest / "THIRD-PARTY.txt").read_text("utf-8")
     assert "xray 1.0" in notice and "xray\\LICENSE" in notice and "https://example.invalid/v1.0" in notice
-    assert "xrayhub-router" in notice and "sing-box/tree/v1." in notice     # версия — из router/go.mod
+    assert "sb-router" in notice and "sing-box/tree/v1." in notice     # версия — из router/go.mod
 
 
 def test_missing_file(tmp_path):
@@ -87,7 +87,7 @@ def test_untested_version():
     assert exes.untested("xray", f"Xray {xray} (Xray, Penetrates Everything.) abc (go1.25 windows/amd64)") == ""
     note = exes.untested("xray", "Xray 1.13.0 (Xray, Penetrates Everything.)")
     assert "1.13.0" in note and xray in note
-    assert exes.number("xrayhub-router, sing-box v1.14.2") == "1.14.2"
+    assert exes.number("sb-router, sing-box v1.14.2") == "1.14.2"
     assert exes.number("strange") == "strange"
 
 

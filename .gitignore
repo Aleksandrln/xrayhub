@@ -5,6 +5,7 @@ core/
 .venv
 .idea
 build/
+*.syso
 dist/
 /log/
 /scripts/*.txt

@@ -43,7 +43,7 @@
 
 ### Ядра
 
-- `router/build.bat` — до PyInstaller (нужен Go, `docs/router.md`): `xrayhub-router.exe` → `dist/XrayHub/bin/xrayhub-router/`.
+- `router/build.bat` — до PyInstaller (нужен Go, `docs/router.md`): `sb-router.exe` → `dist/XrayHub/bin/sb-router/`.
 - `deploy/fetch_cores.py` после PyInstaller: архивы версий из `deploy/config/cores.toml` (url, sha256, какие файлы взять) → `dist/XrayHub/bin/<имя>/`, перечень лицензий и исходников — `bin/THIRD-PARTY.txt`. Каталог — без версии: путь в настройках переживает обновление ядра. xray — отдельная программа без изменений (MPL-2.0), лицензия лежит рядом; роутер — часть XrayHub с sing-box внутри (GPL-3.0-or-later).
 - `cores.toml` — проверенные версии: другая версия ядра — предупреждение при сохранении настроек. Новая версия — только через `cores.toml` после проверки.
 - Поиск ядер (`exes.find_exe`): рядом с другим ядром, каталог программы, `bin/<имя>/`, `core/` (запуск из исходников), PATH. Найденный путь сохраняется в настройках при первом запуске.

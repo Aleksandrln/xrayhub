@@ -1,4 +1,4 @@
-# xrayhub-router
+# sb-router
 
 `router/` — программа на Go: sing-box 1.14.2 как библиотека (без изменений в его коде) и выбор маршрута XrayHub. Зачем она вместо `sing-box.exe` — `docs/engine.md`, «Почему свой роутер»; как её запускает XrayHub — `docs/api.md`, «Роутер (sing-box)». На Windows проверяется `scripts/check_router.py`.
 
@@ -69,7 +69,7 @@
 
 ## Команды
 
-`xrayhub-router run -c <конфиг> [-D <каталог>]` — строки JSON: команды в stdin, ответы и события в stdout, лог sing-box в stderr. Ответ — на каждую команду по порядку, с её номером `n`; у событий номера нет. stdin закрыт — выход с кодом 0. sing-box запускается после первой принятой `apply`, затем приходит `ready`.
+`sb-router run -c <конфиг> [-D <каталог>]` — строки JSON: команды в stdin, ответы и события в stdout, лог sing-box в stderr. Ответ — на каждую команду по порядку, с её номером `n`; у событий номера нет. stdin закрыт — выход с кодом 0. sing-box запускается после первой принятой `apply`, затем приходит `ready`.
 
 | Команда | Ответ |
 |---|---|
@@ -109,14 +109,17 @@ Linux, TUN, тот же хаб xray 26.11.9; прежняя схема — оф�
 
 Нужен только Go (go.dev/dl) 1.25.5 или новее: версию задаёт `go.mod`, Go от 1.21 сам скачает нужную. Компилятор C и отдельный sing-box не нужны. Первая сборка скачивает модули (нужен интернет) и компилирует sing-box целиком — около минуты, следующие берут готовое из кэша.
 
-- Windows — `router\build.bat` → `router\build\xrayhub-router.exe` (около 21 МБ, в git не попадает).
+- Windows — `router\build.bat` → `router\build\sb-router.exe` (около 21 МБ, в git не попадает).
 - С Linux для Windows, из `router`:
 
   ```
-  GOOS=windows CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags "-s -w" -o build/xrayhub-router.exe .
+  go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 -description "XrayHub router" -o resource_windows_amd64.syso versioninfo.json
+  GOOS=windows CGO_ENABLED=0 go build -trimpath -tags with_gvisor -ldflags "-s -w" -o build/sb-router.exe .
   ```
 
-- Проверить сборку — `xrayhub-router version`: печатает версию sing-box.
+- Описание (`XrayHub router (based on sing-box …)`), версия и значок exe — `router/versioninfo.json`: `goversioninfo` делает из него `.syso` (не в git), `go build` подхватывает его сам. Версия XrayHub — из `deploy/config/version.txt`, sing-box — из `go.mod`.
+- Имя — не `sing-box…`: лицензия sing-box запрещает его производным программам без согласия автора.
+- Проверить сборку — `sb-router version`: печатает версию sing-box.
 - XrayHub при запуске из исходников берёт exe из `router\build`; установщик собирает его сам (`deploy\run_build.bat`).
 
 | Параметр | Зачем |

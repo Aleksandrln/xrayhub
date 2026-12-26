@@ -7,7 +7,7 @@
 Перед изменениями прочитать:
 - `docs/engine.md` — `engine/`, `common/runtime/`, `app/services/`, `assets/xray.toml`: xray, sing-box, проба задержки.
 - `docs/api.md` — `engine/xray/program.py`, `engine/xray/core.py`, `engine/singbox/`, `engine/routing/`: команды API xray, запуск и команды роутера, посредник с правами администратора; пользователи хаба по группам и что делает каждая правка группы или правила.
-- `docs/router.md` — `router/`: xrayhub-router на Go (sing-box с выбором маршрута XrayHub), правила, предки процессов, команды и события.
+- `docs/router.md` — `router/`: sb-router на Go (sing-box с выбором маршрута XrayHub), правила, предки процессов, команды и события.
 - `docs/state.md` — `app/state/`, `app/actions/`, формат state.json: группы, группы под приложения, правила, архив настроек.
 - `docs/gui.md` — `gui/`, `locales/`, `common/texts.py`: Slint, перерисовка, меню и диалоги, тексты и языки, оформление.
 - `docs/windows.md` — `common/winapi.py`, `common/autostart.py`, `common/wintray.py`, `common/processes.py`, `common/applog.py`, `common/wfp.py`, `common/runtime/guard.py`, `common/runtime/updater.py`, `gui/tray.py`, `deploy/`: сборка exe и MSI, версия, файл лога, обновление с блокировкой сети.

@@ -1,4 +1,4 @@
-"""xrayhub-router (docs/router.md) как программа: запуск, команды и ответы — строки JSON через stdin и stdout."""
+"""sb-router (docs/router.md) как программа: запуск, команды и ответы — строки JSON через stdin и stdout."""
 from __future__ import annotations
 
 import itertools
@@ -55,7 +55,7 @@ class Answers:
 
 
 class SingBox(Program):
-    """Исполняемый файл xrayhub-router: sing-box с правилами XrayHub. Конфиг sing-box — файл, правила — команда apply."""
+    """Исполняемый файл sb-router: sing-box с правилами XrayHub. Конфиг sing-box — файл, правила — команда apply."""
 
     def __init__(self, exe: str, on_line: Callable[[str], None] | None = None) -> None:
         super().__init__(Executable(exe, str(Path(exe).parent)), on_line)

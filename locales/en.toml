@@ -334,12 +334,12 @@ Proxifier intercepts a connection before sing-box — at the moment the app conn
 What Proxifier sent through a proxy does not follow XrayHub rules.
 What it let through (Direct) enters the TUN and follows XrayHub rules.
 # To make everything work
-+ In Proxifier, a Direct rule for xrayhub-router.exe and xray.exe, above the Default rule.
++ In Proxifier, a Direct rule for sb-router.exe and xray.exe, above the Default rule.
 + The Localhost rule in Proxifier is on: sing-box connects to the xray ports through it.
 + Each app is handled by one program: a rule in Proxifier or in XrayHub, Direct or nothing in the other.
 + Proxifier can send traffic to an XrayHub group itself: SOCKS5 proxy 127.0.0.1:<group port>.
 # Avoid
-- Default in Proxifier goes to an XrayHub port, xrayhub-router.exe has no Direct: xray → sing-box → Proxifier → xray — a loop.
+- Default in Proxifier goes to an XrayHub port, sb-router.exe has no Direct: xray → sing-box → Proxifier → xray — a loop.
 - claude.exe goes through a proxy in Proxifier and through a group in XrayHub: only the Proxifier rule works.
 - Default in Proxifier goes to a remote proxy, “Everything else” in XrayHub goes through a group: two proxies in a row."""
 tun = """
@@ -465,7 +465,7 @@ title = "About"
 copyright = "Copyright (C) 2026 AleksandrLn"
 license = "Free software: GNU General Public License version 3."
 warranty = "It comes without any warranty."
-cores = "The xray core (MPL-2.0) is a separate program, xrayhub-router is a part of XrayHub based on sing-box (GPL-3.0-or-later); sources: bin\\THIRD-PARTY.txt."
+cores = "The xray core (MPL-2.0) is a separate program, sb-router is a part of XrayHub based on sing-box (GPL-3.0-or-later); sources: bin\\THIRD-PARTY.txt."
 open_license = "License text"
 open_source = "Open source code"
 open_dir = "Open working directory"
@@ -535,6 +535,8 @@ language_system = "System default ({name})"
 language_apply = "Apply"
 xray = "Path to xray.exe"
 xray_hint = "geoip.dat and geosite.dat must be next to it (they come in the Xray-core archive)"
+router = "sing-box"
+router_note = "Already built into XrayHub (sb-router.exe) — nothing to download, no path to set"
 browse = "Browse…"
 all_files = "All files"
 lan = "Access from the local network"

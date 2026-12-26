@@ -34,7 +34,7 @@
 | `engine/xray/core.py` | `XrayCore`: основной процесс `Xray` — серверы групп и хаб, пользователи хаба; watchdog, перезапуск, горячая перенастройка через API |
 | `engine/xray/front.py` | `Fronts`: передние процессы портов групп (mixed → хаб), перезапуск закрывает соединения порта; временный передний (`temporary`); watchdog |
 | `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `engine/singbox/program.py` | `SingBox(Program)`: запуск `xrayhub-router`, команды и ответы (`Answers`, `docs/router.md`), версия |
+| `engine/singbox/program.py` | `SingBox(Program)`: запуск `sb-router`, команды и ответы (`Answers`, `docs/router.md`), версия |
 | `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, весь трафик — в роутер |
 | `engine/singbox/rules.py` | проверка портов и подсетей в условиях правил |
 | `engine/singbox/router.py` | `BaseRouter` — управление роутером для `Tun`; `Router`: его процесс — запуск, правила, команды, перезапуск при сбое |
@@ -99,7 +99,7 @@
 | `kit/menu.py` | пункты списков (`Item`, `Label`, `Fold`), шапка меню `MenuHead`, `ItemList` — пункты → строки `ListRow`, действие по id строки, поиск, высота |
 | `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
 
-`router/` — xrayhub-router на Go, отдельный процесс (`docs/router.md`):
+`router/` — sb-router на Go, отдельный процесс (`docs/router.md`):
 
 | Файл | Назначение |
 |---|---|

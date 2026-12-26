@@ -12,7 +12,7 @@ from common.texts import T
 from .singbox.program import SingBox
 from .xray.program import Xray
 
-XRAY, ROUTER = "xray", "xrayhub-router"   # имена ядер: exe без .exe, каталоги bin\<имя>\; xray — и раздел cores.toml
+XRAY, ROUTER = "xray", "sb-router"   # имена ядер: exe без .exe, каталоги bin\<имя>\; xray — и раздел cores.toml
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 _CORES = paths.CONFIG / "cores.toml"  # версии ядер сборки (deploy/fetch_cores.py) — проверенные
 _NUMBER = re.compile(r"\d+(?:\.\d+)+")
@@ -70,7 +70,7 @@ def _tested(name: str) -> str:
 
 
 def number(version: str) -> str:
-    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «xrayhub-router, sing-box v1.14.2»; нет — вся строка."""
+    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «sb-router, sing-box v1.14.2»; нет — вся строка."""
     return m.group() if (m := _NUMBER.search(version)) else version
 
 

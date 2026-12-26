@@ -1,0 +1,11 @@
+{
+  "StringFileInfo": {
+    "CompanyName": "XrayHub",
+    "InternalName": "sb-router",
+    "LegalCopyright": "GPL-3.0-or-later",
+    "OriginalFilename": "sb-router.exe",
+    "ProductName": "XrayHub"
+  },
+  "VarFileInfo": {"Translation": {"LangID": "0409", "CharsetID": "04B0"}},
+  "IconPath": "../assets/xrayhub.ico"
+}

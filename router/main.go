@@ -1,4 +1,4 @@
-// xrayhub-router — sing-box с выбором маршрута XrayHub: sing-box держит TUN, DNS и выходы, а куда идёт соединение,
+// sb-router — sing-box с выбором маршрута XrayHub: sing-box держит TUN, DNS и выходы, а куда идёт соединение,
 // решает outbound router. Управление — строки JSON: команды в stdin, ответы и события в stdout, лог sing-box — в
 // stderr. Описание — docs/router.md.
 package main
@@ -225,13 +225,13 @@ func run(args []string) error {
 }
 
 func main() {
-	err := errors.New("xrayhub-router run -c <config.json> [-D <каталог>] | version")
+	err := errors.New("sb-router run -c <config.json> [-D <каталог>] | version")
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "run":
 			err = run(os.Args[2:])
 		case "version":
-			fmt.Println("xrayhub-router, sing-box", singBoxVersion())
+			fmt.Println("sb-router, sing-box", singBoxVersion())
 			err = nil
 		}
 	}

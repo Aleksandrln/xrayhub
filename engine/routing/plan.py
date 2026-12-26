@@ -1,4 +1,4 @@
-"""Правила XrayHub (Route) → состояние xrayhub-router (команда apply, docs/router.md) и правила портов групп в xray.
+"""Правила XrayHub (Route) → состояние sb-router (команда apply, docs/router.md) и правила портов групп в xray.
 
 Цель правила — группа (её id), DIRECT или BLOCK. Через прокси роутер шлёт трафик группы по VLESS в хаб xray под её
 пользователем, хаб ведёт его по правилам группы.

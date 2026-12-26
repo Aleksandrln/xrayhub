@@ -1,4 +1,4 @@
-"""Router, SingBox и RemoteRouter (посредник) на имитации xrayhub-router (скрипт python): запуск, правила, команды,
+"""Router, SingBox и RemoteRouter (посредник) на имитации sb-router (скрипт python): запуск, правила, команды,
 остановка."""
 import json
 import re
@@ -62,7 +62,7 @@ print("bye", file=sys.stderr, flush=True)
 
 @pytest.fixture
 def router(tmp_path):
-    exe = tmp_path / "xrayhub-router"
+    exe = tmp_path / "sb-router"
     exe.write_text(_FAKE.format(python=sys.executable))
     exe.chmod(0o755)
     events = []
@@ -174,7 +174,7 @@ def remote(router, monkeypatch):
         return True
     monkeypatch.setattr(helper, "spawn", spawn)
     events = []
-    r = RemoteRouter(str(tmp / "xrayhub-router"), tmp / "cfg" / "config.json",
+    r = RemoteRouter(str(tmp / "sb-router"), tmp / "cfg" / "config.json",
                      lambda kind, data: events.append((kind, data)))
     yield r, events, helpers
     r.close()

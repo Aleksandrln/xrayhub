@@ -271,6 +271,10 @@ export component SettingsPage inherits Rectangle {
                             path <=> Prefs.xray;
                             browse => { Prefs.browse-xray(); }
                         }
+                        Field {
+                            label: T.settings.router;
+                            hint: T.settings.router_note;
+                        }
                     }
                     Section {
                         vertical-stretch: 0;

@@ -24,8 +24,8 @@ if "%ERR%"=="0" (
     echo Ядра и лицензии в dist\XrayHub...
 )
 if "%ERR%"=="0" python fetch_cores.py dist\XrayHub\bin || set "ERR=1"
-if "%ERR%"=="0" robocopy ..\router\build dist\XrayHub\bin\xrayhub-router xrayhub-router.exe >nul
-if "%ERR%"=="0" if not exist dist\XrayHub\bin\xrayhub-router\xrayhub-router.exe set "ERR=1"
+if "%ERR%"=="0" robocopy ..\router\build dist\XrayHub\bin\sb-router sb-router.exe >nul
+if "%ERR%"=="0" if not exist dist\XrayHub\bin\sb-router\sb-router.exe set "ERR=1"
 if "%ERR%"=="0" copy /y ..\LICENSE dist\XrayHub\LICENSE.txt >nul || set "ERR=1"
 if exist "%KEEP%\" (
     if not exist "dist\XrayHub\" mkdir "dist\XrayHub"

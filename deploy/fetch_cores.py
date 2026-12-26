@@ -1,7 +1,7 @@
 """Ядра для сборки: python fetch_cores.py <каталог> (run_build.bat — dist\\XrayHub\\bin).
 
 Архивы — из config/cores.toml со сверкой SHA-256, кэш — build/cores/ рядом со скриптом: повторная сборка не
-скачивает. В <каталог>/<имя>/ — только files архива, перечень версий и исходников (и xrayhub-router, его
+скачивает. В <каталог>/<имя>/ — только files архива, перечень версий и исходников (и sb-router, его
 собирает router\\build.bat) — THIRD-PARTY.txt."""
 from __future__ import annotations
 
@@ -59,9 +59,9 @@ def _extract(archive: Path, files: list[str], dest: Path) -> None:
 
 
 def _router_notice() -> str:
-    """xrayhub-router — часть XrayHub с sing-box внутри, его версия — в router/go.mod."""
+    """sb-router — часть XrayHub с sing-box внутри, его версия — в router/go.mod."""
     version = re.search(r"/sing-box (v\S+)", (_ROOT / "router" / "go.mod").read_text("utf-8"))[1]
-    return (f"xrayhub-router: a part of XrayHub, based on sing-box {version}\n"
+    return (f"sb-router: a part of XrayHub, based on sing-box {version}\n"
             f"  License: GPL-3.0-or-later (LICENSE.txt)\n"
             f"  Source: https://github.com/AleksandrLn/XrayHub, https://github.com/SagerNet/sing-box/tree/{version}\n")
 

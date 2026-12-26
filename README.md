@@ -207,7 +207,7 @@ pythonw run.pyw --minimized  # сразу в трей
 - `xray.exe` с `geoip.dat` и `geosite.dat` из [Xray-core releases](https://github.com/XTLS/Xray-core/releases)
   (`Xray-windows-64.zip`) — в `core\` рядом с `run.pyw`. Проверенная версия — в
   [`deploy/config/cores.toml`](deploy/config/cores.toml), другой путь задаётся в «Настройках».
-- `xrayhub-router.exe` (sing-box) — соберите: `router\build.bat`, нужен [Go](https://go.dev/dl/) 1.25+
+- `sb-router.exe` (sing-box) — соберите: `router\build.bat`, нужен [Go](https://go.dev/dl/) 1.25+
   ([docs/router.md](docs/router.md)).
 
 Тесты — `python -m pytest tests`.
@@ -236,7 +236,7 @@ deploy\run_build_msi.bat          # MSI всех языков → deploy\dist\Xr
 | [docs/architecture.md](docs/architecture.md) | пакеты и модули                                       |
 | [docs/engine.md](docs/engine.md)             | xray, sing-box, схема маршрутизации                   |
 | [docs/api.md](docs/api.md)                   | команды API xray, запуск и команды роутера            |
-| [docs/router.md](docs/router.md)             | xrayhub-router: sing-box с правилами XrayHub, Go      |
+| [docs/router.md](docs/router.md)             | sb-router: sing-box с правилами XrayHub, Go           |
 | [docs/state.md](docs/state.md)               | группы, правила, форматы `state.json` и архива        |
 | [docs/gui.md](docs/gui.md)                   | интерфейс на Slint                                    |
 | [docs/windows.md](docs/windows.md)           | WinAPI, лог, сборка, MSI, выпуск                      |
@@ -253,7 +253,7 @@ AleksandrLn. Её можно распространять и изменять н
 
 - [Slint](https://slint.dev/) — по своей GPLv3 или Royalty-free лицензии; для второй виджет `AboutSlint` на странице «О
   программе» обязателен.
-- xray (MPL-2.0) в сборке — отдельная программа без изменений; `xrayhub-router` — часть XrayHub на основе
+- xray (MPL-2.0) в сборке — отдельная программа без изменений; `sb-router` — часть XrayHub на основе
   [sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0-or-later). Ссылки на исходники — в `bin\THIRD-PARTY.txt`.
 - [psutil](https://github.com/giampaolo/psutil) — BSD-3-Clause, [urllib3](https://github.com/urllib3/urllib3) — MIT,
   загрузчик PyInstaller — GPL с исключением для собранных программ,

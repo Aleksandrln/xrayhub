@@ -1,12 +1,12 @@
-"""Проверка xrayhub-router на Windows (docs/router.md): потомки и папки, первые соединения после запуска, смена правил,
+"""Проверка sb-router на Windows (docs/router.md): потомки и папки, первые соединения после запуска, смена правил,
 UDP после блокировки, FakeIP, хаб xray, ping, скорость. Процесс запускает и правила ему передаёт код XrayHub
 (engine.singbox.program.SingBox).
 
 Часть 1 — в TUN только 1.1.1.1 и 162.159.200.123 (NTP). Часть 2 — весь трафик компьютера около минуты идёт через TUN
 напрямую, страница или звонок могут прерваться; без неё — --part1. Маршрутизацию в XrayHub и другие VPN выключить.
 Права администратора скрипт запросит сам. Результат — в окне и в check_router.txt рядом со скриптом.
-    python scripts\\check_router.py [--router C:\\путь\\xrayhub-router.exe] [--xray C:\\путь\\xray.exe] [--part1]
-xrayhub-router.exe без пути ищется рядом со скриптом и в router\\build\\, xray.exe — как в XrayHub.
+    python scripts\\check_router.py [--router C:\\путь\\sb-router.exe] [--xray C:\\путь\\xray.exe] [--part1]
+sb-router.exe без пути ищется рядом со скриптом и в router\\build\\, xray.exe — как в XrayHub.
 """
 import argparse
 import contextlib
@@ -69,7 +69,7 @@ def elevate() -> None:
 
 
 class Router:
-    """Процесс xrayhub-router: запускает его первая apply."""
+    """Процесс sb-router: запускает его первая apply."""
 
     def __init__(self, exe: str, config: dict, work: Path, hub_port: int, protect: list[str]) -> None:
         from common import loopback
@@ -426,10 +426,10 @@ def main() -> None:
         elevate()
         return
     RESULT.unlink(missing_ok=True)
-    near = [HERE / "xrayhub-router.exe", ROOT / "router" / "build" / "xrayhub-router.exe"]
+    near = [HERE / "sb-router.exe", ROOT / "router" / "build" / "sb-router.exe"]
     args.router = args.router or next((str(p) for p in near if p.is_file()), "")
     args.xray = args.xray or exes.find_exe(exes.XRAY)
-    for name, path in (("xrayhub-router", args.router), ("xray", args.xray)):
+    for name, path in (("sb-router", args.router), ("xray", args.xray)):
         if not Path(path).is_file():
             out(f"Не найден {name}.exe ({path or 'путь не задан'}): укажите --{name.removeprefix('xrayhub-')}")
             return

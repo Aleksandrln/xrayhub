@@ -336,12 +336,12 @@ Proxifier перехватывает соединение раньше sing-box 
 Что Proxifier отправил через прокси, правилам XrayHub не подчиняется.
 Что он пропустил (Direct), попадает в TUN и идёт по правилам XrayHub.
 # Чтобы всё работало
-+ В Proxifier для xrayhub-router.exe и xray.exe — правило Direct, выше правила Default.
++ В Proxifier для sb-router.exe и xray.exe — правило Direct, выше правила Default.
 + Правило Localhost в Proxifier включено: через него sing-box подключается к портам xray.
 + Каждое приложение — в одной программе: правило в Proxifier или в XrayHub, в другой — Direct или ничего.
 + Слать трафик в группу XrayHub Proxifier может и сам: прокси SOCKS5 127.0.0.1:<порт группы>.
 # Так не нужно
-- Default в Proxifier — на порт XrayHub, у xrayhub-router.exe нет Direct: xray → sing-box → Proxifier → xray — петля.
+- Default в Proxifier — на порт XrayHub, у sb-router.exe нет Direct: xray → sing-box → Proxifier → xray — петля.
 - claude.exe в Proxifier — через прокси, в XrayHub — через группу: работает только правило Proxifier.
 - Default в Proxifier — на удалённый прокси, «Все остальные» в XrayHub — через группу: два прокси подряд."""
 tun = """
@@ -467,7 +467,7 @@ title = "О программе"
 copyright = "Copyright (C) 2026 AleksandrLn"
 license = "Свободная программа: GNU General Public License версии 3."
 warranty = "Распространяется без каких-либо гарантий."
-cores = "Ядро xray (MPL-2.0) — отдельная программа, xrayhub-router — часть XrayHub на основе sing-box (GPL-3.0-or-later); исходники — bin\\THIRD-PARTY.txt."
+cores = "Ядро xray (MPL-2.0) — отдельная программа, sb-router — часть XrayHub на основе sing-box (GPL-3.0-or-later); исходники — bin\\THIRD-PARTY.txt."
 open_license = "Текст лицензии"
 open_source = "Открыть исходный код"
 open_dir = "Открыть рабочую директорию"
@@ -537,6 +537,8 @@ language_system = "Как в системе ({name})"
 language_apply = "Применить"
 xray = "Путь к xray.exe"
 xray_hint = "Рядом должны лежать geoip.dat и geosite.dat (есть в архиве Xray-core)"
+router = "sing-box"
+router_note = "Уже собран внутри XrayHub (sb-router.exe) — скачивать и указывать путь не нужно"
 browse = "Обзор…"
 all_files = "Все файлы"
 lan = "Доступ из локальной сети"
