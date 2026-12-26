@@ -24,7 +24,7 @@ export struct SlotRow {
 }
 
 // Приложение группы: key — id правила (у правила нескольких exe в раскрытой группе — и у чипов его exe), значок —
-// буква на цветном квадрате (Theme.app). Меню, перенос через меню и выбор — всего правила.
+// буква на цветном квадрате (Theme.app). Меню и перенос через меню — всего правила.
 export struct AppChip {
     key: string,
     name: string,
@@ -32,7 +32,7 @@ export struct AppChip {
     hue: int,
     checked: bool,  // отмечено в режиме выбора
     count: string,  // свёрнутое правило нескольких exe: их число, щелчок — раскрыть группу; "" — нет
-    exe: string,  // чип exe правила нескольких (раскрытая группа): перетаскивается только он; "" — правило целиком
+    exe: string,  // чип exe правила нескольких (раскрытая группа): перетаскивается и отмечается только он; "" — правило целиком
     stay: string,  // у такого чипа: сколько exe останется в правиле (плашка цели)
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено или выключена группа: чип серый
@@ -42,7 +42,7 @@ export struct AppChip {
 // общей подложки: правило переносится на следующую строку посреди, как текст.
 export struct AppSeg {
     app: AppChip,
-    head: AppChip,  // правило целиком: перетаскивание и меню — за подложку и ручку
+    head: AppChip,  // правило целиком: перетаскивание, меню и отметка всех exe — за подложку и ручку
     framed: bool,  // exe правила нескольких: на подложке
     first: bool,  // первый exe правила: ручка, скругление слева
     last: bool,  // последний: скругление справа, промежуток до следующего
@@ -152,11 +152,11 @@ export global Groups {
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
     in-out property <string> hover-app;  // правило чипа под курсором: правило показывает note
     in-out property <string> hover-frame;  // правило, над подложкой которого курсор: подсвечены все её куски
-    // Режим выбора: группы раскрыты, у приложений флажки (pick-app), внизу плашка «Выбрано: N».
+    // Режим выбора: группы раскрыты, у приложений флажки (pick-app(правило, exe), "" — правило целиком), внизу плашка «Выбрано: N».
     in property <bool> selecting;
     in property <int> picked;
     in property <string> picked_text;
-    callback pick-app(string);
+    callback pick-app(string, string);
     callback select-cancel();
     callback select-move();
 }
@@ -645,7 +645,7 @@ component AppGrip inherits HintArea {
             } else if root.moving {
                 // перетаскивание отменено Esc
             } else if Groups.selecting {
-                Groups.pick-app(root.app.key);
+                Groups.pick-app(root.app.key, root.app.exe);
             } else {
                 Anchor.x = root.absolute-position.x;
                 Anchor.y = root.absolute-position.y + root.height + 4px;

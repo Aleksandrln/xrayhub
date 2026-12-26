@@ -13,7 +13,7 @@ from gui.rows import new_group_item
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import action_name, apps_text, exe_name, group_title, rule_speeds, rule_title
-from .shared import address, group_items, set_rule_enabled, undo_move, warn_group_off
+from .shared import address, group_items, rule_picks, set_rule_enabled, undo_move, warn_group_off
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -33,16 +33,17 @@ def _head_name(r: Rule) -> tuple[str, tuple[str, ...]]:
 class Apps:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
-        self._picked: set[str] | None = None  # режим выбора: id отмеченных правил; None — режим выключен
+        self._picked: set[tuple[str, str]] | None = None  # режим выбора: отметки (rule_picks); None — выключен
         win.bind(win.ui.Groups, app_menu=self._on_app_menu, add_app=self.on_add, drop=self._on_drop,
                  drop_new=self._on_drop_new, pick_app=self._on_pick_app, select_cancel=self._on_select_cancel,
                  select_move=self._on_select_move)
 
-    def picked(self, groups: list[Group]) -> set[str] | None:
-        """Отмеченные в режиме выбора: правила, ушедшие из групп, снимаются, без групп режим выключается."""
+    def picked(self, groups: list[Group]) -> set[tuple[str, str]] | None:
+        """Отметки режима выбора: приложения, ушедшие из групп, снимаются, без групп режим выключается."""
         if self._picked is not None:
-            store = self._win.ctrl.store
-            self._picked = {r.id for g in groups for r in store.rules.apps_in(g)} & self._picked if groups else None
+            rules = self._win.ctrl.store.rules
+            present = {x for g in groups for r in rules.apps_in(g) for x in rule_picks(r)}
+            self._picked = present & self._picked if groups else None
         return self._picked
 
     def on_add(self, group_id: str) -> None:
@@ -51,17 +52,17 @@ class Apps:
             self._win.close_menu()
             self._win.dialogs.rule(self._on_rule_save, Rule(action=GROUP, group_id=group_id), new=True)
 
-    def _move_item(self, rule_ids: list[str], skip: str) -> Item:
+    def _move_item(self, apps: dict[str, list[str]], skip: str) -> Item:
         """«Переместить в группу ▸»: группы, кроме skip (от _SEARCH_FROM — с поиском), в конце — «Новая группа…»
-        (панель серверов)."""
+        (панель серверов). apps — {id правила: переносимые exe}, без exe — правило целиком (Apps.move_apps)."""
         many = sum(g.id != skip for g in self._win.ctrl.store.groups) >= _SEARCH_FROM
-        return Item(T.groups.to_group, self._group_items(rule_ids, skip), "grid",
-                    search=(lambda q: self._on_group_search(rule_ids, skip, q)) if many else None)
+        return Item(T.groups.to_group, self._group_items(apps, skip), "grid",
+                    search=(lambda q: self._on_group_search(apps, skip, q)) if many else None)
 
-    def _group_items(self, rule_ids: list[str], skip: str, query: str = "") -> list[MenuItem]:
+    def _group_items(self, apps: dict[str, list[str]], skip: str, query: str = "") -> list[MenuItem]:
         """Группы под query; «Новая группа…» поиском не скрывается."""
-        return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(rule_ids, g.id), query), "-",
-                new_group_item(lambda: self._on_move_panel(rule_ids), panel=False)]
+        return [*group_items(self._win.ctrl, skip, lambda g: self._on_move(apps, g.id), query), "-",
+                new_group_item(lambda: self._on_move_panel(apps), panel=False)]
 
     def _app_items(self, group_id: str, rule_id: str) -> list[MenuItem]:
         """Меню приложения: «Изменить правило…», включение правила, перенос, выбор нескольких. «Все остальные» не
@@ -69,7 +70,7 @@ class Apps:
         many = Item(T.groups.select_many, lambda: self._on_select_start(group_id, rule_id), "select")
         if rule_id == OTHERS:
             return [
-                self._move_item([rule_id], group_id),
+                self._move_item({rule_id: []}, group_id),
                 Item(action_name(DIRECT), lambda: self._on_others(DIRECT), "go"),
                 Item(action_name(BLOCK), lambda: self._on_others(BLOCK), "block"),
                 "-",
@@ -81,7 +82,7 @@ class Apps:
             Item(T.groups.app_rule_edit, lambda: self._on_rule_edit(rule_id), "pencil"),
             Item(T.groups.app_off if on else T.groups.app_on, lambda: self._on_rule_enable(rule_id, not on), "power"),
             "-",
-            self._move_item([rule_id], group_id),
+            self._move_item({rule_id: []}, group_id),
             "-",
             many,
         ]
@@ -91,18 +92,19 @@ class Apps:
 
     def _moved(self, change: MoveChange, target: Group | str | None) -> None:
         """Тост переноса в target (группа или название действия): «exe → цель», с удалённым источником, «Перенесено
-        N приложений → цель». Режим выбора завершается."""
+        N приложений → цель» (несколько правил). Режим выбора завершается."""
         store = self._win.ctrl.store
         self._picked = None
         name = group_title(target) if isinstance(target, Group) else target or ""
-        apps = [rule_title(r) for rule_id, *_ in change.targets if (r := store.rules.get(rule_id))]
+        rules = [r for rule_id, *_ in change.targets if (r := store.rules.get(rule_id))]
+        what = rule_title(rules[0]) if rules else ""
         gone = [group_title(old) for _, old in change.groups if not store.groups.get(old.id)]
-        if len(apps) > 1:
-            text = T.groups.moved_n.format(apps=apps_text(len(apps)), target=name)
+        if len(rules) > 1:
+            text = T.groups.moved_n.format(apps=apps_text(sum(len(rule_picks(r)) for r in rules)), target=name)
         elif gone:
-            text = T.groups.moved_gone.format(what=apps[0], target=name, source=gone[0])
+            text = T.groups.moved_gone.format(what=what, target=name, source=gone[0])
         else:
-            text = T.groups.moved.format(what=apps[0] if apps else "", target=name)
+            text = T.groups.moved.format(what=what, target=name)
         undo_move(self._win, text, change)
         self._win.groups.refresh()
 
@@ -123,22 +125,22 @@ class Apps:
                         tags, lambda: self._on_rule_edit(rule_id), T.groups.app_rule_edit)
         self._win.menu(self._app_items(group_id, rule_id), head=head)
 
-    def _on_group_search(self, rule_ids: list[str], skip: str, query: str) -> list[MenuItem]:
-        return self._group_items(rule_ids, skip, query)
+    def _on_group_search(self, apps: dict[str, list[str]], skip: str, query: str) -> list[MenuItem]:
+        return self._group_items(apps, skip, query)
 
-    def _on_move_panel(self, rule_ids: list[str]) -> None:
+    def _on_move_panel(self, apps: dict[str, list[str]]) -> None:
         """«Новая группа…»: панель серверов, приложения — в группу выбранного сервера (Apps.move_to_server)."""
-        self._win.dialogs.server(lambda s: self._on_move_server(rule_ids, s))
+        self._win.dialogs.server(lambda s: self._on_move_server(apps, s))
 
-    def _on_move_server(self, rule_ids: list[str], server: Server, exe: str = "") -> None:
+    def _on_move_server(self, apps: dict[str, list[str]], server: Server) -> None:
         ctrl = self._win.ctrl
-        change = ctrl.apps.move_to_server(rule_ids, server, exe)
+        change = ctrl.apps.move_to_server(list(apps), server, apps)
         if change and (r := ctrl.store.rules.get(change.targets[0][0])):
             self._moved(change, ctrl.store.groups.get(r.group_id))
 
-    def _on_move(self, rule_ids: list[str], group_id: str) -> None:
+    def _on_move(self, apps: dict[str, list[str]], group_id: str) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.apps.move_apps(rule_ids, group_id):
+        if change := ctrl.apps.move_apps(list(apps), group_id, apps):
             self._moved(change, ctrl.store.groups.get(group_id))
 
     def _on_others(self, action: str) -> None:
@@ -146,11 +148,11 @@ class Apps:
             self._moved(change, action_name(action))
 
     def _on_drop(self, rule_id: str, exe: str, group_id: str) -> None:
-        """Бросок чипа: вне группы и на свою — ничего; exe — чип exe раскрытой группы: переносится только он
-        (Apps.move_exe)."""
+        """Бросок чипа: вне группы и на свою — ничего; exe — чип exe раскрытой группы: переносится только он."""
         ctrl = self._win.ctrl
         r = ctrl.store.rules.get(rule_id)
-        change = ctrl.apps.move_exe(rule_id, exe, group_id) if group_id and r and r.group_id != group_id else None
+        moving = group_id and r and r.group_id != group_id
+        change = ctrl.apps.move_apps([rule_id], group_id, {rule_id: [exe] if exe else []}) if moving else None
         if change:
             self._moved(change, ctrl.store.groups.get(group_id))
         else:
@@ -160,23 +162,30 @@ class Apps:
         """Бросок на пустое место: выбор сервера, приложение — в группу только этого сервера (новую, если её нет)."""
         self._win.groups.refresh()
         if self._win.ctrl.store.rules.get(rule_id):
-            self._win.dialogs.server(lambda s: self._on_move_server([rule_id], s, exe))
+            self._win.dialogs.server(lambda s: self._on_move_server({rule_id: [exe] if exe else []}, s))
 
     # --- обработчики: режим выбора ---
 
     def _on_select_start(self, group_id: str, rule_id: str) -> None:
-        """Все группы раскрыты, у приложений флажки; это приложение уже отмечено, его группа становится выбранной."""
+        """Все группы раскрыты, у приложений флажки; приложения этого правила уже отмечены, его группа
+        становится выбранной."""
         win = self._win
         if win.ctrl.store.groups.get(group_id):
             win.ctrl.groups.select(group_id)
-        self._picked = {rule_id}
+        r = win.ctrl.store.rules.get(rule_id)
+        self._picked = rule_picks(r) if r else set()
         win.servers.refresh_groups()
         win.groups.refresh()
 
-    def _on_pick_app(self, rule_id: str) -> None:
-        if self._picked is not None:
-            self._picked ^= {rule_id}
-            self._win.groups.refresh()
+    def _on_pick_app(self, rule_id: str, exe: str) -> None:
+        """Отметка чипа: exe — только он; "" (подложка, чип правила одного exe) — правило целиком: отмечено не
+        всё — отмечается всё, иначе снимается."""
+        r = self._win.ctrl.store.rules.get(rule_id)
+        if self._picked is None or not r:
+            return
+        marks = {(rule_id, exe)} if exe else rule_picks(r)
+        self._picked = self._picked - marks if marks <= self._picked else self._picked | marks
+        self._win.groups.refresh()
 
     def _on_select_cancel(self) -> None:
         self._picked = None
@@ -187,8 +196,9 @@ class Apps:
         if not self._picked:
             return
         rules = self._win.ctrl.store.rules
-        ids = [r.id for r in [*rules, rules.others] if r.id in self._picked]
-        self._win.menu([self._move_item(ids, "")])
+        apps = {r.id: [p for p in r.processes if (r.id, p) in self._picked]
+                for r in [*rules, rules.others] if rule_picks(r) & self._picked}
+        self._win.menu([self._move_item(apps, "")])
 
     # --- обработчики: добавление и удаление ---
 
