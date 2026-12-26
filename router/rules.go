@@ -255,7 +255,7 @@ func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verd
 		}
 	}
 	v = verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
-	found := false // решает ближайшее правило, дальше его меняют только правила с Override
+	found := false // решает ближайшее правило с Override, нет такого — просто ближайшее
 	for i, path := range chain {
 		r, reason := s.own(normPath(path))
 		switch {
@@ -263,10 +263,10 @@ func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verd
 			continue
 		case i == 0:
 			v = verdict{target: r.target, Rule: r.ID, Reason: reason}
-		case r.Children && (!found || r.Override && r.ID != v.Rule):
+		case r.Children && (!found || r.Override):
 			v = verdict{target: r.target, Rule: r.ID, Reason: reasonChild, By: path}
 		}
-		if !s.override {
+		if !s.override || r.Children && r.Override {
 			return v, true
 		}
 		found = true

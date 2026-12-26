@@ -57,7 +57,7 @@ func TestDecideByProgram(t *testing.T) {
 	}
 }
 
-// Правило с Override важнее правил всех потомков; из нескольких таких решает самое дальнее.
+// Правило с Override важнее правил потомков, кроме таких же: из нескольких решает ближайшее.
 func TestOverride(t *testing.T) {
 	const term, cmd, shell = `C:\Apps\term.exe`, `C:\Windows\cmd.exe`, `C:\Windows\explorer.exe`
 	override := func(id, app string, children bool) ruleSpec {
@@ -83,8 +83,10 @@ func TestOverride(t *testing.T) {
 			[]string{curl, shell}},
 		{"ближний без override", "others", reasonOthers, []ruleSpec{plainCmd, strong, appRule("shell", true, shell)},
 			[]string{curl, cmd, shell}},
-		{"из двух — дальний", "shell", reasonChild, []ruleSpec{strong, override("shell", shell, true)},
+		{"из двух — ближний", "term", reasonChild, []ruleSpec{own, strong, override("shell", shell, true)},
 			[]string{curl, term, shell}},
+		{"своё с override важнее предка", "term", reasonExe, []ruleSpec{strong, override("shell", shell, true)},
+			[]string{term, shell}},
 		{"предок — та же программа", "term", reasonExe, []ruleSpec{strong}, []string{term, term}},
 		{"ядро", "", reasonProtect, []ruleSpec{strong}, []string{"xray.exe", term}},
 		{"правило адреса", "site", reasonSite, []ruleSpec{strong, site}, []string{curl, term}},
@@ -114,6 +116,8 @@ func TestRouteIsFinal(t *testing.T) {
 		{"своё правило", []ruleSpec{tree, appRule("own", false, curl)}, []string{curl}, 443, true},
 		{"своё правило, но предок может быть важнее", []ruleSpec{strong, appRule("own", false, curl)}, []string{curl},
 			443, false},
+		{"своё правило с override", []ruleSpec{strong}, []string{tg}, 443, true},
+		{"решил предок с override", []ruleSpec{strong, appRule("own", false, curl)}, []string{curl, tg}, 443, true},
 		{"решил предок", []ruleSpec{tree}, []string{curl, tg}, 443, true},
 		{"правило адреса", []ruleSpec{tree, site}, []string{curl}, 53, true},
 		{"ядро", []ruleSpec{tree}, []string{"xray.exe"}, 443, true},
