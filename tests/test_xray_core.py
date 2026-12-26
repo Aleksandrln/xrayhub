@@ -1,7 +1,6 @@
 """XrayCore.apply: дифф серверов портов и пользователей хаба → вызовы API (xray не нужен)."""
 import pytest
 
-from common import loopback
 from engine.status import State
 from engine.xray import config as xray_config, core
 from engine.xray.core import XrayCore

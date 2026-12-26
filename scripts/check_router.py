@@ -9,6 +9,7 @@ UDP после блокировки, FakeIP, хаб xray, ping, скорость
 xrayhub-router.exe без пути ищется рядом со скриптом и в router\\build\\, xray.exe — как в XrayHub.
 """
 import argparse
+import contextlib
 import ctypes
 import json
 import shutil
@@ -48,6 +49,12 @@ def check(ok: bool, text: str) -> None:
     out(f"   {'OK  ' if ok else 'НЕТ '}{text}")
     if not ok:
         failed.append(text)
+
+
+def thread_error(args: threading.ExceptHookArgs) -> None:
+    """Ошибка в потоке — тоже в файл и в счёт провалов."""
+    out("".join(traceback.format_exception(args.exc_value)))
+    check(False, f"ошибка в потоке: {args.exc_value!r}")
 
 
 def group(name: str) -> dict:
@@ -430,6 +437,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    threading.excepthook = thread_error
     try:
         main()
     except BaseException:  # noqa: BLE001 — в окно и в файл

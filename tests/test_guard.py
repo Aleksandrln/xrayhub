@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from app.services import tun
-from app.state.models import Settings
 from common import loopback, wfp
 from common.runtime import guard, updater
 from common.texts import T

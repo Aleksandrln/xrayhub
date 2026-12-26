@@ -6,9 +6,10 @@ import time
 from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
+from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Group, Rule, SubInfo
 from app.state.catalog import MANUAL
-from engine.routing.plan import BLOCK, DIRECT
+from engine.routing.plan import BLOCK
 from engine.status import State
 from common.texts import T, plural
 from .kit.theme import GREEN, GREY, MUTED, RED, YELLOW, fmt_bytes, fmt_pair, fmt_uptime, ping_text, split_flag
