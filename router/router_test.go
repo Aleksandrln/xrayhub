@@ -222,7 +222,7 @@ func (s *session) ask(c command) event {
 
 func (s *session) apply(st state) int {
 	s.t.Helper()
-	e := s.ask(command{Cmd: "apply", State: &st})
+	e := s.ask(command{Cmd: "apply", State: st})
 	if e.Event != "applied" || e.Error != "" {
 		s.t.Fatalf("%+v", e)
 	}
@@ -344,7 +344,7 @@ func TestRouting(t *testing.T) {
 
 	bad := st
 	bad.Rules = []ruleSpec{{ID: "x"}}
-	if e := s.ask(command{Cmd: "apply", State: &bad}); e.Error == "" {
+	if e := s.ask(command{Cmd: "apply", State: bad}); e.Error == "" {
 		t.Error("неверное состояние принято")
 	}
 	game.want(t, "ok")
@@ -369,10 +369,10 @@ func TestLateEventReroutes(t *testing.T) {
 	}
 	closed := make(chan uint32, 9)
 	for _, pid := range []uint32{3, 5} {
-		c := r.open("tcp", adapter.InboundContext{ProcessInfo: &adapter.ConnectionOwner{ProcessID: pid}},
+		_, v := r.open(N.NetworkTCP, adapter.InboundContext{ProcessInfo: &adapter.ConnectionOwner{ProcessID: pid}},
 			func() { closed <- pid })
-		if c.verdict.Action != actionDirect {
-			t.Fatalf("%d: %+v", pid, c.verdict)
+		if v.Action != actionDirect {
+			t.Fatalf("%d: %+v", pid, v)
 		}
 	}
 	tree.start(proc(2, 0, now.Add(-4*time.Second), "app.exe"))
@@ -390,6 +390,55 @@ func TestLateEventReroutes(t *testing.T) {
 		if pid := <-closed; pid != 3 {
 			t.Errorf("закрыто соединение %d", pid)
 		}
+	}
+}
+
+// TestOpenWhileRulesChange — apply меняет решения открытых соединений, пока NewConnection выбирает по своему выход
+// (go test -race).
+func TestOpenWhileRulesChange(t *testing.T) {
+	rules, err := compileRules(nil, nil, target{Action: actionDirect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &router{tree: newProcTree(fakeOS{}.query), conns: map[uint64]*conn{}, rules: rules}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				r.mu.Lock()
+				r.recheck(nil)
+				r.mu.Unlock()
+			}
+		}
+	}()
+	for range 1000 {
+		if _, v := r.open(N.NetworkTCP, adapter.InboundContext{}, func() {}); v.Action != actionDirect {
+			t.Fatalf("%+v", v)
+		}
+	}
+	close(stop)
+	<-done
+}
+
+// TestVanishedProcess — программа завершилась между поиском по сокету и разбором предков: известен только путь.
+func TestVanishedProcess(t *testing.T) {
+	rules, err := compileRules([]ruleSpec{{ID: "app", Apps: []string{"app.exe"}, target: target{Action: actionBlock}}},
+		nil, target{Action: actionDirect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &router{tree: newProcTree(fakeOS{}.query), conns: map[uint64]*conn{}, rules: rules}
+	_, v := r.open(N.NetworkTCP, adapter.InboundContext{
+		ProcessInfo: &adapter.ConnectionOwner{ProcessID: 1 << 30, ProcessPath: `C:\app.exe`}}, func() {})
+	if v.Rule != "app" {
+		t.Errorf("%+v", v)
+	}
+	if view := r.list(); len(view) != 1 || len(view[0].Chain) != 1 {
+		t.Errorf("%+v", view)
 	}
 }
 
@@ -416,6 +465,24 @@ func TestCloseWhileReading(t *testing.T) {
 	}
 }
 
+// TestCloseWhileCopying — то же для TCP: буфер sniff читает копирование sing-box.
+func TestCloseWhileCopying(t *testing.T) {
+	for range 1000 {
+		program, conn := net.Pipe()
+		first := buf.NewSize(100)
+		first.Write(make([]byte, 100))
+		cached, done := bufio.NewCachedConn(conn, first), make(chan struct{})
+		stop := unbuffered(cached)
+		go func() {
+			bufio.Copy(io.Discard, cached)
+			close(done)
+		}()
+		stop()
+		<-done
+		program.Close()
+	}
+}
+
 // TestPlatformAnswersEverything — после обновления sing-box: новый метод Use* без реализации — паника в работе.
 func TestPlatformAnswersEverything(t *testing.T) {
 	p := reflect.ValueOf(&platform{})
@@ -432,10 +499,15 @@ func TestPlatformAnswersEverything(t *testing.T) {
 func TestServeReportsBadCommands(t *testing.T) {
 	var out bytes.Buffer
 	a := &app{events: &events{out: json.NewEncoder(&out)}, router: &router{}}
-	if err := a.serve(strings.NewReader("{\n{\"cmd\":\"x\"}\n{\"cmd\":\"apply\",\"state\":{}}\n")); err != nil {
+	in := strings.NewReader(`{
+{"cmd":"x"}
+{"cmd":"apply","state":{}}
+{"cmd":"apply"}
+`)
+	if err := a.serve(in); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.String(), `"error"`); n != 3 {
+	if n := strings.Count(out.String(), `"error"`); n != 4 || strings.Count(out.String(), `"applied"`) != 2 {
 		t.Errorf("ошибок %d: %s", n, out.String())
 	}
 }

@@ -146,7 +146,11 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 	}
 	s := &ruleSet{exes: map[string]*ruleSpec{}, protect: map[string]bool{}, others: others}
 	for _, p := range protect {
-		s.protect[normPath(p)] = true
+		norm := normPath(p)
+		if norm == "" { // иначе напрямую шли бы все программы с неизвестным путём
+			return nil, fmt.Errorf("protect: пустая программа")
+		}
+		s.protect[norm] = true
 	}
 	for i := range specs {
 		r := &specs[i]
@@ -241,8 +245,10 @@ func (s *ruleSet) decide(chain []string, host string, dst netip.AddrPort) verdic
 // route — то же; final — предки, которых в chain ещё нет, ничего не изменят.
 func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verdict, final bool) {
 	others := verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
-	if len(chain) > 0 && (s.protect[normPath(chain[0])] || s.protect[exeName(normPath(chain[0]))]) {
-		return verdict{target: target{Action: actionDirect}, Reason: reasonProtect}, true
+	if len(chain) > 0 {
+		if norm := normPath(chain[0]); s.protect[norm] || s.protect[exeName(norm)] {
+			return verdict{target: target{Action: actionDirect}, Reason: reasonProtect}, true
+		}
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	for i := range s.sites {

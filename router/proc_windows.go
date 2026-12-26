@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"net/netip"
 	"os"
@@ -104,7 +103,7 @@ func snapshot() ([]procInfo, error) {
 		}
 		out = append(out, i)
 	}
-	slices.SortStableFunc(out, func(a, b procInfo) int { return cmp.Compare(a.started.UnixNano(), b.started.UnixNano()) })
+	slices.SortStableFunc(out, func(a, b procInfo) int { return a.started.Compare(b.started) })
 	return out, nil
 }
 

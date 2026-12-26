@@ -10,8 +10,7 @@ const (
 	maxDepth   = 64
 	sameStart  = time.Second            // время запуска из события и от системы расходится: тот же процесс
 	startSkew  = 50 * time.Millisecond  // родитель запущен не позже потомка, с погрешностью
-	freshFor   = 2 * time.Second        // событие о запуске могло ещё не прийти
-	eventWait  = 2 * time.Second        // сколько его ждать: обычно приходит за десятки миллисекунд
+	eventWait  = 2 * time.Second        // после запуска ждём события о нём: обычно это десятки миллисекунд
 	settle     = 100 * time.Millisecond // событие о предке могло отстать от события о самой программе
 	forgetWait = time.Minute            // завершившийся процесс: событие о запуске потомка могло прийти позже
 )
@@ -179,7 +178,7 @@ func (t *procTree) paths(p *process) []string {
 
 // find — процесс соединения. Если enough(пути к предкам) ложно, а родитель только что запущенной программы уже
 // завершился, ждёт событий: вызывать не из потока, который разбирает пакеты. Событие о самой программе приходит после
-// событий о предках: дальше ждать нечего. lost — его не было за eventWait. nil — процесса нет.
+// событий о предках: дальше ждать нечего. lost — ждали, но его не было. nil — процесса нет.
 func (t *procTree) find(pid uint32, enough func([]string) bool) (p *process, lost bool) {
 	if pid == 0 {
 		return nil, false
@@ -187,7 +186,7 @@ func (t *procTree) find(pid uint32, enough func([]string) bool) (p *process, los
 	begin := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for {
+	for waited := false; ; waited = true {
 		p = t.byPid[pid]
 		if live, ok := t.query(pid); ok {
 			p = t.add(live)
@@ -200,17 +199,14 @@ func (t *procTree) find(pid uint32, enough func([]string) bool) (p *process, los
 			begin.Sub(top.started) > forgetWait || enough(paths) {
 			return p, false
 		}
-		if begin.Sub(top.started) > freshFor {
-			t.orphans[top] = true
-			return p, false
-		}
-		wait := eventWait - time.Since(begin)
+		age := max(0, begin.Sub(top.started)) + time.Since(begin) // часы могли перевести назад
+		wait := eventWait - age
 		if !p.seen.IsZero() {
 			wait = min(wait, settle-time.Since(p.seen))
 		}
 		if wait <= 0 {
 			t.orphans[top] = true
-			return p, p.seen.IsZero()
+			return p, waited && p.seen.IsZero()
 		}
 		changed := t.changed
 		t.mu.Unlock()

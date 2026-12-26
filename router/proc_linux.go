@@ -108,7 +108,7 @@ func localAddress(field string) netip.AddrPort {
 // socketInode — сокет с локальным адресом source, иначе (UDP) — на всех адресах. Одного порта мало: у исходящих
 // соединений с разных адресов он совпадает.
 func socketInode(network string, source netip.AddrPort) string {
-	any := ""
+	wildcard := ""
 	for _, name := range []string{network, network + "6"} {
 		table, _ := os.ReadFile("/proc/net/" + name)
 		for _, line := range strings.Split(string(table), "\n") {
@@ -121,11 +121,11 @@ func socketInode(network string, source netip.AddrPort) string {
 				return f[9]
 			}
 			if local.Port() == source.Port() && local.Addr().IsUnspecified() {
-				any = f[9]
+				wildcard = f[9]
 			}
 		}
 	}
-	return any
+	return wildcard
 }
 
 func findPid(network string, source netip.AddrPort) (uint32, error) {

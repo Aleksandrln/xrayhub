@@ -147,13 +147,29 @@ func TestNoUselessWait(t *testing.T) {
 	}
 }
 
+// Срок — от запуска программы: запущенной раньше остаётся меньше. Часы перевели назад — не дольше eventWait.
+func TestWaitCountsFromLaunch(t *testing.T) {
+	for started, want := range map[time.Duration]time.Duration{
+		-1700 * time.Millisecond: eventWait - 1700*time.Millisecond,
+		time.Hour:                eventWait,
+	} {
+		begin := time.Now()
+		tree := newProcTree(fakeOS{3: proc(3, 2, begin.Add(started), "child")}.query)
+		tree.setWatching(begin.Add(-time.Hour))
+		_, lost := tree.find(3, func([]string) bool { return false })
+		if d := time.Since(begin); !lost || (d-want).Abs() > 250*time.Millisecond {
+			t.Errorf("запущена %s: ждали %s, нужно %s; потеряно: %v", started, d, want, lost)
+		}
+	}
+}
+
 func TestLostEvent(t *testing.T) {
 	os := fakeOS{3: proc(3, 2, time.Now(), "child")}
 	tree := newProcTree(os.query)
 	tree.setWatching(time.Now())
 	begin := time.Now()
 	p, lost := tree.find(3, func([]string) bool { return false })
-	if d := time.Since(begin); !lost || d < eventWait || d > eventWait+time.Second {
+	if d := time.Since(begin); !lost || d < eventWait-100*time.Millisecond || d > eventWait+time.Second {
 		t.Errorf("ждали %s, потеряно: %v", d, lost)
 	}
 	// Предки, узнанные позже, видны открытому соединению: новые правила решают уже с ними.
@@ -168,7 +184,7 @@ func TestLostEvent(t *testing.T) {
 func TestLateEvent(t *testing.T) {
 	now := time.Now()
 	app := proc(2, 0, now.Add(-4*time.Second), "app")
-	os := fakeOS{3: proc(3, 2, now.Add(-3*time.Second), "child")} // старше freshFor: find не ждёт
+	os := fakeOS{3: proc(3, 2, now.Add(-3*time.Second), "child")} // старше eventWait: find не ждёт
 	for name, events := range map[string][]procInfo{"по порядку": {app, os[3]}, "родитель позже": {os[3], app}} {
 		tree := newProcTree(os.query)
 		tree.setWatching(now.Add(-time.Hour))

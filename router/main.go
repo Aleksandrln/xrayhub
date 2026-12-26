@@ -29,7 +29,7 @@ const maxCommand = 16 << 20 // байт в строке команды
 
 type command struct {
 	Cmd    string   `json:"cmd"`    // apply | switched | close | conns
-	State  *state   `json:"state"`  // apply
+	State  state    `json:"state"`  // apply
 	Groups []string `json:"groups"` // switched
 	IDs    []uint64 `json:"ids"`    // close
 	All    bool     `json:"all"`    // close
@@ -85,17 +85,22 @@ func tunAddresses(o option.Options) []netip.Addr {
 }
 
 // newApp собирает sing-box, но не запускает: сначала нужны правила (serve).
-func newApp(config []byte, ev *events) (*app, error) {
-	if err := initProcesses(); err != nil {
+func newApp(config []byte, ev *events) (_ *app, err error) {
+	if err = initProcesses(); err != nil {
 		return nil, err
 	}
 	a := &app{events: ev}
+	defer func() {
+		if err != nil {
+			a.close()
+		}
+	}()
 	tree := newProcTree(queryProcess)
 	ctx := boxContext(func(_ *inbound.Registry, outbounds *outbound.Registry) {
 		registerRouter(outbounds, tree, func(r *router) { a.router = r })
 	})
 	var options option.Options
-	if err := options.UnmarshalJSONContext(ctx, config); err != nil {
+	if err = options.UnmarshalJSONContext(ctx, config); err != nil {
 		return nil, err
 	}
 	// С PlatformInterface sing-box лог по умолчанию отбрасывает; stdout занят ответами.
@@ -104,24 +109,26 @@ func newApp(config []byte, ev *events) (*app, error) {
 	}
 	options.Log.Output = "stderr"
 	service.MustRegister[adapter.PlatformInterface](ctx, &platform{tunAddresses: tunAddresses(options)})
-	var err error
 	if a.box, err = box.New(box.Options{Context: ctx, Options: options}); err != nil {
 		return nil, err
 	}
 	if a.router == nil {
-		return a, fmt.Errorf("в конфиге нет outbound типа %s", routerType)
+		return nil, fmt.Errorf("в конфиге нет outbound типа %s", routerType)
 	}
 	// Сначала события, затем снимок: запущенный между ними процесс не теряется.
 	since := time.Now()
-	if stop, err := watch(tree); err != nil {
-		ev.send(event{Event: "warning", Error: err.Error()})
+	if stop, watchErr := watch(tree); watchErr != nil {
+		ev.send(event{Event: "warning", Error: watchErr.Error()})
 	} else {
 		a.stops = append(a.stops, stop)
 		tree.setWatching(since)
 	}
 	procs, err := snapshot()
+	if err != nil {
+		return nil, err
+	}
 	tree.load(procs)
-	return a, err
+	return a, nil
 }
 
 func (a *app) handle(line []byte) (event, error) {
@@ -130,20 +137,20 @@ func (a *app) handle(line []byte) (event, error) {
 		return event{}, err
 	}
 	r := a.router
-	switch {
-	case c.Cmd == "apply" && c.State != nil:
-		n, err := r.apply(*c.State)
+	switch c.Cmd {
+	case "apply":
+		n, err := r.apply(c.State)
 		if err != nil {
 			return event{Event: "applied", Error: err.Error()}, err
 		}
 		return event{Event: "applied", Closed: n}, nil
-	case c.Cmd == "switched":
+	case "switched":
 		return event{Event: "closed", Closed: r.switched(c.Groups)}, nil
-	case c.Cmd == "close":
+	case "close":
 		return event{Event: "closed", Closed: r.closeWhere(func(x *conn) bool {
 			return c.All || slices.Contains(c.IDs, x.id)
 		})}, nil
-	case c.Cmd == "conns":
+	case "conns":
 		return event{Event: "conns", Conns: r.list(), Up: r.up.Load(), Down: r.down.Load()}, nil
 	}
 	return event{}, fmt.Errorf("неизвестная команда %q", c.Cmd)
@@ -185,6 +192,25 @@ func singBoxVersion() string {
 	return "?"
 }
 
+// runConfig работает, пока открыт stdin. Путь к конфигу — от прежнего каталога, не от dir.
+func runConfig(path, dir string, ev *events) error {
+	config, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if dir != "" {
+		if err = os.Chdir(dir); err != nil {
+			return err
+		}
+	}
+	a, err := newApp(config, ev)
+	if err != nil {
+		return err
+	}
+	defer a.close()
+	return a.serve(os.Stdin)
+}
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	configPath := flags.String("c", "config.json", "конфиг sing-box")
@@ -193,20 +219,7 @@ func run(args []string) error {
 		return err
 	}
 	ev := &events{out: json.NewEncoder(os.Stdout)}
-	config, err := os.ReadFile(*configPath)
-	if err == nil && *dir != "" {
-		err = os.Chdir(*dir)
-	}
-	var a *app
-	if err == nil {
-		a, err = newApp(config, ev)
-	}
-	if a != nil {
-		defer a.close()
-	}
-	if err == nil {
-		err = a.serve(os.Stdin)
-	}
+	err := runConfig(*configPath, *dir, ev)
 	if err != nil {
 		ev.send(event{Event: "failed", Error: err.Error()})
 	}

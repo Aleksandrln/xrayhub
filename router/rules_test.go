@@ -135,3 +135,10 @@ func TestBadRules(t *testing.T) {
 		}
 	}
 }
+
+// Пустой protect пустил бы напрямую все программы с неизвестным путём.
+func TestEmptyProtect(t *testing.T) {
+	if _, err := compileRules(nil, []string{"xray.exe", " "}, target{Action: actionBlock}); err == nil {
+		t.Error("принято")
+	}
+}
