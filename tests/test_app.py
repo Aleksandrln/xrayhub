@@ -316,6 +316,10 @@ def test_children(tmp_path, monkeypatch):
         return [(r["apps"], r["children"]) for r in applied[-1]["rules"]]
 
     assert rules() == [(["steam"], True), (["game"], False)]
+    assert not applied[-1]["rules"][0]["override"]
+    c.store.rules[0].override = True
+    c.rules.set_children(c.store.rules[0].id, True)
+    assert applied[-1]["rules"][0]["override"]
     c.groups.power(g, False)
     c.routing.sync()
     assert rules() == [(["steam"], True)]
@@ -589,7 +593,13 @@ def test_rules_merge_split(tmp_path, monkeypatch):
     assert not rules.mergeable(rules.others.id)
     a.children = True
     assert not rules.mergeable(cc.id)                            # флажок дочерних процессов разный
-    a.children = False
+    cc.children = True
+    assert rules.mergeable(cc.id) == [a]
+    a.override = True
+    assert not rules.mergeable(cc.id)
+    a.children = cc.children = False                             # без children override не действует
+    assert rules.mergeable(cc.id) == [a]
+    a.override = False
     c.rules.merge(cc.id, {a.id, site.id})
     assert rules[1] is cc and cc.processes == ["c.exe", "e.exe", "a.exe"] and a not in rules and site in rules
     c.rules.split(cc.id)

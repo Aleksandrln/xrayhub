@@ -49,7 +49,8 @@ class Routing:
         return [pr for r in on if (pr := port_rule(self._route(r)))]
 
     def _route(self, r: Rule) -> Route:
-        return Route(r.id, self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.children)
+        return Route(r.id, self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.children,
+                     r.override)
 
     def _target(self, rule: Rule) -> str:
         """Куда правило отправляет трафик сейчас: id группы, DIRECT или BLOCK."""

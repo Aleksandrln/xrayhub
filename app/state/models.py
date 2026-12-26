@@ -197,7 +197,7 @@ class Rule(_Record):
     значения внутри списка — OR). action: GROUP (группа group_id), DIRECT или BLOCK; группа не работает —
     Settings.on_port_down. Правило адресов и сетей действует на трафик TUN (via_tun) и портов групп (via_ports);
     правило приложений — только TUN: приложение видит только роутер. children — правило приложений действует
-    и на процессы, которые они запускают."""
+    и на процессы, которые они запускают, override — даже если у тех есть своё правило (без children не действует)."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
@@ -209,6 +209,7 @@ class Rule(_Record):
     via_tun: bool = True
     via_ports: bool = False
     children: bool = False
+    override: bool = False
     id: str = field(default_factory=new_id)
 
     @property

@@ -269,7 +269,8 @@ def test_rule_dialog_new_group_name():
     layer = SimpleNamespace(close=lambda: None, error=created.append)
     page = SimpleNamespace(_win=SimpleNamespace(ctrl=ctrl), _layer=layer, _server=object(), _site=False,
                            _choice=(rule._NEW, ""))
-    page._g = g = SimpleNamespace(ports="", domains="", ip="", rule_tun=True, rule_ports=False, rule_children=False)
+    page._g = g = SimpleNamespace(ports="", domains="", ip="", rule_tun=True, rule_ports=False, rule_children=False,
+                                  rule_override=False)
     saved = []
     for g.rule_name, g.procs in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe"), (" Игры ", "steam.exe"),
                                  ("", "")]:

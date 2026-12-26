@@ -31,6 +31,7 @@ export global Dialogs {
     in-out property <string> procs;
     in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
     in-out property <bool> rule-children;  // правило приложений действует и на запущенные ими процессы
+    in-out property <bool> rule-override;  // даже если у тех есть своё правило
     in-out property <string> domains;
     in-out property <string> ip;
     in-out property <string> ports;
@@ -211,14 +212,37 @@ component Card inherits Rectangle {
 component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> hint;
+    // Ширина задана явно: иначе в высоте окна Slint учитывает только первую строку пояснения, и кнопки вылезают за край.
+    in property <length> hint-width: 444px;
     spacing: 4px;
+    alignment: start;  // поля рядом с пояснениями разной высоты не растягиваются
     Text {
         text: root.label;
         font-size: Theme.small;
         color: Theme.muted;
     }
     @children
-    if root.hint != "": Note { text: root.hint; }
+    if root.hint != "": Note {
+        width: root.hint-width;
+        text: root.hint;
+    }
+}
+
+// Флажок с пояснением.
+component CheckField inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in-out property <bool> checked;
+    in property <length> hint-width;  // см. Field
+    spacing: 4px;
+    CheckBox {
+        text: root.text;
+        checked <=> root.checked;
+    }
+    Note {
+        width: root.hint-width;
+        text: root.hint;
+    }
 }
 
 // Действие в окне правила: флаг, текст или приглашение, порт, ▾; щелчок — окно цели.
@@ -325,6 +349,7 @@ component SubscriptionForm inherits Card {
 component RuleForm inherits Card {
     title: Dialogs.title;
     card-width: 600px;
+    property <length> inner: self.card-width - 36px;  // без полей карточки
     init => { name.focus(); }
     Field {
         label: T.rule_dialog.name;
@@ -335,6 +360,7 @@ component RuleForm inherits Card {
         Field {
             label: T.rule_dialog.processes;
             hint: T.rule_dialog.processes_hint;
+            hint-width: root.inner;
             TextBox {
                 height: 96px;
                 text <=> Dialogs.procs;
@@ -355,13 +381,17 @@ component RuleForm inherits Card {
                 }
             }
         }
-        VerticalLayout {
-            spacing: 4px;
-            CheckBox {
-                text: T.rule_dialog.children;
-                checked <=> Dialogs.rule-children;
-            }
-            Note { text: T.rule_dialog.children_hint; }
+        CheckField {
+            text: T.rule_dialog.children;
+            hint: Dialogs.rule-override ? T.rule_dialog.children_all : T.rule_dialog.children_hint;
+            hint-width: root.inner;
+            checked <=> Dialogs.rule-children;
+        }
+        if Dialogs.rule-children: CheckField {
+            text: T.rule_dialog.override;
+            hint: T.rule_dialog.override_hint;
+            hint-width: root.inner;
+            checked <=> Dialogs.rule-override;
         }
     }
     if Dialogs.rule-site: VerticalLayout {
@@ -369,6 +399,7 @@ component RuleForm inherits Card {
         Field {
             label: T.rule_dialog.domains;
             hint: T.rule_dialog.domains_hint;
+            hint-width: root.inner;
             TextLine { text <=> Dialogs.domains; }
         }
         HorizontalLayout {
@@ -376,17 +407,20 @@ component RuleForm inherits Card {
             Field {
                 label: T.rule_dialog.ip;
                 hint: T.rule_dialog.ip_hint;
+                hint-width: (root.inner - 12px) / 2;
                 TextLine { text <=> Dialogs.ip; }
             }
             Field {
                 label: T.rule_dialog.ports;
                 hint: T.rule_dialog.ports_hint;
+                hint-width: (root.inner - 12px) / 2;
                 TextLine { text <=> Dialogs.ports; }
             }
         }
         Field {
             label: T.rule_dialog.via;
             hint: T.rule_dialog.via_hint;
+            hint-width: root.inner;
             HorizontalLayout {
                 spacing: 16px;
                 alignment: start;

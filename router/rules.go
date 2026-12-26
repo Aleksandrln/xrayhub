@@ -35,6 +35,7 @@ type ruleSpec struct {
 	ID       string   `json:"id"`
 	Apps     []string `json:"apps"`     // «имя.exe», полный путь или папка — с разделителем на конце
 	Children bool     `json:"children"` // и потомкам без своего правила
+	Override bool     `json:"override"` // вместе с Children: и потомкам со своим правилом
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
 	CIDRs    []string `json:"cidrs"`
 	Ports    []string `json:"ports"` // «443», «8000:9000», «:1024», «1024:»
@@ -62,8 +63,10 @@ type ruleSet struct {
 	exes    map[string]*ruleSpec // имя или путь
 	folders []folder
 	protect map[string]bool
-	inherit bool // есть правило, действующее на потомков
 	others  target
+
+	inherit  bool // есть правило с Children
+	override bool // есть правило с Children и Override
 }
 
 type verdict struct {
@@ -170,6 +173,7 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			continue
 		}
 		s.inherit = s.inherit || r.Children
+		s.override = s.override || r.Children && r.Override
 		for _, a := range r.Apps {
 			key := normPath(a)
 			if key == "" {
@@ -239,7 +243,6 @@ func (s *ruleSet) decide(chain []string, host string, dst netip.AddrPort) verdic
 
 // route — то же; final — предки, которых в chain ещё нет, ничего не изменят.
 func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verdict, final bool) {
-	others := verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
 	if len(chain) > 0 {
 		if norm := normPath(chain[0]); s.protect[norm] || s.protect[exeName(norm)] {
 			return verdict{target: target{Action: actionDirect}, Reason: reasonProtect}, true
@@ -251,19 +254,22 @@ func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verd
 			return verdict{target: s.sites[i].target, Rule: s.sites[i].ID, Reason: reasonSite}, true
 		}
 	}
+	v = verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
+	found := false // решает ближайшее правило, дальше его меняют только правила с Override
 	for i, path := range chain {
 		r, reason := s.own(normPath(path))
-		if r == nil {
+		switch {
+		case r == nil:
 			continue
+		case i == 0:
+			v = verdict{target: r.target, Rule: r.ID, Reason: reason}
+		case r.Children && (!found || r.Override && r.ID != v.Rule):
+			v = verdict{target: r.target, Rule: r.ID, Reason: reasonChild, By: path}
 		}
-		if i > 0 && !r.Children {
-			return others, true
+		if !s.override {
+			return v, true
 		}
-		v := verdict{target: r.target, Rule: r.ID, Reason: reason}
-		if i > 0 {
-			v.Reason, v.By = reasonChild, path
-		}
-		return v, true
+		found = true
 	}
-	return others, !s.inherit
+	return v, !s.inherit
 }
