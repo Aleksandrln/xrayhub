@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+from app.services.conns import Conn
+from app.state.groups import GroupList
 from app.state.models import GROUP, Group, Rule, SubInfo
 from app.state.store import Store
 from common.parser.models import Server
@@ -13,18 +15,23 @@ from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import RulesPage
 from gui.kit.theme import MUTED, RED, YELLOW
-from gui.present import action_name, off_fate, rule_speeds, rule_target, sub_usage
+from gui.present import CORES, action_name, conn_out, conn_rule, off_fate, rule_speeds, rule_target, sub_usage
 
 
-def test_rule_speeds_by_selector():
-    items = [{"id": "1", "chains": ["xr-g-1", "sel-g-1"]}, {"id": "2", "chains": ["direct", "sel-g-1"]},
-             {"id": "3", "chains": ["xr-g-3", "sel-g-3"]},
-             {"id": "4", "chains": ["direct"]},             # ядра XrayHub
-             {"id": "5", "chains": ["xr-g-3", "sel-g-3"]}]  # скорости нет
-    speeds = {str(i): SimpleNamespace(down=float(i)) for i in range(1, 5)}
-    routing = SimpleNamespace(rule_of=lambda chains: {"sel-g-1": "a", "sel-g-3": "b"}.get(chains[-1], ""))
-    ctrl = SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds), routing=routing)
-    assert rule_speeds(ctrl) == {"a": 3.0, "b": 3.0}
+def test_rule_speeds():
+    items = [Conn(1, "group", "g", "a"), Conn(2, "direct", rule="a"), Conn(3, "group", "g", "b"),
+             Conn(4, "direct", reason="protect"),          # ядра XrayHub
+             Conn(5, "group", "g", "b")]                   # скорости нет
+    speeds = {i: SimpleNamespace(down=float(i)) for i in range(1, 5)}
+    assert rule_speeds(SimpleNamespace(conns=SimpleNamespace(items=items, speeds=speeds))) == {"a": 3.0, "b": 3.0}
+
+
+def test_conn_target():
+    """Выход соединения — куда оно идёт на самом деле, а не нынешняя цель правила."""
+    ctrl = SimpleNamespace(store=SimpleNamespace(groups=GroupList([Group("Сервер", id="g")])))
+    assert [conn_out(ctrl, c) for c in (Conn(1, "group", "g"), Conn(2, "group", "gone"), Conn(3, BLOCK),
+                                        Conn(4, "direct"))] == ["Сервер", "", T.rules.block, T.rules.direct]
+    assert [conn_rule(c) for c in (Conn(1, "direct", reason="protect"), Conn(2, BLOCK, rule="r"))] == [CORES, "r"]
 
 
 def test_rule_on():

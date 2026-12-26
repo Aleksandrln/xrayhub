@@ -1,85 +1,119 @@
-"""sing-box как программа: проверка и запуск конфига, клиент Clash API."""
+"""sb-router (docs/router.md) как программа: запуск, команды и ответы — строки JSON через stdin и stdout."""
 from __future__ import annotations
 
+import itertools
 import json
+from collections.abc import Callable
+from concurrent.futures import Future
 from pathlib import Path
-from typing import Callable
 
-from common import loopback
 from common.runtime.models import Executable
 from common.runtime.program import Program
 from common.texts import T
 
+_ANSWER_TIMEOUT = 5   # с: ответ на команду
+_LAUNCH_TIMEOUT = 15   # с: от запуска до работающего TUN
 
-class ClashError(RuntimeError):
+
+class RouterError(RuntimeError):
     pass
 
 
-class ClashApi:
-    """Clash API sing-box на 127.0.0.1 (Authorization: Bearer <secret>)."""
+class Answers:
+    """Команды с номером и ответы на них: ask ждёт ответ со своим номером, его отдаёт поток чтения (put)."""
 
-    def __init__(self, port: int, secret: str) -> None:
-        self._port, self._headers = port, {"Authorization": f"Bearer {secret}"}
+    def __init__(self) -> None:
+        self._numbers = itertools.count(1)
+        self._waiting: dict[int, Future[dict]] = {}
 
-    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
-        data = json.dumps(payload).encode() if payload is not None else None
+    def ask(self, send: Callable[[dict], None], command: dict, timeout: float = _ANSWER_TIMEOUT) -> dict:
+        """RouterError — команда не выполнена: ответ с ошибкой, его нет за timeout или связь потеряна."""
+        n = next(self._numbers)
+        answer = self._waiting[n] = Future()
         try:
-            status, body = loopback.http_request(self._port, method, path, self._headers, body=data)
+            send(command | {"n": n})
+            reply = answer.result(timeout)
+        except TimeoutError as e:
+            raise RouterError(T.singbox.no_answer.format(sec=timeout)) from e
         except OSError as e:
-            raise ClashError(f"{method} {path}: {e}") from e
-        if status >= 300:
-            raise ClashError(f"{method} {path}: HTTP {status} {body[:200].decode(errors='replace')}")
-        try:
-            return json.loads(body) if body else {}
-        except json.JSONDecodeError as e:
-            raise ClashError(f"{method} {path}: {e}") from e
+            raise RouterError(str(e)) from e
+        finally:
+            self._waiting.pop(n, None)
+        if error := reply.get("error"):
+            raise RouterError(error)
+        return reply
 
-    def connections(self) -> dict:
-        """{"uploadTotal", "downloadTotal", "connections": [{id, metadata, upload, download, rule, chains}]}"""
-        return self._request("GET", "/connections")
+    def put(self, reply: dict) -> None:
+        """Ответ, которого уже не ждут, пропускается."""
+        if answer := self._waiting.pop(reply.get("n"), None):
+            answer.set_result(reply)
 
-    def disconnect(self, conn_id: str = "") -> None:
-        """Разорвать соединение; без id — все."""
-        self._request("DELETE", f"/connections/{conn_id}" if conn_id else "/connections")
-
-    def select(self, selector: str, outbound: str) -> None:
-        """Выбор outbound selector (открытые соединения остаются на прежнем: interrupt_exist_connections false)."""
-        self._request("PUT", f"/proxies/{selector}", {"name": outbound})
-
-    def ready(self) -> bool:
-        try:
-            self._request("GET", "/version")
-            return True
-        except ClashError:
-            return False
+    def fail(self, error: str) -> None:
+        """Ответов больше не будет."""
+        for n in list(self._waiting):
+            self.put({"n": n, "error": error})
 
 
 class SingBox(Program):
-    """Исполняемый файл sing-box. Конфиг — файл: его же проверяет `check`."""
+    """Исполняемый файл sb-router: sing-box с правилами XrayHub. Конфиг sing-box — файл, правила — команда apply."""
 
     def __init__(self, exe: str, on_line: Callable[[str], None] | None = None) -> None:
         super().__init__(Executable(exe, str(Path(exe).parent)), on_line)
-        self.api: ClashApi | None = None
+        self._on_log = on_line
+        self._answers = Answers()
+        self._ready: Future[None] = Future()
 
-    def check(self, config: Path) -> str:
-        """'' — конфиг валиден, иначе текст ошибки. Каталог — как у start: относительные пути (rule-set) от него.
-        OSError — sing-box не запускается."""
+    def ask(self, command: dict, timeout: float = _ANSWER_TIMEOUT) -> dict:
+        """RouterError — команда не выполнена."""
+        return self._answers.ask(lambda c: self.write(json.dumps(c, ensure_ascii=False)), command, timeout)
+
+    def apply(self, state: dict, timeout: float = _ANSWER_TIMEOUT) -> None:
+        """Правила целиком (engine.routing.plan.router_state). RouterError — не приняты, действуют прежние."""
+        self.ask({"cmd": "apply", "state": state}, timeout)
+
+    def start(self, config: Path, state: dict) -> None:
+        """Запустить и дождаться работы TUN: правила передаются раньше, чем через него пойдёт трафик. Рабочий каталог —
+        каталог конфига: от него пути конфига (cache_file). RouterError — почему не запустился, процесс остановлен."""
+        self.stop()
+        self._ready = Future()
         config = config.resolve()
-        r = self.call(["check", "--disable-color", "-c", str(config), "-D", str(config.parent)], timeout=20)
-        return "" if r.code == 0 else (r.out + r.err).strip() or T.process.exit_code.format(code=r.code)
+        try:
+            self.spawn(["run", "-c", str(config), "-D", str(config.parent)], on_answer=self._on_answer)
+            self.apply(state, _LAUNCH_TIMEOUT)
+            self._ready.result(_LAUNCH_TIMEOUT)
+        except TimeoutError as e:
+            self.stop()
+            raise RouterError(T.singbox.no_answer.format(sec=_LAUNCH_TIMEOUT)) from e
+        except (OSError, RouterError) as e:
+            self.stop()
+            raise RouterError(str(e)) from e
 
-    def start(self, config: Path, api_port: int, secret: str) -> None:
-        """Рабочий каталог — каталог конфига: относительные пути конфига (cache_file, rule-set) — от него.
-        OSError — не удалось запустить."""
-        self.api = ClashApi(api_port, secret)
-        config = config.resolve()
-        self.spawn(["run", "--disable-color", "-c", str(config), "-D", str(config.parent)])
+    def _on_answer(self, line: str | None) -> None:
+        """Строка stdout: ответ на команду (с номером) или событие; None — процесс завершается."""
+        if line is None:
+            self.wait_until(lambda: False, 1, 0.02)  # код завершения — чуть позже конца вывода
+            self._failed(self.last_lines(8) or T.process.exit_code.format(code=self.returncode))
+            return
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        if "n" in msg:
+            self._answers.put(msg)
+        elif msg.get("event") == "ready":
+            self._ready.set_result(None)
+        elif msg.get("event") == "failed":
+            self._failed(msg["error"])
+        elif msg.get("event") == "warning" and self._on_log:
+            self._on_log(f"WARN {msg['error']}")
 
-    def wait_api(self, timeout: float) -> bool:
-        """False — Clash API не ответил за timeout или sing-box завершился."""
-        return self.api is not None and self.wait_until(self.api.ready, timeout)
+    def _failed(self, error: str) -> None:
+        self._answers.fail(error)
+        if not self._ready.done():
+            self._ready.set_exception(RouterError(error))
 
     def version(self) -> str:
+        """Строка с версией sing-box. RuntimeError — не запускается."""
         try:
             r = self.call(["version"])
         except OSError as e:

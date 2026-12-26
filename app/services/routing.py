@@ -1,83 +1,57 @@
-"""Маршрутизация по приложениям: правила store → план (engine.routing.plan) → пользователи хаба xray (Ports)
-и sing-box (Tun); правила адресов и сетей с via_ports — ещё и правила портов в xray (Ports). Правило приложений
-с children получает и имена exe потомков его приложений (Children)."""
+"""Маршрутизация по приложениям: правила store → роутер sing-box (Tun); правила адресов и сетей с via_ports — ещё
+и правила портов в xray (Ports)."""
 from __future__ import annotations
 
-from engine.routing.plan import Plan, Planner, Route, port_rule
+from pathlib import Path
+
+from engine import exes
+from engine.routing.plan import DIRECT, Route, port_rule, router_state
 from engine.xray.config import PortRule
 from app.state.models import GROUP, Rule
 from app.state.store import Store
-from .children import Children, Spec
 from .ports import Ports
 from .tun import Tun
 
 
 class Routing:
-    """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от серверов групп в ядре, пользователи
-    хаба уходят в xray до применения плана в sing-box (трафик слота, ещё не отведённого в группу, хаб отклоняет).
-    rule_of и targets — из GUI, по последнему плану."""
+    """sync — в пуле ops контроллера после Ports.apply: цели правил зависят от серверов групп в ядре."""
 
-    def __init__(self, store: Store, ports: Ports, tun: Tun, children: Children) -> None:
-        self._store, self._ports, self._tun, self._children = store, ports, tun, children
-        self._planner = Planner()
-        self._inherited: dict[str, list[str]] = {}  # id правила → имена exe потомков (Children.update)
-
-    @property
-    def targets(self) -> dict[str, str]:
-        """id правила → цель в последнем плане: id группы, DIRECT или BLOCK."""
-        return plan.targets if (plan := self._planner.current) else {}
-
-    def rule_of(self, chains: list[str]) -> str:
-        """id правила соединения по chains Clash API; '' — не правило."""
-        e = plan.entry_of(chains) if (plan := self._planner.current) else None
-        return e.rule_id if e else ""
+    def __init__(self, store: Store, ports: Ports, tun: Tun) -> None:
+        self._store, self._ports, self._tun = store, ports, tun
 
     def sync(self) -> None:
-        """План → пользователи хаба xray и порты (Ports.push) → sing-box. sing-box не нужен или не запустится —
-        плана нет. После остановки sing-box — новая раскладка: выбор selector из cache.db прежнего запуска
-        не подхватится. План и правила портов считаются до применения групп; сервер группы не поднялся (xray
-        не принял) — пересчитываются. sing-box получает и группы, где ядро сменило сервер: их соединения закрываются.
-        Имена потомков — по последнему опросу Children: появился или ушёл потомок — он снова вызывает sync."""
+        """Группы и правила портов → xray (Ports.push), затем правила → роутер. Правила портов считаются до применения
+        групп; сервер группы не поднялся (xray не принял) — ещё раз после него."""
         s = self._store.settings
-        ready = self._tun.ready(s)
-        if self._tun.pop_stopped() or not ready:
-            self._planner.new_layout()
-        apps = [(r, self._store.rule_on(r)) for r in self._store.rules if r.processes] if ready else []
-        specs = [Spec(r.id, tuple(r.processes), on and s.children and r.children)
-                 for r, on in sorted(apps, key=lambda a: not a[1])]  # недействующие — в конце
-        self._inherited = self._children.update(specs, ready and s.block_unknown, s.process_poll)
-        plan = self._make_plan() if ready else None
-        port_rules = self._rules_for_ports()
-        switched = self._push(plan, port_rules)
-        again, rules_again = (self._make_plan() if plan else None), self._rules_for_ports()
-        if again != plan or rules_again != port_rules:
-            plan = again
-            switched |= self._push(plan, rules_again)
-        self._tun.update(s, plan, switched)
+        rules = self._rules_for_ports()
+        self._push(rules)
+        if (again := self._rules_for_ports()) != rules:
+            self._push(again)
+        self._tun.update(s, self._state() if self._tun.ready(s) else None)
 
-    def _push(self, plan: Plan | None, port_rules: list[PortRule]) -> set[str]:
-        """Пользователи хаба и правила портов → xray; группы, где ядро сменило сервер (Ports.push)."""
-        self._ports.set_app_users(plan.app_rules if plan else {})
-        self._ports.set_port_rules(port_rules)
-        return self._ports.push()
+    def _push(self, rules: list[PortRule]) -> None:
+        self._ports.set_port_rules(rules)
+        self._ports.push()
 
-    def _as_routes(self, rules: list[Rule]) -> list[Route]:
-        inherited = self._inherited
-        return [Route(self._target(r), r.processes + inherited.get(r.id, []), r.domains, r.ip_cidr, r.ports, r.id)
-                for r in rules]
-
-    def _make_plan(self) -> Plan:
-        """Правила приложений и правила адресов и сетей с via_tun."""
-        rules = self._store.rules
-        on = [r for r in rules if self._store.rule_on(r) and (r.processes or r.via_tun)]
-        return self._planner.plan(self._as_routes(on), Route(self._target(rules.others), id=rules.others.id),
-                                  self._ports.hub_port, self._ports.secret)
+    def _state(self) -> dict:
+        """Правила приложений и правила адресов и сетей с via_tun. Недействующие правила приложений — тоже: их
+        приложения, запущенные программой другого правила, его не наследуют."""
+        store = self._store
+        routes = [self._route(r) for r in store.rules if r.processes or r.via_tun and store.rule_on(r)]
+        protect = {exes.exe_name(exes.XRAY), Path(store.settings.xray_path).name} - {""}
+        return router_state(routes, self._target(store.rules.others), self._ports.hub_groups(), self._ports.hub_port,
+                            sorted(protect))
 
     def _rules_for_ports(self) -> list[PortRule]:
         """Правила адресов и сетей с via_ports — правила портов групп в xray, без TUN тоже. Открытые соединения
         портов правка не закрывает."""
         on = [r for r in self._store.rules if self._store.rule_on(r) and not r.processes and r.via_ports]
-        return [pr for r in self._as_routes(on) if (pr := port_rule(r))]
+        return [pr for r in on if (pr := port_rule(self._route(r)))]
+
+    def _route(self, r: Rule) -> Route:
+        on = self._store.rule_on(r)
+        return Route(r.id, self._target(r) if on else DIRECT, r.processes, r.domains, r.ip_cidr, r.ports,
+                     r.children, not on)
 
     def _target(self, rule: Rule) -> str:
         """Куда правило отправляет трафик сейчас: id группы, DIRECT или BLOCK."""

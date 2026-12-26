@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import platform
-import secrets
 import uuid
 from dataclasses import dataclass, field, fields
 from typing import Self
@@ -67,16 +66,9 @@ class Settings(_Record):
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True
-    singbox_path: str = ""
     routing_enabled: bool = True
-    clash_api_port: int = 9090
-    clash_api_secret: str = field(default_factory=lambda: secrets.token_hex(16))
     on_port_down: str = BLOCK  # вместо группы правила, если её нет или её сервер не поднят
-    children: bool = False  # TUN: правило приложений с Rule.children — и для их потомков (Children)
-    block_unknown: bool = True  # TUN: отказ невиданной программе вместо «Все остальные», пока действует children
-    process_poll: float = 2.0  # с: опрос процессов (Children) для children и block_unknown
     auto_refresh: bool = True  # обновлять подписки по расписанию (Loader.due)
-    revive_udp: bool = False  # TUN: UDP «Блокировать» — в отказ xray, сеанс закрывается после снятия
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
     debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска
 
@@ -204,8 +196,8 @@ class Rule(_Record):
     """Правило маршрутизации: приложения (processes, других условий нет) или адреса и сети (хосты, IP, порты — AND,
     значения внутри списка — OR). action: GROUP (группа group_id), DIRECT или BLOCK; группа не работает —
     Settings.on_port_down. Правило адресов и сетей действует на трафик TUN (via_tun) и портов групп (via_ports);
-    правило приложений — только TUN: приложение видит только sing-box. children — правило приложений действует
-    и на процессы, которые они запускают (app/services/children.py)."""
+    правило приложений — только TUN: приложение видит только роутер. children — правило приложений действует
+    и на процессы, которые они запускают."""
     name: str = ""
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
     domains: list[str] = field(default_factory=list)    # суффиксы доменов

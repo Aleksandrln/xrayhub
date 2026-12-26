@@ -1,4 +1,4 @@
-"""Соединения на 127.0.0.1: локальные порты, API ядер, хаб xray, связь с посредником sing-box.
+"""Соединения на 127.0.0.1: локальные порты, API ядер, хаб xray, связь с посредником роутера.
 
 Запросы к локальным портам — только отсюда, не через urllib: он учитывает NO_PROXY и системный прокси
 Windows и может отправить запрос мимо порта."""
@@ -13,14 +13,12 @@ import threading
 import uuid
 from typing import Iterator
 
-lazy import http.client
 lazy import urllib3
 
 from . import winapi
 
 HOST = "127.0.0.1"
 MAX_PORT = 65535
-REFUSE_USER = "refuse"  # пользователь хаба xray: его трафик — outbound refuse (отказ UDP sing-box, сеанс держится)
 _REDIRECTS = 5   # GitHub: файл релиза — переадресация на release-assets.githubusercontent.com
 
 port_headers: dict[str, str] = {}  # авторизация запросов через порт группы как HTTP-прокси; {} — порты без пароля
@@ -32,7 +30,7 @@ def addr(port: int) -> str:
 
 def user_id(secret: str, login: str) -> str:
     """UUID пользователя VLESS хаба xray: один и тот же у xray (учётная запись) и у клиентов (передний процесс
-    порта, sing-box), секрет — на сеанс приложения."""
+    порта, роутер sing-box), секрет — на сеанс приложения."""
     return str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_OID, secret), login))
 
 
@@ -79,18 +77,6 @@ def port_free(port: int) -> bool:
             return True
         except OSError:
             return False
-
-
-def http_request(port: int, method: str, path: str, headers: dict[str, str],
-                 timeout: float = 3, body: bytes | None = None) -> tuple[int, bytes]:
-    """(код, тело) ответа. OSError — нет связи."""
-    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
-    try:
-        conn.request(method, path, body, headers=headers)
-        r = conn.getresponse()
-        return r.status, r.read()
-    finally:
-        conn.close()
 
 
 @contextlib.contextmanager

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 type _ExeInfo = tuple[str, tuple[int, int, bytes] | None]  # winapi.exe_info: название и значок
 
-_OWN = (exes.XRAY, exes.SINGBOX)  # свои ядра: в списке не показываются
+_OWN = (exes.XRAY, exes.ROUTER)  # свои ядра: в списке не показываются
 _info: dict[str, tuple[str, slint.Image | None]] = {}  # путь exe → (название, значок): одна картинка на путь
 
 

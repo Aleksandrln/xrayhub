@@ -1,6 +1,6 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
-Controller — оркестр: создаёт службы (ports, tun, routing, children, pings, conns, загрузка подписок) и команды GUI
+Controller — оркестр: создаёт службы (ports, tun, routing, pings, conns, загрузка подписок) и команды GUI
 по областям (subs, groups, apps, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой
 службы свой пул потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние
 служб из своего потока.
@@ -24,7 +24,6 @@ from .actions.groups import Groups
 from .actions.probe import Probe
 from .actions.rules import Rules
 from .actions.subs import Subscriptions
-from .services.children import Children
 from .services.conns import Connections
 from .services.loader import Loader
 from .services.ports import Ports
@@ -57,15 +56,12 @@ class Controller:
         s = store.settings
         if not s.xray_path:
             s.xray_path = exes.find_exe(exes.XRAY)
-        if not s.singbox_path:
-            s.singbox_path = exes.find_exe(exes.SINGBOX, s.xray_path)
         self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
-        self.tun = Tun(s, store.singbox_config, self.post_event, lambda: self.set_routing(False))
-        # потомок приложения правила запущен или завершён — маршрутизация; известные программы — sing-box
-        self.children = Children(self._resync_routing, self.tun.set_known, self.post_event)
-        self.routing = Routing(store, self.ports, self.tun, self.children)
+        self.tun = Tun(exes.find_exe(exes.ROUTER), store.singbox_config, self.post_event,
+                       lambda: self.set_routing(False))
+        self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
-        self.conns = Connections(self.post_event)
+        self.conns = Connections(self.tun.ask, self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
         self.updates = Updates(store, self.post_event, self._group_port, self._block_network)
         self._ops = ThreadPool("ops", 1, self.post_event)   # порты, затем маршрутизация — строго по очереди
@@ -95,17 +91,16 @@ class Controller:
 
     def check_cores(self) -> tuple[bool, str, str]:
         """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
-        предупреждения: версия не из cores.toml, sing-box по заданному пути не запускается)."""
-        s = self.store.settings
-        ok, line = exes.check_xray(s.xray_path)
+        предупреждения: версия xray не из cores.toml, роутера нет или он не запускается)."""
+        ok, line = exes.check_xray(self.store.settings.xray_path)
         if not ok:
             return False, line, ""
         versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [exes.untested(exes.XRAY, line)]
-        if s.singbox_path:
-            ok, line = exes.check_singbox(s.singbox_path)
-            if ok:
-                versions.append(f"{exes.SINGBOX} {exes.number(line)}")
-            notes.append(exes.untested(exes.SINGBOX, line) if ok else line)
+        ok, line = exes.check_router(self.tun.exe)
+        if ok:
+            versions.append(f"sing-box {exes.number(line)}")
+        else:
+            notes.append(line)
         return True, " · ".join(versions), " · ".join(n for n in notes if n)
 
     def xray_missing(self) -> str:
@@ -118,8 +113,7 @@ class Controller:
         return next((self.ports.open(g) for g in groups if self.ports.group_up(g)), None)
 
     def _block_network(self) -> Guard | None:
-        s = self.store.settings
-        return self.tun.block_network([s.xray_path, s.singbox_path])
+        return self.tun.block_network([self.store.settings.xray_path, self.tun.exe])
 
     def updated(self, report: Report) -> None:
         """Программу запустила консоль обновления, до sync: состояние TUN — ей. Маршрутизация включается: до обновления
@@ -131,12 +125,10 @@ class Controller:
     # --- настройки и вид окна ---
 
     def update_settings(self, new: Settings) -> None:
-        """Сохранить настройки; изменения конфига ядра перезапускают его, sing-box получает новый конфиг."""
+        """Сохранить настройки; изменения конфига ядра перезапускают его, роутер получает новый конфиг."""
         old, self.store.settings = self.store.settings, new
         self._save_soon()
         self.post_event(Event.GROUPS)  # адрес прослушивания в карточках групп
-        if old.singbox_path != new.singbox_path:
-            self.tun.replace(new.singbox_path)
         if any(getattr(old, f) != getattr(new, f) for f in CORE_SETTINGS):
             self.restart_core()
         else:
@@ -162,7 +154,7 @@ class Controller:
 
     def sync(self) -> None:
         """Привести ядро к желаемому состоянию: включённые группы → серверы и порты в xray,
-        правила → хаб xray и sing-box."""
+        правила → роутер sing-box."""
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
@@ -197,22 +189,22 @@ class Controller:
         self.post_event(Event.TUN)
         self._resync_routing()
 
-    # --- соединения (Clash API) ---
+    # --- соединения роутера ---
 
-    def poll_connections(self, procs: bool = False) -> None:
-        """procs — искать процессы соединений (страница «Соединения»), с предками — пока действует наследование."""
-        self.conns.poll(self.tun.api, procs, procs and self.children.inheriting())
+    def poll_connections(self, cmdlines: bool = False) -> None:
+        """cmdlines — читать строки запуска процессов (страница «Соединения»)."""
+        self.conns.poll(self.tun.running, cmdlines)
 
-    def disconnect(self, ids: list[str] | None = None) -> None:
+    def disconnect(self, ids: list[int] | None = None) -> None:
         """Разорвать соединения по id; None — все."""
-        self.conns.disconnect(self.tun.api, ids)
+        self.conns.disconnect(ids)
 
     def close(self) -> None:
         """Задачи пулов отменяются до остановки процессов, чтобы ожидающая задача не запустила их снова.
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self.children, self._ops, self._loader, self.pings, self.conns, self.updates):
+        for part in (self._ops, self._loader, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

@@ -33,21 +33,6 @@ def _check_line(label: str, r: UrlCheck) -> dict:
     return {"text": T.settings.check_line.format(label=label, result=result), "tone": GREEN if r.ms is not None else RED}
 
 
-def _exe_filter(name: str) -> tuple[str, list[tuple[str, str]]]:
-    """Имя файла и фильтры диалога выбора exe ядра."""
-    exe = f"{name}.exe"
-    return exe, [(name, exe), (T.settings.all_files, "*.*")]
-
-
-def _poll_seconds(text: str) -> float:
-    """Интервал опроса процессов 0,1–60 с (запятая или точка) или 0."""
-    try:
-        sec = float(text.strip().replace(",", "."))
-    except ValueError:
-        return 0
-    return sec if 0.1 <= sec <= 60 else 0
-
-
 def _port_number(text: str) -> int:
     """Номер порта 1–MAX_PORT или 0."""
     text = text.strip()
@@ -65,8 +50,8 @@ class SettingsPage:
         win.ui.Prefs.check_lines = self._checks
         self._show_system_lang()
         self._show()
-        win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, browse_singbox=self._on_browse_singbox,
-                 save=self._on_save, apply_language=self._on_apply_language, backup_save=self._on_backup_save,
+        win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, save=self._on_save,
+                 apply_language=self._on_apply_language, backup_save=self._on_backup_save,
                  backup_load=self._on_backup_load, check_url=self._on_check_url, port_lock_toggled=self._on_port_lock)
 
     def _show_system_lang(self) -> None:
@@ -84,38 +69,30 @@ class SettingsPage:
     def _show(self) -> None:
         """Поля формы — из настроек."""
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
-        p.xray, p.singbox, p.clash_port = s.xray_path, s.singbox_path, str(s.clash_api_port)
+        p.xray = s.xray_path
         p.lan, p.first_port, p.probe_url, p.ip_url = s.listen_lan, str(s.first_port), s.probe_url, s.ip_url
         p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
-        p.loglevel, p.tray, p.children, p.block_unknown = s.loglevel, s.close_to_tray, s.children, s.block_unknown
-        p.process_poll, p.revive_udp, p.auto_refresh = f"{s.process_poll:g}", s.revive_udp, s.auto_refresh
+        p.loglevel, p.tray, p.auto_refresh = s.loglevel, s.close_to_tray, s.auto_refresh
         p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
     # --- обработчики ---
 
     def _on_browse_xray(self) -> None:
-        self._win.pick_file(*_exe_filter(exes.XRAY), self._on_pick_xray)
+        exe = f"{exes.XRAY}.exe"
+        self._win.pick_file(exe, [(exes.XRAY, exe), (T.settings.all_files, "*.*")], self._on_pick_xray)
 
     def _on_pick_xray(self, path: str) -> None:
         self._win.ui.Prefs.xray = path
 
-    def _on_browse_singbox(self) -> None:
-        self._win.pick_file(*_exe_filter(exes.SINGBOX), self._on_pick_singbox)
-
-    def _on_pick_singbox(self, path: str) -> None:
-        self._win.ui.Prefs.singbox = path
-
     def _on_save(self) -> None:
         p, win = self._win.ui.Prefs, self._win
         ctrl = win.ctrl
-        first_port, clash_port = _port_number(p.first_port), _port_number(p.clash_port)
-        poll = _poll_seconds(p.process_poll)
+        first_port = _port_number(p.first_port)
         login, password = (p.port_login.strip(), p.port_password.strip()) if p.port_lock \
             else (ctrl.store.settings.port_login, "")
         auth_ok = not p.port_lock or _LOGIN.fullmatch(login) and _PASSWORD.fullmatch(password)
-        for ok, error in ((first_port, T.settings.first_port_error), (clash_port, T.settings.clash_port_error),
-                          (poll, T.settings.process_poll_error), (auth_ok, T.settings.port_auth_error)):
+        for ok, error in ((first_port, T.settings.first_port_error), (auth_ok, T.settings.port_auth_error)):
             if not ok:
                 win.toast(error)
                 return
@@ -125,8 +102,7 @@ class SettingsPage:
             old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
             port_login=login, port_password=password, probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
-            singbox_path=p.singbox.strip(), clash_api_port=clash_port, children=p.children,
-            block_unknown=p.block_unknown, process_poll=poll, revive_udp=p.revive_udp, auto_refresh=p.auto_refresh))
+            auto_refresh=p.auto_refresh))
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)

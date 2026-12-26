@@ -5,9 +5,9 @@
 | Модуль | Назначение |
 |---|---|
 | `common/runtime/models.py` | `Executable` (путь, cwd, env), `Result` (код, stdout, stderr разовой команды) |
-| `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, завершение) и разовые команды (`run`) |
-| `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ожидание |
-| `common/runtime/helper.py` | командная строка посредника sing-box (`--tun-helper <порт> <токен>`): разбор и запуск через UAC; запуск этой программы (`program_argv`) |
+| `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, команды в stdin — `write`, завершение) и разовые команды (`run`) |
+| `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ответы процесса на команды, ожидание |
+| `common/runtime/helper.py` | командная строка посредника роутера (`--tun-helper <порт> <токен>`): разбор и запуск через UAC; запуск этой программы (`program_argv`) |
 | `common/runtime/guard.py` | сторож обновления (`--update-guard`): копия программы в Program Files, блокировка сети, пока открыта консоль |
 | `common/runtime/updater.py` | консоль обновления (`--update-console`): msiexec, запуск новой версии, меню при сбое; `Report` — состояние TUN новой версии для консоли |
 | `common/autostart.py` | автозапуск при входе в Windows: значение в `HKCU\…\Run` |
@@ -15,7 +15,7 @@
 | `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
 | `common/parser/errors.py` | `LinkError` — ошибка разбора ссылки |
 | `common/certpin.py` | SHA-256 сертификата, которому система не доверяет: пин вместо удалённого в xray 26 `allowInsecure` (загрузка подписки) |
-| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, HTTP к локальному API, GET через порт как HTTP-прокси (`proxied_get`, urllib3), UUID пользователя хаба xray (`user_id`), канал строк JSON (`JsonLines`) |
+| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, GET через порт как HTTP-прокси (`proxied_get`, urllib3), UUID пользователя хаба xray (`user_id`), канал строк JSON (`JsonLines`) |
 | `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
 | `common/events.py` | `Event`: виды событий для окна (`Controller.events`) и их аргументы |
 | `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event(Event.ERROR, текст)` |
@@ -23,9 +23,9 @@
 | `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
 | `common/applog.py` | файл лога: строки «Лога», необработанные исключения, стеки при аварийном завершении, stderr без консоли |
 | `common/wfp.py` | блокировка сети фильтрами Windows Filtering Platform |
-| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI, MachineGuid и автозапуск (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32, список процессов (`NtQuerySystemInformation`) |
+| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI, MachineGuid и автозапуск (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |
 | `common/wintray.py` | ctypes: значок и меню в трее |
-| `common/processes.py` | psutil: запущенные процессы, дерево процессов, владельцы сокетов, строка запуска |
+| `common/processes.py` | psutil: запущенные процессы, строка запуска |
 | `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`), `CoreEvents` — их отправка и текущее состояние; `GroupStats` — трафик группы |
 | `engine/backoff.py` | `Backoff`: паузы перед повторным запуском упавшего процесса ядра |
 | `engine/exes.py` | поиск и проверка версии exe ядер |
@@ -34,29 +34,23 @@
 | `engine/xray/core.py` | `XrayCore`: основной процесс `Xray` — серверы групп и хаб, пользователи хаба; watchdog, перезапуск, горячая перенастройка через API |
 | `engine/xray/front.py` | `Fronts`: передние процессы портов групп (mixed → хаб), перезапуск закрывает соединения порта; временный передний (`temporary`); watchdog |
 | `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `engine/singbox/program.py` | `SingBox(Program)`: `check` и запуск конфига из файла, клиент Clash API (`ClashApi`, `docs/api.md`), версия |
-| `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, слоты правил раскладки (rule-set, selector, VLESS в хаб xray) |
-| `engine/singbox/layout.py` | `Layout`: слоты правил в конфиге, теги rule-set и selector, слот соединения по `chains` |
-| `engine/singbox/rules.py` | условия правил в синтаксисе sing-box, проверка порта и подсети |
-| `engine/singbox/match.py` | подходит ли соединение Clash API под условия правила — как проверил бы sing-box |
-| `engine/singbox/rulesets.py` | `RuleSetFiles`: файлы локальных rule-set sing-box, атомарная запись |
-| `engine/singbox/router.py` | `BaseRouter` — управление sing-box для `Tun`; `Router`: процесс sing-box — проверка конфига, запуск, перезапуск при сбое |
-| `engine/singbox/remote.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — управление sing-box через него |
-| `engine/routing/plan.py` | `Planner`: правила по приложениям (`Route`) → `Plan` — слоты раскладки с промежутками, цели; пользователи хаба xray плана; `port_rule` — правило адресов и сетей → правило портов xray (`PortRule`) |
-| `engine/routing/live.py` | `LiveRules`: план в работающем sing-box — файлы и selector без перезапуска, порядок шагов перехода |
-| `engine/routing/reconnect.py` | `Reconnect`: закрытие открытых соединений, путь которых по новому плану изменился |
+| `engine/singbox/program.py` | `SingBox(Program)`: запуск `sb-router`, команды и ответы (`Answers`, `docs/router.md`), версия |
+| `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, весь трафик — в роутер |
+| `engine/singbox/rules.py` | проверка портов и подсетей в условиях правил |
+| `engine/singbox/router.py` | `BaseRouter` — управление роутером для `Tun`; `Router`: его процесс — запуск, правила, команды, перезапуск при сбое |
+| `engine/singbox/remote.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — управление роутером через него |
+| `engine/routing/plan.py` | `router_state`: правила (`Route`) и группы → состояние для роутера (команда `apply`); `port_rule` — правило адресов и сетей → правило портов xray (`PortRule`) |
 | `app/state/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`, только ASCII), `device_hwid` — HWID компьютера для новой подписки, `Group` (порт, закреплённые серверы, свободный, рабочий; `auto_port` — группа под приложения) и ссылка на сервер `Ref`, `Rule` (действие — группа), `View` — вид окна (dataclass, в JSON через `asdict`, из JSON — `from_dict`) |
 | `app/state/catalog.py` | `Catalog`: подписки (со временем последней загрузки, трафиком и сроком) и их серверы (id → сервер по источникам); сервер по ссылке группы, рабочий сервер группы, сопоставление ссылок из архива |
 | `app/state/groups.py`, `app/state/rules.py` | `GroupList`, `RuleList`: списки групп и правил — поиск, соседняя группа, правила группы, правило и привязка приложения, два вида правил и их порядок |
 | `app/state/archive.py` | архив настроек (zip): части → файлы JSON, чтение с пропуском повреждённых записей, загрузка подписок (добавить или заменить) и групп с переводом ссылок на подписки по URL |
 | `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; группа сервера, удаление подписки и группы, групп под приложения без правил |
 | `app/services/ports.py` | `Ports`: группы → фрагменты для `XrayCore`, их порты → передние процессы (`Fronts`), порт для запросов программы (`open`), пользователи хаба, состояние ядра и портов |
-| `app/services/routing.py` | `Routing`: правила и группы → план (`Planner`) → пользователи хаба в xray (`Ports`) и sing-box (`Tun`); правило соединения и цели правил для GUI |
-| `app/services/children.py` | `Children`: потомки приложений правил по дереву процессов → имена их exe в условиях правила предка; потомок или совпадение по имени у процессов соединений (`origins`) |
-| `app/services/tun.py` | `Tun`: процесс sing-box (`Router` или `RemoteRouter`), его конфиг и план в нём (`LiveRules`), конфликтующие программы |
+| `app/services/routing.py` | `Routing`: правила и группы → правила портов в xray (`Ports`) и состояние роутера (`Tun`) |
+| `app/services/tun.py` | `Tun`: роутер (`Router` или `RemoteRouter`), его конфиг и правила, команды ему, конфликтующие программы |
 | `app/services/loader.py` | `Loader`: загрузка подписок (кнопкой и по расписанию), трафик и срок из заголовков ответа, добавление серверов по ссылке, отказ панели по HWID, пин самоподписанных сертификатов |
 | `app/services/updates.py` | `Updates`: последний релиз GitHub, MSI языка установки со сверкой SHA-256, команда установки |
-| `app/services/conns.py` | соединения, суммарная скорость и скорость каждого соединения через Clash API; процесс соединения (PID, строка запуска; родитель и предки — пока действует наследование) |
+| `app/services/conns.py` | `Connections`: соединения роутера (`Conn`), суммарная скорость и скорость каждого соединения, строки запуска процессов |
 | `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |
 | `app/actions/subs.py` | `Subscriptions`: добавление, правка, удаление и загрузка подписок, добавление сервера по ссылке и его удаление |
 | `app/actions/groups.py` | `Groups`: клик по серверу и свободный слот (`FreeChange` — «Вернуть»), закрепление, замок, порт (включить, задать, освободить), включение, выбор группы; новая группа сервера (`server_group`), свободный порт (`free_port`) |
@@ -92,7 +86,7 @@
 | `pages/groups/apps.py` | `Apps`: приложения групп — меню (корзина — «Убрать правило»), перенос (меню, перетаскивание, режим выбора), добавление — окно правила |
 | `pages/groups/edit.py`, `pages/groups/shared.py` | правка порта и имени в карточке; общее для карточек, меню и списка серверов (адрес порта, поля приложений карточки, пункты групп «Переместить в группу» и стрелки сервера, тосты с «Вернуть») |
 | `pages/rules.py` | `RulesPage`: страницы «Правила» (приложения, «Все остальные») и «Адреса и сети» — цели и скорость правил, поиск, маршрутизация и «Если прокси не работает», фильтр по группе |
-| `pages/connections.py` | `ConnectionsPage`: соединения sing-box из Clash API разделами по приложениям |
+| `pages/connections.py` | `ConnectionsPage`: соединения роутера разделами по приложениям |
 | `pages/settings.py`, `pages/log.py`, `pages/about.py` | страницы «Настройки», «Лог», «О программе» |
 | `pages/universe.py` | мини-вселенная «О программе»: орбиты, слияние и дробление тел |
 | `ui/app.slint` | главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, слой диалогов |
@@ -105,3 +99,19 @@
 | `kit/menu.py` | пункты списков (`Item`, `Label`, `Fold`), шапка меню `MenuHead`, `ItemList` — пункты → строки `ListRow`, действие по id строки, поиск, высота |
 | `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
 
+`router/` — sb-router на Go, отдельный процесс (`docs/router.md`):
+
+| Файл | Назначение |
+|---|---|
+| `main.go` | запуск, команды и события (строки JSON) |
+| `router.go` | `router` — outbound sing-box: передача соединения в группу, напрямую или отказ, команда `apply` |
+| `conns.go` | открытые соединения: программа и цель, пересмотр после смены правил, закрытие, список |
+| `registry.go` | части sing-box, доступные конфигу |
+| `ping.go` | `pinger` — маршрут ping: напрямую, через группу, отказ |
+| `groupping.go` | `groupPing` — замер задержки через группу по TCP |
+| `echo.go` | пакеты ICMP: разбор, смена адресов, ответы |
+| `rules.go` | правила: разбор и выбор (`ruleSet.decide`) |
+| `tree.go` | `procTree` — процессы и их предки, в том числе завершившиеся |
+| `wait.go` | `procTree.find` — ожидание событий о запуске, опоздавшие события |
+| `platform.go` | поиск программы соединения и адреса TUN для sing-box |
+| `proc_windows.go`, `proc_linux.go` | PID по сокету, процесс, события о запусках (ETW, опрос `/proc`) |

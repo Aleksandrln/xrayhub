@@ -43,16 +43,15 @@ def _core(cache: Path, name: str, members: dict[str, bytes], **extra: object) ->
 
 def test_fetch_from_cache(tmp_path):
     cache, dest = tmp_path / "cache", tmp_path / "bin"
-    cores = {"sing-box": _core(cache, "sing-box", {"sing-box-1.0/sing-box.exe": b"exe", "sing-box-1.0/LICENSE": b"L",
-                                                   "sing-box-1.0/extra.dll": b"x"},
-                               files=["sing-box.exe", "LICENSE"], licenses={"GPL-3.0.txt": "LICENSE"})}
-    (dest / "sing-box").mkdir(parents=True)
-    (dest / "sing-box" / "old.exe").write_bytes(b"old")
+    cores = {"xray": _core(cache, "xray", {"xray-1.0/xray.exe": b"exe", "xray-1.0/LICENSE": b"L",
+                                           "xray-1.0/extra.dll": b"x"}, files=["xray.exe", "LICENSE"])}
+    (dest / "xray").mkdir(parents=True)
+    (dest / "xray" / "old.exe").write_bytes(b"old")
     fetch_cores.fetch(cores, dest, cache)
-    assert sorted(p.name for p in (dest / "sing-box").iterdir()) == ["GPL-3.0.txt", "LICENSE", "sing-box.exe"]
+    assert sorted(p.name for p in (dest / "xray").iterdir()) == ["LICENSE", "xray.exe"]
     notice = (dest / "THIRD-PARTY.txt").read_text("utf-8")
-    assert "sing-box 1.0" in notice and "sing-box\\LICENSE, sing-box\\GPL-3.0.txt" in notice
-    assert "https://example.invalid/v1.0" in notice
+    assert "xray 1.0" in notice and "xray\\LICENSE" in notice and "https://example.invalid/v1.0" in notice
+    assert "sb-router" in notice and "sing-box/tree/v1." in notice     # версия — из router/go.mod
 
 
 def test_missing_file(tmp_path):
@@ -70,29 +69,25 @@ def test_bad_hash_downloads_again(tmp_path):
 
 
 def test_find_exe_bundled(tmp_path, monkeypatch):
-    """bin\\<имя>\\ (ядра сборки) — раньше core\\ (ядра при запуске из исходников)."""
+    """bin\\<имя>\\ (ядра сборки) — раньше core\\ и router\\build\\ (при запуске из исходников)."""
     monkeypatch.setattr(exes, "_DIR", tmp_path)
     monkeypatch.setattr(exes.shutil, "which", lambda exe: None)
-    own = tmp_path / "core" / exes.exe_name("sing-box")
-    own.parent.mkdir()
-    own.write_bytes(b"")
-    assert exes.find_exe("sing-box") == str(own)
-    bundled = tmp_path / "bin" / "sing-box" / exes.exe_name("sing-box")
-    bundled.parent.mkdir(parents=True)
-    bundled.write_bytes(b"")
-    assert exes.find_exe("sing-box") == str(bundled)
-    assert exes.find_exe("sing-box", str(tmp_path / "core" / "xray")) == str(own)  # рядом с выбранным xray
+    for folder in (("router", "build"), ("core",), ("bin", exes.ROUTER)):
+        exe = tmp_path.joinpath(*folder, exes.exe_name(exes.ROUTER))
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"")
+        assert exes.find_exe(exes.ROUTER) == str(exe)
 
 
 def test_untested_version():
     """Проверенные версии — из deploy/config/cores.toml; другая — предупреждение с обеими версиями."""
     cores = tomllib.loads((_DEPLOY / "config" / "cores.toml").read_text("utf-8"))
-    xray, singbox = cores["xray"]["version"], cores["sing-box"]["version"]
+    xray = cores["xray"]["version"]
     assert exes._tested("xray") == xray and exes._tested("nope") == ""
     assert exes.untested("xray", f"Xray {xray} (Xray, Penetrates Everything.) abc (go1.25 windows/amd64)") == ""
-    assert exes.untested("sing-box", f"sing-box version {singbox}") == ""
-    note = exes.untested("sing-box", "sing-box version 1.13.0")
-    assert "1.13.0" in note and singbox in note
+    note = exes.untested("xray", "Xray 1.13.0 (Xray, Penetrates Everything.)")
+    assert "1.13.0" in note and xray in note
+    assert exes.number("sb-router, sing-box v1.14.2") == "1.14.2"
     assert exes.number("strange") == "strange"
 
 

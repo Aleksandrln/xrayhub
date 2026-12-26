@@ -14,8 +14,8 @@ class Event(StrEnum):
     FASTEST = "fastest"    # (id группы): «Выбрать самый быстрый» закончен
     STATS = "stats"        # (скорость портов, системная статистика xray)
     CORE = "core"          # состояние xray
-    TUN = "tun"            # состояние sing-box и маршрутизации
-    CONNS = "conns"        # соединения Clash API
+    TUN = "tun"            # состояние роутера (sing-box) и маршрутизации
+    CONNS = "conns"        # соединения роутера
     UPDATE = "update"      # (по расписанию ли): состояние обновления программы
     TRAY = "tray"          # (действие): пункт меню трея
     LOG = "log"            # (строка): страница «Лог»
