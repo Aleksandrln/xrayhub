@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from engine import exes
-from engine.routing.plan import DIRECT, Route, port_rule, router_state
+from engine.routing.plan import Route, port_rule, router_state
 from engine.xray.config import PortRule
 from app.state.models import GROUP, Rule
 from app.state.store import Store
@@ -34,10 +34,10 @@ class Routing:
         self._ports.push()
 
     def _state(self) -> dict:
-        """Правила приложений и правила адресов и сетей с via_tun. Недействующие правила приложений — тоже: их
-        приложения, запущенные программой другого правила, его не наследуют."""
+        """Действующие правила приложений и правила адресов и сетей с via_tun. Без недействующих: их приложения идут
+        по правилу запустившей их программы, иначе — как «Все остальные»."""
         store = self._store
-        routes = [self._route(r) for r in store.rules if r.processes or r.via_tun and store.rule_on(r)]
+        routes = [self._route(r) for r in store.rules if store.rule_on(r) and (r.processes or r.via_tun)]
         protect = {exes.exe_name(exes.XRAY), Path(store.settings.xray_path).name} - {""}
         return router_state(routes, self._target(store.rules.others), self._ports.hub_groups(), self._ports.hub_port,
                             sorted(protect))
@@ -49,9 +49,7 @@ class Routing:
         return [pr for r in on if (pr := port_rule(self._route(r)))]
 
     def _route(self, r: Rule) -> Route:
-        on = self._store.rule_on(r)
-        return Route(r.id, self._target(r) if on else DIRECT, r.processes, r.domains, r.ip_cidr, r.ports,
-                     r.children, not on)
+        return Route(r.id, self._target(r), r.processes, r.domains, r.ip_cidr, r.ports, r.children)
 
     def _target(self, rule: Rule) -> str:
         """Куда правило отправляет трафик сейчас: id группы, DIRECT или BLOCK."""

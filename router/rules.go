@@ -35,7 +35,6 @@ type ruleSpec struct {
 	ID       string   `json:"id"`
 	Apps     []string `json:"apps"`     // «имя.exe», полный путь или папка — с разделителем на конце
 	Children bool     `json:"children"` // и потомкам без своего правила
-	Off      bool     `json:"off"`      // не действует, но своё правило программы есть: предок ей не наследуется
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
 	CIDRs    []string `json:"cidrs"`
 	Ports    []string `json:"ports"` // «443», «8000:9000», «:1024», «1024:»
@@ -167,12 +166,10 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			if err != nil {
 				return nil, fmt.Errorf("правило %s: %w", r.ID, err)
 			}
-			if !r.Off {
-				s.sites = append(s.sites, parsed)
-			}
+			s.sites = append(s.sites, parsed)
 			continue
 		}
-		s.inherit = s.inherit || r.Children && !r.Off
+		s.inherit = s.inherit || r.Children
 		for _, a := range r.Apps {
 			key := normPath(a)
 			if key == "" {
@@ -180,7 +177,7 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			}
 			if strings.HasSuffix(key, `\`) {
 				s.folders = append(s.folders, folder{key, r})
-			} else if old := s.exes[key]; old == nil || old.Off && !r.Off {
+			} else if s.exes[key] == nil {
 				s.exes[key] = r
 			}
 		}
@@ -217,26 +214,20 @@ func (r *siteRule) matches(host string, dst netip.AddrPort) bool {
 	})
 }
 
-// own — правило самой программы, без предков. Выключенное — только если другого, действующего, у неё нет.
-func (s *ruleSet) own(norm string) (off *ruleSpec, reason string) {
+// own — правило самой программы, без предков.
+func (s *ruleSet) own(norm string) (r *ruleSpec, reason string) {
 	if norm == "" {
 		return nil, ""
 	}
-	for _, r := range []*ruleSpec{s.exes[norm], s.exes[exeName(norm)]} {
-		if r != nil && !r.Off {
-			return r, reasonExe
-		}
-		off = cmp.Or(off, r)
+	if r = cmp.Or(s.exes[norm], s.exes[exeName(norm)]); r != nil {
+		return r, reasonExe
 	}
 	for _, f := range s.folders {
 		if strings.HasPrefix(norm, f.prefix) {
-			if !f.rule.Off {
-				return f.rule, reasonFolder
-			}
-			off = cmp.Or(off, f.rule)
+			return f.rule, reasonFolder
 		}
 	}
-	return off, ""
+	return nil, ""
 }
 
 // decide — куда идёт соединение. chain — пути exe от самой программы к предкам (пусто — программа не найдена),
@@ -265,7 +256,7 @@ func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verd
 		if r == nil {
 			continue
 		}
-		if r.Off || i > 0 && !r.Children {
+		if i > 0 && !r.Children {
 			return others, true
 		}
 		v := verdict{target: r.target, Rule: r.ID, Reason: reason}

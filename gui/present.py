@@ -169,7 +169,8 @@ def rule_speeds(ctrl: Controller) -> dict[str, float]:
 
 def off_fate(ctrl: Controller) -> str:
     """Куда идёт трафик выключенного правила (выключенной группы): как у «Все остальные» — их группа, если она
-    работает, иначе их действие или on_port_down (Routing._target)."""
+    работает, иначе их действие или on_port_down (Routing._target). Потомок программы другого правила идёт по нему,
+    но заранее это неизвестно."""
     s = ctrl.store
     o = s.rules.others
     g = s.groups.get(o.group_id) if o.action == GROUP else None

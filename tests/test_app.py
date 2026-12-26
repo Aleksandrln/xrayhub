@@ -262,7 +262,7 @@ def _aim(target: dict) -> str:
 
 def _verdicts(c: Controller) -> list[str]:
     """Цели действующих правил пользователя у роутера по порядку: id группы, DIRECT или BLOCK."""
-    return [_aim(r) for r in c.tun._router.applied[-1]["rules"] if not r.get("off")]
+    return [_aim(r) for r in c.tun._router.applied[-1]["rules"]]
 
 
 def _others(c: Controller) -> str:
@@ -307,24 +307,24 @@ def test_rule_target_follows_port_state(tmp_path, monkeypatch):
 
 def test_children(tmp_path, monkeypatch):
     """Потомкам — правило предка, если у него флажок. Недействующее правило (выключено или его
-    группа) роутер получает с off: его приложение чужого правила не наследует."""
+    группа) роутер не получает: его приложение наследует правило предка."""
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
     c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
     c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
 
     def rules() -> list[tuple]:
-        return [(r["apps"], r["children"], r["off"]) for r in applied[-1]["rules"]]
+        return [(r["apps"], r["children"]) for r in applied[-1]["rules"]]
 
-    assert rules() == [(["steam"], True, False), (["game"], False, False)]
+    assert rules() == [(["steam"], True), (["game"], False)]
     c.groups.power(g, False)
     c.routing.sync()
-    assert rules() == [(["steam"], True, False), (["game"], False, True)]
+    assert rules() == [(["steam"], True)]
     c.groups.power(g, True)
     c.rules.set_enabled(c.store.rules[1].id, False)
-    assert rules() == [(["steam"], True, False), (["game"], False, True)]
+    assert rules() == [(["steam"], True)]
     c.store.rules[0].children = False
     c.routing.sync()
-    assert rules()[0] == (["steam"], False, False)
+    assert rules() == [(["steam"], False)]
 
 
 def test_others_through_group(tmp_path, monkeypatch):
@@ -559,7 +559,7 @@ def test_rules_switch_group(tmp_path, monkeypatch):
     c, g, applied = _routing_ctrl(tmp_path, monkeypatch)
 
     def live() -> set[str]:
-        return {r["id"] for r in applied[-1]["rules"] if not r["off"]}
+        return {r["id"] for r in applied[-1]["rules"]}
 
     a, b = Rule("", ["a.exe"], action=GROUP, group_id=g.id), Rule("", ["b.exe"], action=GROUP, group_id=g.id)
     c.rules.save(a)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/netip"
-	"strings"
 	"testing"
 )
 
@@ -26,15 +25,12 @@ func appRule(id string, children bool, apps ...string) ruleSpec {
 }
 
 func TestDecideByProgram(t *testing.T) {
-	off := appRule("off", true, "off.exe")
-	off.Off = true
 	s := mustRules(t,
 		appRule("tree", true, "telegram.EXE"),
 		appRule("alone", false, `c:/apps/alone.exe`),
 		appRule("games", false, `D:\Games\`),
 		appRule("dota", true, `D:\Games\Dota\`),
-		appRule("one", false, `D:\Games\Dota\launcher.exe`),
-		off)
+		appRule("one", false, `D:\Games\Dota\launcher.exe`))
 	for _, c := range []struct {
 		name, rule, reason string
 		chain              []string
@@ -50,8 +46,6 @@ func TestDecideByProgram(t *testing.T) {
 		{"похожее имя папки", "others", reasonOthers, []string{`D:\Games2\x.exe`}},
 		{"потомок программы из папки", "dota", reasonChild, []string{curl, game}},
 		{"своё правило важнее предка", "tree", reasonExe, []string{tg, game}},
-		{"выключенное правило отменяет наследование", "others", reasonOthers, []string{`C:\off.exe`, tg}},
-		{"потомок выключенного правила", "others", reasonOthers, []string{curl, `C:\off.exe`, tg}},
 		{"ядро по имени", "", reasonProtect, []string{`E:\bin\xray.exe`, tg}},
 		{"ядро по пути", "", reasonProtect, []string{`C:\hub\router.exe`}},
 		{"программа не найдена", "others", reasonOthers, nil},
@@ -63,30 +57,8 @@ func TestDecideByProgram(t *testing.T) {
 	}
 }
 
-// Выключенное правило не заслоняет действующее правило той же программы.
-func TestOffRuleGivesWay(t *testing.T) {
-	off := func(app string) ruleSpec {
-		r := appRule("off", false, app)
-		r.Off = true
-		return r
-	}
-	for name, rules := range map[string][]ruleSpec{
-		"имя и путь":         {off(tg), appRule("on", false, "telegram.exe")},
-		"одно имя":           {off("telegram.exe"), appRule("on", false, "Telegram.exe")},
-		"папка":              {off("telegram.exe"), appRule("on", false, tg[:strings.LastIndexByte(tg, '\\')+1])},
-		"две папки":          {off(tg[:strings.LastIndexByte(tg, '\\')+1]), appRule("on", false, `C:\`)},
-		"действующее раньше": {appRule("on", false, "telegram.exe"), off("telegram.exe")},
-	} {
-		if v := mustRules(t, rules...).decide([]string{tg}, "", netip.AddrPort{}); v.Rule != "on" {
-			t.Errorf("%s: %+v", name, v)
-		}
-	}
-}
-
 // final — ждать ли ещё неизвестных предков.
 func TestRouteIsFinal(t *testing.T) {
-	off := appRule("off", true, "off.exe")
-	off.Off = true
 	tree := appRule("tree", true, tg)
 	site := ruleSpec{ID: "site", Ports: []string{"53"}, target: target{Action: actionDirect}}
 	for _, c := range []struct {
@@ -97,9 +69,8 @@ func TestRouteIsFinal(t *testing.T) {
 		final bool
 	}{
 		{"правила нет, но предок может решить", []ruleSpec{tree}, []string{curl}, 443, false},
-		{"правил для потомков нет", []ruleSpec{appRule("alone", false, tg), off}, []string{curl}, 443, true},
+		{"правил для потомков нет", []ruleSpec{appRule("alone", false, tg)}, []string{curl}, 443, true},
 		{"своё правило", []ruleSpec{tree, appRule("own", false, curl)}, []string{curl}, 443, true},
-		{"своё выключенное", []ruleSpec{tree, off}, []string{`C:\off.exe`}, 443, true},
 		{"решил предок", []ruleSpec{tree}, []string{curl, tg}, 443, true},
 		{"правило адреса", []ruleSpec{tree, site}, []string{curl}, 53, true},
 		{"ядро", []ruleSpec{tree}, []string{"xray.exe"}, 443, true},

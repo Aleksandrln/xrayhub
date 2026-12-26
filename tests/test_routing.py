@@ -6,16 +6,14 @@ from engine.routing.plan import BLOCK, DIRECT, HubGroup, Route
 def test_router_state():
     """Формат команды apply (docs/router.md): программы — отдельно от адресов и сетей, диапазоны портов — через «:»."""
     routes = [Route("s", BLOCK, domains=[" a.com", ".b.com"], ip_cidr=["10.0.0.0/8"], ports=[443, "8000-9000", ":1024"]),
-              Route("a", "g1", ["a.exe", "C:\\B\\b.exe"], children=True), Route("off", DIRECT, ["c.exe"], off=True)]
+              Route("a", "g1", ["a.exe", "C:\\B\\b.exe"], children=True)]
     state = routing.router_state(routes, "g1", {"g1": HubGroup("uuid", 7)}, 20001, ["xray.exe"])
     assert state == {
         "hub_port": 20001, "groups": {"g1": {"user": "uuid", "rev": 7}}, "protect": ["xray.exe"],
         "others": {"action": "group", "group": "g1"},
         "rules": [{"id": "s", "action": "block", "domains": ["a.com", ".b.com"], "cidrs": ["10.0.0.0/8"],
                    "ports": ["443", "8000:9000", ":1024"]},
-                  {"id": "a", "action": "group", "group": "g1", "apps": ["a.exe", "C:\\B\\b.exe"], "children": True,
-                   "off": False},
-                  {"id": "off", "action": "direct", "apps": ["c.exe"], "children": False, "off": True}]}
+                  {"id": "a", "action": "group", "group": "g1", "apps": ["a.exe", "C:\\B\\b.exe"], "children": True}]}
 
 
 def test_port_rule():

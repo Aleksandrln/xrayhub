@@ -21,8 +21,7 @@ DIRECT, BLOCK = "direct", "block"  # цели правила, кроме гру�
 @dataclass
 class Route:
     """Правило XrayHub. target — id группы, DIRECT или BLOCK. Условия — AND, значения внутри списка — OR; приложения
-    с остальными условиями не сочетаются. off — правило приложений не действует, но потомком чужого правила его
-    приложение не считается."""
+    с остальными условиями не сочетаются."""
     id: str
     target: str
     processes: list[str] = field(default_factory=list)  # имена exe или полные пути
@@ -30,7 +29,6 @@ class Route:
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"
     children: bool = False
-    off: bool = False
 
 
 @dataclass(frozen=True)
@@ -48,7 +46,7 @@ def _rule_spec(r: Route) -> dict:
     """ValueError — неверный порт."""
     out = {"id": r.id, **_goal(r.target)}
     if r.processes:
-        return out | {"apps": r.processes, "children": r.children, "off": r.off}
+        return out | {"apps": r.processes, "children": r.children}
     single, ranges = rules.port_items(r.ports)
     return out | {"domains": [d.strip() for d in r.domains], "cidrs": r.ip_cidr, "ports": [*map(str, single), *ranges]}
 
