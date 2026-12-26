@@ -8,11 +8,9 @@ import (
 
 const (
 	maxDepth   = 64
-	sameStart  = time.Second            // время запуска из события и от системы расходится: тот же процесс
-	startSkew  = 50 * time.Millisecond  // родитель запущен не позже потомка, с погрешностью
-	eventWait  = 2 * time.Second        // после запуска ждём события о нём: обычно это десятки миллисекунд
-	settle     = 100 * time.Millisecond // событие о предке могло отстать от события о самой программе
-	forgetWait = time.Minute            // завершившийся процесс: событие о запуске потомка могло прийти позже
+	sameStart  = time.Second           // время запуска из события и от системы расходится: тот же процесс
+	startSkew  = 50 * time.Millisecond // родитель запущен не позже потомка, с погрешностью
+	forgetWait = time.Minute           // завершившийся процесс: событие о запуске потомка могло прийти позже
 )
 
 // devicePrefix — путь из события, для которого не нашлось буквы диска: от системы путь лучше.
@@ -35,21 +33,15 @@ type process struct {
 // у запущенных раньше — по снимку; чего нет, спрашивается у системы (query).
 type procTree struct {
 	query func(pid uint32) (procInfo, bool)
-	// late — событие о запуске пришло после того, как find вернул процесс без предков: маршрут его соединений мог
-	// измениться. nil — не нужно.
-	late func(path string, delay time.Duration)
 
-	mu      sync.Mutex
-	byPid   map[uint32]*process
-	since   time.Time     // события приходят о запущенных с этого момента; нулевое — не приходят
-	changed chan struct{} // закрывается при каждом запуске
-	pruned  time.Time
-	orphans map[*process]bool // отданы find без предков, моложе forgetWait
+	mu     sync.Mutex
+	byPid  map[uint32]*process
+	pruned time.Time
+	eventWaiter
 }
 
 func newProcTree(query func(uint32) (procInfo, bool)) *procTree {
-	return &procTree{query: query, byPid: map[uint32]*process{}, changed: make(chan struct{}),
-		orphans: map[*process]bool{}}
+	return &procTree{query: query, byPid: map[uint32]*process{}, eventWaiter: newEventWaiter()}
 }
 
 func (p *process) is(i procInfo) bool {
@@ -111,37 +103,21 @@ func (t *procTree) load(procs []procInfo) {
 func (t *procTree) start(i procInfo) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	p, now := t.add(i), time.Now()
-	if p.seen.IsZero() {
-		p.seen = now
-	}
-	if t.adopt(p, now) && t.late != nil {
-		go t.late(p.path, now.Sub(p.started))
-	}
-	close(t.changed)
-	t.changed = make(chan struct{})
+	now := time.Now()
+	t.arrived(t.add(i), now)
 	if now.Sub(t.pruned) > forgetWait {
-		t.pruned = now
-		for pid, p := range t.byPid {
-			if !p.exited.IsZero() && now.Sub(p.exited) > forgetWait {
-				delete(t.byPid, pid)
-			}
-		}
+		t.prune(now)
 	}
 }
 
-// adopt — под mu: процесс p, о котором пришло событие, — один из orphans или их предок.
-func (t *procTree) adopt(p *process, now time.Time) bool {
-	found := t.orphans[p]
-	for o := range t.orphans {
-		if o.parent == nil && o.ppid == p.pid && p.before(o.started) {
-			o.parent, found = p, true
-		}
-		if o.parent != nil || now.Sub(o.started) > forgetWait {
-			delete(t.orphans, o)
+// prune — под mu: забывает давно завершившиеся процессы; предков живых держат их потомки.
+func (t *procTree) prune(now time.Time) {
+	t.pruned = now
+	for pid, p := range t.byPid {
+		if !p.exited.IsZero() && now.Sub(p.exited) > forgetWait {
+			delete(t.byPid, pid)
 		}
 	}
-	return found
 }
 
 // exit — событие приходит с задержкой: PID уже мог достаться новому процессу, он запущен позже at.
@@ -151,13 +127,6 @@ func (t *procTree) exit(pid uint32, at time.Time) {
 	if p := t.byPid[pid]; p != nil && p.exited.IsZero() && !p.started.After(at.Add(startSkew)) {
 		p.exited = at
 	}
-}
-
-// setWatching — о процессах, запущенных с момента since, приходят события.
-func (t *procTree) setWatching(since time.Time) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.since = since
 }
 
 // walk — пути exe от процесса к предкам и последний известный предок; под mu.
@@ -174,46 +143,4 @@ func (t *procTree) paths(p *process) []string {
 	defer t.mu.Unlock()
 	paths, _ := p.walk()
 	return paths
-}
-
-// find — процесс соединения. Если enough(пути к предкам) ложно, а родитель только что запущенной программы уже
-// завершился, ждёт событий: вызывать не из потока, который разбирает пакеты. Событие о самой программе приходит после
-// событий о предках: дальше ждать нечего. lost — ждали, но его не было. nil — процесса нет.
-func (t *procTree) find(pid uint32, enough func([]string) bool) (p *process, lost bool) {
-	if pid == 0 {
-		return nil, false
-	}
-	begin := time.Now()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for waited := false; ; waited = true {
-		p = t.byPid[pid]
-		if live, ok := t.query(pid); ok {
-			p = t.add(live)
-		}
-		if p == nil {
-			return nil, false
-		}
-		paths, top := p.walk()
-		if t.since.IsZero() || top.ppid == 0 || top.started.IsZero() || top.started.Before(t.since.Add(-sameStart)) ||
-			begin.Sub(top.started) > forgetWait || enough(paths) {
-			return p, false
-		}
-		age := max(0, begin.Sub(top.started)) + time.Since(begin) // часы могли перевести назад
-		wait := eventWait - age
-		if !p.seen.IsZero() {
-			wait = min(wait, settle-time.Since(p.seen))
-		}
-		if wait <= 0 {
-			t.orphans[top] = true
-			return p, waited && p.seen.IsZero()
-		}
-		changed := t.changed
-		t.mu.Unlock()
-		select {
-		case <-changed:
-		case <-time.After(wait):
-		}
-		t.mu.Lock()
-	}
 }
