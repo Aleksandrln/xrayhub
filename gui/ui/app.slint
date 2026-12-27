@@ -1,6 +1,6 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, Pill, Tag, EscScope, Anchor, Hint } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, HintArea, Pill, Tag, EscScope, Anchor, Hint } from "theme.slint";
 import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
@@ -16,6 +16,7 @@ export global Status {
     in property <string> core_tone;
     in property <string> tun;
     in property <string> tun_tone;
+    in property <string> tun_hint;  // причина сбоя целиком
     in property <bool> routing;
     in property <bool> sites;  // страница «Адреса и сети»: Settings.debug
     in-out property <string> page: "subs";
@@ -106,6 +107,7 @@ component StatusBar inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 2;
+            HintArea { hint: Status.tun_hint; }
         }
         Toggle {
             checked: Status.routing;

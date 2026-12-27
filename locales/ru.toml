@@ -280,6 +280,7 @@ running = "sing-box работает"
 starting = "запуск sing-box…"
 restarting = "перезапуск sing-box…"
 failed = "sing-box: ошибка"
+failed_toast = "Маршрутизация не работает: {error}"
 stopped = "выключена"
 
 [rules]

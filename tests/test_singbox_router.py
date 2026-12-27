@@ -144,6 +144,20 @@ def test_crash_restarts_with_last_rules(router):
     assert _rules(r) == {"v": 2}
 
 
+def test_retry_pauses(router):
+    """Паузы 1, 2, затем 5 с; правка правил между попытками запуск не ускоряет, действует со следующей попытки."""
+    r, events, _ = router
+    r.apply(_CONFIG, {"fail": 1})
+    r.apply(_CONFIG, {"fail": 2})
+    assert _states(events) == [State.STARTING, State.FAILED]
+    with r._lock:
+        assert 0 < r._backoff.left <= 1
+        assert [r._backoff.failed() for _ in range(4)] == [2, 5, 5, 5]
+        r._backoff._retry_at = 0
+    r.apply(_CONFIG, {"v": 3})
+    assert _wait(events, State.RUNNING) and _rules(r) == {"v": 3}
+
+
 def test_no_answer(router):
     """Ответа нет — RouterError по тайм-ауту, следующие команды получают свои ответы."""
     r, _, _ = router
@@ -247,6 +261,27 @@ def test_remote_declined(router, monkeypatch):
     r.declined = False
     r.apply(_CONFIG, {})
     assert len(calls) == 2
+
+
+def test_tun_failed_toast(tmp_path):
+    """Тост о сбое — один на серию попыток; снова — после работы sing-box и после включения маршрутизации."""
+    events = []
+    t = tun.Tun("router", tmp_path / "sb.json", lambda *e: events.append(e), lambda: None)
+
+    def toasts(*states):
+        events.clear()
+        for state in states:
+            t._on_router("state", {"state": state, "detail": "не вышло:\nлог\nпричина"
+                                   if state == State.FAILED else ""})
+        return [args[0] for kind, *args in events if kind == "error"]
+    try:
+        text = T.tun.failed_toast.format(error="не вышло:\nпричина")
+        assert toasts(*(State.STARTING, State.FAILED) * 4) == [text]
+        assert toasts(State.STARTING, State.RUNNING, State.FAILED) == [text]
+        t.allow_uac()
+        assert toasts(State.FAILED) == [text]
+    finally:
+        t.close()
 
 
 def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):

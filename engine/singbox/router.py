@@ -15,6 +15,7 @@ from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import RouterError, SingBox
 
 _POLL_INTERVAL = 2.0
+_RETRY_DELAYS = (1, 2, 5)  # с: после третьей неудачи подряд — раз в 5 с
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
@@ -48,7 +49,7 @@ class BaseRouter(ABC):
 class Router(BaseRouter):
     """Один процесс sb-router. Методы блокирующие и потокобезопасные, события — из фоновых потоков: STATE, REJECTED
     (правила не приняты, действуют прежние) и LOG (вывод sing-box — без секунд от запуска). Не запустившийся или упавший
-    процесс перезапускается с паузой 1…30 с, с последними конфигом и правилами."""
+    процесс перезапускается с паузой _RETRY_DELAYS, с последними конфигом и правилами."""
 
     def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
         self._events = CoreEvents(on_event)
@@ -59,7 +60,7 @@ class Router(BaseRouter):
         self._lock = threading.RLock()
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
-        self._backoff = Backoff()
+        self._backoff = Backoff(_RETRY_DELAYS)
 
     @property
     def running(self) -> bool:
@@ -77,6 +78,8 @@ class Router(BaseRouter):
                 except RouterError as e:
                     self._events.send(CoreEvent.REJECTED, {"error": str(e)})
                 return
+            if same and self._events.state == State.FAILED:
+                return  # новые правила возьмёт очередная попытка: правки не сбивают паузу
             self._backoff.reset()
             self._launch()
             if not self._watch or not self._watch.is_alive():
@@ -127,7 +130,7 @@ class Router(BaseRouter):
 
     def _watchdog(self) -> None:
         while True:
-            self._wake.wait(_POLL_INTERVAL)
+            self._wake.wait(min(_POLL_INTERVAL, self._backoff.left))
             self._wake.clear()
             with self._lock:
                 if self._config is None:

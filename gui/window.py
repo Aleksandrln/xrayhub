@@ -31,7 +31,7 @@ from .pages.log import LogPage
 from .pages.rules import RulesPage
 from .pages.servers import ServersPage
 from .pages.settings import SettingsPage
-from .present import core_status, tun_status
+from .present import core_status, tun_hint, tun_status
 
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
@@ -326,6 +326,7 @@ class MainWindow:
         text, tone = tun_status(self.ctrl)
         self.ui.Status.routing = self.ctrl.store.settings.routing_enabled
         self.ui.Status.tun_tone = tone
+        self.ui.Status.tun_hint = tun_hint(self.ctrl)
         self.ui.Status.tun = f"{T.tun.routing}: " + " · ".join(text.splitlines())
 
     def _on_fastest(self, group_id: str) -> None:

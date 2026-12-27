@@ -56,6 +56,12 @@ class Status:
     state: State = State.STOPPED
     detail: str = ""
 
+    @property
+    def reason(self) -> list[str]:
+        """Причина коротко: первая строка — что случилось, последняя — вывод ядра с причиной; одинаковые — одна."""
+        lines = self.detail.strip().splitlines()
+        return list(dict.fromkeys((lines[0], lines[-1]))) if lines else []
+
 
 @dataclass(frozen=True)
 class GroupStats:
