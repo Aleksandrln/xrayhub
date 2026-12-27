@@ -50,7 +50,7 @@ def _startup_ms() -> int:
 
 def _main() -> None:
     copy = _DUPLICATE in sys.argv
-    if not copy and (not winapi.acquire_single_instance("XrayHub") or wintray.running()):
+    if not copy and not winapi.acquire_single_instance("XrayHub"):
         if not wintray.show_running():
             winapi.message_box(T.app.name, T.app.running)
         sys.exit(0)
