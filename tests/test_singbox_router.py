@@ -145,17 +145,20 @@ def test_crash_restarts_with_last_rules(router):
 
 
 def test_retry_pauses(router):
-    """Три попытки через 1 с, затем паузы растут до 30 с; правка правил между попытками запуск не ускоряет, действует со следующей попытки."""
+    """Три попытки через 1 с, затем паузы растут до 30 с; правка правил — попытка сразу, и очередная отсчитывается от неё."""
     r, events, _ = router
-    r.apply(_CONFIG, {"fail": 1})
-    r.apply(_CONFIG, {"fail": 2})
-    assert _states(events) == [State.STARTING, State.FAILED]
-    with r._lock:
-        assert 0 < r._backoff.left <= 1
-        assert [r._backoff.failed() for _ in range(6)] == [1, 5, 10, 20, 30, 30]
-        r._backoff._retry_at = 0
-    r.apply(_CONFIG, {"v": 3})
-    assert _wait(events, State.RUNNING) and _rules(r) == {"v": 3}
+    with r._lock:   # сторож не вмешивается
+        r.apply(_CONFIG, {"fail": 1})
+        assert [r._backoff.failed() for _ in range(3)] == [1, 5, 10]
+        r._backoff._retry_at = 0                    # очередная попытка — вот-вот
+        r.apply(_CONFIG, {"fail": 2})
+        assert _states(events) == [State.STARTING, State.FAILED] * 2 and 15 < r._backoff.left <= 20
+        assert [r._backoff.failed() for _ in range(2)] == [30, 30]
+        r.apply(_CONFIG, {"v": 3})
+    assert _states(events)[-1] == State.RUNNING and _rules(r) == {"v": 3}
+    r.apply(None)
+    r.apply(_CONFIG, {"fail": 1})                   # выключили и включили — паузы с первой
+    assert r._backoff.left <= 1
 
 
 def test_no_answer(router):

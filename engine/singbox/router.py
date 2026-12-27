@@ -78,9 +78,8 @@ class Router(BaseRouter):
                 except RouterError as e:
                     self._events.send(CoreEvent.REJECTED, {"error": str(e)})
                 return
-            if same and self._events.state == State.FAILED:
-                return  # новые правила возьмёт очередная попытка: правки не сбивают паузу
-            self._backoff.reset()
+            if not (same and self._events.state == State.FAILED):
+                self._backoff.reset()  # правка правил при сбое — попытка сразу, пауза после неё — следующая по счёту
             self._launch()
             if not self._watch or not self._watch.is_alive():
                 self._watch = threading.Thread(target=self._watchdog, name="router-watchdog", daemon=True)
