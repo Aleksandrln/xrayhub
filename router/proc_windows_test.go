@@ -42,6 +42,25 @@ func TestEventsArriveSoon(t *testing.T) {
 	}
 }
 
+// TestExitedProcessIsVisible — завершившийся процесс виден, пока держат его handle.
+func TestExitedProcessIsVisible(t *testing.T) {
+	cmd := exec.Command("cmd.exe", "/c", "exit")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := uint32(cmd.Process.Pid)
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	_ = cmd.Wait()
+	i, ok := queryProcess(pid)
+	if !ok || i.ppid != uint32(os.Getpid()) || i.exited.IsZero() || exeName(normPath(i.path)) != "cmd.exe" {
+		t.Errorf("%+v, %v", i, ok)
+	}
+}
+
 func seen(t *procTree, pid uint32) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

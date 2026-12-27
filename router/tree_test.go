@@ -12,7 +12,7 @@ type fakeOS map[uint32]procInfo
 func (o fakeOS) query(pid uint32) (procInfo, bool) { i, ok := o[pid]; return i, ok }
 
 func proc(pid, ppid uint32, started time.Time, path string) procInfo {
-	return procInfo{pid, ppid, started, path}
+	return procInfo{pid: pid, ppid: ppid, started: started, path: path}
 }
 
 func wantChain(t *testing.T, tree *procTree, pid uint32, want ...string) {
@@ -46,6 +46,27 @@ func TestExitedParentIsRemembered(t *testing.T) {
 	tree.start(os[2])
 	wantChain(t, tree, 3, "child", "cmd", "app")
 	wantChain(t, tree, 2, "other")
+}
+
+// TestExitedParentKnownToSystem — процесс завершился до запуска router, но его handle держат: так MobaXterm запускает
+// bash (fork и exec в Cygwin).
+func TestExitedParentKnownToSystem(t *testing.T) {
+	now := time.Now().Add(-time.Hour)
+	fork := proc(2, 1, now.Add(time.Second), "fork")
+	fork.exited = now.Add(3 * time.Second)
+	os := fakeOS{1: proc(1, 0, now, "motty"), 2: fork, 3: proc(3, 2, now.Add(2*time.Second), "bash")}
+	tree := newProcTree(os.query)
+	tree.load([]procInfo{os[1], os[3]})
+	wantChain(t, tree, 3, "bash", "fork", "motty")
+	// PID занят завершившимся процессом, а потомок запущен позже: родитель — другой
+	os[4] = proc(4, 2, now.Add(time.Minute), "other")
+	wantChain(t, tree, 4, "other")
+	// Соединение самого завершившегося процесса: он тот же, а не новый с его PID
+	tree.exit(2, fork.exited)
+	known := tree.byPid[2]
+	if p, _ := tree.find(2, func([]string) bool { return false }); p != known {
+		t.Error("завершившийся процесс добавлен заново")
+	}
 }
 
 func TestReusedParentPid(t *testing.T) {

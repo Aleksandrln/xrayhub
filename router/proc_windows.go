@@ -37,7 +37,8 @@ func findPid(network string, source netip.AddrPort) (uint32, error) {
 	return winiphlpapi.FindPid(network, source)
 }
 
-// queryProcess — запущенный процесс; false — его нет или к нему нет доступа.
+// queryProcess — процесс; false — его нет или к нему нет доступа. Завершившийся виден, пока кто-то держит его handle:
+// терминал Cygwin (MobaXterm, Git Bash) держит так процесс, запустивший bash, — без него предков у bash нет.
 func queryProcess(pid uint32) (procInfo, bool) {
 	if pid == 0 {
 		return procInfo{}, false
@@ -53,24 +54,29 @@ func queryProcess(pid uint32) (procInfo, bool) {
 		return procInfo{}, false
 	}
 	var created, exited, kernel, user windows.Filetime
-	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil || exited != (windows.Filetime{}) {
-		return procInfo{}, false // завершился, но кто-то держит его handle
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return procInfo{}, false
 	}
 	i := procInfo{pid: pid, ppid: uint32(basic.InheritedFromUniqueProcessId),
 		started: time.Unix(0, created.Nanoseconds())}
+	if exited != (windows.Filetime{}) {
+		i.exited = time.Unix(0, exited.Nanoseconds())
+	}
 	if pid == systemPid {
 		i.path = "System"
 		return i, true
 	}
-	i.path = imagePath(h)
+	if i.path = imagePath(h, 0); i.path == "" { // у завершившегося есть только путь с именем устройства
+		i.path = drivePath(devices(), imagePath(h, windows.PROCESS_NAME_NATIVE))
+	}
 	return i, true
 }
 
 // imagePath вызывается на каждое соединение: 64 КБ на самый длинный путь — только если короткого буфера не хватило.
-func imagePath(h windows.Handle) string {
+func imagePath(h windows.Handle, flags uint32) string {
 	for _, size := range []uint32{windows.MAX_PATH, windows.MAX_LONG_PATH} {
 		buf := make([]uint16, size)
-		err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size)
+		err := windows.QueryFullProcessImageName(h, flags, &buf[0], &size)
 		if err == nil {
 			return windows.UTF16ToString(buf[:size])
 		}
@@ -81,7 +87,7 @@ func imagePath(h windows.Handle) string {
 	return ""
 }
 
-// snapshot — запущенные процессы, предки раньше потомков. Нет доступа — только имя, без времени запуска.
+// snapshot — процессы, предки раньше потомков. Нет доступа — только имя, без времени запуска.
 func snapshot() ([]procInfo, error) {
 	h, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {

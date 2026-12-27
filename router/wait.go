@@ -41,8 +41,8 @@ func (t *procTree) find(pid uint32, enough func([]string) bool) (p *process, los
 	defer t.mu.Unlock()
 	for waited := false; ; waited = true {
 		p = t.byPid[pid]
-		if live, ok := t.query(pid); ok {
-			p = t.add(live)
+		if found, ok := t.query(pid); ok {
+			p = t.add(found)
 		}
 		if p == nil {
 			return nil, false
