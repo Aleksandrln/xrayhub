@@ -36,6 +36,11 @@ choice /c YN /m "%M_DATA%"
 if errorlevel 1 if not errorlevel 2 set "DATA=1"
 echo %M_CLOSE%
 taskkill /f /im XrayHub.exe >nul 2>nul
+rem Посредник с правами администратора и sb-router выходят сами, позже окна: до 10 с, пока их файлы заняты.
+set "FREE="
+for /l %%i in (1,1,10) do if not defined FREE (
+    tasklist /nh 2>nul | findstr /i /b "XrayHub.exe sb-router.exe" >nul && ping -n 2 127.0.0.1 >nul || set "FREE=1"
+)
 start "" /wait msiexec /x %CODE%
 set "RC=%errorlevel%"
 rem 3010 — удалено, нужна перезагрузка; иное ненулевое — отмена или ошибка.
