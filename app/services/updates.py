@@ -27,7 +27,8 @@ if TYPE_CHECKING:
     from common.runtime.guard import Guard
 
 REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)
-_API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черновиков и pre-release
+_API = f"https://api.github.com/repos/{REPO}/releases"
+_LATEST = f"{_API}/latest"   # без черновиков и pre-release; _API — последние 30 релизов вместе с pre-release
 _PERIOD = 24 * 3600                           # с: автоматическая проверка — не чаще
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = paths.CONFIG / "version.txt"
@@ -61,9 +62,11 @@ class _Release:
 
 
 def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
-    """Ответ releases/latest → _Release. culture — язык установки MSI (ru-RU, en-US); пусто — копия не из MSI.
-    MSI — XrayHub-<версия>-<culture>.msi, нет такого — en-US."""
+    """Ответ _LATEST или _API (список: наибольшая версия) → _Release. culture — язык установки MSI (ru-RU,
+    en-US); пусто — копия не из MSI. MSI — XrayHub-<версия>-<culture>.msi, нет такого — en-US."""
     d = json.loads(body)
+    if isinstance(d, list):
+        d = max(d, key=lambda r: _number(str(r["tag_name"])), default={})
     version = str(d.get("tag_name", "")).lstrip("vV")
     release = _Release(version, str(d.get("html_url", "")))
     if not culture:
@@ -128,11 +131,13 @@ class Updates:
             self._pool.submit(self._fetch_latest, auto)
 
     def _latest(self) -> _Release | None:
-        """Последний релиз; None — он не новее установленной версии. Не удалось узнать — _CHECK_ERRORS."""
+        """Последний релиз, при Settings.debug — и pre-release; None — он не новее установленной версии. Не удалось
+        узнать — _CHECK_ERRORS."""
         headers = {"Accept": "application/vnd.github+json", "User-Agent": f"XrayHub/{self.version}"}
         culture = self._culture()
+        url = _API if self._store.settings.debug else _LATEST
         try:
-            release = self._any_way(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
+            release = self._any_way(fetch, url, lambda body, h: _parse_release(body, h, culture), headers)
         except HttpStatus as e:
             if e.status != 404:   # 404 — опубликованных релизов нет
                 raise

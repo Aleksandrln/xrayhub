@@ -1,5 +1,5 @@
-"""Обновление программы: ответ releases/latest, проверка, скачивание со сверкой SHA-256 (file:// вместо сети),
-коды ответа (HttpStatus)."""
+"""Обновление программы: ответ releases/latest и releases (pre-release), проверка, скачивание со сверкой
+SHA-256 (file:// вместо сети), коды ответа (HttpStatus)."""
 from __future__ import annotations
 
 import contextlib
@@ -63,6 +63,23 @@ def test_check(tmp_path, monkeypatch):
     assert u.state == updates.AVAILABLE and u.release.version == "0.2.0"
     store.update_checked = 0
     assert not u.due()
+
+
+def test_check_prerelease(tmp_path, monkeypatch):
+    """Settings.debug — наибольшая версия из всех релизов при любом порядке; без него — releases/latest."""
+    latest = _answer("0.2.0", "XrayHub-0.2.0-ru-RU.msi")
+    every = [_answer(v, f"XrayHub-{v}-ru-RU.msi") for v in ("0.9.0", "0.10.0", "0.11.0-rc1", "0.2.0")]
+    bodies = {updates._LATEST: latest, updates._API: f"[{','.join(every)}]"}
+    u, store, _ = _updates(tmp_path, monkeypatch, "")
+    monkeypatch.setattr(updates, "fetch", lambda url, parse, headers, port=0: parse(bodies[url], None))
+    for debug, version in ((False, "0.2.0"), (True, "0.10.0")):
+        store.settings.debug = debug
+        u.check()
+        assert u.state == updates.AVAILABLE and u.release.version == version
+        assert u.release.msi.endswith(f"/XrayHub-{version}-ru-RU.msi")
+    bodies[updates._API] = "[]"
+    u.check()
+    assert u.state == updates.LATEST and u.release is None
 
 
 def test_check_failed(tmp_path, monkeypatch):

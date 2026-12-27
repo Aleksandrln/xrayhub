@@ -30,6 +30,7 @@ def _store(tmp_path, name: str = "a") -> Store:
     store.rules.append(Rule("app", ["app.exe"], action=GROUP, group_id="g1"))
     store.selected = "g1"
     store.settings.routing_enabled = False
+    store.settings.debug = True
     store.settings.first_port = 20000
     return store
 
@@ -49,6 +50,7 @@ def test_roundtrip_parts_and_local_settings(tmp_path):
     assert found.parts == set(archive.PARTS) and found.has_servers and not found.skipped
     assert found.settings.first_port == 20000
     assert found.settings.routing_enabled is True      # не уходит в архив: значение по умолчанию
+    assert found.settings.debug is False
     assert found.sources == {"a1": "https://a.example/sub"}
     local = Store(tmp_path / "b")
     local.settings.routing_enabled = False

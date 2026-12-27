@@ -70,7 +70,7 @@ class Settings(_Record):
     on_port_down: str = BLOCK  # вместо группы правила, если её нет или её сервер не поднят
     auto_refresh: bool = True  # обновлять подписки по расписанию (Loader.due)
     language: str = ""  # код файла locales/, '' — язык ОС (common.texts.resolve)
-    debug: bool = False  # только в state.json: страница «Адреса и сети», строка «Лога» о времени запуска
+    debug: bool = False  # только в state.json: страница «Адреса и сети», время запуска в «Логе», pre-release
 
     @property
     def listen(self) -> str:
