@@ -121,6 +121,7 @@ Linux, TUN, тот же хаб xray 26.11.9; прежняя схема — оф�
 - Описание (`XrayHub router (based on sing-box …)`), версия и значок exe — `router/versioninfo.json`: `goversioninfo` делает из него `.syso` (не в git), `go build` подхватывает его сам. Версия XrayHub — из `deploy/config/version.txt`, sing-box — из `go.mod`.
 - Имя — не `sing-box…`: лицензия sing-box запрещает его производным программам без согласия автора.
 - Проверить сборку — `sb-router version`: печатает версию sing-box.
+- Из какого коммита собран exe — `go version -m <exe>`: `vcs.revision`, `vcs.time` и `vcs.modified` (true — с незакоммиченными правками); `build.bat` печатает их в конце. Размер, версия и описание у разных сборок обычно одинаковы. Без изменений в коде `go build` берёт готовое из кэша за секунду и только обновляет дату файла.
 - XrayHub при запуске из исходников берёт exe из `router\build`; установщик собирает его сам (`deploy\run_build.bat`).
 
 | Параметр | Зачем |
