@@ -25,7 +25,7 @@ export struct RuleRow {
     dot_tone: string,
     traffic: string,
     children: bool,  // правило приложений действует и на запущенные ими процессы
-    obey: bool,  // правило запустившей программы важнее этого
+    over_parent: bool,  // оно важнее правила запустившей программы (не Rule.obey)
 }
 
 // Строка рамки о других перехватчиках: kind — head (подзаголовок), text, ok (как надо), bad (как не надо).
@@ -58,7 +58,6 @@ export global Rules {
     callback open(string);
     callback menu(string);
     callback toggle(string, bool);
-    callback toggle-children(string, bool);
     callback route(string);
     callback clear-filter();
     callback search-edited(string);
@@ -121,6 +120,63 @@ component RouteButton inherits Rectangle {
         }
         clicked => { root.clicked(); }
         menu => { root.menu(); }
+    }
+}
+
+// Половина RuleFlags: голубой значок на синем — флажок стоит.
+component RuleFlag inherits Rectangle {
+    in property <image> icon;
+    in property <string> hint;
+    in property <bool> on;
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    width: 21px;
+    background: root.on ? (area.has-hover ? Theme.live-border : Theme.active)
+        : area.has-hover ? Theme.badge : transparent;
+    Icon {
+        source: root.icon;
+        size: 14px;
+        tint: root.on ? Theme.accent : area.has-hover ? Theme.text : Theme.grey;
+    }
+    area := MenuArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => { root.clicked(); }
+        menu => { root.menu(); }
+    }
+}
+
+// Флажки окна правила «Важнее правил родителя» и «Включая дочерние процессы» значками в общей рамке.
+// Меняются только в окне: щелчок открывает его.
+component RuleFlags inherits Rectangle {
+    in property <RuleRow> r;
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    height: 26px;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 5px;
+    clip: true;
+    HorizontalLayout {
+        padding: 1px;
+        RuleFlag {
+            icon: @image-url("icons/over-parent.svg");
+            hint: root.r.over_parent ? T.hint.over_parent_on : T.hint.over_parent_off;
+            on: root.r.over_parent;
+            clicked => { root.clicked(); }
+            menu => { root.menu(); }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+        RuleFlag {
+            icon: @image-url("icons/children.svg");
+            hint: root.r.children ? T.hint.children_on : T.hint.children_off;
+            on: root.r.children;
+            clicked => { root.clicked(); }
+            menu => { root.menu(); }
+        }
     }
 }
 
@@ -189,24 +245,13 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        if !root.site: Rectangle {  // место есть и без значка: столбцы не сдвигаются
-            width: 28px;
-            if root.r.obey: IconButton {
-                icon: @image-url("icons/obey.svg");
-                hint: T.hint.obey;
-                tint: Theme.grey;
+        if !root.site: VerticalLayout {
+            alignment: center;
+            RuleFlags {
+                r: root.r;
                 clicked => { Rules.open(root.r.id); }
                 menu => { root.open-menu(); }
             }
-        }
-        if !root.site: IconButton {
-            icon: @image-url("icons/children.svg");
-            hint: root.r.children ? T.hint.children_on : T.hint.children_off;
-            on: root.r.children;
-            anchor: false;
-            tint: Theme.grey;
-            clicked => { Rules.toggle-children(root.r.id, !root.r.children); }
-            menu => { root.open-menu(); }
         }
         VerticalLayout {
             width: RuleColumns.route;
