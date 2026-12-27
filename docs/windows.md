@@ -77,7 +77,7 @@ wix extension add -g WixToolset.UI.wixext/7.0.1
 
 MSI и сборка в git не коммитятся, их выкладывают в GitHub Releases:
 
-1. Увеличить версию в `deploy/config/version.txt`, закоммитить в `master`.
+1. Увеличить версию в `deploy/config/version.txt` (новые возможности — вторая цифра, третья — с нуля; только исправления — третья), закоммитить в `master`.
 2. На Windows: `deploy\run_build_msi.bat`.
 3. Тег `v<версия>`, релиз на GitHub (не pre-release), `.msi` — в Assets под именами сборки. Исходники GitHub прикладывает сам, ссылки на исходники ядер — в `bin\THIRD-PARTY.txt`.
 
