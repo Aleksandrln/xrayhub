@@ -118,7 +118,7 @@ component Modal inherits Rectangle {
     in property <string> title;
     in property <string> ok-text;
     in property <string> ok-kind;
-    in property <string> cancel-text: T.dialog.cancel;
+    in property <string> cancel-text: T.common.cancel;
     in property <length> card-width: 320px;
     callback ok();
     callback cancel();
@@ -290,7 +290,7 @@ component Buttons inherits VerticalLayout {
         alignment: end;
         spacing: 8px;
         Button {
-            text: T.dialog.cancel;
+            text: T.common.cancel;
             clicked => { Dialogs.cancel(); }
         }
         Button {
@@ -305,7 +305,7 @@ component SubscriptionForm inherits Card {
     title: Dialogs.title;
     init => { url.focus(); }
     Field {
-        label: T.sub_dialog.name;
+        label: T.common.name;
         hint: T.sub_dialog.name_hint;
         TextLine {
             text <=> Dialogs.sub-name;
@@ -352,7 +352,7 @@ component RuleForm inherits Card {
     property <length> inner: self.card-width - 36px;  // без полей карточки
     init => { name.focus(); }
     Field {
-        label: T.rule_dialog.name;
+        label: T.common.name;
         name := TextLine { text <=> Dialogs.rule-name; }
     }
     if !Dialogs.rule-site: VerticalLayout {
@@ -425,7 +425,7 @@ component RuleForm inherits Card {
                 spacing: 16px;
                 alignment: start;
                 CheckBox {
-                    text: T.rule_dialog.via_tun;
+                    text: T.rules.via_tun;
                     checked <=> Dialogs.rule-tun;
                 }
                 CheckBox {
@@ -465,7 +465,7 @@ component TargetForm inherits Card {
     HorizontalLayout {
         alignment: end;
         Button {
-            text: T.dialog.cancel;
+            text: T.common.cancel;
             clicked => { Dialogs.close-target(); }
         }
     }
@@ -480,7 +480,7 @@ component Picker inherits Card {
         search: true;
         placeholder: T.proc_dialog.search;
         query <=> Dialogs.picker-query;
-        empty: T.proc_dialog.empty;
+        empty: T.common.not_found;
         list-background: Theme.card;
         picked(e) => { Dialogs.picker-picked(e.id); }
         searched(text) => { Dialogs.picker-searched(text); }
@@ -488,7 +488,7 @@ component Picker inherits Card {
     HorizontalLayout {
         alignment: end;
         Button {
-            text: T.dialog.cancel;
+            text: T.common.cancel;
             clicked => { Dialogs.picker = false; }
         }
     }
@@ -498,7 +498,7 @@ component Picker inherits Card {
 component InfoForm inherits Modal {
     title: Dialogs.title;
     ok-text: Dialogs.ok-text;
-    cancel-text: T.dialog.close;
+    cancel-text: T.common.close;
     card-width: 620px;
     ok => { Dialogs.ok(); }
     cancel => { Dialogs.cancel(); }
@@ -527,7 +527,7 @@ component InfoForm inherits Modal {
                 IconButton {
                     icon: @image-url("icons/copy.svg");
                     size: 11px;
-                    hint: T.hint.copy_value;
+                    hint: T.common.copy;
                     anchor: false;
                     clicked => { Dialogs.info-copy(i); }
                 }

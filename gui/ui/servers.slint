@@ -267,7 +267,7 @@ export component ServersPage inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             PageTitle {
-                text: T.subs.title;
+                text: T.nav.subs;
                 horizontal-stretch: 1;
             }
             Button {
@@ -299,7 +299,7 @@ export component ServersPage inherits Rectangle {
             Segmented {
                 value: Servers.grouping;
                 items: [
-                    { key: "sub", text: T.view.by_sub },
+                    { key: "sub", text: T.view.sub },
                     { key: "country", text: T.view.by_country },
                     { key: "proto", text: T.view.by_proto },
                     { key: "none", text: T.view.by_none },
@@ -331,14 +331,14 @@ export component ServersPage inherits Rectangle {
             if root.show-source: Header {
                 key: "source";
                 width: Columns.source;
-                label: T.view.col_sub;
+                label: T.view.sub;
             }
             Rectangle { width: Columns.mark; }
             Header {
                 key: "ping";
                 width: Columns.ping;
                 horizontal-alignment: right;
-                label: T.view.col_ping;
+                label: T.view.ping;
             }
             Rectangle { width: Columns.buttons + 4px; }
         }

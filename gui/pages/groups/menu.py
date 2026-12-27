@@ -45,8 +45,8 @@ class GroupMenu:
             Item(T.groups.menu_release_port, lambda: release_port(self._win, g), "close") if g.port
             else Item(T.groups.menu_open_port, lambda: open_port(self._win, g.id), "plus"),
             "-",
-            up and Item(T.groups.menu_up, lambda: self._on_swap(g, up), "up"),
-            down and Item(T.groups.menu_down, lambda: self._on_swap(g, down), "down"),
+            up and Item(T.common.up, lambda: self._on_swap(g, up), "up"),
+            down and Item(T.common.down, lambda: self._on_swap(g, down), "down"),
             (up or down) and "-",
             Item(T.groups.menu_apps, lambda: self._on_apps(g), "apps", T.groups.apps_hint.format(n=n) if n else ""),
         ], head=MenuHead(group_title(g), status, tone, detail, lambda: self._on_delete(g), T.groups.menu_delete))

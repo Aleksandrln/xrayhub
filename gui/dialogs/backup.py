@@ -66,7 +66,7 @@ class BackupDialog:
         g.backup_replace_subs, g.backup_replace_groups = False, True
         self._available(None)
         self._layer.open("backup", T.backup.load_title if load else T.backup.save_title,
-                         T.backup.load_ok if load else T.backup.save_ok, self._on_ok)
+                         T.backup.load_ok if load else T.common.save, self._on_ok)
         if load and g.backup_path:
             self._peek()
 

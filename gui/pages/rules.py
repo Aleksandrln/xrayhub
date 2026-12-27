@@ -102,7 +102,7 @@ class RulesPage:
             ids = [r.id for r in part]
             self._near |= {i: (above, below) for above, i, below in zip(["", *ids], ids, [*ids[1:], ""])}
             model.show([self._rule_row(r, down, number.get(r.id, 0)) for r in part])
-            empty = T.rules.not_found if q else T.rules.filter_empty if group else T.rules.empty
+            empty = T.common.not_found if q else T.rules.filter_empty if group else T.rules.empty
             setattr(g, field, "" if part else empty)
 
     def _show_conflicts(self, found: list[str]) -> None:
@@ -125,7 +125,7 @@ class RulesPage:
         return t | {"id": r.id, "key": _target_key(store, r), "letter": letter, "hue": app_hue(title),
                     "title": title, "path": path, "enabled": r.enabled,
                     "active": store.rule_on(r), "children": r.children, "over_parent": not r.obey,
-                    "traffic": T.groups.down.format(value=fmt_speed(down[r.id])) if r.id in down else ""}
+                    "traffic": T.units.received.format(size=fmt_speed(down[r.id])) if r.id in down else ""}
 
     # --- обработчики ---
 
@@ -233,12 +233,12 @@ class RulesPage:
         head = MenuHead(rule_title(rule), "", "", " · ".join(x for x in (t["target"], t["detail"]) if x),
                         lambda: self._on_delete(rule), T.rules.delete_title)
         self._win.menu([
-            Item(T.rules.menu_edit, lambda: self._on_open(rule_id), "pencil"),
+            Item(T.common.edit, lambda: self._on_open(rule_id), "pencil"),
             self._group_item(rule),
             site and Item(T.rules.menu_duplicate, lambda: self._on_duplicate(rule_id), "copy"),
             bool(merge) and Item(T.rules.menu_merge, merge, "merge"),
             len(rule.processes) > 1 and Item(T.rules.menu_split, lambda: self._on_split(rule_id), "split",
                                              str(len(rule.processes))),
-            up and Item(T.rules.menu_up, lambda: self._on_move(rule_id, up), "up"),
-            down and Item(T.rules.menu_down, lambda: self._on_move(rule_id, down), "down"),
+            up and Item(T.common.up, lambda: self._on_move(rule_id, up), "up"),
+            down and Item(T.common.down, lambda: self._on_move(rule_id, down), "down"),
         ], head=head)

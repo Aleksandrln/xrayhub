@@ -302,13 +302,13 @@ component FieldEditor inherits Rectangle {
                 icon: @image-url("icons/check.svg");
                 size: 15px;
                 tint: Theme.accent;
-                hint: T.hint.save;
+                hint: T.common.save;
                 clicked => { Groups.save-edit(root.group, root.field, input.text); }
             }
             IconButton {
                 icon: @image-url("icons/close.svg");
                 size: 15px;
-                hint: T.hint.cancel;
+                hint: T.common.cancel;
                 clicked => { Groups.cancel-edit(); }
             }
         }
@@ -352,7 +352,7 @@ component ListHead inherits Rectangle {
             horizontal-stretch: 1;
         }
         if root.group != "": Text {
-            text: T.groups.ping;
+            text: T.view.ping;
             font-size: Theme.small;
             color: Theme.grey;
             vertical-alignment: center;
@@ -835,18 +835,18 @@ component TrafficBox inherits Rectangle {
         GridLayout {
             spacing-horizontal: 3px;
             Row {
-                TrafficCell { text: root.speed ? T.groups.up_mark : ""; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.speed ? T.units.up : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[0]; font-size: root.font-size; color: root.tint; }
                 Rectangle { width: 3px; }
-                TrafficCell { text: root.speed ? T.groups.down_mark : ""; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.speed ? T.units.down : ""; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[1]; font-size: root.font-size; color: root.tint; }
                 TrafficUnit { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
             }
             Row {
-                TrafficCell { text: T.groups.up_mark; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: T.units.up; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[3]; font-size: root.font-size; color: root.tint; }
                 Rectangle { width: 3px; }
-                TrafficCell { text: T.groups.down_mark; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: T.units.down; font-size: root.font-size; color: root.tint; }
                 TrafficCell { text: root.cells[4]; font-size: root.font-size; color: root.tint; }
                 TrafficUnit { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
             }
@@ -1433,7 +1433,7 @@ component NewDrop inherits Rectangle {
                 tint: root.over ? Theme.accent : Theme.muted;
             }
             Text {
-                text: T.groups.drop_new;
+                text: T.section.new_group;
                 font-size: Theme.body;
                 color: root.over ? Theme.accent : Theme.muted;
                 vertical-alignment: center;
@@ -1536,7 +1536,7 @@ export component GroupsPanel inherits Rectangle {
             }
         }
         if Groups.none-found: Text {
-            text: T.groups.not_found;
+            text: T.common.not_found;
             font-size: Theme.body;
             color: Theme.muted;
         }
@@ -1610,7 +1610,7 @@ export component GroupsPanel inherits Rectangle {
                         FlatButton {
                             width: 80px;
                             height: 28px;
-                            text: T.dialog.cancel;
+                            text: T.common.cancel;
                             clicked => { Groups.select-cancel(); }
                         }
                     }

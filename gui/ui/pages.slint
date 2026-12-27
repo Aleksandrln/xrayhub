@@ -64,7 +64,7 @@ export component LogPage inherits Rectangle {
         padding: 16px;
         spacing: 10px;
         PageTitle {
-            text: T.log.title;
+            text: T.nav.log;
             height: 32px;   // как у страниц с кнопками в строке заголовка
         }
         VerticalLayout {
@@ -92,7 +92,7 @@ export component LogPage inherits Rectangle {
                         clicked => { Log.show-file(); }
                     }
                     Button {
-                        text: T.log.copy;
+                        text: T.common.copy;
                         clicked => { Log.copy(); }
                     }
                     Button {
@@ -142,7 +142,7 @@ export component LogPage inherits Rectangle {
                 }
             }
             if Log.lines.length == 0 && (Log.level != "all" || Log.source != "all" || Log.search != ""): Text {
-                text: T.log.empty;
+                text: T.common.not_found;
                 font-size: Theme.body;
                 color: Theme.muted;
             }
@@ -310,7 +310,7 @@ export component SettingsPage inherits Rectangle {
             width: root.width - 32px;
             height: self.preferred-height;
             spacing: 16px;
-            PageTitle { text: T.settings.title; }
+            PageTitle { text: T.nav.settings; }
             HorizontalLayout {
                 spacing: 16px;
                 Section {
@@ -461,7 +461,7 @@ export component SettingsPage inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Button {
-                    text: T.settings.save;
+                    text: T.common.save;
                     primary: true;
                     clicked => { Prefs.save(); }
                 }
@@ -522,7 +522,7 @@ export component AboutPage inherits Rectangle {
         width: root.width - 32px;
         height: self.preferred-height;
         spacing: 12px;
-        PageTitle { text: T.about.title; }
+        PageTitle { text: T.nav.about; }
         Rectangle {
             background: Theme.card;
             border-radius: 8px;

@@ -486,7 +486,7 @@ export component SidePanel inherits EscScope {
             search: Side.search;
             placeholder: Side.placeholder;
             query <=> Side.query;
-            empty: T.target.not_found;
+            empty: T.common.not_found;
             hover: Theme.border;
             picked(e) => { Side.picked(e.id); }
             searched(text) => { Side.searched(text); }

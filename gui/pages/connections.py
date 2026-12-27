@@ -100,8 +100,8 @@ class _Conn:
             (T.conn_info.out, self.out),
             (T.conn_info.rule, self.rule_label),
             (T.conn_info.inherit, T.conn_info.inherited.format(app=exe_name(c.by)) if c.by else ""),
-            (T.conn_info.traffic, T.conns.up.format(size=fmt_bytes(self.up)) + "  "
-             + T.conns.down.format(size=fmt_bytes(self.down))),
+            (T.conn_info.traffic, T.units.sent.format(size=fmt_bytes(self.up)) + "  "
+             + T.units.received.format(size=fmt_bytes(self.down))),
             (T.conn_info.speed, _speed(self.up_speed, self.down_speed)),
             (T.conn_info.started, time.strftime(T.conn_info.time_format, time.localtime(c.started / 1000))),
             (T.conn_info.age, fmt_uptime(int(self.age))),
@@ -112,8 +112,8 @@ class _Conn:
         pid = T.conns.pid.format(pid=self.raw.pid) if self.raw.pid else ""
         return _conn_row(key=self.id, host=self.host, detail=" · ".join(x for x in (pid, self.cmdline) if x),
                          out=self.out, rule=self.rule_label, routable=self.app != CORES,
-                         up=T.conns.up.format(size=fmt_bytes(self.up)),
-                         down=T.conns.down.format(size=fmt_bytes(self.down)),
+                         up=T.units.sent.format(size=fmt_bytes(self.up)),
+                         down=T.units.received.format(size=fmt_bytes(self.down)),
                          speed=_speed(self.up_speed, self.down_speed), time=fmt_uptime(int(self.age)))
 
 
@@ -175,7 +175,7 @@ class ConnectionsPage:
             if app not in self._collapsed:
                 rows += [c.row() for c in part]
         self._shown = {app: [c.id for c in part] for app, part in sections.items()}
-        g.empty = T.conns.off if not ctrl.tun.running else "" if rows else T.conns.not_found if q else T.conns.empty
+        g.empty = T.conns.off if not ctrl.tun.running else "" if rows else T.common.not_found if q else T.conns.empty
         self._rows.show(rows)
         self._update_info()
 
@@ -211,7 +211,7 @@ class ConnectionsPage:
                     host=", ".join(exe_name(p) for p in paths) if app == CORES else ", ".join(paths),
                     out=_distinct([c.out for c in part]), rule=_distinct([c.rule_title for c in part]),
                     routable=app != CORES,
-                    up=T.conns.up.format(size=fmt_bytes(up)), down=T.conns.down.format(size=fmt_bytes(down)),
+                    up=T.units.sent.format(size=fmt_bytes(up)), down=T.units.received.format(size=fmt_bytes(down)),
                     speed=_speed(sum(c.up_speed for c in part), sum(c.down_speed for c in part)))
 
     # --- обработчики ---

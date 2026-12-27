@@ -110,7 +110,7 @@ def test_api_error_restarts(running, monkeypatch):
 
 
 @pytest.mark.parametrize("error, detail", [
-    (FileNotFoundError(2, "нет файла"), "не найден xray.exe — укажите путь в настройках"),
+    (FileNotFoundError(2, "нет файла"), "Не найден xray.exe — укажите путь в настройках"),
     (PermissionError(13, "нет прав"), "не удалось запустить xray: [Errno 13] нет прав"),
 ])
 def test_not_started_no_retry(monkeypatch, error, detail):
