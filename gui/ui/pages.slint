@@ -267,10 +267,16 @@ component RowField inherits HorizontalLayout {
     @children
 }
 
-// Поле изменено, но не сохранено: применить только его (галочка) или вернуть сохранённое (крестик).
+// Поле изменено, но не сохранено: вернуть сохранённое (крестик) или применить только его (галочка).
 component ApplyButtons inherits HorizontalLayout {
     callback apply();
     callback cancel();
+    IconButton {
+        icon: @image-url("icons/close.svg");
+        hint: T.common.cancel;
+        anchor: false;
+        clicked => { root.cancel(); }
+    }
     IconButton {
         icon: @image-url("icons/check.svg");
         tint: Theme.accent;
@@ -278,19 +284,11 @@ component ApplyButtons inherits HorizontalLayout {
         anchor: false;
         clicked => { root.apply(); }
     }
-    IconButton {
-        icon: @image-url("icons/close.svg");
-        hint: T.common.cancel;
-        anchor: false;
-        clicked => { root.cancel(); }
-    }
 }
 
-// Вложенные элементы — слева от переключателя: он не сдвигается, когда они появляются.
 component SwitchField inherits RowField {
     in-out property <bool> checked;
     callback toggled();
-    @children
     Switch {
         checked <=> root.checked;
         toggled => { root.toggled(); }
@@ -426,10 +424,6 @@ export component SettingsPage inherits Rectangle {
                             hint: T.settings.port_password_hint;
                             checked <=> Prefs.port-lock;
                             toggled => { Prefs.port-lock-toggled(); }
-                            if Prefs.port-auth-changed: ApplyButtons {
-                                apply => { Prefs.apply-port-auth(); }
-                                cancel => { Prefs.cancel-port-auth(); }
-                            }
                         }
                         if Prefs.port-lock: HorizontalLayout {
                             spacing: 16px;
@@ -440,6 +434,13 @@ export component SettingsPage inherits Rectangle {
                             TextField {
                                 label: T.settings.port_pass;
                                 text <=> Prefs.port-password;
+                            }
+                        }
+                        if Prefs.port-auth-changed: HorizontalLayout {
+                            alignment: end;
+                            ApplyButtons {
+                                apply => { Prefs.apply-port-auth(); }
+                                cancel => { Prefs.cancel-port-auth(); }
                             }
                         }
                     }
