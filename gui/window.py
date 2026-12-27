@@ -64,7 +64,7 @@ class MainWindow:
         self._rules = RulesPage(self)
         self._conns = ConnectionsPage(self)
         self._log = LogPage(self)
-        SettingsPage(self)
+        self._settings = SettingsPage(self)
         self._about = AboutPage(self)
         self.ui.Status.sites = ctrl.store.settings.debug
         self.bind(self.ui.Status, nav=self._on_nav, restart_core=self._on_restart_core,
@@ -193,6 +193,8 @@ class MainWindow:
         elif key == "conns":
             self._conns.show()
             self._conns.poll()
+        elif key == "settings":
+            self._settings.check_router()
 
     def show_rules(self, group_id: str) -> None:
         """Страница «Правила» с правилами группы."""

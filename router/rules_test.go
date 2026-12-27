@@ -57,12 +57,16 @@ func TestDecideByProgram(t *testing.T) {
 	}
 }
 
-// Правило с Obey уступает правилу предка с Children; решает ближайшее правило без Obey, нет такого — последнее найденное.
+// Правило с Obey уступает правилу предка с Children, кроме «напрямую»; решает ближайшее правило без Obey, нет такого —
+// последнее найденное.
 func TestObey(t *testing.T) {
 	const term, cmd, shell = `C:\Apps\term.exe`, `C:\Windows\cmd.exe`, `C:\Windows\explorer.exe`
 	obey := func(r ruleSpec) ruleSpec { r.Obey = true; return r }
 	site := ruleSpec{ID: "site", Ports: []string{"53"}, target: target{Action: actionDirect}}
-	own, tree, top := appRule("curl", false, curl), appRule("term", true, term), appRule("shell", true, shell)
+	own, direct, top := appRule("curl", false, curl), appRule("term", true, term), appRule("shell", true, shell)
+	tree, block := direct, direct
+	tree.target, top.target = target{actionGroup, "g1"}, target{actionGroup, "g2"}
+	block.target = target{Action: actionBlock}
 	alone, plainCmd := appRule("term", false, term), appRule("cmd", false, cmd)
 	for _, c := range []struct {
 		name, rule, reason string
@@ -82,6 +86,13 @@ func TestObey(t *testing.T) {
 		{"уступающий предок не для потомков", "term", reasonChild, []ruleSpec{obey(plainCmd), tree},
 			[]string{curl, cmd, term}},
 		{"и выше правил нет", "others", reasonOthers, []ruleSpec{obey(plainCmd), tree}, []string{curl, cmd}},
+		{"блокировке уступает", "term", reasonChild, []ruleSpec{obey(own), block}, []string{curl, term}},
+		{"«напрямую» предка не важнее", "curl", reasonExe, []ruleSpec{obey(own), direct}, []string{curl, term}},
+		{"«напрямую» предка — конец поиска", "curl", reasonExe, []ruleSpec{obey(own), direct, top},
+			[]string{curl, term, shell}},
+		{"«напрямую» предка тоже уступает", "shell", reasonChild, []ruleSpec{obey(own), obey(direct), top},
+			[]string{curl, term, shell}},
+		{"«напрямую» предка — программе без правила", "term", reasonChild, []ruleSpec{direct}, []string{curl, term}},
 		{"ядро", "", reasonProtect, []ruleSpec{obey(own), tree}, []string{"xray.exe", term}},
 		{"правило адреса", "site", reasonSite, []ruleSpec{obey(own), tree, site}, []string{curl, term}},
 	} {

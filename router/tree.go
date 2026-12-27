@@ -21,17 +21,18 @@ type procInfo struct {
 	pid, ppid uint32
 	started   time.Time // нулевое — неизвестно
 	path      string
+	exited    time.Time // нулевое — работает
 }
 
 type process struct {
 	procInfo
-	parent *process // держит предка в памяти и после его завершения
-	exited time.Time
+	parent *process  // держит предка в памяти и после его завершения
 	seen   time.Time // когда пришло событие о запуске
 }
 
 // procTree — процессы и их родители, в том числе завершившиеся. Родитель записывается при запуске потомка (watch),
-// у запущенных раньше — по снимку; чего нет, спрашивается у системы (query).
+// у запущенных раньше — по снимку; чего нет, спрашивается у системы (query): она помнит и завершившийся процесс, пока
+// кто-то держит его handle.
 type procTree struct {
 	query func(pid uint32) (procInfo, bool)
 
@@ -63,10 +64,10 @@ func (t *procTree) parentOf(i procInfo, depth int) *process {
 		return nil
 	}
 	known := t.byPid[i.ppid]
-	if live, ok := t.query(i.ppid); ok && (known == nil || !known.is(live)) {
-		if p := (&process{procInfo: live}); p.before(i.started) {
-			p.parent = t.parentOf(live, depth+1)
-			t.byPid[live.pid] = p
+	if found, ok := t.query(i.ppid); ok && (known == nil || !known.is(found)) {
+		if p := (&process{procInfo: found}); p.before(i.started) {
+			p.parent = t.parentOf(found, depth+1)
+			t.byPid[found.pid] = p
 			return p
 		}
 	}
@@ -78,7 +79,7 @@ func (t *procTree) parentOf(i procInfo, depth int) *process {
 
 func (t *procTree) add(i procInfo) *process { // под mu
 	p := t.byPid[i.pid]
-	if p == nil || !p.is(i) || !p.exited.IsZero() {
+	if p == nil || !p.is(i) || !p.exited.IsZero() && i.exited.IsZero() {
 		p = &process{procInfo: i}
 		t.byPid[i.pid] = p
 	}

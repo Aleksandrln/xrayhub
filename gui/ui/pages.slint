@@ -1,41 +1,129 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb } from "theme.slint";
+import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb, PromptLine, Segmented, Choice } from "theme.slint";
+
+export struct LogRow {
+    text: string,
+    tone: string,
+}
 
 export global Log {
-    in property <[string]> lines;
+    in property <[LogRow]> lines;  // прошедшие фильтр
+    in-out property <string> level: "all";  // all, info, warning, error: этот уровень и важнее
+    in-out property <string> source: "all";  // all, app, xray, sing-box
+    in-out property <string> search;
+    callback filter-changed();
     callback clear();
     callback copy();
     callback show-file();  // файл лога в проводнике
 }
 
+// Строка фильтра: подпись, варианты и то, что справа от них.
+component LogFilter inherits HorizontalLayout {
+    in property <string> label;
+    in property <length> label-width;
+    out property <length> text-width: caption.preferred-width;
+    in property <[Choice]> items;
+    in property <string> value;
+    callback picked(string);
+    spacing: 10px;
+    caption := Text {
+        text: root.label;
+        width: root.label-width;
+        font-size: Theme.small;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            items: root.items;
+            value: root.value;
+            picked(key) => { root.picked(key); }
+        }
+    }
+    @children
+}
+
 export component LogPage inherits Rectangle {
     background: Theme.bg;
-    // Python вызывает после добавления строк: список прокручивается к последней.
+    property <bool> follow: true;  // список прокручен к концу; прокрутили вверх — новые строки его не сдвигают
+    property <length> label-width: max(level.text-width, source.text-width);
+    // Python вызывает после добавления строк и смены фильтра.
     public function scroll-end() {
-        list.content-y = min(0px, list.visible-height - list.content-height);
+        if (root.follow) {
+            list.content-y = min(0px, list.visible-height - list.content-height);
+        }
+    }
+    function filter() {
+        root.follow = true;
+        Log.filter-changed();
     }
     VerticalLayout {
         padding: 16px;
         spacing: 10px;
-        HorizontalLayout {
+        PageTitle {
+            text: T.log.title;
+            height: 32px;   // как у страниц с кнопками в строке заголовка
+        }
+        VerticalLayout {
             spacing: 8px;
-            PageTitle {
-                text: T.log.title;
-                horizontal-stretch: 1;
+            level := LogFilter {
+                label: T.log.level;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "info", text: T.log.info },
+                    { key: "warning", text: T.log.warning },
+                    { key: "error", text: T.log.error },
+                ];
+                value: Log.level;
+                picked(key) => {
+                    Log.level = key;
+                    root.filter();
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: end;
+                    spacing: 8px;
+                    Button {
+                        text: T.log.show_file;
+                        clicked => { Log.show-file(); }
+                    }
+                    Button {
+                        text: T.log.copy;
+                        clicked => { Log.copy(); }
+                    }
+                    Button {
+                        text: T.log.clear;
+                        clicked => {
+                            root.follow = true;
+                            Log.clear();
+                        }
+                    }
+                }
             }
-            Button {
-                text: T.log.show_file;
-                clicked => { Log.show-file(); }
-            }
-            Button {
-                text: T.log.copy;
-                clicked => { Log.copy(); }
-            }
-            Button {
-                text: T.log.clear;
-                clicked => { Log.clear(); }
+            source := LogFilter {
+                label: T.log.source;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "app", text: "XrayHub" },
+                    { key: "xray", text: "xray" },
+                    { key: "sing-box", text: "sing-box" },
+                ];
+                value: Log.source;
+                picked(key) => {
+                    Log.source = key;
+                    root.filter();
+                }
+                PromptLine {
+                    horizontal-stretch: 1;
+                    placeholder: T.log.search;
+                    text <=> Log.search;
+                    edited => { root.filter(); }
+                }
             }
         }
         Rectangle {
@@ -43,14 +131,20 @@ export component LogPage inherits Rectangle {
             border-radius: 6px;
             vertical-stretch: 1;
             list := ListView {
+                scrolled => { root.follow = self.content-y <= self.visible-height - self.content-height + 18px; }
                 for line in Log.lines: Text {
                     x: 8px;
                     height: 18px;
-                    text: line;
+                    text: line.text;
                     font-size: Theme.small;
-                    color: Theme.text;
+                    color: Theme.tone(line.tone);
                     vertical-alignment: center;
                 }
+            }
+            if Log.lines.length == 0 && (Log.level != "all" || Log.source != "all" || Log.search != ""): Text {
+                text: T.log.empty;
+                font-size: Theme.body;
+                color: Theme.muted;
             }
         }
     }
@@ -67,6 +161,7 @@ export global Prefs {
     in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
     in-out property <bool> autostart;
     in-out property <string> xray;
+    in property <string> router-note;  // версия sing-box в роутере или почему он не запускается
     in-out property <bool> lan;
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
     in-out property <string> port-login;
@@ -281,7 +376,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Field {
                             label: T.settings.router;
-                            hint: T.settings.router_note;
+                            hint: Prefs.router-note;
                         }
                     }
                     Section {

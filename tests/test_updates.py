@@ -177,7 +177,7 @@ def test_download_blocks_network(tmp_path, monkeypatch):
     u.release, u.state = release, updates.AVAILABLE
     u.download()
     assert u.state == updates.UNGUARDED and "0x5" in u.error and not u.install_command() and not u.due()
-    assert ("log", u.error) in events
+    assert ("log", T.app.log_error + u.error) in events
     u.install_unguarded()
     assert u.state == updates.READY and u.install_command().startswith("cmd ")
 

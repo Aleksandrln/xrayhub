@@ -41,7 +41,8 @@ func queryProcess(pid uint32) (procInfo, bool) {
 	ppid, _ := strconv.ParseUint(f[1], 10, 32)
 	ticks, _ := strconv.ParseInt(f[19], 10, 64)
 	path, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	return procInfo{pid, uint32(ppid), bootTime().Add(time.Duration(ticks) * time.Second / clockTicks), path}, true
+	return procInfo{pid: pid, ppid: uint32(ppid),
+		started: bootTime().Add(time.Duration(ticks) * time.Second / clockTicks), path: path}, true
 }
 
 func snapshot() ([]procInfo, error) {

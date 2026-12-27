@@ -201,7 +201,10 @@ class Loader:
 
     def _fail(self, sub: Subscription, text: str, auto: bool) -> None:
         self.errors[sub.id] = text
-        self._post_event(Event.LOG if auto else Event.ERROR, text)
+        if auto:
+            self._post_event(Event.LOG, T.app.log_error + text)
+        else:
+            self._post_event(Event.ERROR, text)
 
     def _load_servers(self, sub: Subscription, auto: bool) -> None:
         try:

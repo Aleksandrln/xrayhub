@@ -16,7 +16,7 @@ _FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.
           + [_ROOT / "run.pyw"])
 _TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
 # Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же (slint.Model).
-_OVERRIDES = {"row_data"}
+_OVERRIDES = {"row_count", "row_data"}
 _CONST = re.compile(r"_?[A-Z][A-Z0-9_]*$")
 
 

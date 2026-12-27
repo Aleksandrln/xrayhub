@@ -162,7 +162,7 @@ class Updates:
         try:
             self.release = self._latest()
         except _CHECK_ERRORS as e:
-            self._post_event(Event.LOG, T.update.check_failed.format(error=e))
+            self._post_event(Event.LOG, T.app.log_error + T.update.check_failed.format(error=e))
         release = self.release
         if not release or not release.msi:
             self._set(AVAILABLE if release else LATEST)
@@ -252,7 +252,7 @@ class Updates:
         """Ошибка — ещё и строкой «Лога»: в карточке длинный текст обрезан."""
         self.state = state
         if state in (FAILED, UNGUARDED):
-            self._post_event(Event.LOG, self.error)
+            self._post_event(Event.LOG, T.app.log_error + self.error)
         self._post_event(Event.UPDATE, auto)
 
     def close(self) -> None:

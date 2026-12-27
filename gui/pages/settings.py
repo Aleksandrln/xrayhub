@@ -46,9 +46,11 @@ class SettingsPage:
         self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
         self._lang_names = slint.ListModel(["", *texts.LANGS.values()])
         win.ui.Prefs.languages = self._lang_names
+        self._router: tuple[bool, str] | None = None  # итог check_router; None — ещё не запускался
         self._checks = Rows()
         win.ui.Prefs.check_lines = self._checks
         self._show_system_lang()
+        self._show_router()
         self._show()
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, save=self._on_save,
                  apply_language=self._on_apply_language, backup_save=self._on_backup_save,
@@ -65,6 +67,21 @@ class SettingsPage:
             self._win.retranslate()
             self._win.ctrl.sync()   # причины сбоя в состоянии ядер — тоже на новом языке
             self._show_system_lang()
+            self._show_router()
+
+    def _show_router(self) -> None:
+        """Подсказка «sing-box»: версия (до ответа роутера — «…») или почему он не запускается."""
+        ok, line = self._router or (True, "…")
+        self._win.ui.Prefs.router_note = T.settings.router_note.format(version=exes.number(line)) if ok else line
+
+    def check_router(self) -> None:
+        """Страница открыта: версия sing-box — у самого роутера, в пуле окна. Узнана — больше не запускается."""
+        if not (self._router and self._router[0]):
+            self._win.background(lambda: exes.check_router(self._win.ctrl.tun.exe), self._on_router)
+
+    def _on_router(self, result: tuple[bool, str]) -> None:
+        self._router = result
+        self._show_router()
 
     def _show(self) -> None:
         """Поля формы — из настроек."""
