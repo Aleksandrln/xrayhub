@@ -29,11 +29,14 @@ def test_rule_dialog_new_group_name():
 
 
 def test_rule_dialog_folder(tmp_path):
-    """Существующая папка из поля получает разделитель на конце, прочие строки — как введены."""
+    """Существующая папка из поля — настоящим путём и с разделителем на конце, прочие строки — как введены."""
     (tmp_path / "games").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "games", target_is_directory=True)
     (tmp_path / "x.exe").touch()
-    lines = [f"{tmp_path}/games", f"{tmp_path}/x.exe", "games", "D:\\\\Games\\"]
-    assert [rule._folder_line(x) for x in lines] == [f"{tmp_path}/games/", f"{tmp_path}/x.exe", "games", "D:\\Games\\"]
+    for line, saved in {"games": "games", "D:\\\\Games\\": "D:\\Games\\", f"{tmp_path}/x.exe": f"{tmp_path}/x.exe",
+                        f"{tmp_path}/games": f"{tmp_path}/games/", f"{tmp_path}/link": f"{tmp_path}/games/",
+                        f"{tmp_path}/link/": f"{tmp_path}/games/", f"{tmp_path}/none/": f"{tmp_path}/none/"}.items():
+        assert rule._folder_line(line) == saved
     assert rule._apps_title(["D:\\Games\\", "D:\\", "Steam.exe"]) == "Games, Steam"
 
 

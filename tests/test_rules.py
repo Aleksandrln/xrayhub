@@ -1,6 +1,6 @@
 """app/actions/rules.py и app/state/rules.py: порядок, проверка, объединение, включение правил."""
 from app.state.models import GROUP, Rule
-from app.state.rules import RuleList, app_key, folder_path
+from app.state.rules import RuleList, app_key, folder_path, program_folder
 from engine.routing.plan import BLOCK, DIRECT
 from fakes import loaded, saved
 
@@ -171,6 +171,25 @@ def test_folder_keys():
     assert app_key("D:\\") == "d:\\" and app_key("\\\\srv\\share\\") == "\\\\srv\\share\\"
     assert folder_path("D:\\Games") == folder_path("D:\\\\Games\\\\") == folder_path("D:\\Games/") == "D:\\Games\\"
     assert folder_path("D:\\") == "D:\\" and folder_path("/opt/games") == "/opt/games/"
+
+
+def test_program_folder():
+    """Папка с версией в имени меняется при обновлении: правило — на папку над ней, кроме диска и общих папок."""
+    for path, folder in {
+        "D:\\Games\\x.exe": "D:\\Games\\",
+        "D:\\x.exe": "D:\\",
+        "/opt/app/x": "/opt/app/",
+        "C:\\Users\\u\\AppData\\Local\\Discord\\app-1.0.9175\\Discord.exe": "C:\\Users\\u\\AppData\\Local\\Discord\\",
+        "D:\\App\\v2.1-beta\\plugin\\3.4\\x.exe": "D:\\App\\",
+        "D:\\Half-Life 2\\x.exe": "D:\\Half-Life 2\\",
+        "D:\\2048\\x.exe": "D:\\2048\\",
+        "D:\\1.2\\x.exe": "D:\\1.2\\",
+        "C:\\Program Files\\1.2\\bin\\x.exe": "C:\\Program Files\\1.2\\bin\\",
+        "C:\\Program Files\\WindowsApps\\Tg_5.1.0.0_x64__abc\\Tg.exe": "",
+        "x.exe": "",
+        "": "",
+    }.items():
+        assert program_folder(path) == folder, path
 
 
 def test_folder_rules(routed, tmp_path):

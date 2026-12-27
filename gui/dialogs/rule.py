@@ -46,9 +46,11 @@ def _proc_lines(text: str) -> list[str]:
 
 
 def _folder_line(line: str) -> str:
-    """Папка из поля — в виде для правила; разделитель на конце можно не писать, если такая папка есть на диске:
-    без него роутер считает строку путём к exe."""
-    return folder_path(line) if is_folder(line) or os.path.isabs(line) and os.path.isdir(line) else line
+    """Папка из поля — в виде для правила. Существующая — настоящим путём: программу из папки-ссылки (junction, subst)
+    роутер видит под ним; разделитель на конце ей можно не писать: без него роутер считает строку путём к exe."""
+    if os.path.isabs(line) and os.path.isdir(line):
+        return folder_path(os.path.realpath(line))
+    return folder_path(line) if is_folder(line) else line
 
 
 class RuleDialog:
@@ -174,7 +176,7 @@ class RuleDialog:
         self._win.pick_folder(T.rule_dialog.title_app, self._on_picked_folder)
 
     def _on_picked_folder(self, path: str) -> None:
-        self._add_process(folder_path(path))
+        self._add_process(_folder_line(path))
 
     def _on_procs_edited(self) -> None:
         """Под полем — exe и папки, которые перейдут из других правил."""
