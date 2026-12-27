@@ -69,7 +69,12 @@ _WM_LBUTTONUP, _WM_LBUTTONDBLCLK, _WM_RBUTTONUP, _WM_CONTEXTMENU = 0x0202, 0x020
 _NIM_ADD, _NIM_MODIFY, _NIM_DELETE = 0, 1, 2
 _MF_GRAYED, _MF_CHECKED, _MF_POPUP, _MF_SEPARATOR = 0x1, 0x8, 0x10, 0x800
 _CLASS = "XrayHubTray"
-_TITLE, _TITLE_COPY = "XrayHub", "XrayHub copy"  # имя окна трея: по нему show_running отличает программу от копий
+_TITLE, _TITLE_COPY = "XrayHub", "XrayHub copy"  # имя окна трея: по нему running и show_running отличают программу от копий
+
+
+def running() -> bool:
+    """Есть окно трея запущенной программы (не копии)."""
+    return sys.platform == "win32" and bool(_u32.FindWindowW(_CLASS, _TITLE))
 
 
 def show_running(timeout: float = 5) -> bool:
