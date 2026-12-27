@@ -25,7 +25,7 @@ export struct RuleRow {
     dot_tone: string,
     traffic: string,
     children: bool,  // правило приложений действует и на запущенные ими процессы
-    obey: bool,  // правило запустившей программы важнее этого
+    over-parent: bool,  // оно важнее правила запустившей программы (не Rule.obey)
 }
 
 // Строка рамки о других перехватчиках: kind — head (подзаголовок), text, ok (как надо), bad (как не надо).
@@ -188,11 +188,11 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        // Два состояния правила; меняются только в его окне, щелчок открывает окно.
+        // Флажки окна правила: голубой — стоит; меняются только там, щелчок открывает окно.
         if !root.site: IconButton {
-            icon: @image-url("icons/obey.svg");
-            hint: root.r.obey ? T.hint.obey_on : T.hint.obey_off;
-            on: root.r.obey;
+            icon: @image-url("icons/over-parent.svg");
+            hint: root.r.over-parent ? T.hint.over_parent_on : T.hint.over_parent_off;
+            on: root.r.over-parent;
             tint: Theme.grey;
             clicked => { Rules.open(root.r.id); }
             menu => { root.open-menu(); }
