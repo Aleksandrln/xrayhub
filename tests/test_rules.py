@@ -89,9 +89,9 @@ def test_rules_merge_split(routed, tmp_path):
     site, a, cc, *_ = rules
     assert rules.mergeable(cc.id) == [a] and not rules.mergeable(site.id)
     assert not rules.mergeable(rules.others.id)
-    a.children = True
+    a.children = False
     assert not rules.mergeable(cc.id)                            # флажок дочерних процессов разный
-    cc.children = True
+    cc.children = False
     assert rules.mergeable(cc.id) == [a]
     a.obey = True
     assert not rules.mergeable(cc.id)

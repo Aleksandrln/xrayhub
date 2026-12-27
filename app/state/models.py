@@ -209,7 +209,7 @@ class Rule(_Record):
     enabled: bool = True
     via_tun: bool = True
     via_ports: bool = False
-    children: bool = False
+    children: bool = True
     obey: bool = False
     id: str = field(default_factory=new_id)
 
