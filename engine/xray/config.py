@@ -77,8 +77,8 @@ def app_user(group: str) -> str:
 
 @dataclass
 class Fragment:
-    """Сервер группы (group — её id) в основном процессе, gen — в тегах: у каждого сервера свой. Правила — без входа и пользователя: их задаёт сборка
-    (routing — вход hub и пользователи группы, batch_config — свой inbound)."""
+    """Сервер группы (group — её id) в основном процессе, gen — в тегах: у каждого сервера свой. Правила — без входа
+    и пользователя: их задаёт сборка (routing — вход hub и пользователи группы, batch_config — свой inbound)."""
     group: str
     outbounds: list[dict] = field(default_factory=list)
     routing_rules: list[dict] = field(default_factory=list)

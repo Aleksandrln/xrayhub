@@ -138,6 +138,14 @@ func (p *process) walk() (paths []string, top *process) {
 	return paths, top
 }
 
+// paths — то же для открытого соединения: предки, о которых событие пришло позже, уже видны.
+func (t *procTree) paths(p *process) []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	paths, _ := p.walk()
+	return paths
+}
+
 // describe — для лога: «curl.exe ← bash.exe ← ?»; «?» — родитель неизвестен: завершился до запуска router.
 func (t *procTree) describe(p *process) string {
 	if p == nil {
@@ -154,12 +162,4 @@ func (t *procTree) describe(p *process) string {
 		names = append(names, "?")
 	}
 	return strings.Join(names, " ← ")
-}
-
-// paths — то же для открытого соединения: предки, о которых событие пришло позже, уже видны.
-func (t *procTree) paths(p *process) []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	paths, _ := p.walk()
-	return paths
 }

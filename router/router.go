@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -72,6 +73,7 @@ func registerRouter(registry *outbound.Registry, tree *procTree, created func(*r
 			Adapter: outbound.NewAdapter(routerType, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP},
 				[]string{directTag}),
 			ctx: ctx, core: core, logger: logger, tree: tree, conns: map[uint64]*conn{},
+			rules: &ruleSet{others: target{Action: actionBlock}}, // до первой apply
 		}
 		r.pings = newPinger(r)
 		tree.late = r.eventLate
@@ -88,12 +90,9 @@ func (r *router) connections() adapter.ConnectionManager {
 	return service.FromContext[adapter.ConnectionManager](r.ctx)
 }
 
-// decide — под mu: куда идёт трафик программы chain[0]. Правил ещё нет или группы нет в хабе — отказ, а не «напрямую».
+// decide — под mu: куда идёт трафик программы chain[0]. Группы нет в хабе — отказ, а не «напрямую».
 func (r *router) decide(chain []string, host string, dst netip.AddrPort) verdict {
-	if r.rules == nil {
-		return verdict{target: target{Action: actionBlock}}
-	}
-	v := r.rules.decide(chain, host, dst)
+	v, _ := r.rules.decide(chain, host, dst)
 	if v.Action == actionGroup && r.groups[v.Group].User == "" {
 		v.target = target{Action: actionBlock}
 	}
@@ -114,12 +113,18 @@ func (r *router) exit(v verdict) (adapter.Outbound, error) {
 	return nil, &R.RejectedError{Cause: R.ErrReset} // группу только что убрали
 }
 
+// admit — новое соединение: запись, маршрут и строка лога. Возвращённый onClose убирает запись; ошибка — отказ.
+func (r *router) admit(ctx context.Context, network string, raw io.Closer, md adapter.InboundContext,
+	onClose N.CloseHandlerFunc) (*conn, adapter.Outbound, N.CloseHandlerFunc, error) {
+	c, v := r.open(network, md, unbuffered(raw))
+	r.logger.InfoContext(ctx, routeLine{r, c, v})
+	out, err := r.exit(v)
+	return c, out, r.closed(c, onClose), err
+}
+
 func (r *router) NewConnection(ctx context.Context, conn net.Conn, md adapter.InboundContext,
 	onClose N.CloseHandlerFunc) {
-	c, v := r.open(N.NetworkTCP, md, unbuffered(conn))
-	r.explain(ctx, c, v)
-	onClose = r.closed(c, onClose)
-	out, err := r.exit(v)
+	c, out, onClose, err := r.admit(ctx, N.NetworkTCP, conn, md, onClose)
 	if err != nil {
 		N.CloseOnHandshakeFailure(conn, onClose, err)
 		return
@@ -130,10 +135,7 @@ func (r *router) NewConnection(ctx context.Context, conn net.Conn, md adapter.In
 
 func (r *router) NewPacketConnection(ctx context.Context, conn N.PacketConn, md adapter.InboundContext,
 	onClose N.CloseHandlerFunc) {
-	c, v := r.open(N.NetworkUDP, md, unbuffered(conn))
-	r.explain(ctx, c, v)
-	onClose = r.closed(c, onClose)
-	out, err := r.exit(v)
+	c, out, onClose, err := r.admit(ctx, N.NetworkUDP, conn, md, onClose)
 	if err != nil {
 		go discard(conn, onClose)
 		return

@@ -193,7 +193,7 @@ component Section inherits VerticalLayout {
 // Форма — вне раскладки страницы: её ширина не ограничивает ширину окна.
 export component SettingsPage inherits Rectangle {
     background: Theme.bg;
-    // «Общие» — узкие, «Ядра» (пути) — остаток; второй ряд — поровну
+    // «Общие» — узкие, «Ядра» — остаток; «Порты» — во всю ширину
     // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа.
     flick := Flickable {
         width: root.width;

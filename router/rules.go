@@ -38,7 +38,7 @@ type ruleSpec struct {
 	Obey     bool     `json:"obey"`     // правило предка с Children важнее этого
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
 	CIDRs    []string `json:"cidrs"`
-	Ports    []string `json:"ports"` // «443», «8000:9000», «:1024», «1024:»
+	Ports    []string `json:"ports"` // «443», «8000:9000»
 	target
 }
 
@@ -59,7 +59,7 @@ type folder struct {
 // ruleSet — правила в виде для поиска. Адреса и сети — по порядку, раньше программ. У программы: exe важнее папки,
 // вложенная папка важнее внешней, при равенстве — первое правило.
 type ruleSet struct {
-	sites   []siteRule
+	sites   []*siteRule
 	exes    map[string]*ruleSpec // имя или путь
 	folders []folder
 	protect map[string]bool
@@ -70,9 +70,9 @@ type ruleSet struct {
 
 type verdict struct {
 	target
-	Rule   string
-	Reason string
-	By     string // reasonChild: exe предка
+	Rule   string `json:"rule,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	By     string `json:"by,omitempty"` // reasonChild: exe предка
 }
 
 // why — причина для лога.
@@ -88,10 +88,8 @@ func (v verdict) why() string {
 		return "правило папки"
 	case reasonChild:
 		return "правило " + exeName(normPath(v.By))
-	case reasonOthers:
-		return "«Все остальные»"
 	}
-	return "правил ещё нет"
+	return "«Все остальные»"
 }
 
 // normPath — путь для сравнения: регистр и вид разделителя в Windows не важны.
@@ -102,19 +100,21 @@ func normPath(p string) string {
 
 func exeName(norm string) string { return norm[strings.LastIndexByte(norm, '\\')+1:] }
 
-func parsePort(s string, empty uint16) (uint16, error) {
-	if s == "" {
-		return empty, nil
+func parsePorts(s string) (portRange, error) {
+	from, to, isRange := strings.Cut(s, ":")
+	if !isRange {
+		to = from
 	}
-	n, err := strconv.ParseUint(s, 10, 16)
-	if err != nil || n == 0 {
-		return 0, fmt.Errorf("порт %q", s)
+	lo, loErr := strconv.ParseUint(from, 10, 16)
+	hi, hiErr := strconv.ParseUint(to, 10, 16)
+	if loErr != nil || hiErr != nil || lo == 0 || lo > hi {
+		return portRange{}, fmt.Errorf("порты %q", s)
 	}
-	return uint16(n), nil
+	return portRange{uint16(lo), uint16(hi)}, nil
 }
 
-func parseSite(r *ruleSpec) (siteRule, error) {
-	out := siteRule{ruleSpec: r, domains: map[string]bool{}}
+func parseSite(r *ruleSpec) (*siteRule, error) {
+	out := &siteRule{ruleSpec: r, domains: map[string]bool{}}
 	for _, d := range r.Domains {
 		out.domains[strings.ToLower(d)] = true
 	}
@@ -123,28 +123,18 @@ func parseSite(r *ruleSpec) (siteRule, error) {
 		if err != nil {
 			a, addrErr := netip.ParseAddr(c)
 			if addrErr != nil {
-				return out, fmt.Errorf("адрес %q", c)
+				return nil, fmt.Errorf("адрес %q", c)
 			}
 			p = netip.PrefixFrom(a, a.BitLen())
 		}
 		out.nets = append(out.nets, p.Masked())
 	}
 	for _, s := range r.Ports {
-		from, to, isRange := strings.Cut(s, ":")
-		lo, err := parsePort(from, 1)
+		ports, err := parsePorts(s)
 		if err != nil {
-			return out, err
+			return nil, err
 		}
-		hi := lo
-		if isRange {
-			if hi, err = parsePort(to, 65535); err != nil {
-				return out, err
-			}
-		}
-		if s == "" || s == ":" || lo > hi {
-			return out, fmt.Errorf("порты %q", s)
-		}
-		out.ports = append(out.ports, portRange{lo, hi})
+		out.ports = append(out.ports, ports)
 	}
 	return out, nil
 }
@@ -252,23 +242,18 @@ func (s *ruleSet) own(norm string) (r *ruleSpec, reason string) {
 }
 
 // decide — куда идёт соединение. chain — пути exe от самой программы к предкам (пусто — программа не найдена),
-// host — домен или "", dst — адрес (у домена — недействительный) и порт.
-func (s *ruleSet) decide(chain []string, host string, dst netip.AddrPort) verdict {
-	v, _ := s.route(chain, host, dst)
-	return v
-}
-
-// route — то же; final — предки, которых в chain ещё нет, ничего не изменят.
-func (s *ruleSet) route(chain []string, host string, dst netip.AddrPort) (v verdict, final bool) {
+// host — домен или "", dst — адрес (у домена — недействительный) и порт. final — предки, которых в chain ещё нет,
+// ничего не изменят.
+func (s *ruleSet) decide(chain []string, host string, dst netip.AddrPort) (v verdict, final bool) {
 	if len(chain) > 0 {
 		if norm := normPath(chain[0]); s.protect[norm] || s.protect[exeName(norm)] {
 			return verdict{target: target{Action: actionDirect}, Reason: reasonProtect}, true
 		}
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	for i := range s.sites {
-		if s.sites[i].matches(host, dst) {
-			return verdict{target: s.sites[i].target, Rule: s.sites[i].ID, Reason: reasonSite}, true
+	for _, r := range s.sites {
+		if r.matches(host, dst) {
+			return verdict{target: r.target, Rule: r.ID, Reason: reasonSite}, true
 		}
 	}
 	v = verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}

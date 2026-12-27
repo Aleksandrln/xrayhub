@@ -59,7 +59,6 @@ class SingBox(Program):
 
     def __init__(self, exe: str, on_line: Callable[[str], None] | None = None) -> None:
         super().__init__(Executable(exe, str(Path(exe).parent)), on_line)
-        self._on_log = on_line
         self._answers = Answers()
         self._ready: Future[None] = Future()
 
@@ -104,8 +103,8 @@ class SingBox(Program):
             self._ready.set_result(None)
         elif msg.get("event") == "failed":
             self._failed(msg["error"])
-        elif msg.get("event") == "warning" and self._on_log:
-            self._on_log(f"WARN {msg['error']}")
+        elif msg.get("event") == "warning" and self._on_line:
+            self._on_line(f"WARN {msg['error']}")
 
     def _failed(self, error: str) -> None:
         self._answers.fail(error)

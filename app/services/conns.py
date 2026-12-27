@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Self
 
 from common import processes
 from common.events import Event
-from engine.singbox.program import RouterError
 from common.texts import T
 from common.threads import ThreadPool
+from engine.singbox.program import RouterError
 
 if TYPE_CHECKING:
     from app.controller import PostEvent
@@ -107,9 +107,8 @@ class Connections:
             return
         at = time.monotonic()
         items = [Conn._from_answer(c) for c in data.get("conns") or []]
-        now, totals = _Totals(at, data.get("up", 0), data.get("down", 0)), {}
-        for c in items:
-            totals[c.id] = _Totals(at, c.up, c.down)
+        now = _Totals(at, data.get("up", 0), data.get("down", 0))
+        totals = {c.id: _Totals(at, c.up, c.down) for c in items}
         if self._prev:
             self.traffic = now.speed(self._prev)
         self.speeds = {i: t.speed(old) for i, t in totals.items() if (old := self._totals.get(i))}

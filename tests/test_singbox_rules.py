@@ -4,12 +4,12 @@ import pytest
 from engine.singbox import rules
 
 
-def test_port_items():
-    assert rules.port_items([443, "80", "8000-9000", "1000:2000", ":1024", "60000:"]) == (
-        [443, 80], ["8000:9000", "1000:2000", ":1024", "60000:"])
-    for bad in ("0", "70000", "9000-8000", "x", "-", "1-2-3"):
+def test_port_ranges():
+    assert rules.port_ranges([443, "8000-9000", "80", "1000:2000", ":1024", "60000:"]) == [
+        (443, 443), (8000, 9000), (80, 80), (1000, 2000), (1, 1024), (60000, 65535)]
+    for bad in ("0", "70000", "9000-8000", "x", "", "-", "1-2-3"):
         with pytest.raises(ValueError):
-            rules.port_items([bad])
+            rules.port_ranges([bad])
 
 
 def test_check_cidr():

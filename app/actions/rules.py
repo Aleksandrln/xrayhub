@@ -17,7 +17,7 @@ class Rules:
         """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные». Приложения
         с хостами, IP или портами в одном правиле не сочетаются. Правило адресов и сетей — хотя бы на TUN или порты."""
         try:
-            sb_rules.port_items(rule.ports)
+            sb_rules.port_ranges(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
         except ValueError as e:
             return str(e)

@@ -2,7 +2,7 @@ package main
 
 import (
 	"cmp"
-	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -68,10 +68,7 @@ func (r *router) findProcess(c *conn, owner *adapter.ConnectionOwner) {
 	var lost bool
 	c.pid = owner.ProcessID
 	c.proc, lost = r.tree.find(c.pid, func(chain []string) bool {
-		if rules == nil {
-			return true
-		}
-		_, final := rules.route(chain, c.host, c.dst)
+		_, final := rules.decide(chain, c.host, c.dst)
 		return final
 	})
 	if lost {
@@ -101,20 +98,27 @@ func (r *router) open(network string, md adapter.InboundContext, closeConn func(
 	return c, c.verdict
 }
 
-// explain — строка лога: куда идёт соединение, по какому правилу и какие предки программы известны.
-func (r *router) explain(ctx context.Context, c *conn, v verdict) {
-	host := c.host
+// routeLine — строка лога: куда идёт соединение, по какому правилу и какие предки программы известны. Собирается,
+// только если этот уровень лога включён.
+type routeLine struct {
+	r *router
+	c *conn
+	v verdict
+}
+
+func (l routeLine) String() string {
+	host := l.c.host
 	if host == "" {
-		host = c.dst.Addr().String()
+		host = l.c.dst.Addr().String()
 	}
-	goal := map[string]string{actionDirect: "напрямую", actionBlock: "отказ"}[v.Action]
-	if v.Action == actionGroup {
-		r.mu.Lock()
-		goal = "группа " + cmp.Or(r.groups[v.Group].Name, v.Group)
-		r.mu.Unlock()
+	goal := map[string]string{actionDirect: "напрямую", actionBlock: "отказ"}[l.v.Action]
+	if l.v.Action == actionGroup {
+		l.r.mu.Lock()
+		goal = "группа " + cmp.Or(l.r.groups[l.v.Group].Name, l.v.Group)
+		l.r.mu.Unlock()
 	}
-	r.logger.InfoContext(ctx, net.JoinHostPort(host, strconv.Itoa(int(c.dst.Port()))), " → ", goal, ", ", v.why(), "; ",
-		r.tree.describe(c.proc))
+	return fmt.Sprintf("%s → %s, %s; %s", net.JoinHostPort(host, strconv.Itoa(int(l.c.dst.Port()))), goal, l.v.why(),
+		l.r.tree.describe(l.c.proc))
 }
 
 func (r *router) closed(c *conn, onClose N.CloseHandlerFunc) N.CloseHandlerFunc {
@@ -183,13 +187,10 @@ type connView struct {
 	Port    uint16   `json:"port"`
 	Pid     uint32   `json:"pid,omitempty"`
 	Chain   []string `json:"chain,omitempty"` // программа и её предки
-	Rule    string   `json:"rule,omitempty"`
-	Reason  string   `json:"reason,omitempty"`
-	By      string   `json:"by,omitempty"`
-	Started int64    `json:"started"` // Unix, мс
+	Started int64    `json:"started"`         // Unix, мс
 	Up      int64    `json:"up"`
 	Down    int64    `json:"down"`
-	target
+	verdict
 }
 
 func (r *router) list() []connView {
@@ -198,8 +199,8 @@ func (r *router) list() []connView {
 	out := make([]connView, 0, len(r.conns))
 	for _, c := range r.conns {
 		v := connView{ID: c.id, Network: c.network, Source: c.source.String(), Host: c.host, Port: c.dst.Port(),
-			Pid: c.pid, Chain: r.tree.paths(c.proc), Rule: c.verdict.Rule, Reason: c.verdict.Reason, By: c.verdict.By,
-			Started: c.started.UnixMilli(), Up: c.up.Load(), Down: c.down.Load(), target: c.verdict.target}
+			Pid: c.pid, Chain: r.tree.paths(c.proc), Started: c.started.UnixMilli(), Up: c.up.Load(),
+			Down: c.down.Load(), verdict: c.verdict}
 		if c.dst.Addr().IsValid() {
 			v.IP = c.dst.Addr().String()
 		}

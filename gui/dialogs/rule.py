@@ -115,8 +115,7 @@ class RuleDialog:
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
                        ports=ports if site else [], action=action, group_id=group_id,
                        via_tun=g.rule_tun or not site, via_ports=g.rule_ports and site,
-                       children=r.children if site else g.rule_children,
-                       obey=r.obey if site else not g.rule_over_parent)
+                       children=g.rule_children, obey=not g.rule_over_parent)
         ctrl = self._win.ctrl
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)

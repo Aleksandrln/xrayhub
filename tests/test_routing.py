@@ -13,7 +13,7 @@ def test_router_state():
         "hub_port": 20001, "groups": {"g1": {"name": "ssh", "user": "uuid", "rev": 7}}, "protect": ["xray.exe"],
         "others": {"action": "group", "group": "g1"},
         "rules": [{"id": "s", "action": "block", "domains": ["a.com", ".b.com"], "cidrs": ["10.0.0.0/8"],
-                   "ports": ["443", "8000:9000", ":1024"]},
+                   "ports": ["443", "8000:9000", "1:1024"]},
                   {"id": "a", "action": "group", "group": "g1", "apps": ["a.exe", "C:\\B\\b.exe"], "children": True,
                    "obey": False},
                   {"id": "b", "action": "direct", "apps": ["c.exe"], "children": False, "obey": True}]}

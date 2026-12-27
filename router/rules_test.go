@@ -51,7 +51,7 @@ func TestDecideByProgram(t *testing.T) {
 		{"программа не найдена", "others", reasonOthers, nil},
 		{"путь неизвестен", "tree", reasonChild, []string{"", tg}},
 	} {
-		if v := s.decide(c.chain, "", netip.AddrPort{}); v.Rule != c.rule || v.Reason != c.reason {
+		if v, _ := s.decide(c.chain, "", netip.AddrPort{}); v.Rule != c.rule || v.Reason != c.reason {
 			t.Errorf("%s: %+v", c.name, v)
 		}
 	}
@@ -86,14 +86,14 @@ func TestObey(t *testing.T) {
 		{"правило адреса", "site", reasonSite, []ruleSpec{obey(own), tree, site}, []string{curl, term}},
 	} {
 		dst := netip.MustParseAddrPort("1.1.1.1:53")
-		if v := mustRules(t, c.rules...).decide(c.chain, "", dst); v.Rule != c.rule || v.Reason != c.reason {
+		if v, _ := mustRules(t, c.rules...).decide(c.chain, "", dst); v.Rule != c.rule || v.Reason != c.reason {
 			t.Errorf("%s: %+v", c.name, v)
 		}
 	}
 }
 
 // final — ждать ли ещё неизвестных предков.
-func TestRouteIsFinal(t *testing.T) {
+func TestDecisionIsFinal(t *testing.T) {
 	tree := appRule("tree", true, tg)
 	site := ruleSpec{ID: "site", Ports: []string{"53"}, target: target{Action: actionDirect}}
 	obey := appRule("own", false, curl)
@@ -116,7 +116,7 @@ func TestRouteIsFinal(t *testing.T) {
 		{"ядро", []ruleSpec{tree}, []string{"xray.exe"}, 443, true},
 	} {
 		dst := netip.AddrPortFrom(netip.MustParseAddr("1.1.1.1"), c.port)
-		if _, final := mustRules(t, c.rules...).route(c.chain, "", dst); final != c.final {
+		if _, final := mustRules(t, c.rules...).decide(c.chain, "", dst); final != c.final {
 			t.Errorf("%s: %v", c.name, final)
 		}
 	}
@@ -130,7 +130,7 @@ func TestDecideByAddress(t *testing.T) {
 		site("sub", []string{".only.sub"}, nil, nil),
 		site("domain", []string{"example.com"}, nil, []string{"443", "8000:9000"}),
 		site("net", nil, []string{"10.0.0.0/8", "1.1.1.1"}, nil),
-		site("low", nil, nil, []string{":80"}))
+		site("low", nil, nil, []string{"1:80"}))
 	for _, c := range []struct{ host, dst, rule string }{
 		{"Example.com", "0.0.0.0:443", "domain"},
 		{"a.example.com.", "0.0.0.0:8500", "domain"},
@@ -143,7 +143,7 @@ func TestDecideByAddress(t *testing.T) {
 		{"", "1.1.1.2:5000", "app"},
 		{"", "1.1.1.2:80", "low"},
 	} {
-		if v := s.decide([]string{tg}, c.host, netip.MustParseAddrPort(c.dst)); v.Rule != c.rule {
+		if v, _ := s.decide([]string{tg}, c.host, netip.MustParseAddrPort(c.dst)); v.Rule != c.rule {
 			t.Errorf("%s %s: %+v, ждали %s", c.host, c.dst, v, c.rule)
 		}
 	}
@@ -156,7 +156,8 @@ func TestBadRules(t *testing.T) {
 		"программы и адреса":  {ID: "x", Apps: []string{"a.exe"}, Ports: []string{"1"}, target: direct},
 		"порт 0":              {ID: "x", Ports: []string{"0"}, target: direct},
 		"диапазон наоборот":   {ID: "x", Ports: []string{"9:1"}, target: direct},
-		"пустой диапазон":     {ID: "x", Ports: []string{":"}, target: direct},
+		"открытый диапазон":   {ID: "x", Ports: []string{"9:"}, target: direct},
+		"порт больше 65535":   {ID: "x", Ports: []string{"70000"}, target: direct},
 		"не адрес":            {ID: "x", CIDRs: []string{"a.b"}, target: direct},
 		"нет цели":            {ID: "x", Apps: []string{"a.exe"}},
 		"группа без id":       {ID: "x", Apps: []string{"a.exe"}, target: target{Action: actionGroup}},

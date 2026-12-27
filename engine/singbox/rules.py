@@ -7,27 +7,29 @@ from common import loopback
 from common.texts import T
 
 
-def _one_port(s: str) -> int:
+def _port(s: str, empty: int = 0) -> int:
+    """empty — порт вместо пустой строки."""
+    if not s and empty:
+        return empty
     if not s.isdigit() or not 1 <= int(s) <= loopback.MAX_PORT:
         raise ValueError(T.singbox.bad_port.format(port=s))
     return int(s)
 
 
-def port_items(ports: list[int | str]) -> tuple[list[int], list[str]]:
-    """Порты правила → (порты, диапазоны «8000:9000», «:1024», «1024:»). Диапазон в правиле — и через «-».
-    ValueError — неверный порт."""
-    single, ranges = [], []
+def port_ranges(ports: list[int | str]) -> list[tuple[int, int]]:
+    """Порты правила → диапазоны (от, до), у одного порта концы равны. В правиле — 443, «8000-9000», «8000:9000»,
+    «:1024», «1024:». ValueError — неверный порт."""
+    out = []
     for p in ports:
-        s = str(p).strip().replace("-", ":")
-        if ":" not in s:
-            single.append(_one_port(s))
+        lo, colon, hi = str(p).strip().replace("-", ":").partition(":")
+        if not colon:
+            out.append((_port(lo), _port(lo)))
             continue
-        lo, hi = s.split(":", 1)
-        a, b = _one_port(lo) if lo else None, _one_port(hi) if hi else None
-        if a is None and b is None or a is not None and b is not None and a > b:
+        a, b = _port(lo, 1), _port(hi, loopback.MAX_PORT)
+        if not lo and not hi or a > b:
             raise ValueError(T.singbox.bad_range.format(ports=p))
-        ranges.append(f"{'' if a is None else a}:{'' if b is None else b}")
-    return single, ranges
+        out.append((a, b))
+    return out
 
 
 def check_cidr(values: list[str]) -> None:

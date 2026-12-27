@@ -114,7 +114,7 @@ class RemoteRouter(BaseRouter):
         with self._lock:
             self._closed = True
             if self._link:
-                self._send({"apply": None, "state": None, "lang": texts.current()})
+                self.stop()
                 self._drop()
             process, self._handle = self._handle, 0
         winapi.wait_process(process, _EXIT_TIMEOUT)

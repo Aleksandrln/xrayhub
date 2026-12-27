@@ -58,18 +58,18 @@ func (e *events) send(ev event) {
 }
 
 type app struct {
-	box    *box.Box
-	router *router
-	events *events
-	stops  []func()
+	box     *box.Box
+	router  *router
+	events  *events
+	unwatch func() // nil — события о процессах не приходят
 }
 
 func (a *app) close() {
 	if a.box != nil {
 		a.box.Close()
 	}
-	for _, stop := range a.stops {
-		stop()
+	if a.unwatch != nil {
+		a.unwatch()
 	}
 }
 
@@ -119,10 +119,10 @@ func newApp(config []byte, ev *events) (_ *app, err error) {
 	}
 	// Сначала события, затем снимок: запущенный между ними процесс не теряется.
 	since := time.Now()
-	if stop, watchErr := watch(tree); watchErr != nil {
+	if unwatch, watchErr := watch(tree); watchErr != nil {
 		ev.send(event{Event: "warning", Error: watchErr.Error()})
 	} else {
-		a.stops = append(a.stops, stop)
+		a.unwatch = unwatch
 		tree.setWatching(since)
 	}
 	procs, err := snapshot()
@@ -136,25 +136,25 @@ func newApp(config []byte, ev *events) (_ *app, err error) {
 // handle — ответ на команду; Error — команда не выполнена, всё осталось как было.
 func (a *app) handle(line []byte) event {
 	var c command
-	if err := json.Unmarshal(line, &c); err != nil {
-		return event{N: c.N, Event: "rejected", Error: err.Error()}
+	err := json.Unmarshal(line, &c)
+	ev, r := event{N: c.N, Event: "rejected"}, a.router
+	switch {
+	case err != nil: // не JSON
+	case c.Cmd == "apply":
+		ev.Event = "applied"
+		ev.Closed, err = r.apply(c.State)
+	case c.Cmd == "close":
+		ev.Event = "closed"
+		ev.Closed = r.closeWhere(func(x *conn) bool { return c.All || slices.Contains(c.IDs, x.id) })
+	case c.Cmd == "conns":
+		ev.Event, ev.Conns, ev.Up, ev.Down = "conns", r.list(), r.up.Load(), r.down.Load()
+	default:
+		err = fmt.Errorf("неизвестная команда %q", c.Cmd)
 	}
-	r := a.router
-	switch c.Cmd {
-	case "apply":
-		n, err := r.apply(c.State)
-		if err != nil {
-			return event{N: c.N, Event: "applied", Error: err.Error()}
-		}
-		return event{N: c.N, Event: "applied", Closed: n}
-	case "close":
-		return event{N: c.N, Event: "closed", Closed: r.closeWhere(func(x *conn) bool {
-			return c.All || slices.Contains(c.IDs, x.id)
-		})}
-	case "conns":
-		return event{N: c.N, Event: "conns", Conns: r.list(), Up: r.up.Load(), Down: r.down.Load()}
+	if err != nil {
+		ev.Error = err.Error()
 	}
-	return event{N: c.N, Event: "rejected", Error: fmt.Sprintf("неизвестная команда %q", c.Cmd)}
+	return ev
 }
 
 // serve — команды до конца in. sing-box запускается после первой принятой apply: с первого соединения TUN правила

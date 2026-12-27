@@ -9,9 +9,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from common import loopback
 from engine.singbox import rules
 from engine.xray.config import PortRule
 
@@ -34,8 +33,9 @@ class Route:
 
 @dataclass(frozen=True)
 class HubGroup:
-    """Группа в хабе xray. rev другой — у неё сменился сервер: роутер закрывает её соединения. name — для лога."""
-    user_id: str
+    """Группа в хабе xray, как в команде apply: user — UUID пользователя хаба; rev другой — у неё сменился сервер,
+    роутер закрывает её соединения; name — для лога."""
+    user: str
     rev: int
     name: str = ""
 
@@ -44,21 +44,24 @@ def _goal(target: str) -> dict:
     return {"action": target} if target in (DIRECT, BLOCK) else {"action": "group", "group": target}
 
 
+def _port_texts(r: Route, sep: str) -> list[str]:
+    """«443», «8000<sep>9000». ValueError — неверный порт."""
+    return [str(lo) if lo == hi else f"{lo}{sep}{hi}" for lo, hi in rules.port_ranges(r.ports)]
+
+
 def _rule_spec(r: Route) -> dict:
     """ValueError — неверный порт."""
     out = {"id": r.id, **_goal(r.target)}
     if r.processes:
         return out | {"apps": r.processes, "children": r.children, "obey": r.obey}
-    single, ranges = rules.port_items(r.ports)
-    return out | {"domains": [d.strip() for d in r.domains], "cidrs": r.ip_cidr, "ports": [*map(str, single), *ranges]}
+    return out | {"domains": [d.strip() for d in r.domains], "cidrs": r.ip_cidr, "ports": _port_texts(r, ":")}
 
 
 def router_state(routes: list[Route], others: str, groups: dict[str, HubGroup], hub_port: int,
                  protect: list[str]) -> dict:
     """others — цель «Все остальные»; groups — группы, чей сервер в ядре, по id; protect — имена exe, которые всегда
     идут напрямую (xray: иначе петля). ValueError — неверный порт в правиле."""
-    return {"hub_port": hub_port, "groups": {g: {"name": h.name, "user": h.user_id, "rev": h.rev}
-                                             for g, h in groups.items()},
+    return {"hub_port": hub_port, "groups": {g: asdict(h) for g, h in groups.items()},
             "protect": protect, "rules": [_rule_spec(r) for r in routes], "others": _goal(others)}
 
 
@@ -80,7 +83,5 @@ def port_rule(r: Route) -> PortRule | None:
     if r.ip_cidr:
         match["ip"] = list(r.ip_cidr)
     if r.ports:
-        single, ranges = rules.port_items(r.ports)
-        match["port"] = ",".join([str(p) for p in single] + [
-            f"{lo or 1}-{hi or loopback.MAX_PORT}" for lo, hi in (x.split(":") for x in ranges)])
+        match["port"] = ",".join(_port_texts(r, "-"))
     return PortRule(match, r.target)
