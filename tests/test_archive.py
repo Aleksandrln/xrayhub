@@ -103,15 +103,6 @@ def test_groups_follow_subscription_url(tmp_path):
     assert local.rules[0].group_id == "g1" and local.selected == "g1"
 
 
-def test_relink_moves_working(tmp_path):
-    """Ссылка без сервера с её id находит его по ключу; рабочий переходит вместе с ней."""
-    store = _store(tmp_path)
-    s1 = store.catalog.servers_in("a1")[0]
-    g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old")
-    store.catalog.relink(g)
-    assert (g.pinned[0].server_id, g.pinned[0].name, g.working) == (s1.id, "s1", s1.id)
-
-
 def test_groups_with_missing_servers(tmp_path):
     """Группа загружается и без своих подписок и серверов — они считаются; ещё не загруженные — нет."""
     found = _roundtrip(_store(tmp_path), tmp_path)

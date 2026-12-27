@@ -27,7 +27,7 @@ def test_collapsed_persists(ctrl):
 def test_view_persists_and_old_file_reads(tmp_path):
     """Файл без вида окна и времени загрузки подписки читается без сброса: новые поля — по умолчанию."""
     path = tmp_path / "state.json"
-    path.write_text(json.dumps({"version": 2, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
+    path.write_text(json.dumps({"version": 1, "subscriptions": [{"name": "a", "url": "https://a/1", "id": "s1"}],
                                 "groups": [{"name": "g", "id": "g1"}]}), "utf-8")
     s = loaded(tmp_path)
     assert s.catalog.subscriptions[0].updated == 0 and s.view.grouping == "sub"

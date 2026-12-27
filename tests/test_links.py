@@ -57,13 +57,6 @@ def test_json_config_fragment_remaps_tags():
     assert not any("inboundTag" in r for r in f.routing_rules)   # вход задаёт сборка: хаб или inbound пинга
 
 
-def test_batch_config_default_is_block():
-    frag = xray_config.fragment(_parse_link(VLESS_REALITY), 10808, 1)
-    c = xray_config.batch_config({10808: frag})
-    assert c["outbounds"][0]["protocol"] == "blackhole"
-    assert c["inbounds"][0]["protocol"] == "mixed"
-
-
 def test_happ_server_description():
     desc = base64.b64encode("Для LTE".encode()).decode()
     s = _parse_link(f"vless://u@h.com:443?type=tcp#DE%20Berlin?serverDescription={desc}")

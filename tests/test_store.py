@@ -44,8 +44,8 @@ def test_store_home(tmp_path, monkeypatch, platform):
 
 
 def test_view_grouping_fallback():
-    """Группировки серверов «group» больше нет: из старого state.json — по подписке."""
-    assert View.from_dict({"grouping": "group"}).grouping == "sub"
+    """Незнакомая группировка серверов в state.json — по подписке."""
+    assert View.from_dict({"grouping": "nope"}).grouping == "sub"
     assert View.from_dict({"grouping": "country"}).grouping == "country"
 
 

@@ -5,9 +5,9 @@ from engine.routing.plan import BLOCK, DIRECT
 from fakes import loaded, saved
 
 
-def test_rules_order_duplicate_check(routed, tmp_path):
+def test_rules_order_and_duplicate(routed, tmp_path):
     """Адреса и сети — в порядке проверки и перед приложениями; «Выше» и «Ниже» — только среди своего вида."""
-    c, g, _ = routed
+    c, _, _ = routed
     c.rules.save(Rule("app", ["x.exe"]))
     for name in "abcd":
         c.rules.save(Rule(name, domains=[f"{name}.com"]))
@@ -29,6 +29,13 @@ def test_rules_order_duplicate_check(routed, tmp_path):
     dup.domains.append("z.com")
     assert c.store.rules[1].domains == ["b.com"]
 
+    s = loaded(tmp_path)
+    assert [r.name for r in s.rules] == ["a", "b", "b", "c", "app"]
+
+
+def test_rules_check(routed):
+    """Ошибка в правиле — текст для окна правила, пусто — ошибок нет."""
+    c, g, _ = routed
     assert c.rules.check(Rule(ports=[443, "8000-9000"], ip_cidr=["10.0.0.0/8"])) == ""
     assert "порт" in c.rules.check(Rule(ports=["99999"]))
     assert "IP" in c.rules.check(Rule(ip_cidr=["example.com"]))
@@ -37,9 +44,6 @@ def test_rules_order_duplicate_check(routed, tmp_path):
     assert "«Все остальные»" in c.rules.check(Rule(action=GROUP, group_id=g.id))  # без условий — весь трафик
     assert "не сочетаются" in c.rules.check(Rule("", ["x.exe"], domains=["x.com"]))
     assert c.rules.check(c.store.rules.others) == ""
-
-    s = loaded(tmp_path)
-    assert [r.name for r in s.rules] == ["a", "b", "b", "c", "app"]
 
 
 def test_rules_add():
