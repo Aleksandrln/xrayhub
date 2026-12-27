@@ -328,7 +328,7 @@ def test_children(tmp_path, monkeypatch):
     c.groups.power(g, True)
     c.rules.set_enabled(c.store.rules[1].id, False)
     assert rules() == [(["steam"], True)]
-    c.rules.set_children(c.store.rules[0].id, False)
+    c.rules.save(replace(c.store.rules[0], children=False))
     assert rules() == [(["steam"], False)]
 
 

@@ -58,7 +58,6 @@ export global Rules {
     callback open(string);
     callback menu(string);
     callback toggle(string, bool);
-    callback toggle-children(string, bool);
     callback route(string);
     callback clear-filter();
     callback search-edited(string);
@@ -189,23 +188,21 @@ component RuleLine inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        if !root.site: Rectangle {  // место есть и без значка: столбцы не сдвигаются
-            width: 28px;
-            if root.r.obey: IconButton {
-                icon: @image-url("icons/obey.svg");
-                hint: T.hint.obey;
-                tint: Theme.grey;
-                clicked => { Rules.open(root.r.id); }
-                menu => { root.open-menu(); }
-            }
+        // Два состояния правила; меняются только в его окне, щелчок открывает окно.
+        if !root.site: IconButton {
+            icon: @image-url("icons/obey.svg");
+            hint: root.r.obey ? T.hint.obey_on : T.hint.obey_off;
+            on: root.r.obey;
+            tint: Theme.grey;
+            clicked => { Rules.open(root.r.id); }
+            menu => { root.open-menu(); }
         }
         if !root.site: IconButton {
             icon: @image-url("icons/children.svg");
             hint: root.r.children ? T.hint.children_on : T.hint.children_off;
             on: root.r.children;
-            anchor: false;
             tint: Theme.grey;
-            clicked => { Rules.toggle-children(root.r.id, !root.r.children); }
+            clicked => { Rules.open(root.r.id); }
             menu => { root.open-menu(); }
         }
         VerticalLayout {

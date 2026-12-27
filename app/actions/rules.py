@@ -67,12 +67,6 @@ class Rules:
             r.enabled = on
             self._changes.rules()
 
-    def set_children(self, rule_id: str, on: bool) -> None:
-        """«Включая дочерние процессы» правила приложений."""
-        if r := self._store.rules.get(rule_id):
-            r.children = on
-            self._changes.rules()
-
     def route_to_group(self, rule_id: str, group_id: str) -> None:
         if (r := self._store.rules.get(rule_id)) and self._store.groups.get(group_id):
             r.action, r.group_id = GROUP, group_id
