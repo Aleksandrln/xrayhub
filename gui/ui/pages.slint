@@ -39,23 +39,19 @@ export component LogPage inherits Rectangle {
             text: T.log.title;
             height: 32px;   // как у страниц с кнопками в строке заголовка
         }
-        HorizontalLayout {
-            spacing: 10px;
-            VerticalLayout {
-                horizontal-stretch: 0;
-                padding-top: 2px;   // панели ниже кнопок и поиска на 4px: строки — по одной середине
-                padding-bottom: 2px;
-                spacing: 12px;
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: 10px;
-                    level-label := Text {
-                        text: T.log.level;
-                        width: max(level-label.preferred-width, source-label.preferred-width);
-                        font-size: Theme.small;
-                        color: Theme.muted;
-                        vertical-alignment: center;
-                    }
+        VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                level-label := Text {
+                    text: T.log.level;
+                    width: max(level-label.preferred-width, source-label.preferred-width);
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
                     Segmented {
                         value: Log.level;
                         items: [
@@ -71,34 +67,7 @@ export component LogPage inherits Rectangle {
                     }
                 }
                 HorizontalLayout {
-                    alignment: start;
-                    spacing: 10px;
-                    source-label := Text {
-                        text: T.log.source;
-                        width: max(level-label.preferred-width, source-label.preferred-width);
-                        font-size: Theme.small;
-                        color: Theme.muted;
-                        vertical-alignment: center;
-                    }
-                    Segmented {
-                        value: Log.source;
-                        items: [
-                            { key: "all", text: T.log.all },
-                            { key: "app", text: "XrayHub" },
-                            { key: "xray", text: "xray" },
-                            { key: "sing-box", text: "sing-box" },
-                        ];
-                        picked(key) => {
-                            Log.source = key;
-                            root.filter();
-                        }
-                    }
-                }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 8px;
-                HorizontalLayout {
+                    horizontal-stretch: 1;
                     alignment: end;
                     spacing: 8px;
                     Button {
@@ -117,7 +86,34 @@ export component LogPage inherits Rectangle {
                         }
                     }
                 }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                source-label := Text {
+                    text: T.log.source;
+                    width: max(level-label.preferred-width, source-label.preferred-width);
+                    font-size: Theme.small;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Segmented {
+                        value: Log.source;
+                        items: [
+                            { key: "all", text: T.log.all },
+                            { key: "app", text: "XrayHub" },
+                            { key: "xray", text: "xray" },
+                            { key: "sing-box", text: "sing-box" },
+                        ];
+                        picked(key) => {
+                            Log.source = key;
+                            root.filter();
+                        }
+                    }
+                }
                 PromptLine {
+                    horizontal-stretch: 1;
                     placeholder: T.log.search;
                     text <=> Log.search;
                     edited => { root.filter(); }
