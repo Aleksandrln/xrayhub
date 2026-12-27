@@ -20,7 +20,8 @@ _THRESHOLDS = {"all": _DEBUG, "info": _INFO, "warning": _WARNING, "error": _ERRO
 _TONES = {_WARNING: YELLOW, _ERROR: RED}
 # Уровень после префикса источника: xray — «[Info]», sing-box и сообщения XrayHub — «INFO».
 _MARK = re.compile(r"\[.*?\] (?:\[(Debug|Info|Warning|Error)\]|(TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC)\b)")
-_MARK_LEVELS = {"trace": _DEBUG, "debug": _DEBUG, "info": _INFO, "warn": _WARNING, "warning": _WARNING}  # прочие — ошибки
+# Пометка → уровень; остальные (ERROR, FATAL, PANIC) — ошибки.
+_MARK_LEVELS = {"trace": _DEBUG, "debug": _DEBUG, "info": _INFO, "warn": _WARNING, "warning": _WARNING}
 _CRASH = re.compile(r"\[(?:xray|sing-box)\b[^]]*\] (?:Failed to start|panic:|fatal error:)")  # падение ядра: без уровня
 _SOURCE = re.compile(r"\[(xray|sing-box)(?: :\d+)?\] ")
 
