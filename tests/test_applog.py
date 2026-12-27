@@ -59,6 +59,31 @@ def test_write_and_thread_exception(log):
 
 
 
+def test_forward(monkeypatch):
+    """Без файла лога (посредник) исключения потоков — в send; связь потеряна — молча."""
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(applog, "_forward", None)
+    sent = []
+
+    def fail():
+        raise KeyError("lang")
+
+    def run():
+        t = threading.Thread(target=fail, name="router-watchdog")
+        t.start()
+        t.join()
+
+    applog.forward(sent.append)
+    run()
+    assert len(sent) == 1 and sent[0].startswith("поток router-watchdog\n") and sent[0].endswith("KeyError: 'lang'")
+
+    def lost(text):
+        raise BrokenPipeError
+
+    applog.forward(lost)
+    applog.crash("место", KeyError("x"))
+
+
 def test_core_event_exception(log):
     """Ошибка подписчика — в файле лога со стеком, поток ядра продолжает работу."""
     applog.start(log)

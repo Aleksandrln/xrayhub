@@ -251,6 +251,18 @@ def test_remote_helper_lost(remote):
         r.ask({"cmd": "conns"})
 
 
+def test_remote_crash_logged(remote):
+    """Посредник упал сам — стек в логе приложения."""
+    r, events, _ = remote
+    r.apply(_CONFIG, {"v": 1})
+    assert _wait(events, State.RUNNING)
+    r._link.send({"apply": None})                    # нет "lang" — KeyError
+    assert _wait(events, State.FAILED) and _detail(events) == T.singbox.helper_exited
+    crash = next(line for line in _log(events) if "KeyError: 'lang'" in line)
+    assert crash.startswith("[сбой] процесс с правами администратора: ") and "in main" in crash
+    assert _log(events)[-1] == "[sing-box] bye"      # роутер остановлен обычным образом
+
+
 def test_remote_guard(remote):
     """Сторожа обновления запускает посредник; ошибка запуска (здесь — нет Program Files) доходит до программы."""
     r, events, _ = remote

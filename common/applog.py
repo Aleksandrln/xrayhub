@@ -3,6 +3,7 @@
 в Slint пишется в него перед аварийным завершением процесса."""
 from __future__ import annotations
 
+import contextlib
 import faulthandler
 import os
 import shutil
@@ -10,6 +11,7 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
@@ -22,6 +24,7 @@ _MAX = 8 << 20  # больше во время работы — копия в .o
 _logfile: TextIO | None = None
 _old: Path | None = None  # xrayhub.old.log
 _console: TextIO | None = None  # stderr консоли: исключения выводятся и туда
+_forward: Callable[[str], None] | None = None  # процесс без своего лога: куда отдавать исключения (forward)
 _writing = threading.Lock()
 
 
@@ -52,8 +55,11 @@ def write(text: str) -> None:
 
 
 def crash(where: str, e: BaseException) -> None:
-    """Исключение со стеком — в файл лога и в консоль."""
+    """Исключение со стеком — в файл лога и в консоль или, без своего лога, — в forward."""
     text = "".join(traceback.format_exception(e))
+    if _forward:
+        with contextlib.suppress(OSError, ValueError):  # связь потеряна: отдать некому
+            _forward(f"{where}\n{text.rstrip()}")
     write(f"{T.app.log_crash}{where}\n{text}")
     if _console:
         _console.write(text)
@@ -72,6 +78,13 @@ def _on_unraisable(u: sys.UnraisableHookArgs) -> None:
     """Исключение в __del__ и при освобождении объекта (pyo3: объект Slint освобождается не в своём потоке)."""
     if u.exc_value is not None:
         crash(u.err_msg or T.app.crash_unraisable.format(type=type(u.object).__name__), u.exc_value)
+
+
+def forward(send: Callable[[str], None]) -> None:
+    """Процесс без своего файла лога (посредник роутера): исключения потоков и crash — в send, приложению."""
+    global _forward
+    _forward = send
+    threading.excepthook = _on_thread_exception
 
 
 def start(path: Path) -> None:
