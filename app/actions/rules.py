@@ -17,7 +17,7 @@ class Rules:
         """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные». Приложения
         с хостами, IP или портами в одном правиле не сочетаются. Правило адресов и сетей — хотя бы на TUN или порты."""
         try:
-            sb_rules.port_items(rule.ports)
+            sb_rules.port_ranges(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
         except ValueError as e:
             return str(e)
@@ -52,7 +52,7 @@ class Rules:
 
     def merge(self, rule_id: str, other_ids: set[str]) -> None:
         """«Сгруппировать с»: приложения правил other_ids — в одно правило (RuleList.merge)."""
-        if self._store.rules.merge(rule_id, other_ids, self._store.settings.children):
+        if self._store.rules.merge(rule_id, other_ids):
             self._changes.rules()
 
     def split(self, rule_id: str) -> None:
@@ -65,6 +65,12 @@ class Rules:
         Правило выключенной группы не действует (Store.rule_on)."""
         if r := self._store.rules.get(rule_id):
             r.enabled = on
+            self._changes.rules()
+
+    def set_children(self, rule_id: str, on: bool) -> None:
+        """«Включая дочерние процессы» правила приложений."""
+        if r := self._store.rules.get(rule_id):
+            r.children = on
             self._changes.rules()
 
     def route_to_group(self, rule_id: str, group_id: str) -> None:

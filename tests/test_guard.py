@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from app.services import tun
-from app.state.models import Settings
 from common import loopback, wfp
 from common.runtime import guard, updater
 from common.texts import T
@@ -108,8 +107,8 @@ def test_guard_failed(guarded, monkeypatch):
 
 
 def test_tun_block_network(tmp_path):
-    """sing-box не работает — сеть не блокируется; каждое состояние — в on_status."""
-    t = tun.Tun(Settings(), tmp_path / "sb.json", lambda *e: None, lambda: None)
+    """Роутер не работает — сеть не блокируется; каждое состояние — в on_status."""
+    t = tun.Tun("router", tmp_path / "sb.json", lambda *e: None, lambda: None)
     seen = []
     t.on_status = seen.append
     try:

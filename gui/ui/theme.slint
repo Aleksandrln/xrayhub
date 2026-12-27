@@ -206,6 +206,7 @@ export component IconButton inherits Rectangle {
     in property <length> size: 16px;
     in property <color> tint: Theme.muted;
     in property <bool> danger;  // красный значок, под курсором — красная подложка
+    in property <bool> on;  // кнопка-переключатель включена: голубой значок на синей подложке
     in property <bool> anchor: true;  // щелчок ставит Anchor под кнопку: меню, открытое ею, — у неё
     callback clicked();
     callback menu();  // правый щелчок, см. MenuArea
@@ -215,11 +216,12 @@ export component IconButton inherits Rectangle {
         width: root.size + 12px;
         height: root.size + 12px;
         border-radius: 4px;
-        background: !area.has-hover ? transparent : root.danger ? Theme.red.transparentize(0.86) : Theme.badge;
+        background: root.on ? (area.has-hover ? Theme.live-border : Theme.active) : !area.has-hover ? transparent
+            : root.danger ? Theme.red.transparentize(0.86) : Theme.badge;
         Icon {
             source: root.icon;
             size: root.size;
-            tint: root.danger ? Theme.red : area.has-hover ? Theme.text : root.tint;
+            tint: root.danger ? Theme.red : root.on ? Theme.accent : area.has-hover ? Theme.text : root.tint;
         }
         area := MenuArea {
             mouse-cursor: pointer;

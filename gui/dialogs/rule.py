@@ -69,8 +69,8 @@ class RuleDialog:
         g.rule_name, g.procs = r.name, "\n".join(r.processes)
         g.domains = ", ".join(host_text(d) for d in r.domains)
         g.ip, g.ports = ", ".join(r.ip_cidr), ", ".join(map(str, r.ports))
-        g.rule_tun, g.rule_ports, g.rule_children = r.via_tun, r.via_ports, r.children
-        g.children_on = ctrl.store.settings.children
+        g.rule_tun, g.rule_ports = r.via_tun, r.via_ports
+        g.rule_children, g.rule_over_parent = r.children, not r.obey
         self._server = None
         known = r.action in (DIRECT, BLOCK) or r.action == GROUP and ctrl.store.groups.get(r.group_id) is not None
         self._choose(rule_choice(r if known else None))
@@ -115,7 +115,7 @@ class RuleDialog:
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
                        ports=ports if site else [], action=action, group_id=group_id,
                        via_tun=g.rule_tun or not site, via_ports=g.rule_ports and site,
-                       children=r.children if site else g.rule_children)
+                       children=g.rule_children, obey=not g.rule_over_parent)
         ctrl = self._win.ctrl
         if err := ctrl.rules.check(replace(rule, action=DIRECT) if action == _NEW else rule):
             self._layer.error(err)

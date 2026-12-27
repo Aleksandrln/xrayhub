@@ -1,7 +1,6 @@
 """XrayCore.apply: дифф серверов портов и пользователей хаба → вызовы API (xray не нужен)."""
 import pytest
 
-from common import loopback
 from engine.status import State
 from engine.xray import config as xray_config, core
 from engine.xray.core import XrayCore
@@ -70,23 +69,23 @@ def test_switch_server(running):
     assert calls["remove_outbounds"] == ["px-1-1"]
     routing = calls["set_routing"]["routing"]
     assert [(r["ruleTag"], r["inboundTag"], r["user"]) for r in routing["rules"]] == [
-        ("refuse", ["hub"], ["refuse"]), ("r-1-3-0", ["hub"], ["port-1"]), ("r-2-2-0", ["hub"], ["port-2"])]
+        ("r-1-3-0", ["hub"], ["port-1"]), ("r-2-2-0", ["hub"], ["port-2"])]
     assert [b["tag"] for b in routing["balancers"]] == ["bl-2-2"]
     assert c.active == {1, 2} and events == [("server", {"group": 1, "ok": True, "error": ""})]
 
 
 def test_users_added_before_rules_removed_after(running):
-    """Пользователь слота правила приложений: добавляется до замены правил, удаляется после."""
+    """Новый пользователь хаба: добавляется до замены правил, удаляется после."""
     c, api, _ = running
-    c.apply(dict(c._live), _USERS | {"slot-1": 2})
+    c.apply(dict(c._live), _USERS | {"app-2": 2})
     assert _names(api) == ["add_users", "set_routing"]
     ib = dict(api.calls)["add_users"]
     assert ib["tag"] == "hub" and ib["port"] == c.hub_port and [u["email"] for u in ib["settings"]["clients"]] == [
-        "slot-1"]
-    assert dict(api.calls)["set_routing"]["routing"]["rules"][2]["user"] == ["port-2", "slot-1"]
+        "app-2"]
+    assert dict(api.calls)["set_routing"]["routing"]["rules"][1]["user"] == ["app-2", "port-2"]
     api.calls.clear()
     c.apply(dict(c._live), dict(_USERS))
-    assert [(n, a) for n, a in api.calls if a][-1] == ("remove_users", ("hub", ["slot-1"]))
+    assert [(n, a) for n, a in api.calls if a][-1] == ("remove_users", ("hub", ["app-2"]))
 
 
 def test_remove_port_drops_balancer(running):
@@ -178,12 +177,12 @@ def test_output_without_own_time(running):
 
 
 def test_rates_by_hub_users(running):
-    """Статистика порта — счётчики его пользователей хаба: передний процесс и слоты правил приложений."""
+    """Статистика порта — счётчики его пользователей хаба: передний процесс и роутер."""
     c, _, _ = running
-    c._live_users = _USERS | {"slot-0": 1, "slot-1": 1}
-    c._rates({"user>>>port-1>>>traffic>>>uplink": 10, "user>>>slot-0>>>traffic>>>uplink": 10})
-    rates = c._rates({"user>>>port-1>>>traffic>>>uplink": 20, "user>>>slot-0>>>traffic>>>uplink": 14,
-                      "user>>>slot-1>>>traffic>>>uplink": 6, "inbound>>>hub>>>traffic>>>uplink": 100})
+    c._live_users = _USERS | {"app-1": 1, "gone": 1}
+    c._rates({"user>>>port-1>>>traffic>>>uplink": 10, "user>>>app-1>>>traffic>>>uplink": 10})
+    rates = c._rates({"user>>>port-1>>>traffic>>>uplink": 20, "user>>>app-1>>>traffic>>>uplink": 14,
+                      "user>>>gone>>>traffic>>>uplink": 6, "inbound>>>hub>>>traffic>>>uplink": 100})
     assert set(rates) == {1, 2} and rates[1].up_bytes == 14 and rates[1].up > 0 and rates[2].up_bytes == 0
 
 
@@ -198,22 +197,3 @@ def test_busy_hub_port_moves(running, monkeypatch):
     c._launch()
     assert c.hub_port != old and ("hub", {"port": c.hub_port}) in events
     assert started[0]["inbounds"][0]["port"] == c.hub_port and started[0]["inbounds"][0]["protocol"] == "vless"
-
-
-def test_hub_has_refuse_user(monkeypatch):
-    """Вход хаба при запуске — с пользователем отказа, правило ведёт его в outbound refuse."""
-    c = XrayCore("xray", lambda kind, data: None, "secret")
-    started = []
-
-    def start(config, api_port):
-        started.append(config)
-        raise OSError("stop")
-
-    monkeypatch.setattr(c._xray, "start", start)
-    c._launch()
-    hub = next(ib for ib in started[0]["inbounds"] if ib["tag"] == xray_config.HUB_TAG)
-    assert hub["settings"]["clients"] == [{"id": loopback.user_id("secret", "refuse"), "email": "refuse"}]
-    assert started[0]["routing"]["rules"] == [{"ruleTag": "refuse", "inboundTag": ["hub"], "user": ["refuse"],
-                                               "outboundTag": "refuse"}]
-    refuse = next(o for o in started[0]["outbounds"] if o["tag"] == "refuse")
-    assert refuse["settings"]["finalRules"] == [{"action": "block"}] and refuse["settings"]["redirect"]

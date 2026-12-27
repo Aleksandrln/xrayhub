@@ -78,7 +78,7 @@ class Store:
         except OSError:
             pass
         self.path = root / "state.json"
-        self.singbox_config = root / "sing-box" / "config.json"  # пишет Tun; рядом cache.db и rules/ (sing-box)
+        self.singbox_config = root / "sing-box" / "config.json"  # пишет Router; рядом cache.db (sing-box)
         self.log = logs / "xrayhub.log"  # пишет applog
         self.settings = Settings()
         self.catalog = Catalog()

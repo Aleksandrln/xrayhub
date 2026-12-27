@@ -14,23 +14,34 @@ from .process import Process
 class Program:
     """Управляет `Process`: запуск и остановка, разовые команды, вывод и ожидание запущенного процесса.
 
-    Вывод читает фоновый поток: строки идут в on_line (из этого потока) и в хвост `last_lines`.
-    Пайп дочитывается всегда, иначе процесс встанет на заполненном буфере."""
+    Вывод читает фоновый поток: строки идут в on_line (из этого потока) и в хвост `last_lines`. Процесс, который
+    отвечает на команды (spawn с on_answer), пишет ответы в stdout, а вывод для лога — в stderr: потоков два.
+    Пайпы дочитываются всегда, иначе процесс встанет на заполненном буфере."""
 
     def __init__(self, exe: Executable, on_line: Callable[[str], None] | None = None, tail: int = 300) -> None:
         self._proc = Process(exe)
         self._reader_name, self._on_line = f"{Path(exe.path).stem}-out", on_line
         self._tail: collections.deque[str] = collections.deque(maxlen=tail)
-        self._reader: threading.Thread | None = None
+        self._readers: list[threading.Thread] = []
 
-    def spawn(self, args: list[str], stdin: bytes | None = None) -> None:
-        """Запустить процесс, предыдущий завершается. OSError — не удалось запустить."""
-        self.stop()  # и дождаться потока чтения: хвост старого процесса не должен попасть в новый
+    def spawn(self, args: list[str], stdin: bytes | None = None,
+              on_answer: Callable[[str | None], None] | None = None) -> None:
+        """Запустить процесс, предыдущий завершается. on_answer — процесс принимает команды (write): строки его stdout,
+        None — вывод кончился, процесс завершается. OSError — не удалось запустить."""
+        self.stop()  # и дождаться потоков чтения: хвост старого процесса не должен попасть в новый
         self._tail.clear()
-        self._proc.start(args, stdin)
-        self._reader = threading.Thread(target=self._read, args=(self._proc.lines(),),
-                                        name=self._reader_name, daemon=True)
-        self._reader.start()
+        self._proc.start(args, stdin, talk=on_answer is not None)
+        self._readers = [threading.Thread(target=self._read, args=(self._proc.lines(err=on_answer is not None),),
+                                          name=self._reader_name, daemon=True)]
+        if on_answer:
+            self._readers.append(threading.Thread(target=self._read_answers, args=(self._proc.lines(), on_answer),
+                                                  name=f"{self._reader_name}-answers", daemon=True))
+        for t in self._readers:
+            t.start()
+
+    def write(self, line: str) -> None:
+        """Команда процессу, запущенному с on_answer. OSError — он завершился."""
+        self._proc.write(line.encode() + b"\n")
 
     def call(self, args: list[str], stdin: bytes | None = None, timeout: float = 10) -> Result:
         """Разовая команда того же исполняемого файла, независимая от запущенного процесса."""
@@ -38,8 +49,7 @@ class Program:
 
     def stop(self) -> None:
         self._proc.stop()
-        if self._reader:
-            self._reader.join(1)
+        self._join()
 
     @property
     def alive(self) -> bool:
@@ -62,9 +72,20 @@ class Program:
 
     def last_lines(self, n: int) -> str:
         """Для завершившегося процесса сначала ждёт, пока поток дочитает пайп."""
-        if self._reader and not self.alive:
-            self._reader.join(1)
+        if not self.alive:
+            self._join()
         return "\n".join(list(self._tail)[-n:])
+
+    def _join(self) -> None:
+        for t in self._readers:
+            if t is not threading.current_thread():
+                t.join(1)
+
+    @staticmethod
+    def _read_answers(lines: Iterator[str], on_answer: Callable[[str | None], None]) -> None:
+        for line in lines:
+            on_answer(line)
+        on_answer(None)
 
     def _read(self, lines: Iterator[str]) -> None:
         for line in lines:
