@@ -166,7 +166,14 @@ export global Prefs {
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
     in-out property <string> port-login;
     in-out property <string> port-password;
+    in property <bool> saved-port-lock;  // пароль портов из настроек
+    in property <string> saved-port-login;
+    in property <string> saved-port-password;
+    out property <bool> port-auth-changed: port-lock != saved-port-lock
+        || (port-lock && (port-login != saved-port-login || port-password != saved-port-password));
     callback port-lock-toggled();
+    callback apply-port-auth();
+    callback cancel-port-auth();
     in-out property <string> first-port;
     in-out property <string> probe-url;
     in-out property <string> ip-url;
@@ -175,7 +182,7 @@ export global Prefs {
     in-out property <bool> auto-refresh;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
-    in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
+    in property <int> saved-language;  // пункт языка из настроек: другой выбран — ApplyButtons
     callback browse-xray();
     callback save();
     callback apply-language();
@@ -260,9 +267,30 @@ component RowField inherits HorizontalLayout {
     @children
 }
 
+// Поле изменено, но не сохранено: применить только его (галочка) или вернуть сохранённое (крестик).
+component ApplyButtons inherits HorizontalLayout {
+    callback apply();
+    callback cancel();
+    IconButton {
+        icon: @image-url("icons/check.svg");
+        tint: Theme.accent;
+        hint: T.common.apply;
+        anchor: false;
+        clicked => { root.apply(); }
+    }
+    IconButton {
+        icon: @image-url("icons/close.svg");
+        hint: T.common.cancel;
+        anchor: false;
+        clicked => { root.cancel(); }
+    }
+}
+
+// Вложенные элементы — слева от переключателя: он не сдвигается, когда они появляются.
 component SwitchField inherits RowField {
     in-out property <bool> checked;
     callback toggled();
+    @children
     Switch {
         checked <=> root.checked;
         toggled => { root.toggled(); }
@@ -326,12 +354,9 @@ export component SettingsPage inherits Rectangle {
                                 model: Prefs.languages;
                                 current-index <=> Prefs.language;
                             }
-                            if Prefs.language != Prefs.saved-language: IconButton {
-                                icon: @image-url("icons/check.svg");
-                                tint: Theme.accent;
-                                hint: T.settings.language_apply;
-                                anchor: false;
-                                clicked => { Prefs.apply-language(); }
+                            if Prefs.language != Prefs.saved-language: ApplyButtons {
+                                apply => { Prefs.apply-language(); }
+                                cancel => { Prefs.language = Prefs.saved-language; }
                             }
                         }
                     }
@@ -401,6 +426,10 @@ export component SettingsPage inherits Rectangle {
                             hint: T.settings.port_password_hint;
                             checked <=> Prefs.port-lock;
                             toggled => { Prefs.port-lock-toggled(); }
+                            if Prefs.port-auth-changed: ApplyButtons {
+                                apply => { Prefs.apply-port-auth(); }
+                                cancel => { Prefs.cancel-port-auth(); }
+                            }
                         }
                         if Prefs.port-lock: HorizontalLayout {
                             spacing: 16px;
