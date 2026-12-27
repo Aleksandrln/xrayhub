@@ -16,7 +16,8 @@ from gui.kit.theme import MUTED, RED, YELLOW
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import RulesPage
-from gui.present import CORES, action_name, conn_out, conn_rule, off_fate, rule_speeds, rule_target, sub_usage
+from gui.present import CORES, action_name, conn_out, conn_rule, exe_name, off_fate, rule_speeds, rule_target, \
+    rule_title, sub_usage
 
 
 def test_rule_speeds():
@@ -88,6 +89,17 @@ def test_chips():
     assert _rule_chip(many, False)["hint"] == "a.exe, b.exe"  # fate "" — без подсказки
     named = _rule_chip(Rule(name="Moba", processes=["a.exe", "b.exe"]), False)
     assert (named["name"], named["count"]) == ("Moba", "2")
+
+
+def test_folder_names():
+    """Папка — имя с разделителем, корень диска — весь путь; в подсказке чипа — полный путь."""
+    assert [exe_name(p) for p in ("D:\\Games\\", "D:\\", "/opt/games/", "D:\\Games\\x.exe", "")] == [
+        "Games\\", "D:\\", "games/", "x.exe", ""]
+    one, two = Rule(processes=["D:\\Games\\"]), Rule(processes=["x.exe", "D:\\Games\\"])
+    assert rule_title(two) == "x.exe, Games\\"
+    assert [(c["name"], c["hint"]) for c in (_rule_chip(one, False), _rule_chip(two, False))] == [
+        ("Games\\", "D:\\Games\\"), ("x.exe", "x.exe, D:\\Games\\")]
+    assert [c["hint"] for c in _exe_chips(two, set())] == ["", "D:\\Games\\"]
 
 
 def test_apps_row():

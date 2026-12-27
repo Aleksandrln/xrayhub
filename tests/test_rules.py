@@ -1,6 +1,6 @@
 """app/actions/rules.py и app/state/rules.py: порядок, проверка, объединение, включение правил."""
 from app.state.models import GROUP, Rule
-from app.state.rules import RuleList
+from app.state.rules import RuleList, app_key, folder_path
 from engine.routing.plan import BLOCK, DIRECT
 from fakes import loaded, saved
 
@@ -163,3 +163,38 @@ def test_bound_apps(two_subs):
     assert c.store.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe" and c.store.apps["skype.exe"] == ""
     s = saved(c)
     assert s.apps["zoom.exe"] == "C:\\Apps\\Zoom.exe"
+
+
+def test_folder_keys():
+    """Папка сравнивается по всему пути, exe — по имени; разделители папки приводятся к одному виду."""
+    assert app_key("D:\\Games\\") == "d:\\games\\" and app_key("D:\\Games\\X.exe") == "x.exe"
+    assert app_key("D:\\") == "d:\\" and app_key("\\\\srv\\share\\") == "\\\\srv\\share\\"
+    assert folder_path("D:\\Games") == folder_path("D:\\\\Games\\\\") == folder_path("D:\\Games/") == "D:\\Games\\"
+    assert folder_path("D:\\") == "D:\\" and folder_path("/opt/games") == "/opt/games/"
+
+
+def test_folder_rules(routed, tmp_path):
+    """Одноимённые папки в разных местах — в разных правилах; та же папка в другом регистре переходит в новое."""
+    c, g, applied = routed
+    c.rules.save(Rule("a", ["D:\\Games\\", "games.exe"]))
+    c.rules.save(Rule("b", ["E:\\Games\\"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("c", ["C:\\"]))
+    c.rules.save(Rule("d", ["D:\\"]))
+    rules = c.store.rules
+    assert [(r.name, r.processes) for r in rules] == [
+        ("a", ["D:\\Games\\", "games.exe"]), ("b", ["E:\\Games\\"]), ("c", ["C:\\"]), ("d", ["D:\\"])]
+    assert applied[-1]["rules"][0]["apps"] == ["D:\\Games\\", "games.exe"]
+    assert rules.bindings() == {"e:\\games\\": g.id}
+    assert set(c.store.apps) == {"games.exe"}                    # папка — не приложение: значка у неё нет
+    c.rules.save(Rule("e", ["d:\\games\\"]))
+    assert [(r.name, r.processes) for r in rules][0] == ("a", ["games.exe"])
+    assert loaded(tmp_path).rules[-1].processes == ["d:\\games\\"]
+    rules.add([Rule("f", ["D:\\GAMES\\", "F:\\Games\\"])])       # как из архива: занятая папка остаётся в своём
+    assert rules[-1].processes == ["F:\\Games\\"]
+
+
+def test_folder_needs_full_path(routed):
+    c, _, _ = routed
+    assert c.rules.check(Rule("", ["D:\\Games\\", "x.exe"])) == ""
+    for bad in ("Games\\", "D:Games\\", "%APPDATA%\\Games\\", "\\Games\\"):
+        assert bad in c.rules.check(Rule("", ["x.exe", bad]))

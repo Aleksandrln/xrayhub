@@ -9,6 +9,7 @@ from urllib.parse import quote
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
+from app.state.rules import is_folder
 from common import loopback
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
@@ -43,16 +44,21 @@ def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
             "hint": "\n".join(hint)}
 
 
+def _place(process: str) -> str:
+    """В подсказке чипа: exe — имя, папка — весь путь: одноимённых бывает несколько."""
+    return process if is_folder(process) else exe_name(process)
+
+
 def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
     правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
     в подсказке — куда идёт его трафик (fate, present.off_fate; "" — без неё). Свёрнутая группа — такие чипы,
-    в раскрытой — правило целиком у кусков подложки его exe."""
+    в раскрытой — правило целиком у кусков подложки его exe. У папки в подсказке — путь."""
     off = [T.groups.app_disabled.format(fate=fate)] * bool(fate and not r.enabled)
-    exes = [exe_name(p) for p in r.processes]
-    if len(exes) < 2:
-        return _chip(r, rule_title(r), off, checked)
-    return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked) | {"count": str(len(exes))}
+    if len(r.processes) < 2:
+        return _chip(r, rule_title(r), off + [p for p in r.processes if is_folder(p)], checked)
+    name = r.name or exe_name(r.processes[0])
+    return _chip(r, name, [*off, ", ".join(map(_place, r.processes))], checked) | {"count": str(len(r.processes))}
 
 
 def rule_picks(r: Rule) -> set[tuple[str, str]]:
@@ -61,10 +67,11 @@ def rule_picks(r: Rule) -> set[tuple[str, str]]:
 
 
 def _exe_chips(r: Rule, picked: set[tuple[str, str]]) -> list[dict]:
-    """Чипы exe правила в раскрытой группе, без подсказки (куда идёт трафик выключенного — note подложки): exe —
-    перетаскивается и отмечается только он, stay — сколько exe останется в правиле."""
+    """Чипы exe правила в раскрытой группе, подсказка — только путь папки (куда идёт трафик выключенного — note
+    подложки): exe — перетаскивается и отмечается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
-    return [_chip(r, exe_name(p), [], (r.id, p) in picked) | {"exe": p, "stay": stay} for p in r.processes]
+    return [_chip(r, exe_name(p), [p] if is_folder(p) else [], (r.id, p) in picked) | {"exe": p, "stay": stay}
+            for p in r.processes]
 
 
 def _size(r: Rule) -> int:

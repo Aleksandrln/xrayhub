@@ -71,6 +71,7 @@ export global Dialogs {
     callback cancel();
     callback generate-hwid();
     callback browse();
+    callback browse-folder();
     callback running();
     callback procs-edited();
     callback action-pick();
@@ -374,6 +375,10 @@ component RuleForm inherits Card {
                 if Dialogs.can-browse: Button {
                     text: T.rule_dialog.browse;
                     clicked => { Dialogs.browse(); }
+                }
+                if Dialogs.can-browse: Button {
+                    text: T.rule_dialog.browse_folder;
+                    clicked => { Dialogs.browse-folder(); }
                 }
                 Button {
                     text: T.rule_dialog.running;

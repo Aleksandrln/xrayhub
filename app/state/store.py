@@ -13,7 +13,7 @@ from common.parser.models import Server
 from .catalog import MANUAL, Catalog
 from .groups import GroupList
 from .models import GROUP, Group, Rule, Settings, Subscription, View
-from .rules import RuleList, app_name
+from .rules import RuleList, app_key, is_folder
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
 _VERSION = 1
@@ -121,9 +121,10 @@ class Store:
             tmp.replace(self.path)
 
     def remember_apps(self, *processes: str) -> None:
-        """Приложения правил и processes (имена exe или пути) — в известные; путь запоминается, если он указан."""
-        for p in [p for r in self.rules for p in r.processes] + list(processes):
-            name = app_name(p)
+        """Приложения правил и processes (имена exe или пути) — в известные; путь запоминается, если он указан.
+        Папки пропускаются: это не программа, значка у неё нет."""
+        for p in [p for r in self.rules for p in r.processes if not is_folder(p)] + list(processes):
+            name = app_key(p)
             path = p if p.lower() != name else ""
             if path or name not in self.apps:
                 self.apps[name] = path

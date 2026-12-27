@@ -6,9 +6,9 @@
 
 - Объекты Slint (компоненты, глобалы, модели, картинки, таймеры) трогает только главный поток, из другого — аварийное завершение.
 - События из фоновых потоков — только через `Controller.events` (queue). Опрос — `MainWindow._on_poll` (таймер, 100 мс): событие `kind` (`common.events.Event`) уходит в `MainWindow._on_<kind>`, исключение в нём не останавливает опрос. Новый вид события — член `Event` и метод `_on_<вид>` (`tests/test_events.py`); `post_event` — только с `Event`.
-- Фоновая работа окна — `MainWindow.background(work, then)` (пул `gui`) и `pick_file` (пул `pick`); `then` и `on_pick` вызываются в главном потоке.
+- Фоновая работа окна — `MainWindow.background(work, then)` (пул `gui`) и `pick_file`, `pick_folder` (пул `pick`); `then` и `on_pick` вызываются в главном потоке.
 - Объекты Slint не держать в циклах ссылок, которые могут стать мусором: сборщик циклов Python срабатывает в любом потоке, и освобождение `Timer` или структуры там аварийно завершает процесс («PyTimer is unsendable, but sent to another thread»). Долгоживущие объекты Slint держит владелец до выхода; скомпилированный модуль разметки живёт до выхода (`ui._modules`).
-- Колбэки Slint назначаются только через `MainWindow.bind`: исключение обработчика — строка «[сбой] traceback» в логе и тост (под pythonw stderr нет). Обработчик — метод `on_*` (`_on_*`), lambda только передаёт ему аргументы; так же у таймеров, пунктов меню, `pick_file`, `confirm` и диалогов (`tests/test_callbacks.py`).
+- Колбэки Slint назначаются только через `MainWindow.bind`: исключение обработчика — строка «[сбой] traceback» в логе и тост (под pythonw stderr нет). Обработчик — метод `on_*` (`_on_*`), lambda только передаёт ему аргументы; так же у таймеров, пунктов меню, `pick_file`, `pick_folder`, `confirm` и диалогов (`tests/test_callbacks.py`).
 
 ## Перерисовка
 

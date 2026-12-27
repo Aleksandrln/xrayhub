@@ -28,6 +28,15 @@ def test_rule_dialog_new_group_name():
     assert all(r.action == GROUP and r.group_id == "g" and not r.children and r.obey for r in saved)
 
 
+def test_rule_dialog_folder(tmp_path):
+    """Существующая папка из поля получает разделитель на конце, прочие строки — как введены."""
+    (tmp_path / "games").mkdir()
+    (tmp_path / "x.exe").touch()
+    lines = [f"{tmp_path}/games", f"{tmp_path}/x.exe", "games", "D:\\\\Games\\"]
+    assert [rule._folder_line(x) for x in lines] == [f"{tmp_path}/games/", f"{tmp_path}/x.exe", "games", "D:\\Games\\"]
+    assert rule._apps_title(["D:\\Games\\", "D:\\", "Steam.exe"]) == "Games, Steam"
+
+
 def test_subscription_dialog_server_link(tmp_path):
     """Новая подписка принимает и ссылку на сервер, правка подписки — только URL."""
     store = Store(tmp_path)

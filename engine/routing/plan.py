@@ -23,7 +23,7 @@ class Route:
     с остальными условиями не сочетаются."""
     id: str
     target: str
-    processes: list[str] = field(default_factory=list)  # имена exe или полные пути
+    processes: list[str] = field(default_factory=list)  # имена exe, полные пути, папки с «\» на конце
     domains: list[str] = field(default_factory=list)    # суффиксы
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"

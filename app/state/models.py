@@ -200,7 +200,7 @@ class Rule(_Record):
     и на процессы, которые они запускают; obey — подчиняется такому правилу программы, запустившей приложение,
     если оно не DIRECT."""
     name: str = ""
-    processes: list[str] = field(default_factory=list)  # имена exe или полные пути
+    processes: list[str] = field(default_factory=list)  # имена exe, полные пути, папки с «\» на конце
     domains: list[str] = field(default_factory=list)    # суффиксы доменов
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # порты и диапазоны назначения

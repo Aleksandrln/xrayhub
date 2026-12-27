@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import uuid
 from collections.abc import Callable
 from ctypes import wintypes as w
 from typing import TextIO
@@ -16,6 +17,8 @@ IS_WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # автозапуск, HKCU
 _RDP_KEY = r"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp"
+_FILE_OPEN_DIALOG = uuid.UUID("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7").bytes_le    # CLSID_FileOpenDialog
+_I_FILE_OPEN_DIALOG = uuid.UUID("d57c7288-d4ad-4768-be02-9d969532d960").bytes_le  # IID_IFileOpenDialog
 
 if IS_WINDOWS:
     import msvcrt
@@ -116,6 +119,12 @@ if IS_WINDOWS:
             ("nFileExtension", w.WORD), ("lpstrDefExt", w.LPCWSTR), ("lCustData", w.LPARAM), ("lpfnHook", w.LPVOID),
             ("lpTemplateName", w.LPCWSTR), ("pvReserved", w.LPVOID), ("dwReserved", w.DWORD), ("FlagsEx", w.DWORD)]
 
+    _ole32 = ctypes.WinDLL("ole32")
+    _ole32.CoInitializeEx.argtypes = (w.LPVOID, w.DWORD)
+    # GUID — указателем на его 16 байт
+    _ole32.CoCreateInstance.argtypes = (ctypes.c_char_p, w.LPVOID, w.DWORD, ctypes.c_char_p,
+                                        ctypes.POINTER(ctypes.c_void_p))
+    _ole32.CoTaskMemFree.argtypes = (w.LPVOID,)
     _comdlg32 = ctypes.WinDLL("comdlg32")
     _comdlg32.GetOpenFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
     _comdlg32.GetSaveFileNameW.argtypes = (ctypes.POINTER(_OpenFileName),)
@@ -406,7 +415,7 @@ def pick_file(title: str, filters: list[tuple[str, str]], save_as: str = "") -> 
     Блокирует поток до закрытия диалога: вызывать не из потока интерфейса."""
     if not IS_WINDOWS:
         return ""
-    ctypes.WinDLL("ole32").CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED: диалог использует COM
+    _ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED: диалог использует COM
     spec = ctypes.create_unicode_buffer("".join(f"{d}\0{m}\0" for d, m in filters) + "\0")
     path = ctypes.create_unicode_buffer(save_as, 1024)
     ext = os.path.splitext(save_as)[1].lstrip(".") or None
@@ -417,6 +426,44 @@ def pick_file(title: str, filters: list[tuple[str, str]], save_as: str = "") -> 
                         Flags=0x2 | 0x800 | 0x8 if save_as else 0x1000 | 0x800 | 0x8)
     dialog = _comdlg32.GetSaveFileNameW if save_as else _comdlg32.GetOpenFileNameW
     return path.value if dialog(ctypes.byref(ofn)) else ""
+
+
+def _com_call(obj: ctypes.c_void_p, index: int, types: tuple = (), *args: object) -> int:
+    """Метод COM-объекта по номеру в таблице; types — типы аргументов. HRESULT, меньше нуля — ошибка или отмена."""
+    table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[index])(obj, *args)
+
+
+def pick_folder(title: str) -> str:
+    """Диалог выбора папки (IFileOpenDialog: в GetOpenFileName папку не выбрать). "" — отмена или не Windows.
+    Блокирует поток до закрытия диалога: вызывать не из потока интерфейса."""
+    if not IS_WINDOWS:
+        return ""
+    _ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED: диалог использует COM
+    dialog, item, name, options = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p(), w.DWORD()
+    if _ole32.CoCreateInstance(_FILE_OPEN_DIALOG, None, 1, _I_FILE_OPEN_DIALOG, ctypes.byref(dialog)) < 0:
+        return ""
+    pointer = ctypes.POINTER(ctypes.c_void_p)
+    try:
+        _com_call(dialog, 10, (ctypes.POINTER(w.DWORD),), ctypes.byref(options))      # GetOptions
+        # SetOptions: FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR
+        _com_call(dialog, 9, (w.DWORD,), options.value | 0x20 | 0x40 | 0x8)
+        _com_call(dialog, 17, (w.LPCWSTR,), title)                                    # SetTitle
+        if _com_call(dialog, 3, (w.HWND,), None) < 0:                                 # Show
+            return ""
+        if _com_call(dialog, 20, (pointer,), ctypes.byref(item)) < 0:                 # GetResult
+            return ""
+        try:
+            # IShellItem.GetDisplayName(SIGDN_FILESYSPATH)
+            if _com_call(item, 5, (w.DWORD, pointer), 0x80058000, ctypes.byref(name)) < 0:
+                return ""
+            path = ctypes.wstring_at(name)
+            _ole32.CoTaskMemFree(name)
+            return path
+        finally:
+            _com_call(item, 2)                                                        # Release
+    finally:
+        _com_call(dialog, 2)
 
 
 def _own_windows() -> list[int]:
