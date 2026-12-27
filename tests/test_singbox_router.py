@@ -145,14 +145,14 @@ def test_crash_restarts_with_last_rules(router):
 
 
 def test_retry_pauses(router):
-    """Паузы 1, 2, затем 5 с; правка правил между попытками запуск не ускоряет, действует со следующей попытки."""
+    """Три попытки через 1 с, затем паузы растут до 30 с; правка правил между попытками запуск не ускоряет, действует со следующей попытки."""
     r, events, _ = router
     r.apply(_CONFIG, {"fail": 1})
     r.apply(_CONFIG, {"fail": 2})
     assert _states(events) == [State.STARTING, State.FAILED]
     with r._lock:
         assert 0 < r._backoff.left <= 1
-        assert [r._backoff.failed() for _ in range(4)] == [2, 5, 5, 5]
+        assert [r._backoff.failed() for _ in range(6)] == [1, 5, 10, 20, 30, 30]
         r._backoff._retry_at = 0
     r.apply(_CONFIG, {"v": 3})
     assert _wait(events, State.RUNNING) and _rules(r) == {"v": 3}

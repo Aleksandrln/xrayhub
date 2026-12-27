@@ -15,7 +15,7 @@ from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import RouterError, SingBox
 
 _POLL_INTERVAL = 2.0
-_RETRY_DELAYS = (1, 2, 5)  # с: после третьей неудачи подряд — раз в 5 с
+_RETRY_DELAYS = (1, 1, 5, 10, 20, 30)  # с: первые три попытки — подряд, дальше паузы растут
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
