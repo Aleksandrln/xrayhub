@@ -47,7 +47,8 @@ def _roundtrip(store: Store, tmp_path, parts=set(archive.PARTS), servers=True) -
 def test_roundtrip_parts_and_local_settings(tmp_path):
     found = _roundtrip(_store(tmp_path), tmp_path)
     assert found.parts == set(archive.PARTS) and found.has_servers and not found.skipped
-    assert found.settings.first_port == 20000 and found.settings.routing_enabled is True  # не уходит в архив: значение по умолчанию
+    assert found.settings.first_port == 20000
+    assert found.settings.routing_enabled is True      # не уходит в архив: значение по умолчанию
     assert found.sources == {"a1": "https://a.example/sub"}
     local = Store(tmp_path / "b")
     local.settings.routing_enabled = False

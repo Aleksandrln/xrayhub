@@ -3,7 +3,6 @@ import base64
 import contextlib
 import socket
 import threading
-from concurrent.futures import Future
 
 import pytest
 
@@ -126,14 +125,6 @@ class _FakeXray:
         pass
 
 
-def _run_now(self, fn, *args) -> Future:
-    """ThreadPool.submit без потоков: задача выполняется сразу."""
-    fn(*args)
-    done = Future()
-    done.set_result(None)
-    return done
-
-
 @pytest.fixture
 def fake_xray(monkeypatch):
     _FakeXray.configs = []
@@ -142,8 +133,7 @@ def fake_xray(monkeypatch):
     return _FakeXray
 
 
-def test_check(fake_xray, monkeypatch):
-    monkeypatch.setattr(probe.ThreadPool, "submit", _run_now)
+def test_check(inline_pool, fake_xray):
     events = []
     pings = probe.Pings(lambda *e: events.append(e))
     good, bad = _server("a"), _server("b", ok=False)
@@ -156,9 +146,8 @@ def test_check(fake_xray, monkeypatch):
     assert config["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
 
 
-def test_check_through_ports(fake_xray, monkeypatch):
+def test_check_through_ports(inline_pool, fake_xray):
     """Сервер на порту ядра — через этот порт, без временного xray; остальные — во временном."""
-    monkeypatch.setattr(probe.ThreadPool, "submit", _run_now)
     pings = probe.Pings(lambda *e: None)
     a, b = _server("a"), _server("b")
     pings.check([a], "xray", ports={a.id: 12334})
@@ -183,9 +172,8 @@ def test_check_error_is_event(fake_xray, monkeypatch):
     assert done.wait(5) and events[-1] == ("error", "RuntimeError: bug")
 
 
-def test_check_xray_not_started(fake_xray, monkeypatch):
+def test_check_xray_not_started(inline_pool, fake_xray, monkeypatch):
     """xray не запустился: ошибка, у серверов вне портов — прежние значения, сервер на порту проверяется."""
-    monkeypatch.setattr(probe.ThreadPool, "submit", _run_now)
 
     def fail(self, config):
         raise OSError("нет xray")

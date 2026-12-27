@@ -1,3 +1,4 @@
+"""gui/present.py и подписи карточек групп и правил."""
 from __future__ import annotations
 
 import time
@@ -8,13 +9,13 @@ from app.state.groups import GroupList
 from app.state.models import GROUP, Group, Rule, SubInfo
 from app.state.store import Store
 from common.parser.models import Server
+from common.texts import T
 from engine.routing.plan import BLOCK
 from engine.status import GroupStats
-from common.texts import T
+from gui.kit.theme import MUTED, RED, YELLOW
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import RulesPage
-from gui.kit.theme import MUTED, RED, YELLOW
 from gui.present import CORES, action_name, conn_out, conn_rule, off_fate, rule_speeds, rule_target, sub_usage
 
 
@@ -44,7 +45,6 @@ def test_rule_on():
     assert not store.rule_on(Rule(action=GROUP, group_id=on.id, enabled=False))
     assert store.rule_on(Rule(action=GROUP, group_id="gone"))
     assert store.rule_on(Rule(action=BLOCK, group_id=off.id))
-
 
 
 def test_counters_volume():

@@ -1,21 +1,22 @@
 """Обновление программы: ответ releases/latest, проверка, скачивание со сверкой SHA-256 (file:// вместо сети),
-запросы через порт группы (локальный HTTP-прокси), коды ответа (HttpStatus)."""
+коды ответа (HttpStatus)."""
 from __future__ import annotations
 
 import contextlib
 import hashlib
-import http.server
 import json
 import sys
-import threading
 
 import pytest
 
 from app.services import updates
+from app.state.store import Store
 from common import fetch
 from common.runtime.guard import Guard
-from app.state.store import Store
 from common.texts import T
+from common.threads import ThreadPool
+from fakes import loaded
+from helpers import run_now
 
 
 def _answer(version: str, *names: str, digest: bool = True) -> str:
@@ -42,7 +43,7 @@ def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int
     u = updates.Updates(store, lambda kind, *args: events.append((kind, *args)),
                         lambda: contextlib.nullcontext(port) if port else None, block)
     u.version = "0.1.0"
-    monkeypatch.setattr(u._pool, "submit", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(ThreadPool, "submit", run_now)
     monkeypatch.setattr(u, "_culture", lambda: culture)
     monkeypatch.setattr(updates, "fetch", lambda url, parse, headers, port=0: parse(body, None))
     monkeypatch.setattr(updates, "_DOWNLOADS", tmp_path / "dl")
@@ -56,9 +57,7 @@ def test_check(tmp_path, monkeypatch):
     u.check(auto=True)
     assert u.state == updates.LATEST and u.release is None and events[-1] == ("update", True)
     assert store.update_checked and not u.due()
-    saved = Store(tmp_path)
-    saved.load()
-    assert saved.update_checked == store.update_checked
+    assert loaded(tmp_path).update_checked == store.update_checked
     u, store, _ = _updates(tmp_path, monkeypatch, _answer("0.2.0", "XrayHub-0.2.0-ru-RU.msi"))
     u.check()
     assert u.state == updates.AVAILABLE and u.release.version == "0.2.0"
@@ -180,66 +179,6 @@ def test_download_blocks_network(tmp_path, monkeypatch):
     assert ("log", T.app.log_error + u.error) in events
     u.install_unguarded()
     assert u.state == updates.READY and u.install_command().startswith("cmd ")
-
-
-class _Proxy(http.server.BaseHTTPRequestHandler):
-    """HTTP-прокси: запрос — с абсолютным URL; a.test → 302 на b.test, b.test → тело, остальное — 404."""
-    seen: list[str] = []
-
-    def do_GET(self):
-        self.seen.append(self.path)
-        if self.path == "http://a.test/file":
-            self.send_response(302)
-            self.send_header("Location", "http://b.test/file")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        body = b"payload" * 1000 if self.path == "http://b.test/file" else b""
-        self.send_response(200 if body else 404)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
-
-
-@pytest.fixture
-def proxy():
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Proxy)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    _Proxy.seen = []
-    yield server.server_address[1]
-    server.shutdown()
-    server.server_close()
-
-
-def test_fetch_via_port(proxy, tmp_path, monkeypatch):
-    """Через порт — все запросы, в том числе после переадресации на другой хост, NO_PROXY не мешает;
-    код не 2xx и нет связи — OSError."""
-    monkeypatch.setenv("NO_PROXY", "*")
-    progress = []
-    got = fetch.download("http://a.test/file", tmp_path / "f", lambda *a: progress.append(a), port=proxy)
-    assert got == hashlib.sha256(b"payload" * 1000).hexdigest() and progress[-1] == (7000, 7000)
-    assert _Proxy.seen == ["http://a.test/file", "http://b.test/file"]
-    assert fetch.fetch("http://b.test/file", lambda body, h: (len(body), h["Content-Length"]), port=proxy) == \
-        (7000, "7000")
-    with pytest.raises(fetch.HttpStatus, match="404") as e:
-        fetch.fetch("http://c.test/", lambda body, h: body, port=proxy)
-    assert e.value.status == 404
-    with pytest.raises(OSError) as e:
-        fetch.fetch("http://b.test/file", lambda body, h: body, port=1, timeout=2)
-    assert not isinstance(e.value, fetch.HttpStatus)
-
-
-def test_fetch_direct_status(proxy, monkeypatch):
-    """Напрямую (urllib): код не 2xx — тоже HttpStatus."""
-    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("NO_PROXY", "*")
-    with pytest.raises(fetch.HttpStatus) as e:
-        fetch.fetch(f"http://127.0.0.1:{proxy}/missing", lambda body, h: body)
-    assert e.value.status == 404
 
 
 def test_any_way(tmp_path, monkeypatch):

@@ -5,9 +5,9 @@
 """
 import ast
 import re
-from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
+from helpers import ROOT
+
 _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
 _POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "pick_exe": 1, "confirm": 2}
@@ -70,14 +70,14 @@ def _callbacks(tree: ast.AST):
 
 def test_callbacks_are_on_handlers():
     bad = []
-    for f in sorted((_ROOT / "gui").rglob("*.py")):
+    for f in sorted((ROOT / "gui").rglob("*.py")):
         for cb in _callbacks(ast.parse(f.read_text("utf-8"))):
             if not _is_handler(cb):
-                bad.append(f"{f.relative_to(_ROOT).as_posix()}:{cb.lineno} {ast.unparse(cb)}")
+                bad.append(f"{f.relative_to(ROOT).as_posix()}:{cb.lineno} {ast.unparse(cb)}")
     assert not bad, "колбэк не через on_*:\n" + "\n".join(bad)
 
 
 def test_checks_something():
     """Проверка не пустая: шаблоны находят колбэки в коде."""
-    found = sum(1 for f in (_ROOT / "gui").rglob("*.py") for _ in _callbacks(ast.parse(f.read_text("utf-8"))))
+    found = sum(1 for f in (ROOT / "gui").rglob("*.py") for _ in _callbacks(ast.parse(f.read_text("utf-8"))))
     assert found > 100

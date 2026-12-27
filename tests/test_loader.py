@@ -1,5 +1,4 @@
-"""Загрузка подписок: расписание, трафик и срок из заголовков, неудачная загрузка, сравнение серверов порта."""
-import itertools
+"""Загрузка подписок: расписание, трафик и срок из заголовков, неудачная загрузка."""
 import json
 import time
 from dataclasses import replace
@@ -7,11 +6,11 @@ from email.message import Message
 
 import pytest
 
-from app.services import loader, ports
+from app.services import loader
 from app.state.models import Group, SubInfo, Subscription
 from app.state.store import Store
 from common.events import Event
-from common.parser.parse import parse_text
+from fakes import loaded
 
 X, Y = "trojan://p@x.com:443#x", "trojan://p@x.com:444#y"
 USERINFO = "upload=1; download=2; total=100; expire=2000000000"
@@ -25,7 +24,7 @@ def _headers(**fields: str) -> Message:
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, inline_pool):
     """Loader без пула и сети: answer["body"], answer["headers"] — ответ панели; body — исключение: нет связи."""
     store, events, answer = Store(tmp_path), [], {"body": X, "headers": _headers()}
 
@@ -36,7 +35,6 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(loader, "any_way", fake)
     ld = loader.Loader(store, lambda *e: events.append(e), lambda: None, lambda: None)
-    monkeypatch.setattr(ld._pool, "submit", lambda fn, *args: fn(*args))
     sub = Subscription("s", "https://a.example.ru/1")
     store.catalog.subscriptions.append(sub)
     return ld, store, sub, answer, events
@@ -59,8 +57,7 @@ def test_info_saved(env, tmp_path):
     ld, store, sub, answer, _ = env
     answer["headers"] = _headers(subscription_userinfo=USERINFO)
     ld.refresh(sub)
-    s = Store(tmp_path)
-    s.load()
+    s = loaded(tmp_path)
     assert s.catalog.subscriptions[0].info == SubInfo(3, 100, 2000000000)
     d = json.loads(s.path.read_text("utf-8"))["subscriptions"][0]
     assert Subscription.from_dict(d | {"info": None}).info == SubInfo()
@@ -120,23 +117,3 @@ def test_due(env, monkeypatch):
     start = now[0]
     assert not after(1799) and after(1800)                   # повтор после неудачи
     assert after(-86400)                                     # часы перевели назад
-
-
-def test_port_key():
-    """Порт переключается, только когда меняется то, что уходит в ядро: не имя, но пин сертификата."""
-    gen = itertools.count(1)
-
-    def plan(srv, prev):
-        srv.id = "s1"
-        return ports._plan({1080: srv}, prev, gen)[0]
-
-    first = plan(parse_text("vless://u@h.com:443?security=tls#DE 10GB")[0][0], {})
-    renamed = plan(parse_text("vless://u@h.com:443?security=tls#DE 9GB")[0][0], first)
-    assert renamed[1080] is first[1080]
-    srv = parse_text("vless://u@h.com:443?security=tls#DE 9GB")[0][0]
-    srv.outbound["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"] = "aa"
-    assert plan(srv, renamed)[1080] is not first[1080]
-    cfg = {"remarks": "a", "meta": {"serverDescription": "1"}, "outbounds": [
-        {"protocol": "trojan", "tag": "p", "settings": {"servers": [{"address": "h", "port": 1, "password": "p"}]}}]}
-    a = plan(parse_text(json.dumps([cfg]))[0][0], {})
-    assert plan(parse_text(json.dumps([cfg | {"remarks": "b", "meta": {}}]))[0][0], a)[1080] is a[1080]

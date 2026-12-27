@@ -5,7 +5,8 @@ from engine.routing.plan import BLOCK, DIRECT, HubGroup, Route
 
 def test_router_state():
     """Формат команды apply (docs/router.md): программы — отдельно от адресов и сетей, диапазоны портов — через «:»."""
-    routes = [Route("s", BLOCK, domains=[" a.com", ".b.com"], ip_cidr=["10.0.0.0/8"], ports=[443, "8000-9000", ":1024"]),
+    routes = [Route("s", BLOCK, domains=[" a.com", ".b.com"], ip_cidr=["10.0.0.0/8"],
+                    ports=[443, "8000-9000", ":1024"]),
               Route("a", "g1", ["a.exe", "C:\\B\\b.exe"], children=True),
               Route("b", DIRECT, ["c.exe"], obey=True)]
     state = routing.router_state(routes, "g1", {"g1": HubGroup("uuid", 7, "ssh")}, 20001, ["xray.exe"])

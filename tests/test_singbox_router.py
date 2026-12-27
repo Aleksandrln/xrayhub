@@ -3,9 +3,7 @@
 import json
 import re
 import sys
-import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -19,6 +17,7 @@ from engine.singbox.program import RouterError
 from engine.singbox.remote import RemoteRouter
 from engine.singbox.router import Router
 from engine.status import State, Status
+from helpers import ROOT, run_threads, wait_until
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="имитация — скрипт с shebang")
 
@@ -136,9 +135,7 @@ def test_crash_restarts_with_last_rules(router):
     r.apply(_CONFIG, {"v": 2})
     with pytest.raises(RouterError, match="panic: x"):
         r.ask({"cmd": "crash"})
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline and not (len(s := _states(events)) > 3 and s[-1] == State.RUNNING):
-        time.sleep(0.1)
+    assert wait_until(lambda: len(s := _states(events)) > 3 and s[-1] == State.RUNNING)
     assert _states(events) == [State.STARTING, State.RUNNING, State.FAILED, State.STARTING, State.RUNNING]
     assert "panic: x" in next(d["detail"] for k, d in events if k == "state" and d["state"] == State.FAILED)
     assert _rules(r) == {"v": 2}
@@ -170,11 +167,7 @@ def test_no_answer(router):
     with pytest.raises(RouterError, match="0.2"):
         r._box.apply({"hang": 1}, timeout=0.2)
     answers = []
-    threads = [threading.Thread(target=lambda: answers.append(_rules(r))) for _ in range(8)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    run_threads(*[lambda: answers.append(_rules(r))] * 8)
     assert answers == [{"v": 1}] * 8
 
 
@@ -185,7 +178,7 @@ def remote(router, monkeypatch):
     helpers = []
 
     def spawn(args):
-        p = Process(Executable(sys.executable, str(Path(__file__).resolve().parents[1])))
+        p = Process(Executable(sys.executable, str(ROOT)))
         code = ("import sys; from common.runtime import helper; from engine.singbox import remote; "
                 "remote.main(helper.parse(sys.argv))")
         p.start(["-c", code, *args.argv()])
@@ -201,11 +194,8 @@ def remote(router, monkeypatch):
         p.stop()
 
 
-def _wait(events, state, timeout=10):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and _states(events)[-1:] != [state]:
-        time.sleep(0.1)
-    return _states(events)[-1:] == [state]
+def _wait(events, state):
+    return wait_until(lambda: _states(events)[-1:] == [state])
 
 
 def test_remote_router(remote):
@@ -224,10 +214,7 @@ def test_remote_router(remote):
     r.apply(_CONFIG, {"v": 1})
     assert _wait(events, State.RUNNING) and len(helpers) == 1
     r.close()                                        # приложение завершается — посредник тоже
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and helpers[0].alive:
-        time.sleep(0.1)
-    assert not helpers[0].alive
+    assert wait_until(lambda: not helpers[0].alive, 5)
     with pytest.raises(RouterError):
         r.ask({"cmd": "conns"})
 

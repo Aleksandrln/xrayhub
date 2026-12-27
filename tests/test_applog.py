@@ -58,7 +58,6 @@ def test_write_and_thread_exception(log):
     assert "[сбой] поток conns_0" in text and "ValueError: сломалось" in text
 
 
-
 def test_forward(monkeypatch):
     """Без файла лога (посредник) исключения потоков — в send; связь потеряна — молча."""
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)

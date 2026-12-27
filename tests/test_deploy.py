@@ -12,8 +12,9 @@ import pytest
 
 from engine import exes
 from gui.pages import about
+from helpers import ROOT
 
-_DEPLOY = Path(__file__).parent.parent / "deploy"
+_DEPLOY = ROOT / "deploy"
 
 
 def _script(name: str):
@@ -94,7 +95,7 @@ def test_untested_version():
 @pytest.mark.parametrize("culture", ["ru-RU", "en-US"])
 def test_license_rtf(culture):
     """Вступление из .wxl, абзацы GPL — одной строкой, заголовки жирным, только ASCII."""
-    text = license_rtf.rtf(license_rtf.notice(culture), (_DEPLOY.parent / "LICENSE").read_text("utf-8"))
+    text = license_rtf.rtf(license_rtf.notice(culture), (ROOT / "LICENSE").read_text("utf-8"))
     assert text.isascii() and text.startswith("{\\rtf1") and text.rstrip().endswith("}")
     assert "AleksandrLn" in text and "bin\\\\THIRD-PARTY.txt" in text
     assert about._SOURCE_URL in license_rtf.notice(culture)  # ссылка мастера = ссылка «О программе»

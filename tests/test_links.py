@@ -2,8 +2,8 @@
 import base64
 import json
 
-from engine.xray import config as xray_config
 from common.parser.parse import _parse_link, parse_text, subscription_url
+from engine.xray import config as xray_config
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
                  "&sni=example.com&fp=chrome&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=6ba8"
