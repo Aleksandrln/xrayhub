@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
+import textwrap
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -27,10 +29,12 @@ if TYPE_CHECKING:
     from common.runtime.guard import Guard
 
 REPO = "AleksandrLn/XrayHub"   # GitHub: релизы и исходный код («О программе»)
-_API = f"https://api.github.com/repos/{REPO}/releases/latest"  # без черновиков и pre-release
+_API = f"https://api.github.com/repos/{REPO}/releases"
+_LATEST = f"{_API}/latest"   # без черновиков и pre-release; _API — последние 30 релизов вместе с pre-release
 _PERIOD = 24 * 3600                           # с: автоматическая проверка — не чаще
 _DOWNLOADS = Path(tempfile.gettempdir()) / "XrayHub-update"
 _VERSION_FILE = paths.CONFIG / "version.txt"
+_NEWS_WIDTH = 100                             # символов в пункте «Что нового»
 _CHECK_ERRORS = (OSError, ValueError, KeyError, TypeError)   # нет связи, код ответа, непонятный ответ
 
 IDLE, CHECKING, LATEST, AVAILABLE, DOWNLOADING, PREPARING, READY, UNGUARDED, FAILED = \
@@ -58,14 +62,38 @@ class _Release:
     page: str          # страница релиза
     msi: str = ""      # URL MSI языка установки; пусто — копия не из MSI или файла нет: только страница
     sha256: str = ""   # из digest файла в API GitHub
+    news: tuple[str, ...] = ()   # «Что нового» кратко (_news)
+
+
+def _news(notes: str) -> tuple[str, ...]:
+    """Описание релиза (Markdown) → по первому предложению от каждого пункта первого списка; списка нет — от первого
+    абзаца. Вложенные пункты и следующие разделы не берутся."""
+    items: list[str] = []
+    plain = ""
+    for line in notes.splitlines():
+        if item := re.match(r"[-*+]\s+(.+)", line):
+            items.append(item[1])
+        elif line.startswith("#"):
+            if items:
+                break
+        elif not plain:
+            plain = line.strip()
+    out = []
+    for text in items or [plain]:
+        text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("**", "").replace("`", "")
+        text = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0].rstrip(".")
+        out.append(textwrap.shorten(text, _NEWS_WIDTH, placeholder=" …"))
+    return tuple(t for t in out if t)
 
 
 def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
-    """Ответ releases/latest → _Release. culture — язык установки MSI (ru-RU, en-US); пусто — копия не из MSI.
-    MSI — XrayHub-<версия>-<culture>.msi, нет такого — en-US."""
+    """Ответ _LATEST или _API (список: наибольшая версия) → _Release. culture — язык установки MSI (ru-RU,
+    en-US); пусто — копия не из MSI. MSI — XrayHub-<версия>-<culture>.msi, нет такого — en-US."""
     d = json.loads(body)
+    if isinstance(d, list):
+        d = max(d, key=lambda r: _number(str(r["tag_name"])), default={})
     version = str(d.get("tag_name", "")).lstrip("vV")
-    release = _Release(version, str(d.get("html_url", "")))
+    release = _Release(version, str(d.get("html_url", "")), news=_news(str(d.get("body") or "")))
     if not culture:
         return release
     assets = {a.get("name"): a for a in d.get("assets", [])}
@@ -73,7 +101,7 @@ def _parse_release(body: str, _headers: Message, culture: str) -> _Release:
     digest = str(asset.get("digest") or "") if asset else ""
     if not digest.startswith("sha256:"):
         return release
-    return _Release(version, release.page, str(asset["browser_download_url"]), digest.removeprefix("sha256:"))
+    return replace(release, msi=str(asset["browser_download_url"]), sha256=digest.removeprefix("sha256:"))
 
 
 class _Cancelled(Exception):
@@ -128,11 +156,13 @@ class Updates:
             self._pool.submit(self._fetch_latest, auto)
 
     def _latest(self) -> _Release | None:
-        """Последний релиз; None — он не новее установленной версии. Не удалось узнать — _CHECK_ERRORS."""
+        """Последний релиз, при Settings.debug — и pre-release; None — он не новее установленной версии. Не удалось
+        узнать — _CHECK_ERRORS."""
         headers = {"Accept": "application/vnd.github+json", "User-Agent": f"XrayHub/{self.version}"}
         culture = self._culture()
+        url = _API if self._store.settings.debug else _LATEST
         try:
-            release = self._any_way(fetch, _API, lambda body, h: _parse_release(body, h, culture), headers)
+            release = self._any_way(fetch, url, lambda body, h: _parse_release(body, h, culture), headers)
         except HttpStatus as e:
             if e.status != 404:   # 404 — опубликованных релизов нет
                 raise

@@ -1,5 +1,5 @@
-"""Обновление программы: ответ releases/latest, проверка, скачивание со сверкой SHA-256 (file:// вместо сети),
-коды ответа (HttpStatus)."""
+"""Обновление программы: ответ releases/latest и releases (pre-release), проверка, скачивание со сверкой
+SHA-256 (file:// вместо сети), коды ответа (HttpStatus)."""
 from __future__ import annotations
 
 import contextlib
@@ -16,6 +16,7 @@ from common.runtime.guard import Guard
 from common.texts import T
 from common.threads import ThreadPool
 from fakes import loaded
+from gui.pages import about
 from helpers import run_now
 
 
@@ -35,6 +36,36 @@ def test_parse_release():
     assert updates._parse_release(body, None, "") == updates._Release("0.2.0", "https://example.invalid/v0.2.0")
     assert updates._parse_release(_answer("0.2.0", "XrayHub-0.2.0-ru-RU.msi", digest=False), None, "ru-RU").msi == ""
     assert updates._number("v0.10.0") > updates._number("0.9.9") and updates._number("x") == ()
+
+
+def test_news():
+    """Первое предложение каждого пункта первого списка без разметки; без списка — первый абзац; пусто — ничего."""
+    notes = """## Что нового
+
+- **Группа без порта.** Правилам порт больше не нужен.
+- Окно принимает `vless://` и [ссылки](https://x/y).
+  - вложенный
+* %s
+
+## Исправлено
+
+- Не попадает.
+""" % ("слово " * 40)
+    *news, long = updates._news(notes.replace("\n", "\r\n"))
+    assert news == ["Группа без порта", "Окно принимает vless:// и ссылки"]
+    assert long.endswith("слово …") and len(long) <= updates._NEWS_WIDTH
+    assert updates._news("# 1.0\n\nПервый выпуск. Подробности ниже.") == ("Первый выпуск",)
+    assert updates._news("") == ()
+    body = json.dumps(json.loads(_answer("0.2.0", "XrayHub-0.2.0-ru-RU.msi")) | {"body": "- Новое"})
+    r = updates._parse_release(body, None, "ru-RU")
+    assert r.msi and r.news == updates._parse_release(body, None, "").news == ("Новое",)
+
+
+def test_question():
+    """Вопрос: до _NEWS_MAX пунктов и сколько осталось; маршрутизация — предупреждение; нечего сказать — пусто."""
+    assert about._question((), False) == "" and about._question((), True) == T.update.routing_ask
+    text = about._question(tuple("abcdefg"), True)
+    assert "• e\n" + T.update.more.format(n=2) in text and "• f" not in text and text.endswith(T.update.routing_ask)
 
 
 def _updates(tmp_path, monkeypatch, body: str, culture: str = "ru-RU", port: int = 0, block=lambda: None):
@@ -63,6 +94,23 @@ def test_check(tmp_path, monkeypatch):
     assert u.state == updates.AVAILABLE and u.release.version == "0.2.0"
     store.update_checked = 0
     assert not u.due()
+
+
+def test_check_prerelease(tmp_path, monkeypatch):
+    """Settings.debug — наибольшая версия из всех релизов при любом порядке; без него — releases/latest."""
+    latest = _answer("0.2.0", "XrayHub-0.2.0-ru-RU.msi")
+    every = [_answer(v, f"XrayHub-{v}-ru-RU.msi") for v in ("0.9.0", "0.10.0", "0.11.0-rc1", "0.2.0")]
+    bodies = {updates._LATEST: latest, updates._API: f"[{','.join(every)}]"}
+    u, store, _ = _updates(tmp_path, monkeypatch, "")
+    monkeypatch.setattr(updates, "fetch", lambda url, parse, headers, port=0: parse(bodies[url], None))
+    for debug, version in ((False, "0.2.0"), (True, "0.10.0")):
+        store.settings.debug = debug
+        u.check()
+        assert u.state == updates.AVAILABLE and u.release.version == version
+        assert u.release.msi.endswith(f"/XrayHub-{version}-ru-RU.msi")
+    bodies[updates._API] = "[]"
+    u.check()
+    assert u.state == updates.LATEST and u.release is None
 
 
 def test_check_failed(tmp_path, monkeypatch):

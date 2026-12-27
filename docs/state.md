@@ -60,7 +60,7 @@ Ref:       sub_id, server_id, key ("протокол|адрес|порт|пол�
 rules[]:   id, name, enabled, action ("group" | "direct" | "block"), group_id, children, obey,
            processes[] | domains[], ip_cidr[], ports[], via_tun, via_ports
 others:    «Все остальные»: поля как у rules[], id "others"
-settings:  настройки (models.Settings); routing_enabled — состояние компьютера, в архив не идёт;
+settings:  настройки (models.Settings); routing_enabled и debug — состояние компьютера, в архив не идут;
            debug — только здесь, в интерфейсе нет
 view:      вид списка серверов: grouping, sort, alive
 selected:  id выбранной группы
@@ -74,7 +74,7 @@ update_checked: время (Unix, с) последней удачной пров
 Zip со сжатием LZMA (Проводник Windows его не открывает, 7-Zip — да; deflate тоже читается). Модуль — `app/state/archive.py`, команда — `ctrl.backup`. Снимок — в потоке интерфейса, запись и чтение zip — в пуле окна.
 
 ```
-settings.json:       settings — как в state.json, без routing_enabled
+settings.json:       settings — как в state.json, без routing_enabled и debug
 subscriptions.json:  subscriptions[]; servers — {id подписки: серверы}: "manual" всегда, подписок — по галочке
 groups.json:         groups[], rules[], others, selected; sources — {id подписки из ссылок групп: её URL}
 ```

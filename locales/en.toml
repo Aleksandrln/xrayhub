@@ -478,8 +478,9 @@ download_failed = "Could not download the update: {error}"
 fallback = "Update: request went {way}, failed — {errors}"
 bad_hash = "The update file does not match the release SHA-256"
 start_failed = "Could not start the installer: {error}"
-routing_title = "Update with routing on?"
-routing_ask = """The network is blocked during the installation so that apps from the rules do not go online with your IP.
+ask_title = "Update to {version}?"
+more = "… and {n} more"
+routing_ask = """Routing is on: the network is blocked during the installation so that apps from the rules do not go online with your IP.
 
 • Apps without VPN are interrupted too.
 • Remote desktop keeps working.
