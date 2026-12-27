@@ -35,7 +35,7 @@ type ruleSpec struct {
 	ID       string   `json:"id"`
 	Apps     []string `json:"apps"`     // «имя.exe», полный путь или папка — с разделителем на конце
 	Children bool     `json:"children"` // и потомкам
-	Obey     bool     `json:"obey"`     // правило предка с Children важнее этого
+	Obey     bool     `json:"obey"`     // правило предка с Children важнее этого, кроме «напрямую»
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
 	CIDRs    []string `json:"cidrs"`
 	Ports    []string `json:"ports"` // «443», «8000:9000»
@@ -257,14 +257,14 @@ func (s *ruleSet) decide(chain []string, host string, dst netip.AddrPort) (v ver
 		}
 	}
 	v = verdict{target: s.others, Rule: reasonOthers, Reason: reasonOthers}
-	for i, path := range chain { // вверх до первого правила без Obey
+	for i, path := range chain { // вверх до первого правила без Obey; «напрямую» — только тем, у кого правила нет
 		r, reason := s.own(normPath(path))
 		if r == nil {
 			continue
 		}
 		if i == 0 {
 			v = verdict{target: r.target, Rule: r.ID, Reason: reason}
-		} else if r.Children {
+		} else if r.Children && (r.Action != actionDirect || v.Reason == reasonOthers) {
 			v = verdict{target: r.target, Rule: r.ID, Reason: reasonChild, By: path}
 		}
 		if !r.Obey {

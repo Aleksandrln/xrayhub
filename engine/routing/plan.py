@@ -28,7 +28,7 @@ class Route:
     ip_cidr: list[str] = field(default_factory=list)
     ports: list[int | str] = field(default_factory=list)  # 443, "8000-9000"
     children: bool = False
-    obey: bool = False  # правило предка с children важнее этого
+    obey: bool = False  # правило предка с children важнее этого, кроме DIRECT
 
 
 @dataclass(frozen=True)
