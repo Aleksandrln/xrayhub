@@ -7,7 +7,7 @@ name = "Русский"
 
 [app]
 name = "XrayHub"
-running = "XrayHub уже запущен — значок в трее."
+running = "XrayHub уже запущен, но показать его окно не удалось."
 state_unreadable = "Не удалось прочитать {path}:\n{error}\nБудет создано новое состояние."
 tooltip = "XrayHub — {status}"
 copied = "Скопировано"

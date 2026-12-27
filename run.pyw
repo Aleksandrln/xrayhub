@@ -6,6 +6,7 @@ import sys
 import time
 
 _START = time.time()
+_DUPLICATE = "--duplicate"  # для отладки: ещё одна копия рядом с запущенной программой
 
 from common import applog, autostart, paths, texts, winapi
 from common.events import Event
@@ -48,8 +49,10 @@ def _startup_ms() -> int:
 
 
 def _main() -> None:
-    if not winapi.acquire_single_instance("XrayHub"):
-        winapi.message_box(T.app.name, T.app.running)
+    copy = _DUPLICATE in sys.argv
+    if not copy and not winapi.acquire_single_instance("XrayHub"):
+        if not wintray.show_running():
+            winapi.message_box(T.app.name, T.app.running)
         sys.exit(0)
     if not getattr(sys, "frozen", False):  # в exe значок панели задач — из самого exe
         winapi.set_app_id("XrayHub")
@@ -68,7 +71,7 @@ def _main() -> None:
     win = MainWindow(ctrl)
     try:
         win.attach_tray(wintray.Tray(T.app.name, lambda: tray_menu(ctrl), lambda a: ctrl.post_event(Event.TRAY, a),
-                                     str(paths.ASSETS / "xrayhub.ico")))
+                                     str(paths.ASSETS / "xrayhub.ico"), copy))
     except OSError:
         pass  # без трея крестик завершает приложение
     if not (autostart.MINIMIZED in sys.argv and win.tray):

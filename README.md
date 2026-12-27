@@ -235,6 +235,7 @@ pip install -r requirements.txt
 pythonw run.pyw              # без консоли
 python run.pyw               # с консолью
 pythonw run.pyw --minimized  # сразу в трей
+pythonw run.pyw --duplicate  # ещё одна копия рядом с запущенной
 ```
 
 Ядра:
