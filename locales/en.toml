@@ -279,6 +279,7 @@ running = "sing-box is running"
 starting = "starting sing-box…"
 restarting = "restarting sing-box…"
 failed = "sing-box: error"
+retry = ", retrying in {sec} s"
 failed_toast = "Routing is not working: {error}"
 stopped = "off"
 

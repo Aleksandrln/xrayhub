@@ -123,8 +123,8 @@ class Router(BaseRouter):
         self._events.set_state(State.RUNNING)
 
     def _fail(self, detail: str) -> None:
-        self._events.set_state(State.FAILED, detail)
         delay = self._backoff.failed()
+        self._events.set_state(State.FAILED, detail, delay)
         self._events.log(T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay))
 
     def _watchdog(self) -> None:

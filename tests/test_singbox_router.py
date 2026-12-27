@@ -149,6 +149,7 @@ def test_retry_pauses(router):
     r, events, _ = router
     with r._lock:   # сторож не вмешивается
         r.apply(_CONFIG, {"fail": 1})
+        assert events[-2] == ("state", {"state": State.FAILED, "detail": _detail(events), "retry": 1})
         assert [r._backoff.failed() for _ in range(3)] == [1, 5, 10]
         r._backoff._retry_at = 0                    # очередная попытка — вот-вот
         r.apply(_CONFIG, {"fail": 2})
@@ -228,6 +229,14 @@ def test_remote_router(remote):
     assert not helpers[0].alive
     with pytest.raises(RouterError):
         r.ask({"cmd": "conns"})
+
+
+def test_remote_retry(remote):
+    """Пауза до повтора доходит из посредника."""
+    r, events, _ = remote
+    r.apply(_CONFIG, {"fail": 1})
+    assert _wait(events, State.FAILED)
+    assert next(d["retry"] for k, d in events if k == "state" and d["state"] == State.FAILED) == 1
 
 
 def test_remote_helper_lost(remote):

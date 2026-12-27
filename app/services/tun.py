@@ -124,7 +124,7 @@ class Tun:
 
     def _on_router(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
-            self._set_status(Status(data["state"], data["detail"]))
+            self._set_status(Status(data["state"], data["detail"], data.get("retry", 0)))
             self._warn_failed()
         elif kind == CoreEvent.REJECTED:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=data["error"]))

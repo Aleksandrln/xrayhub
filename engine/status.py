@@ -16,7 +16,7 @@ class State(str, Enum):
 
 class CoreEvent(StrEnum):
     """Событие процесса ядра подписчику (службе): on_event(вид, данные)."""
-    STATE = "state"   # {"state": State, "detail": str}
+    STATE = "state"   # {"state": State, "detail": str}, у роутера при сбое ещё "retry": int — повтор через, с
     LOG = "log"       # {"line": str} — вывод ядра с префиксом [xray] / [sing-box]
     STATS = "stats"   # xray: {"groups": {id группы: GroupStats}, "sys": dict}
     # xray: {"group": id, "ok": bool, "error": str, "detail": str — вывод xray, если ok False}: сервер группы применён
@@ -45,9 +45,9 @@ class CoreEvents:
     def log(self, line: str) -> None:
         self.send(CoreEvent.LOG, {"line": line})
 
-    def set_state(self, state: State, detail: str = "") -> None:
+    def set_state(self, state: State, detail: str = "", retry: int = 0) -> None:
         self.state = state
-        self.send(CoreEvent.STATE, {"state": state, "detail": detail})
+        self.send(CoreEvent.STATE, {"state": state, "detail": detail} | ({"retry": retry} if retry else {}))
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,7 @@ class Status:
     """Состояние процесса и причина сбоя — событие "state"."""
     state: State = State.STOPPED
     detail: str = ""
+    retry: int = 0  # с: пауза перед следующей попыткой запуска; 0 — её не будет или она неизвестна
 
     @property
     def reason(self) -> list[str]:
