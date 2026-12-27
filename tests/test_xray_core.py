@@ -120,7 +120,7 @@ def test_not_started_no_retry(monkeypatch, error, detail):
     monkeypatch.setattr(c._xray, "start", lambda *a: (_ for _ in ()).throw(error))
     c._want_running = True
     c._launch()
-    assert events[-1] == ("state", {"state": State.FAILED, "detail": detail})
+    assert events[-1] == ("state", {"state": State.FAILED, "detail": detail, "retry": 0})
     assert not c._backoff.due and not any(k == "log" for k, _ in events)
 
 

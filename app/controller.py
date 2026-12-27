@@ -181,9 +181,9 @@ class Controller:
         self._ops.submit(self.routing.sync)
 
     def set_routing(self, on: bool) -> None:
-        """Включение переключателем снова разрешает запрос UAC, если прежний был отклонён."""
+        """Переключатель маршрутизации. Включение снова разрешает запрос UAC и уведомление о сбое (Tun.rearm)."""
         if on:
-            self.tun.allow_uac()
+            self.tun.rearm()
         self.store.settings.routing_enabled = on
         self._save_soon()
         self.post_event(Event.TUN)

@@ -145,7 +145,8 @@ def test_crash_restarts_with_last_rules(router):
 
 
 def test_retry_pauses(router):
-    """Три попытки через 1 с, затем паузы растут до 30 с; правка правил — попытка сразу, и очередная отсчитывается от неё."""
+    """Три попытки через 1 с, затем паузы растут до 30 с. Правка правил — попытка сразу, очередная
+    отсчитывается от неё."""
     r, events, _ = router
     with r._lock:   # сторож не вмешивается
         r.apply(_CONFIG, {"fail": 1})
@@ -290,7 +291,7 @@ def test_tun_failed_toast(tmp_path):
         text = T.tun.failed_toast.format(error="не вышло:\nпричина")
         assert toasts(*(State.STARTING, State.FAILED) * 4) == [text]
         assert toasts(State.STARTING, State.RUNNING, State.FAILED) == [text]
-        t.allow_uac()
+        t.rearm()
         assert toasts(State.FAILED) == [text]
     finally:
         t.close()

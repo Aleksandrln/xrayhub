@@ -100,7 +100,7 @@ class Tun:
         if problem:
             self._set_status(Status(State.FAILED, problem))
 
-    def allow_uac(self) -> None:
+    def rearm(self) -> None:
         """Маршрутизацию включили: снова разрешить запрос UAC, если прежний был отклонён, и сообщить о новом сбое."""
         self._router.declined = False
         self._warned = False
@@ -124,7 +124,7 @@ class Tun:
 
     def _on_router(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
-            self._set_status(Status(data["state"], data["detail"], data.get("retry", 0)))
+            self._set_status(Status(**data))
             self._warn_failed()
         elif kind == CoreEvent.REJECTED:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=data["error"]))

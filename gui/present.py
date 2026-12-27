@@ -107,24 +107,20 @@ def core_status(ctrl: Controller, sys_stats: dict) -> tuple[str, str]:
     return text, color
 
 
-def tun_status(ctrl: Controller) -> tuple[str, str]:
-    """Состояние роутера sing-box; при ошибке — ещё пауза до повтора и причина, длинная обрезана (целиком — tun_hint)."""
-    st = ctrl.tun.status.state
+def tun_status(ctrl: Controller) -> tuple[str, str, str]:
+    """Состояние роутера sing-box, тон и подсказка. При ошибке в тексте — пауза до повтора и причина коротко,
+    в подсказке — причина целиком."""
+    status = ctrl.tun.status
+    st = status.state
     color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
             State.FAILED: T.tun.failed, State.STOPPED: T.tun.stopped}[st]
-    if st == State.FAILED:
-        if ctrl.tun.status.retry:
-            text += T.tun.retry.format(sec=ctrl.tun.status.retry)
-        text += "".join("\n" + (line if len(line) <= _REASON_MAX else line[:_REASON_MAX] + "…")
-                        for line in ctrl.tun.status.reason)
-    return text, color
-
-
-def tun_hint(ctrl: Controller) -> str:
-    """Подсказка у состояния sing-box: причина сбоя целиком."""
-    status = ctrl.tun.status
-    return status.detail.strip() if status.state == State.FAILED else ""
+    if st != State.FAILED:
+        return text, color, ""
+    if status.retry:
+        text = T.tun.failed_retry.format(sec=status.retry)
+    reason = (line if len(line) <= _REASON_MAX else line[:_REASON_MAX] + "…" for line in status.reason)
+    return "\n".join((text, *reason)), color, status.detail.strip()
 
 
 def action_name(action: str) -> str:

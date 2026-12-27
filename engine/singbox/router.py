@@ -49,7 +49,7 @@ class BaseRouter(ABC):
 class Router(BaseRouter):
     """Один процесс sb-router. Методы блокирующие и потокобезопасные, события — из фоновых потоков: STATE, REJECTED
     (правила не приняты, действуют прежние) и LOG (вывод sing-box — без секунд от запуска). Не запустившийся или упавший
-    процесс перезапускается с паузой _RETRY_DELAYS, с последними конфигом и правилами."""
+    процесс перезапускается с паузами _RETRY_DELAYS, с последними конфигом и правилами."""
 
     def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
         self._events = CoreEvents(on_event)
@@ -78,8 +78,8 @@ class Router(BaseRouter):
                 except RouterError as e:
                     self._events.send(CoreEvent.REJECTED, {"error": str(e)})
                 return
-            if not (same and self._events.state == State.FAILED):
-                self._backoff.reset()  # правка правил при сбое — попытка сразу, пауза после неё — следующая по счёту
+            if not same:   # правка правил при сбое паузы не сбрасывает: попытка сразу, после неё — следующая по счёту
+                self._backoff.reset()
             self._launch()
             if not self._watch or not self._watch.is_alive():
                 self._watch = threading.Thread(target=self._watchdog, name="router-watchdog", daemon=True)

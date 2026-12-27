@@ -168,7 +168,7 @@ class RemoteRouter(BaseRouter):
                     continue
                 kind, data = CoreEvent(msg["kind"]), msg["data"]
                 if kind == CoreEvent.STATE:
-                    self._events.set_state(State(data["state"]), data["detail"], data.get("retry", 0))
+                    self._events.set_state(State(data["state"]), data["detail"], data["retry"])
                 else:
                     self._events.send(kind, data)
         except (OSError, ValueError, KeyError):

@@ -17,7 +17,7 @@ from gui.kit.theme import app_hue, fmt_speed
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
-    tun_hint, tun_status
+    tun_status
 from .groups.shared import on_group_on, set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
@@ -84,8 +84,7 @@ class RulesPage:
             return
         ctrl, g = self._win.ctrl, self._win.ui.Rules
         g.routing = ctrl.store.settings.routing_enabled
-        g.status, g.status_tone = tun_status(ctrl)
-        g.status_hint = tun_hint(ctrl)
+        g.status, g.status_tone, g.status_hint = tun_status(ctrl)
         g.fallback = ctrl.store.settings.on_port_down
         self._show_conflicts(ctrl.tun.conflicts if g.routing else [])
         group = ctrl.store.groups.get(self._group) if self._group else None
