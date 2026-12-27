@@ -2,8 +2,10 @@
 лога."""
 from __future__ import annotations
 
+import itertools
 import re
 import time
+from collections import deque
 from typing import TYPE_CHECKING, NamedTuple
 
 from common import applog, winapi
@@ -27,22 +29,10 @@ _SOURCE = re.compile(r"\[(xray|sing-box)(?: :\d+)?\] ")
 
 
 class _Line(NamedTuple):
-    text: str
+    number: int   # порядок в логе: предупреждения с ошибками и остальные строки хранятся отдельно
     level: int
     source: str   # xray, sing-box или app — сам XrayHub
-
-    @property
-    def important(self) -> bool:
-        """Предупреждение или ошибка."""
-        return self.level >= _WARNING
-
-    @property
-    def row(self) -> dict:
-        return {"text": self.text, "tone": _TONES.get(self.level, TEXT)}
-
-
-def _oldest(lines: list[_Line], important: bool) -> int:
-    return next(i for i, line in enumerate(lines) if line.important == important)
+    row: dict     # LogRow
 
 
 def _level(text: str) -> int:
@@ -55,43 +45,38 @@ def _level(text: str) -> int:
 class LogPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
-        self._all: list[_Line] = []
-        self._counts = {True: 0, False: 0}   # строк в _all по _Line.important
-        self._shown: list[_Line] = []   # прошедшие фильтр, по одной на строку _rows
-        self._rows = Rows()
+        self._numbers = itertools.count()
+        self._important: deque[_Line] = deque(maxlen=_LOG_LIMIT)   # предупреждения и ошибки
+        self._other: deque[_Line] = deque(maxlen=_LOG_LIMIT)
+        self._rows = Rows()   # прошедшие фильтр
         win.ui.Log.lines = self._rows
         win.bind(win.ui.Log, clear=self._on_clear, copy=self._on_copy, show_file=self._on_show_file,
                  filter_changed=self._on_filter)
 
-    def _passes(self, line: _Line) -> bool:
+    def _passed(self, lines: list[_Line]) -> list[dict]:
+        """Строки таблицы для прошедших фильтр."""
         log = self._win.ui.Log
-        return (line.level >= _THRESHOLDS[log.level] and log.source in ("all", line.source)
-                and log.search.strip().casefold() in line.text.casefold())
+        level, source, search = _THRESHOLDS[log.level], log.source, log.search.strip().casefold()
+        return [line.row for line in lines if line.level >= level and source in ("all", line.source)
+                and search in line.row["text"].casefold()]
 
     def append(self, text: str) -> None:
         """На странице — со временем до секунд, в файле лога (common.applog) — с датой и миллисекундами. Уровень и
         источник многострочного сообщения — по первой строке."""
         applog.write(text)
         level, source = _level(text), m[1] if (m := _SOURCE.match(text)) else "app"
+        kept, tone = self._important if level >= _WARNING else self._other, _TONES.get(level, TEXT)
         lines = text.splitlines() or [""]
         lines[0] = f"{time.strftime('%H:%M:%S')} {lines[0]}"
-        for line in (_Line(s, level, source) for s in lines):
-            self._all.append(line)
-            self._counts[line.important] += 1
-            if self._passes(line):
-                self._shown.append(line)
-                self._rows.append(line.row)
-            if self._counts[line.important] > _LOG_LIMIT:
-                self._drop_oldest(line.important)
+        for s in lines:
+            if len(kept) == kept.maxlen:   # самую старую вытеснит новая
+                for row in self._passed([kept[0]]):
+                    self._rows.drop(self._rows.items.index(row))
+            line = _Line(next(self._numbers), level, source, {"text": s, "tone": tone})
+            kept.append(line)
+            for row in self._passed([line]):
+                self._rows.append(row)
         self._win.later(self._scroll_end)
-
-    def _drop_oldest(self, important: bool) -> None:
-        """Самая старая строка своего вида: если она прошла фильтр, то и среди показанных — первая этого вида."""
-        self._counts[important] -= 1
-        if self._passes(self._all.pop(_oldest(self._all, important))):
-            row = _oldest(self._shown, important)
-            del self._shown[row]
-            self._rows.drop(row)
 
     def _scroll_end(self) -> None:
         self._win.ui.scroll_log_end()
@@ -99,18 +84,17 @@ class LogPage:
     # --- обработчики ---
 
     def _on_filter(self) -> None:
-        self._shown = [line for line in self._all if self._passes(line)]
-        self._rows.show([line.row for line in self._shown])
+        self._rows.show(self._passed(sorted([*self._important, *self._other])))
         self._win.later(self._scroll_end)
 
     def _on_clear(self) -> None:
-        self._all.clear()
-        self._counts = {True: 0, False: 0}
+        self._important.clear()
+        self._other.clear()
         self._on_filter()
 
     def _on_copy(self) -> None:
         """Показанные строки: с фильтром — только прошедшие его."""
-        self._win.on_copy("\n".join(line.text for line in self._shown))
+        self._win.on_copy("\n".join(row["text"] for row in self._rows.items))
 
     def _on_show_file(self) -> None:
         """Файл лога (Store.log) выделен в проводнике: в нём весь сеанс, на странице — последние строки (_LOG_LIMIT)."""

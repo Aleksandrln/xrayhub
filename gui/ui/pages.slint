@@ -1,7 +1,7 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb, PromptLine, Segmented } from "theme.slint";
+import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb, PromptLine, Segmented, Choice } from "theme.slint";
 
 export struct LogRow {
     text: string,
@@ -19,9 +19,37 @@ export global Log {
     callback show-file();  // файл лога в проводнике
 }
 
+// Строка фильтра: подпись, варианты и то, что справа от них.
+component LogFilter inherits HorizontalLayout {
+    in property <string> label;
+    in property <length> label-width;
+    out property <length> text-width: caption.preferred-width;
+    in property <[Choice]> items;
+    in property <string> value;
+    callback picked(string);
+    spacing: 10px;
+    caption := Text {
+        text: root.label;
+        width: root.label-width;
+        font-size: Theme.small;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            items: root.items;
+            value: root.value;
+            picked(key) => { root.picked(key); }
+        }
+    }
+    @children
+}
+
 export component LogPage inherits Rectangle {
     background: Theme.bg;
     property <bool> follow: true;  // список прокручен к концу; прокрутили вверх — новые строки его не сдвигают
+    property <length> label-width: max(level.text-width, source.text-width);
     // Python вызывает после добавления строк и смены фильтра.
     public function scroll-end() {
         if (root.follow) {
@@ -41,30 +69,19 @@ export component LogPage inherits Rectangle {
         }
         VerticalLayout {
             spacing: 8px;
-            HorizontalLayout {
-                spacing: 10px;
-                level-label := Text {
-                    text: T.log.level;
-                    width: max(level-label.preferred-width, source-label.preferred-width);
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Segmented {
-                        value: Log.level;
-                        items: [
-                            { key: "all", text: T.log.all },
-                            { key: "info", text: T.log.info },
-                            { key: "warning", text: T.log.warning },
-                            { key: "error", text: T.log.error },
-                        ];
-                        picked(key) => {
-                            Log.level = key;
-                            root.filter();
-                        }
-                    }
+            level := LogFilter {
+                label: T.log.level;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "info", text: T.log.info },
+                    { key: "warning", text: T.log.warning },
+                    { key: "error", text: T.log.error },
+                ];
+                value: Log.level;
+                picked(key) => {
+                    Log.level = key;
+                    root.filter();
                 }
                 HorizontalLayout {
                     horizontal-stretch: 1;
@@ -87,30 +104,19 @@ export component LogPage inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
-                spacing: 10px;
-                source-label := Text {
-                    text: T.log.source;
-                    width: max(level-label.preferred-width, source-label.preferred-width);
-                    font-size: Theme.small;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Segmented {
-                        value: Log.source;
-                        items: [
-                            { key: "all", text: T.log.all },
-                            { key: "app", text: "XrayHub" },
-                            { key: "xray", text: "xray" },
-                            { key: "sing-box", text: "sing-box" },
-                        ];
-                        picked(key) => {
-                            Log.source = key;
-                            root.filter();
-                        }
-                    }
+            source := LogFilter {
+                label: T.log.source;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "app", text: "XrayHub" },
+                    { key: "xray", text: "xray" },
+                    { key: "sing-box", text: "sing-box" },
+                ];
+                value: Log.source;
+                picked(key) => {
+                    Log.source = key;
+                    root.filter();
                 }
                 PromptLine {
                     horizontal-stretch: 1;

@@ -266,7 +266,6 @@ def test_log_limit_with_filter(monkeypatch):
             page.append(f"[sing-box] {mark}")
 
     def shown():
-        assert [line.row for line in page._shown] == page._rows.items
         return [r["text"].split("] ")[1] for r in page._rows.items]
     add(["INFO 1", "ERROR 2", "INFO 3", "INFO 4", "INFO 5"])
     assert shown() == ["ERROR 2", "INFO 4", "INFO 5"]
