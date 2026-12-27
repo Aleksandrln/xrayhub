@@ -100,10 +100,9 @@ class Rows(slint.Model):
         self.items.append(item)
         self.notify_row_added(len(self.items) - 1, 1)
 
-    def drop_first(self, count: int) -> None:
-        if count > 0:
-            del self.items[:count]
-            self.notify_row_removed(0, count)
+    def drop(self, row: int) -> None:
+        del self.items[row]
+        self.notify_row_removed(row, 1)
 
 
 class Batch:

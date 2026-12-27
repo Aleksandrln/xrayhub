@@ -14,7 +14,7 @@ from gui.kit.ui import Rows
 if TYPE_CHECKING:
     from gui.window import MainWindow
 
-_LOG_LIMIT = 3000
+_LOG_LIMIT = 3000   # строк: предупреждений и ошибок и отдельно остальных — частые «Info» не вытесняют ошибки
 _DEBUG, _INFO, _WARNING, _ERROR = range(4)
 _THRESHOLDS = {"all": _DEBUG, "info": _INFO, "warning": _WARNING, "error": _ERROR}   # кнопка → наименьший уровень
 _TONES = {_WARNING: YELLOW, _ERROR: RED}
@@ -32,8 +32,17 @@ class _Line(NamedTuple):
     source: str   # xray, sing-box или app — сам XrayHub
 
     @property
+    def important(self) -> bool:
+        """Предупреждение или ошибка."""
+        return self.level >= _WARNING
+
+    @property
     def row(self) -> dict:
         return {"text": self.text, "tone": _TONES.get(self.level, TEXT)}
+
+
+def _oldest(lines: list[_Line], important: bool) -> int:
+    return next(i for i, line in enumerate(lines) if line.important == important)
 
 
 def _level(text: str) -> int:
@@ -47,6 +56,7 @@ class LogPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
         self._all: list[_Line] = []
+        self._counts = {True: 0, False: 0}   # строк в _all по _Line.important
         self._shown: list[_Line] = []   # прошедшие фильтр, по одной на строку _rows
         self._rows = Rows()
         win.ui.Log.lines = self._rows
@@ -67,19 +77,21 @@ class LogPage:
         lines[0] = f"{time.strftime('%H:%M:%S')} {lines[0]}"
         for line in (_Line(s, level, source) for s in lines):
             self._all.append(line)
+            self._counts[line.important] += 1
             if self._passes(line):
                 self._shown.append(line)
                 self._rows.append(line.row)
-        self._drop_old()
+            if self._counts[line.important] > _LOG_LIMIT:
+                self._drop_oldest(line.important)
         self._win.later(self._scroll_end)
 
-    def _drop_old(self) -> None:
-        extra = len(self._all) - _LOG_LIMIT
-        if extra <= 0:
-            return
-        gone = sum(map(self._passes, self._all[:extra]))
-        del self._all[:extra], self._shown[:gone]
-        self._rows.drop_first(gone)
+    def _drop_oldest(self, important: bool) -> None:
+        """Самая старая строка своего вида: если она прошла фильтр, то и среди показанных — первая этого вида."""
+        self._counts[important] -= 1
+        if self._passes(self._all.pop(_oldest(self._all, important))):
+            row = _oldest(self._shown, important)
+            del self._shown[row]
+            self._rows.drop(row)
 
     def _scroll_end(self) -> None:
         self._win.ui.scroll_log_end()
@@ -93,6 +105,7 @@ class LogPage:
 
     def _on_clear(self) -> None:
         self._all.clear()
+        self._counts = {True: 0, False: 0}
         self._on_filter()
 
     def _on_copy(self) -> None:
@@ -100,5 +113,5 @@ class LogPage:
         self._win.on_copy("\n".join(line.text for line in self._shown))
 
     def _on_show_file(self) -> None:
-        """Файл лога (Store.log) выделен в проводнике: в нём весь сеанс, на странице — последние _LOG_LIMIT строк."""
+        """Файл лога (Store.log) выделен в проводнике: в нём весь сеанс, на странице — последние строки (_LOG_LIMIT)."""
         winapi.show_file(str(self._win.ctrl.store.log))

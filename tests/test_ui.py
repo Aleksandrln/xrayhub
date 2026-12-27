@@ -75,8 +75,11 @@ def test_rows_notify_only_changes():
     assert rows.log == [("removed", 1, 2)]
     rows.log.clear()
     rows.put(0, {"a": 1})
-    rows.drop_first(0)
     assert rows.log == []
+    rows.show([{"a": 1}, {"a": 2}, {"a": 3}])
+    rows.log.clear()
+    rows.drop(1)
+    assert rows.log == [("removed", 1, 1)] and rows.items == [{"a": 1}, {"a": 3}]
 
 
 def test_rows_nested_lists_become_models():
@@ -253,14 +256,32 @@ def test_log_filter(monkeypatch):
 
 
 def test_log_limit_with_filter(monkeypatch):
-    """Старые строки уходят по общему пределу, скрытые фильтром — тоже."""
-    monkeypatch.setattr(log, "_LOG_LIMIT", 4)
+    """Предел — отдельно у предупреждений с ошибками и у остальных строк: частые «Info» не вытесняют ошибки, порядок
+    строк прежний. Скрытые фильтром старые строки тоже уходят."""
+    monkeypatch.setattr(log, "_LOG_LIMIT", 2)
     page, ui, _ = _log_page(monkeypatch)
+
+    def add(marks):
+        for mark in marks:
+            page.append(f"[sing-box] {mark}")
+
+    def shown():
+        assert [line.row for line in page._shown] == page._rows.items
+        return [r["text"].split("] ")[1] for r in page._rows.items]
+    add(["INFO 1", "ERROR 2", "INFO 3", "INFO 4", "INFO 5"])
+    assert shown() == ["ERROR 2", "INFO 4", "INFO 5"]
+    add(["WARN 6", "ERROR 7"])
+    assert shown() == ["INFO 4", "INFO 5", "WARN 6", "ERROR 7"]
     ui.level = "error"
-    for i in range(6):
-        page.append(f"[sing-box] {'ERROR' if i % 2 else 'INFO'} {i}")
-    assert [r["text"][-1] for r in page._rows.items] == ["3", "5"] and len(page._all) == 4
-    assert [line.row for line in page._shown] == page._rows.items
+    page._on_filter()
+    add(["INFO 8", "ERROR 9"])   # уходят скрытые INFO 4 и WARN 6
+    assert shown() == ["ERROR 7", "ERROR 9"]
+    ui.level = "all"
+    page._on_filter()
+    assert shown() == ["INFO 5", "ERROR 7", "INFO 8", "ERROR 9"]
+    page._on_clear()
+    add(["INFO 1", "INFO 2"])
+    assert shown() == ["INFO 1", "INFO 2"]
 
 
 def test_settings_router_version(monkeypatch):
