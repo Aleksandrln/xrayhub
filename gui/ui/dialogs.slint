@@ -372,6 +372,10 @@ component RuleForm inherits Card {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
+                Button {
+                    text: T.rule_dialog.running;
+                    clicked => { Dialogs.running(); }
+                }
                 if Dialogs.can-browse: Button {
                     text: T.rule_dialog.browse;
                     clicked => { Dialogs.browse(); }
@@ -379,10 +383,6 @@ component RuleForm inherits Card {
                 if Dialogs.can-browse: Button {
                     text: T.rule_dialog.browse_folder;
                     clicked => { Dialogs.browse-folder(); }
-                }
-                Button {
-                    text: T.rule_dialog.running;
-                    clicked => { Dialogs.running(); }
                 }
             }
         }
