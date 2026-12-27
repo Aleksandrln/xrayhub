@@ -6,7 +6,7 @@ name = "English"
 
 [app]
 name = "XrayHub"
-running = "XrayHub is already running — see the tray icon."
+running = "XrayHub is already running, but its window could not be shown."
 state_unreadable = "Could not read {path}:\n{error}\nA new state will be created."
 tooltip = "XrayHub — {status}"
 copied = "Copied"

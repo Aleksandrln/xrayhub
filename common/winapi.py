@@ -151,7 +151,8 @@ def acquire_single_instance(name: str) -> bool:
     if not IS_WINDOWS:
         return True
     _mutex = _k32.CreateMutexW(None, False, f"Local\\{name}")
-    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+    # ERROR_ALREADY_EXISTS; ERROR_ACCESS_DENIED — mutex держит программа с правами администратора, а у этой их нет
+    return ctypes.get_last_error() not in (183, 5)
 
 
 def redirect_std(fd: int) -> None:

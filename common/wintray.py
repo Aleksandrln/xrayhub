@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
+import time
 from collections.abc import Callable
 from ctypes import wintypes as w
 
@@ -34,6 +35,10 @@ if sys.platform == "win32":
     _u32.CreateWindowExW.argtypes = (w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, ctypes.c_int, ctypes.c_int,
                                      ctypes.c_int, ctypes.c_int, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID)
     _u32.CreateWindowExW.restype = w.HWND
+    _u32.FindWindowW.argtypes = (w.LPCWSTR, w.LPCWSTR)
+    _u32.FindWindowW.restype = w.HWND
+    _u32.GetWindowThreadProcessId.argtypes = (w.HWND, ctypes.POINTER(w.DWORD))
+    _u32.AllowSetForegroundWindow.argtypes = (w.DWORD,)
     _u32.DestroyWindow.argtypes = (w.HWND,)
     _u32.ChangeWindowMessageFilterEx.argtypes = (w.HWND, w.UINT, w.DWORD, w.LPVOID)
     _u32.RegisterWindowMessageW.argtypes = (w.LPCWSTR,)
@@ -63,6 +68,24 @@ _WM_APP_TRAY, _WM_DESTROY, _WM_CLOSE = 0x8001, 0x0002, 0x0010
 _WM_LBUTTONUP, _WM_LBUTTONDBLCLK, _WM_RBUTTONUP, _WM_CONTEXTMENU = 0x0202, 0x0203, 0x0205, 0x007B
 _NIM_ADD, _NIM_MODIFY, _NIM_DELETE = 0, 1, 2
 _MF_GRAYED, _MF_CHECKED, _MF_POPUP, _MF_SEPARATOR = 0x1, 0x8, 0x10, 0x800
+_CLASS = "XrayHubTray"
+_TITLE, _TITLE_COPY = "XrayHub", "XrayHub copy"  # имя окна трея: по нему show_running отличает программу от копий
+
+
+def show_running(timeout: float = 5) -> bool:
+    """Показать окно уже запущенной программы — как щелчком по её значку в трее. Значка ещё нет (она запускается) —
+    ждать до timeout (с). False — значок не найден или сообщение не принято; не Windows."""
+    if sys.platform != "win32":
+        return False
+    end = time.monotonic() + timeout
+    while not (hwnd := _u32.FindWindowW(_CLASS, _TITLE)):
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.1)
+    pid = w.DWORD()
+    _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    _u32.AllowSetForegroundWindow(pid.value)  # иначе Windows не даст фоновому процессу вывести окно вперёд
+    return bool(_u32.PostMessageW(hwnd, _WM_APP_TRAY, 0, _WM_LBUTTONUP))
 
 
 def _build(items: list, actions: dict[int, object]) -> int:
@@ -87,13 +110,14 @@ class Tray:
     """Значок со своим окном и циклом сообщений в отдельном потоке. menu() собирает пункты при каждом открытии,
     в потоке трея: (текст, действие), (текст, действие, отмечен), (текст, [пункты]) — подменю, (текст, None) —
     неактивный, None — разделитель; «\t» в тексте отделяет подпись справа. on_action(действие) вызывается
-    из потока трея, клик по значку — on_action("show")."""
+    из потока трея, клик по значку — on_action("show"). copy — копия программы: show_running её не находит."""
 
     def __init__(self, tooltip: str, menu: Callable[[], list], on_action: Callable[[object], None],
-                 icon_path: str | None = None) -> None:
+                 icon_path: str | None = None, copy: bool = False) -> None:
         if sys.platform != "win32":
             raise OSError(T.tray.unsupported)
         self._tooltip, self._menu, self._on_action, self._icon_path = tooltip, menu, on_action, icon_path
+        self._title = _TITLE_COPY if copy else _TITLE
         self._ready = threading.Event()
         self._hwnd = None
         threading.Thread(target=self._run, name="tray", daemon=True).start()
@@ -113,15 +137,16 @@ class Tray:
         self._wndproc = _WNDPROC(self._on_message)  # ссылка обязательна: иначе GC соберёт колбэк
         hinst = _k32.GetModuleHandleW(None)
         _u32.RegisterClassW(ctypes.byref(_WndClass(lpfnWndProc=self._wndproc, hInstance=hinst,
-                                                   lpszClassName="XrayHubTray")))
+                                                   lpszClassName=_CLASS)))
         self._taskbar_created = _u32.RegisterWindowMessageW("TaskbarCreated")  # до окна: его ждёт _on_message
         # окно верхнего уровня, не message-only: TaskbarCreated рассылается только таким
-        self._hwnd = _u32.CreateWindowExW(0, "XrayHubTray", "XrayHub", 0, 0, 0, 0, 0, None, None, hinst, None)
+        self._hwnd = _u32.CreateWindowExW(0, _CLASS, self._title, 0, 0, 0, 0, 0, None, None, hinst, None)
         if not self._hwnd:
             self._ready.set()
             return
-        # с правами администратора сообщения от Проводника (без прав) иначе не доходят; 1 — MSGFLT_ALLOW
-        _u32.ChangeWindowMessageFilterEx(self._hwnd, self._taskbar_created, 1, None)
+        # с правами администратора сообщения от Проводника и show_running (без прав) иначе не доходят
+        for msg_id in (self._taskbar_created, _WM_APP_TRAY):
+            _u32.ChangeWindowMessageFilterEx(self._hwnd, msg_id, 1, None)  # MSGFLT_ALLOW
 
         hicon = None
         if self._icon_path:
