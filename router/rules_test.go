@@ -30,7 +30,8 @@ func TestDecideByProgram(t *testing.T) {
 		appRule("alone", false, `c:/apps/alone.exe`),
 		appRule("games", false, `D:\Games\`),
 		appRule("dota", true, `D:\Games\Dota\`),
-		appRule("one", false, `D:\Games\Dota\launcher.exe`))
+		appRule("one", false, `D:\Games\Dota\launcher.exe`),
+		appRule("bare", false, `E:\Games`))
 	for _, c := range []struct {
 		name, rule, reason string
 		chain              []string
@@ -44,6 +45,9 @@ func TestDecideByProgram(t *testing.T) {
 		{"внешняя папка", "games", reasonFolder, []string{`D:\Games\x.exe`}},
 		{"exe важнее папки", "one", reasonExe, []string{`D:\Games\Dota\launcher.exe`}},
 		{"похожее имя папки", "others", reasonOthers, []string{`D:\Games2\x.exe`}},
+		{"путь без разделителя — папка", "bare", reasonFolder, []string{`E:\Games\sub\x.exe`}},
+		{"он же — файл", "bare", reasonExe, []string{`E:\Games`}},
+		{"похожее имя пути без разделителя", "others", reasonOthers, []string{`E:\Games2\x.exe`}},
 		{"потомок программы из папки", "dota", reasonChild, []string{curl, game}},
 		{"своё правило важнее предка", "tree", reasonExe, []string{tg, game}},
 		{"ядро по имени", "", reasonProtect, []string{`E:\bin\xray.exe`, tg}},

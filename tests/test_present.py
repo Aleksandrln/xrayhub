@@ -100,6 +100,8 @@ def test_folder_names():
     assert [(c["name"], c["hint"]) for c in (_rule_chip(one, False), _rule_chip(two, False))] == [
         ("Games\\", "D:\\Games\\"), ("x.exe", "x.exe, D:\\Games\\")]
     assert [c["hint"] for c in _exe_chips(two, set())] == ["", "D:\\Games\\"]
+    bare = _rule_chip(Rule(processes=["D:\\Games"]), False)
+    assert (bare["name"], bare["hint"]) == ("Games", "D:\\Games")
 
 
 def test_apps_row():

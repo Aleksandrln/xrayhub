@@ -6,14 +6,14 @@ import os
 import sys
 import threading
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
 from common.parser.models import Server
 from .catalog import MANUAL, Catalog
 from .groups import GroupList
 from .models import GROUP, Group, Rule, Settings, Subscription, View
-from .rules import RuleList, app_key, is_folder
+from .rules import RuleList, is_place
 
 # Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
 _VERSION = 1
@@ -123,8 +123,8 @@ class Store:
     def remember_apps(self, *processes: str) -> None:
         """Приложения правил и processes (имена exe или пути) — в известные; путь запоминается, если он указан.
         Папки пропускаются: это не программа, значка у неё нет."""
-        for p in [p for r in self.rules for p in r.processes if not is_folder(p)] + list(processes):
-            name = app_key(p)
+        for p in [p for r in self.rules for p in r.processes if not is_place(p)] + list(processes):
+            name = PureWindowsPath(p).name.lower()
             path = p if p.lower() != name else ""
             if path or name not in self.apps:
                 self.apps[name] = path

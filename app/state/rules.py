@@ -29,10 +29,16 @@ def is_full_path(path: str) -> bool:
     return _pure(path).is_absolute()
 
 
+def is_place(process: str) -> bool:
+    """Папка или полный путь не к .exe: файл это или папка, решает роутер по пути программы."""
+    path = PureWindowsPath(process)
+    return is_folder(process) or path.is_absolute() and path.suffix.lower() != ".exe"
+
+
 def app_key(process: str) -> str:
-    """По чему приложения правил сравниваются, в нижнем регистре: у exe (имя или путь) — имя, у папки — весь путь:
-    одноимённые папки в разных местах — разные."""
-    return (folder_path(process) if is_folder(process) else PureWindowsPath(process).name).lower()
+    """По чему приложения правил сравниваются, в нижнем регистре: у exe (имя или путь) — имя, у папки (is_place) —
+    весь путь: одноимённые папки в разных местах — разные."""
+    return (folder_path(process) if is_place(process) else PureWindowsPath(process).name).lower()
 
 
 def is_site(rule: Rule) -> bool:

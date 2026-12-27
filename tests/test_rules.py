@@ -169,6 +169,7 @@ def test_folder_keys():
     """Папка сравнивается по всему пути, exe — по имени; разделители папки приводятся к одному виду."""
     assert app_key("D:\\Games\\") == "d:\\games\\" and app_key("D:\\Games\\X.exe") == "x.exe"
     assert app_key("D:\\") == "d:\\" and app_key("\\\\srv\\share\\") == "\\\\srv\\share\\"
+    assert app_key("D:\\Games") == "d:\\games\\" and app_key("Games") == "games" and app_key("/opt/x") == "x"
     assert folder_path("D:\\Games") == folder_path("D:\\\\Games\\\\") == folder_path("D:\\Games/") == "D:\\Games\\"
     assert folder_path("D:\\") == "D:\\" and folder_path("/opt/games") == "/opt/games/"
 
@@ -191,6 +192,9 @@ def test_folder_rules(routed, tmp_path):
     assert loaded(tmp_path).rules[-1].processes == ["d:\\games\\"]
     rules.add([Rule("f", ["D:\\GAMES\\", "F:\\Games\\"])])       # как из архива: занятая папка остаётся в своём
     assert rules[-1].processes == ["F:\\Games\\"]
+    c.rules.save(Rule("g", ["f:\\games", "G:\\Games"]))           # без разделителя — то же место, значка тоже нет
+    assert [r.name for r in rules if "F:\\Games\\" in r.processes] == [] and set(c.store.apps) == {"games.exe"}
+    assert applied[-1]["rules"][-1]["apps"] == ["f:\\games", "G:\\Games"]
 
 
 def test_folder_needs_full_path(routed):
