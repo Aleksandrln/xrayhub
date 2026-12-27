@@ -55,11 +55,16 @@ def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked) | {"count": str(len(exes))}
 
 
-def _exe_chips(r: Rule, checked: bool) -> list[dict]:
+def rule_picks(r: Rule) -> set[tuple[str, str]]:
+    """Отметки режима выбора у правила: (id, exe) на каждый exe; у «Все остальные» — (id, "")."""
+    return {(r.id, p) for p in r.processes or [""]}
+
+
+def _exe_chips(r: Rule, picked: set[tuple[str, str]]) -> list[dict]:
     """Чипы exe правила в раскрытой группе, без подсказки (куда идёт трафик выключенного — note подложки): exe —
-    перетаскивается только он, stay — сколько exe останется в правиле."""
+    перетаскивается и отмечается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
-    return [_chip(r, exe_name(p), [], checked) | {"exe": p, "stay": stay} for p in r.processes]
+    return [_chip(r, exe_name(p), [], (r.id, p) in picked) | {"exe": p, "stay": stay} for p in r.processes]
 
 
 def _size(r: Rule) -> int:
@@ -87,22 +92,23 @@ def _flow(head: dict, apps: list[dict], note: str) -> list[dict]:
             for i, a in enumerate(apps)]
 
 
-def apps_row(g: Group, rules: list[Rule], picked: set[str] | None, expanded: bool, fate: str = "") -> dict:
+def apps_row(g: Group, rules: list[Rule], picked: set[tuple[str, str]] | None, expanded: bool,
+             fate: str = "") -> dict:
     """Поля приложений карточки: свёрнуто — первые два чипа правил и «ещё N»; раскрыто — один поток (flow): правила
     нескольких exe — чип на каждый exe на кусках общей подложки (head — чип правила без подсказки, first/last —
     края подложки, у last note — куда идёт трафик выключенного), за ними остальные. Раскрыто не больше _APPS_MAX
-    чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора — все. fate — куда
-    идёт трафик выключенных правил (present.off_fate); у выключенной группы все чипы серые, fate не показывается. gone —
-    имя группы с auto_port, которая удалится, если унести её единственное правило; drop — плашка цели
-    перетаскивания: «→ группа», за ним drop_port."""
+    чипов exe, по правилам целиком, остальные — на странице «Правила» (rest), в режиме выбора (picked —
+    отметки, rule_picks) — все. fate — куда идёт трафик выключенных правил (present.off_fate); у выключенной группы
+    все чипы серые, fate не показывается. gone — имя группы с auto_port, которая удалится, если унести её
+    единственное правило; drop — плашка цели перетаскивания: «→ группа», за ним drop_port."""
     fate, dim = (fate, {}) if g.enabled else ("", {"off": True})
-    checked = {r.id: r.id in (picked or ()) for r in rules}
-    heads = {r.id: _rule_chip(r, checked[r.id], fate) | dim for r in rules}
+    marks = picked or set()
+    heads = {r.id: _rule_chip(r, rule_picks(r) <= marks, fate) | dim for r in rules}
     total = sum(map(_size, rules))
     cut = picked is None and total > _APPS_MAX
     flow = []
     for r in _fitting(rules, _APPS_MAX if cut else total):
-        apps = [a | dim for a in _exe_chips(r, checked[r.id])] if len(r.processes) > 1 else []
+        apps = [a | dim for a in _exe_chips(r, marks)] if len(r.processes) > 1 else []
         flow += _flow(heads[r.id], apps, T.groups.rule_off.format(fate=fate) if fate and not r.enabled else "")
     return {"chips": list(heads.values())[:2],
             "more": T.groups.more.format(n=len(rules) - 2) if len(rules) > 2 else "", "flow": flow,

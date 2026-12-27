@@ -164,7 +164,7 @@ class RulesPage:
         warn_group_off(self._win, rule_id)
 
     def _on_route_server(self, rule_id: str, server: Server) -> None:
-        self._win.ctrl.apps.move_to_server([rule_id], server)
+        self._win.ctrl.apps.move_to_server({rule_id: []}, server)
         warn_group_off(self._win, rule_id)
 
     def _on_route_action(self, rule_id: str, action: str) -> None:

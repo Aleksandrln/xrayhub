@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from common import loopback
@@ -17,14 +18,19 @@ from .groups import free_port, server_group
 class MoveChange:
     """Перенос приложений или удаление правила приложения: прежнее состояние для «Вернуть». groups — (место в
     списке групп, копия) групп с auto_port, которые могут опустеть и удалиться, targets — (id правила, action,
-    group_id) приложений, removed — (место, правило) удалённых правил; перенос одного exe правила — detached:
-    (id исходного правила, его прежние exe, id отделённого); swapped — копия группы, в которой сменился сервер
-    (Apps.move_to_server)."""
+    group_id) приложений, removed — (место, правило) удалённых правил; перенос части exe правил — detached:
+    (id исходного правила, его прежние exe, id отделённого) каждого; swapped — копия группы, в которой сменился
+    сервер (Apps.move_to_server)."""
     groups: tuple[tuple[int, Group], ...]
     targets: tuple[tuple[str, str, str], ...]
     removed: tuple[tuple[int, Rule], ...] = ()
-    detached: tuple[str, tuple[str, ...], str] | None = None
+    detached: tuple[tuple[str, tuple[str, ...], str], ...] = ()
     swapped: Group | None = None
+
+
+def _is_part(rule: Rule, exes: Sequence[str]) -> bool:
+    """Переносится не всё правило: exes — только часть его приложений; пусто — правило целиком."""
+    return bool(exes) and not set(rule.processes) <= set(exes)
 
 
 class Apps:
@@ -46,15 +52,25 @@ class Apps:
         self._changes.rules()
         return change
 
-    def move_apps(self, rule_ids: list[str], group_id: str) -> MoveChange | None:
-        """Перенос приложений (правил) в группу: её сервер, порт и включение не меняются, приложения, уже стоящие
-        в ней, пропускаются, опустевшие группы с auto_port удаляются. Один перенос — одно применение конфига.
-        None — переносить нечего."""
-        rules = [r for i in rule_ids
-                 if (r := self._store.rules.get(i)) and (r.action, r.group_id) != (GROUP, group_id)]
-        if not self._store.groups.get(group_id) or not rules:
+    def move_apps(self, apps: Mapping[str, Sequence[str]], group_id: str) -> MoveChange | None:
+        """Перенос приложений в группу: её сервер, порт и включение не меняются, приложения, уже стоящие в ней,
+        пропускаются, опустевшие группы с auto_port удаляются. apps — {id правила: его exe}: переносятся только они,
+        часть exe правила уходит вместе в одно новое, с теми же условиями и включением (RuleList.detach); пусто —
+        правило целиком. Один перенос — одно применение конфига. None — переносить нечего."""
+        if not self._store.groups.get(group_id):
             return None
-        change = self._rules_change(rules)
+        rules, detached = [], []
+        for r in self._movable(apps):
+            if (r.action, r.group_id) == (GROUP, group_id):
+                continue
+            if _is_part(r, apps[r.id]):
+                rule_id, was = r.id, tuple(r.processes)
+                r = self._store.rules.detach(rule_id, apps[rule_id])
+                detached.append((rule_id, was, r.id))
+            rules.append(r)
+        if not rules:
+            return None
+        change = replace(self._rules_change(rules), detached=tuple(detached))
         for r in rules:
             r.action, r.group_id = GROUP, group_id
         self._changes.rules()
@@ -71,42 +87,28 @@ class Apps:
         self._changes.rules()
         return change
 
-    def move_exe(self, rule_id: str, exe: str, group_id: str) -> MoveChange | None:
-        """Перенос одного exe правила нескольких (чип раскрытой группы): оно уходит из правила в своё, с теми же
-        условиями и включением (RuleList.detach); exe "" или правило одного exe — перенос правила."""
-        rules = self._store.rules
-        r = rules.get(rule_id)
-        if not r or not exe or len(r.processes) < 2:
-            return self.move_apps([rule_id], group_id)
-        if exe not in r.processes or (r.action, r.group_id) == (GROUP, group_id) \
-                or not self._store.groups.get(group_id):
+    def move_to_server(self, apps: Mapping[str, Sequence[str]], server: Server) -> MoveChange | None:
+        """«Через» → сервер, «Новая группа…»: приложения (apps — как у move_apps) — в группу только этого сервера
+        (Store.server_group); её нет — новая с сервером в свободном слоте, без порта, с auto_port, включённая.
+        Остальные приложения прежних групп остаются на месте. Своя группа приложений (_own_group) остаётся и при
+        готовой группе сервера: в ней меняется сервер, имя и порт остаются. None — сервер уже её или переносить
+        нечего."""
+        if not (rules := self._movable(apps)):
             return None
-        was = tuple(r.processes)
-        part = rules.detach(rule_id, exe)
-        change = replace(self._rules_change([part]), detached=(rule_id, was, part.id))
-        part.action, part.group_id = GROUP, group_id
-        self._changes.rules()
-        return change
+        if own := self._own_group(rules, apps):
+            return None if self._store.catalog.ref_of(own, server) else self._swap_server(own, rules, server)
+        g = self._store.server_group(server) or server_group(self._store, server, auto_port=True)
+        return self.move_apps(apps, g.id)
 
-    def move_to_server(self, rule_ids: list[str], server: Server, exe: str = "") -> MoveChange | None:
-        """«Через» → сервер, «Новая группа…»: приложения — в группу только этого сервера (Store.server_group); её
-        нет — новая с сервером в свободном слоте, без порта, с auto_port, включённая. Остальные приложения
-        прежних групп остаются на месте. exe — только он из правила rule_ids[0] (move_exe). Своя группа приложений
-        (_own_group) остаётся и при готовой группе сервера: в ней меняется сервер, имя и порт остаются; None — сервер
-        уже её."""
-        if own := self._own_group(rule_ids, exe):
-            return None if self._store.catalog.ref_of(own, server) else self._swap_server(own, rule_ids, server)
-        g = self._store.server_group(server)
-        if not g and any(self._store.rules.get(i) for i in rule_ids):
-            g = server_group(self._store, server, auto_port=True)
-        if not g:
-            return None
-        return self.move_exe(rule_ids[0], exe, g.id) if exe else self.move_apps(rule_ids, g.id)
+    def _movable(self, apps: Mapping[str, Sequence[str]]) -> list[Rule]:
+        """Правила apps, в которых ещё есть что переносить: меню и выбор сервера могли открыть до их правки."""
+        return [r for i, exes in apps.items()
+                if (r := self._store.rules.get(i)) and (not exes or set(exes) & set(r.processes))]
 
-    def _own_group(self, rule_ids: list[str], exe: str) -> Group | None:
-        """Общая группа правил rule_ids: с auto_port, не заблокирована, один сервер, других приложений нет."""
-        rules = [r for i in rule_ids if (r := self._store.rules.get(i))]
-        if not rules or exe and len(rules[0].processes) > 1:
+    def _own_group(self, rules: list[Rule], apps: Mapping[str, Sequence[str]]) -> Group | None:
+        """Общая группа правил: с auto_port, не заблокирована, один сервер, других приложений нет, в том числе exe
+        этих правил, которые не переносятся."""
+        if any(_is_part(r, apps[r.id]) for r in rules):
             return None
         if {(r.action, r.group_id) for r in rules} != {(GROUP, rules[0].group_id)}:
             return None
@@ -116,9 +118,9 @@ class Apps:
         others = {r.id for r in self._store.rules.of(g)} - {r.id for r in rules}
         return None if others else g
 
-    def _swap_server(self, g: Group, rule_ids: list[str], server: Server) -> MoveChange:
+    def _swap_server(self, g: Group, rules: list[Rule], server: Server) -> MoveChange:
         """Сервер группы — в том же слоте и рабочий."""
-        change = MoveChange((), tuple((i, GROUP, g.id) for i in rule_ids), swapped=copy.deepcopy(g))
+        change = MoveChange((), tuple((r.id, GROUP, g.id) for r in rules), swapped=copy.deepcopy(g))
         ref = self._store.catalog.ref(server)
         if g.free:
             g.free = ref
@@ -136,17 +138,14 @@ class Apps:
                           tuple((r.id, r.action, r.group_id) for r in rules))
 
     def revert(self, change: MoveChange) -> list[tuple[Group, int]]:
-        """«Вернуть»: приложения и удалённые правила — на прежние места, сменённый сервер группы — прежний; удалённая
-        группа возвращается с прежним портом, если он свободен, иначе с новым. Возвращает (группа, прежний порт) тех,
-        чей порт сменился."""
+        """«Вернуть»: приложения и удалённые правила — на прежние места, правки правил после переноса остаются
+        (RuleList.attach); сменённый сервер группы — прежний; удалённая группа возвращается с прежним портом, если он
+        свободен, иначе с новым. Возвращает (группа, прежний порт) тех, чей порт сменился."""
         s = self._store
         if (old := change.swapped) and (g := s.groups.get(old.id)):
             g.pinned, g.free, g.working = copy.deepcopy(old.pinned), copy.deepcopy(old.free), old.working
-        if change.detached:
-            rule_id, was, part_id = change.detached
-            if r := s.rules.get(rule_id):
-                r.processes = list(was)
-            s.rules.delete({part_id})
+        for rule_id, was, part_id in change.detached:
+            s.rules.attach(rule_id, part_id, was)
         for rule_id, action, group_id in change.targets:
             if r := s.rules.get(rule_id):
                 r.action, r.group_id = action, group_id

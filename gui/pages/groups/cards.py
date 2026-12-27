@@ -31,7 +31,8 @@ class Cards:
                  slot_menu=self._on_slot_menu, slot_ping=self._on_slot_ping, ping=self._on_group_ping,
                  change_free=self._on_change_free, lock=self._on_lock)
 
-    def show(self, groups: list[Group], counters: Counters, picked: set[str] | None, open_id: str) -> None:
+    def show(self, groups: list[Group], counters: Counters, picked: set[tuple[str, str]] | None,
+             open_id: str) -> None:
         """counters — время работы и объём трафика групп; picked — режим выбора; open_id — раскрытая группа."""
         ctrl = self._win.ctrl
         fate = off_fate(ctrl)
