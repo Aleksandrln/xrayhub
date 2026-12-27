@@ -161,7 +161,7 @@ component RuleFlags inherits Rectangle {
         padding: 1px;
         RuleFlag {
             icon: @image-url("icons/over-parent.svg");
-            hint: root.r.over_parent ? T.hint.over_parent_on : T.hint.over_parent_off;
+            hint: root.r.over_parent ? T.rule_dialog.over_parent : T.hint.over_parent_off;
             on: root.r.over_parent;
             clicked => { root.clicked(); }
             menu => { root.menu(); }
@@ -456,7 +456,7 @@ component EmptyRules inherits Rectangle {
 
 export component RulesPage inherits Rectangle {
     in property <bool> sites;  // страница «Адреса и сети»
-    in property <string> hint: root.sites ? T.rules.sites_hint : T.rules.apps_hint;  // пояснение под поиском
+    property <string> hint: root.sites ? T.rules.sites_hint : T.rules.apps_hint;  // пояснение под поиском
     property <[RuleRow]> rows: root.sites ? Rules.sites : Rules.apps;
     property <string> empty: root.sites ? Rules.sites-empty : Rules.apps-empty;
     background: Theme.bg;
@@ -467,7 +467,7 @@ export component RulesPage inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             PageTitle {
-                text: root.sites ? T.rules.sites : T.rules.title;
+                text: root.sites ? T.rules.sites : T.nav.rules;
                 horizontal-stretch: 1;
             }
             Button {

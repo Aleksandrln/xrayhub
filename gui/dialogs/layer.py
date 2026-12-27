@@ -69,7 +69,7 @@ class Dialogs:
         g.url, g.sub_name = (sub.url, sub.name) if sub else ("", "")
         g.ua, g.hwid = (sub.user_agent, sub.hwid) if sub else (DEFAULT_UA, device_hwid())
         self.open("sub", T.sub_dialog.title_edit if sub else T.sub_dialog.title_new,
-                  T.dialog.save if sub else T.dialog.add, lambda: self._on_sub_ok(sub, on_save, on_servers))
+                  T.common.save if sub else T.common.add, lambda: self._on_sub_ok(sub, on_save, on_servers))
 
     def _on_server_link(self, link: str, on_servers: Callable[[list[Server]], None]) -> None:
         servers, errors = parse_text(link)
@@ -169,7 +169,7 @@ class Dialogs:
         """ok — подпись кнопки согласия, пусто — «Удалить»."""
         g = self._g
         self._yes = on_yes
-        g.confirm_title, g.confirm_ok = title, ok or T.dialog.delete
+        g.confirm_title, g.confirm_ok = title, ok or T.common.delete
         g.confirm = text
 
     def _on_confirmed(self) -> None:

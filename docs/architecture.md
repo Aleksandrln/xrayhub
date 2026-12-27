@@ -1,117 +1,76 @@
 # Архитектура
 
-В корне — точка входа `run.pyw`, пакеты и `locales/` (тексты по языкам). Пакеты зависят только от стоящих выше в таблице: `common` — ни от чего, `engine` — от `common` (внутри: `xray` и `singbox` — друг от друга нет, оба — от `status` и `backoff`, `routing` — от обоих), `app` — от `common` и `engine`, `gui` — от всего.
+В корне — точка входа `run.pyw`, пакеты и `locales/` (тексты по языкам). `common` ни от чего не зависит, `engine` — от `common`, `app` — от `common` и `engine`, `gui` — от всего; подробности — CLAUDE.md, «Слои». Здесь — где что искать; устройство модуля — в его docstring.
+
+## common — общее, без знания о проекте
 
 | Модуль | Назначение |
 |---|---|
-| `common/runtime/models.py` | `Executable` (путь, cwd, env), `Result` (код, stdout, stderr разовой команды) |
-| `common/runtime/process.py` | `Process`: один исполняемый файл — его долгоживущий процесс (`start`, пайпы, команды в stdin — `write`, завершение) и разовые команды (`run`) |
-| `common/runtime/program.py` | `Program`: интерфейс управления `Process` — запуск/остановка, `call`, вывод в фоне и хвост лога, ответы процесса на команды, ожидание |
-| `common/runtime/helper.py` | командная строка посредника роутера (`--tun-helper <порт> <токен>`): разбор и запуск через UAC; запуск этой программы (`program_argv`) |
-| `common/runtime/guard.py` | сторож обновления (`--update-guard`): копия программы в Program Files, блокировка сети, пока открыта консоль |
-| `common/runtime/updater.py` | консоль обновления (`--update-console`): msiexec, запуск новой версии, меню при сбое; `Report` — состояние TUN новой версии для консоли |
-| `common/autostart.py` | автозапуск при входе в Windows: значение в `HKCU\…\Run` |
-| `common/parser/models.py` | `Server`: xray outbound из ссылки или полный xray-JSON из подписки |
-| `common/parser/parse.py` | ссылки, тело подписки, xray-JSON → `Server`; распознавание URL подписки |
-| `common/parser/errors.py` | `LinkError` — ошибка разбора ссылки |
-| `common/certpin.py` | SHA-256 сертификата, которому система не доверяет: пин вместо удалённого в xray 26 `allowInsecure` (загрузка подписки) |
-| `common/loopback.py` | соединения на 127.0.0.1: свободный/занятый порт, подключение, GET через порт как HTTP-прокси (`proxied_get`, urllib3), UUID пользователя хаба xray (`user_id`), канал строк JSON (`JsonLines`) |
-| `common/fetch.py` | HTTP GET напрямую или через порт: тело и заголовки ответа → результат переданной фабрики; файл на диск с SHA-256 |
-| `common/events.py` | `Event`: виды событий для окна (`Controller.events`) и их аргументы |
-| `common/threads.py` | `ThreadPool`: именованный пул потоков, исключение задачи → `post_event(Event.ERROR, текст)` |
-| `common/paths.py` | каталоги файлов программы рядом с кодом: `ROOT` (в сборке — `_internal\`), `ASSETS`, `LOCALES`, `CONFIG` (`deploy/config`: `version.txt`, `cores.toml`) |
-| `common/texts.py` | тексты из `locales/<код>.toml` (`T.раздел.ключ`), выбор языка, формы числа |
-| `common/applog.py` | файл лога: строки «Лога», необработанные исключения, ошибки обработчиков событий ядер, стеки при аварийном завершении, stderr без консоли |
-| `common/wfp.py` | блокировка сети фильтрами Windows Filtering Platform |
-| `common/winapi.py` | ctypes: Job Object, mutex единственного экземпляра, язык интерфейса, тёмный заголовок, выбор файла, название и значок exe, права администратора, запуск через UAC, установка MSI, MachineGuid и автозапуск (реестр), процесс вне Job Object, перенаправление стандартного вывода Win32 |
-| `common/wintray.py` | ctypes: значок и меню в трее |
-| `common/processes.py` | psutil: запущенные процессы, строка запуска |
-| `engine/status.py` | `State`, `Status`: состояние процесса ядра; `CoreEvent` — виды событий ядра службе (`Ports`, `Tun`), `CoreEvents` — их отправка и текущее состояние; `GroupStats` — трафик группы |
-| `engine/backoff.py` | `Backoff`: паузы перед повторным запуском упавшего процесса ядра |
-| `engine/exes.py` | поиск и проверка версии exe ядер |
-| `engine/xray/program.py` | `Xray(Program)`: запуск с конфигом через stdin, клиент API (`xray api`, `docs/api.md`), версия |
-| `engine/xray/config.py` | базовый конфиг основного процесса, вход хаба, фрагменты «группа → сервер» и их правила по пользователям хаба, переход между наборами фрагментов (`transition`), конфиг переднего процесса порта, конфиг пинга; шаблоны — `assets/xray.toml` |
-| `engine/xray/core.py` | `XrayCore`: основной процесс `Xray` — серверы групп и хаб, пользователи хаба; watchdog, перезапуск, горячая перенастройка через API |
-| `engine/xray/front.py` | `Fronts`: передние процессы портов групп (mixed → хаб), перезапуск закрывает соединения порта; временный передний (`temporary`); watchdog |
-| `engine/xray/probe.py` | `Pings`: задержка через порт в режиме HTTP-прокси, пакетный пинг во временном xray |
-| `engine/singbox/program.py` | `SingBox(Program)`: запуск `sb-router`, команды и ответы (`Answers`, `docs/router.md`), версия |
-| `engine/singbox/config.py` | конфиг sing-box: TUN, DNS, весь трафик — в роутер |
-| `engine/singbox/rules.py` | проверка портов и подсетей в условиях правил |
-| `engine/singbox/router.py` | `BaseRouter` — управление роутером для `Tun`; `Router`: его процесс — запуск, правила, команды, перезапуск при сбое |
-| `engine/singbox/remote.py` | посредник с правами администратора (`run.pyw --tun-helper`) и `RemoteRouter` — управление роутером через него |
-| `engine/routing/plan.py` | `router_state`: правила (`Route`) и группы → состояние для роутера (команда `apply`); `port_rule` — правило адресов и сетей → правило портов xray (`PortRule`) |
-| `app/state/models.py` | данные состояния: `Settings`, `Subscription` (с заголовками запроса: User-Agent, `x-hwid` / `x-device-os` / `x-ver-os` / `x-device-model`, только ASCII), `device_hwid` — HWID компьютера для новой подписки, `Group` (порт, закреплённые серверы, свободный, рабочий; `auto_port` — группа под приложения) и ссылка на сервер `Ref`, `Rule` (действие — группа), `View` — вид окна (dataclass, в JSON через `asdict`, из JSON — `from_dict`) |
-| `app/state/catalog.py` | `Catalog`: подписки (со временем последней загрузки, трафиком и сроком) и их серверы (id → сервер по источникам); сервер по ссылке группы, рабочий сервер группы, сопоставление ссылок из архива |
-| `app/state/groups.py`, `app/state/rules.py` | `GroupList`, `RuleList`: списки групп и правил — поиск, соседняя группа, правила группы, правило и привязка приложения, два вида правил и их порядок |
-| `app/state/archive.py` | архив настроек (zip): части → файлы JSON, чтение с пропуском повреждённых записей, загрузка подписок (добавить или заменить) и групп с переводом ссылок на подписки по URL |
-| `app/state/store.py` | `Store`: коллекции состояния и `state.json` каталога состояния (Windows — `xray_config` рядом с exe сборки или в текущем каталоге, Linux — `$XDG_CONFIG_HOME/xray_config`; там же каталог `sing-box`), с версией формата; настройки, вид окна, свёрнутые разделы, выбранная группа, известные приложения; группа сервера, удаление подписки и группы, групп под приложения без правил |
-| `app/services/ports.py` | `Ports`: группы → фрагменты для `XrayCore`, их порты → передние процессы (`Fronts`), порт для запросов программы (`open`), пользователи хаба, состояние ядра и портов |
-| `app/services/routing.py` | `Routing`: правила и группы → правила портов в xray (`Ports`) и состояние роутера (`Tun`) |
-| `app/services/tun.py` | `Tun`: роутер (`Router` или `RemoteRouter`), его конфиг и правила, команды ему, конфликтующие программы |
-| `app/services/loader.py` | `Loader`: загрузка подписок (кнопкой и по расписанию), трафик и срок из заголовков ответа, добавление серверов по ссылке, отказ панели по HWID, пин самоподписанных сертификатов |
-| `app/services/updates.py` | `Updates`: последний релиз GitHub, MSI языка установки со сверкой SHA-256, команда установки |
-| `app/services/conns.py` | `Connections`: соединения роутера (`Conn`), суммарная скорость и скорость каждого соединения, строки запуска процессов |
-| `app/actions/changes.py` | `Changes`: после изменения состояния — сохранить, событие для GUI, синхронизация ядра |
-| `app/actions/subs.py` | `Subscriptions`: добавление, правка, удаление и загрузка подписок, добавление сервера по ссылке и его удаление |
-| `app/actions/groups.py` | `Groups`: клик по серверу и свободный слот (`FreeChange` — «Вернуть»), закрепление, замок, порт (включить, задать, освободить), включение, выбор группы; новая группа сервера (`server_group`), свободный порт (`free_port`) |
-| `app/actions/apps.py` | `Apps`: перенос приложений между группами и в группу сервера, удаление правила приложения и отмена (`MoveChange` — «Вернуть») |
-| `app/actions/rules.py` | `Rules`: правила маршрутизации, привязка приложения к группе и отвязка |
-| `app/actions/backup.py` | `Backup`: снимок частей для архива, загрузка частей из архива |
-| `app/actions/probe.py` | `Probe`: пинг серверов и группы, «Выбрать самый быстрый», «Узнать IP» |
-| `app/controller.py` | `Controller` — оркестр: службы и команды по областям (`ctrl.subs`, `ctrl.groups`, `ctrl.apps`, `ctrl.rules`, `ctrl.probe`, `ctrl.backup`), ядро и маршрутизация по состоянию, настройки, события для GUI |
-| `gui/` | интерфейс на Slint, подробнее ниже |
+| `runtime/process.py`, `runtime/program.py`, `runtime/models.py` | запуск внешних программ: `Process` (exe, пайпы, разовые команды) ← `Program` (вывод, ответы, ожидание) |
+| `runtime/helper.py` | командная строка посредника роутера (`--tun-helper`) и запуск этой программы (`program_argv`) |
+| `runtime/guard.py`, `runtime/updater.py`, `wfp.py` | обновление с блокировкой сети: сторож, консоль, фильтры WFP |
+| `parser/` | ссылки, тело подписки, xray-JSON → `Server`; ошибка разбора — `LinkError` |
+| `certpin.py` | пин самоподписанного сертификата вместо `allowInsecure` |
+| `loopback.py` | всё общение с 127.0.0.1: порты, GET через порт, UUID пользователя хаба, канал строк JSON |
+| `fetch.py` | HTTP GET: системный прокси, напрямую, через порт; файл с SHA-256 |
+| `events.py`, `threads.py` | виды событий для окна; `ThreadPool` |
+| `paths.py`, `texts.py`, `applog.py` | каталоги файлов программы, тексты и язык, файл лога |
+| `winapi.py`, `wintray.py`, `autostart.py`, `processes.py` | WinAPI через ctypes, трей, автозапуск, процессы (psutil) |
 
-### GUI
-
-Разметка — `ui/*.slint`, логика — Python (глобалы разметки: `Servers`, `Groups`, `Rules`, `Conns`, `Log`, `Prefs`, `About`, `Dialogs`, `Status`, `Menu`, `Side`). `kit/` — основа, от остального `gui` не зависит; `pages/` — страницы; в корне `gui/` — окно и общее для страниц. Правила — `docs/gui.md`.
+## engine — ядра
 
 | Модуль | Назначение |
 |---|---|
-| `window.py` | `MainWindow`: цикл событий, навигация, строка состояния, события контроллера → обработчики `_on_<kind>`, тосты, трей |
-| `menu_layer.py` | `MenuLayer`: меню окна — список пунктов, шапка (`MainWindow.menu`) |
-| `side.py` | `SideList`: боковой список у пункта меню, строки диалога или кнопки (`MainWindow.side`) |
-| `dialogs/layer.py` | `Dialogs`: слой диалогов (открыт один, «OK», Esc), подписка, подтверждение; вход в остальные диалоги |
-| `dialogs/rule.py`, `dialogs/target.py`, `dialogs/info.py` | диалоги правила, цели правила («Через», «Действие» окна правила), «Сведения» |
-| `dialogs/backup.py` | диалог архива настроек: части, файл, запись и чтение в пуле окна, тост о загрузке |
-| `dialogs/servers.py`, `dialogs/picker.py` | панель серверов в боковом списке («Новая группа…», «Выбрать VPN», выбор сервера группы), выбор запущенного приложения |
-| `rows.py` | пункты меню и списков: сервер, группа, «Новая группа…»; цель правила (`rule_choice`) |
-| `procs.py` | процессы для выбора приложения («Из запущенных…» в окне правила): без системных, название и значок exe |
-| `present.py` | состояние контроллера → текст и тон цвета (статус группы, ядра, sing-box, цель правила, название подписки, скорость приложений) |
-| `tray.py` | меню значка в трее: приложения и куда их перевести |
-| `pages/servers.py` | `ServersPage`: поиск, группировка и сортировка, разделы и строки серверов одним списком, метки выбранной группы, меню сервера и подписки |
-| `pages/groups/panel.py` | `GroupsPanel`: плашка «все группы», список карточек, общие колбэки (меню, питание, адрес, раскрытие) |
-| `pages/groups/counters.py` | `Counters`: время работы групп и плашки, объём трафика групп и общий (с запуска или сброса) |
-| `pages/groups/cards.py` | `Cards`: карточки обычных групп (закреплённые и свободный, замок, трафик, приложения), меню сервера карточки |
-| `pages/groups/menu.py` | `GroupMenu`: меню группы (шапка, «Копировать адрес», порядок, приложения) |
-| `pages/groups/apps.py` | `Apps`: приложения групп — меню (корзина — «Убрать правило»), перенос (меню, перетаскивание, режим выбора), добавление — окно правила |
-| `pages/groups/edit.py`, `pages/groups/shared.py` | правка порта и имени в карточке; общее для карточек, меню и списка серверов (адрес порта, поля приложений карточки, пункты групп «Переместить в группу» и стрелки сервера, тосты с «Вернуть») |
-| `pages/rules.py` | `RulesPage`: страницы «Правила» (приложения, «Все остальные») и «Адреса и сети» — цели и скорость правил, поиск, маршрутизация и «Если прокси не работает», фильтр по группе |
-| `pages/connections.py` | `ConnectionsPage`: соединения роутера разделами по приложениям |
-| `pages/settings.py`, `pages/log.py`, `pages/about.py` | страницы «Настройки», «Лог», «О программе» |
-| `pages/universe.py` | мини-вселенная «О программе»: орбиты, слияние и дробление тел |
-| `ui/app.slint` | главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, слой диалогов |
-| `ui/theme.slint` | палитра (`Theme`, тон → цвет), общие элементы: значок, кнопка-значок, переключатель, выбор варианта, кнопка питания, плашка состояния; глобал подсказки |
-| `ui/list.slint` | список пунктов (`ItemList`: поиск, строки `ListRow`, плашка) и глобал меню — общие у меню, панели серверов, «Через» и выбора приложения |
-| `ui/servers.slint`, `ui/groups.slint`, `ui/rules.slint`, `ui/conns.slint`, `ui/pages.slint`, `ui/dialogs.slint` | разметка страниц и диалогов |
-| `ui/icons/` | значки: SVG-контуры 24×24, цвет задаёт разметка |
-| `kit/ui.py` | компиляция разметки (с глобалом текстов `T`), модель строк `Rows` (интерфейс узнаёт только об изменённых строках), пакет обновлений за такт `Batch` |
-| `kit/theme.py` | тона цветов, форматирование, флаг из имени сервера |
-| `kit/menu.py` | пункты списков (`Item`, `Label`, `Fold`), шапка меню `MenuHead`, `ItemList` — пункты → строки `ListRow`, действие по id строки, поиск, высота |
-| `kit/flags.py` | флаг страны из `assets/flags.zip` (SVG [flag-icons](https://github.com/lipis/flag-icons), MIT) |
+| `status.py`, `backoff.py`, `exes.py` | состояние и события ядра, трафик групп; паузы перезапуска; поиск и версия exe |
+| `xray/program.py` | `Xray`: запуск, клиент API (`docs/api.md`) |
+| `xray/config.py` | конфиги основного, переднего и пингового процессов, фрагменты «группа → сервер», переход между наборами (`transition`); шаблоны — `assets/xray.toml` |
+| `xray/core.py` | `XrayCore`: основной процесс — серверы групп и хаб, watchdog, перенастройка на лету |
+| `xray/front.py` | `Fronts`: передние процессы портов групп |
+| `xray/probe.py` | `Pings`: задержка через порт и во временном xray |
+| `singbox/program.py`, `singbox/config.py` | `SingBox`: запуск `sb-router`, команды и ответы; конфиг (TUN, DNS) |
+| `singbox/router.py`, `singbox/remote.py` | управление роутером: `Router` — напрямую, `RemoteRouter` — через посредника с правами администратора |
+| `singbox/rules.py` | проверка портов и подсетей в условиях правил |
+| `routing/plan.py` | правила и группы → состояние роутера (`router_state`) и правила портов xray (`port_rule`) |
 
-`router/` — sb-router на Go, отдельный процесс (`docs/router.md`):
+## app — состояние и команды
+
+| Модуль | Назначение |
+|---|---|
+| `controller.py` | `Controller`: создаёт службы и команды, приводит ядро и маршрутизацию к состоянию, события для GUI |
+| `state/models.py` | данные: `Settings`, `Subscription`, `Group`, `Ref`, `Rule`, `View` |
+| `state/catalog.py`, `state/groups.py`, `state/rules.py` | подписки и серверы; списки групп и правил |
+| `state/store.py`, `state/archive.py` | `state.json` и операции над несколькими коллекциями; архив настроек |
+| `services/ports.py` | `Ports`: группы → серверы в `XrayCore` и передние процессы |
+| `services/routing.py`, `services/tun.py` | `Routing`: правила → xray и роутер; `Tun`: роутер, конфликтующие программы |
+| `services/loader.py`, `services/updates.py`, `services/conns.py` | загрузка подписок; обновление программы; соединения роутера |
+| `actions/changes.py` | `Changes`: после правки — сохранить, событие, синхронизация ядра |
+| `actions/subs.py`, `groups.py`, `apps.py`, `rules.py`, `probe.py`, `backup.py` | команды GUI по областям (`ctrl.subs`, `ctrl.groups`…) |
+
+## gui — интерфейс на Slint
+
+Разметка — `ui/*.slint`, логика — Python. `kit/` от остального `gui` не зависит, `pages/` — страницы, в корне — окно и общее для страниц. Правила — `docs/gui.md`.
+
+| Модуль | Назначение |
+|---|---|
+| `window.py` | `MainWindow`: цикл событий, навигация, строка состояния, обработчики событий `_on_<вид>`, тосты |
+| `menu_layer.py`, `side.py`, `tray.py` | меню окна; боковой список; меню трея |
+| `dialogs/layer.py` | `Dialogs`: слой диалогов, подписка, подтверждение |
+| `dialogs/rule.py`, `target.py`, `info.py`, `backup.py`, `servers.py`, `picker.py` | правило, цель правила, «Сведения», архив, выбор сервера, выбор запущенного приложения |
+| `rows.py`, `present.py`, `procs.py` | пункты меню и списков; состояние → текст и тон цвета; процессы для выбора приложения |
+| `pages/servers.py` | список серверов |
+| `pages/groups/` | панель групп (`panel`), карточки (`cards`), меню (`menu`), приложения (`apps`), правка порта и имени (`edit`), трафик и время (`counters`), общее (`shared`) |
+| `pages/rules.py`, `connections.py`, `settings.py`, `log.py`, `about.py` | остальные страницы; `universe.py` — физика мини-вселенной «О программе» |
+| `kit/ui.py` | компиляция разметки, модель строк `Rows`, пакет обновлений `Batch` |
+| `kit/theme.py`, `kit/menu.py`, `kit/flags.py` | тона и форматирование; списки пунктов (`ItemList`); флаги из `assets/flags.zip` |
+| `ui/app.slint`, `ui/theme.slint`, `ui/list.slint` | окно; палитра и общие элементы; список пунктов |
+
+## router — sb-router на Go
+
+Отдельный процесс, `docs/router.md`.
 
 | Файл | Назначение |
 |---|---|
-| `main.go` | запуск, команды и события (строки JSON) |
-| `router.go` | `router` — outbound sing-box: передача соединения в группу, напрямую или отказ, команда `apply` |
-| `conns.go` | открытые соединения: программа и цель, пересмотр после смены правил, закрытие, список |
-| `registry.go` | части sing-box, доступные конфигу |
-| `ping.go` | `pinger` — маршрут ping: напрямую, через группу, отказ |
-| `groupping.go` | `groupPing` — замер задержки через группу по TCP |
-| `echo.go` | пакеты ICMP: разбор, смена адресов, ответы |
-| `rules.go` | правила: разбор и выбор (`ruleSet.decide`) |
-| `tree.go` | `procTree` — процессы и их предки, в том числе завершившиеся |
-| `wait.go` | `procTree.find` — ожидание событий о запуске, опоздавшие события |
-| `platform.go` | поиск программы соединения и адреса TUN для sing-box |
-| `proc_windows.go`, `proc_linux.go` | PID по сокету, процесс, события о запусках (ETW, опрос `/proc`) |
+| `main.go`, `registry.go`, `platform.go` | команды и события; части sing-box, доступные конфигу; поиск программы соединения |
+| `router.go`, `rules.go`, `conns.go` | передача соединения и команда `apply`; выбор правила; открытые соединения |
+| `tree.go`, `wait.go`, `proc_windows.go`, `proc_linux.go` | процессы и предки; ожидание событий о запуске; источники для Windows и Linux |
+| `ping.go`, `groupping.go`, `echo.go` | маршрут ping; замер через группу; пакеты ICMP |

@@ -194,7 +194,7 @@ class ServersPage:
             if collapsed:
                 continue
             if not shown:
-                rows.append(_row(kind="empty", title=T.section.not_found if plan.servers else T.section.no_servers))
+                rows.append(_row(kind="empty", title=T.common.not_found if plan.servers else T.section.no_servers))
             for s in shown:
                 self._index.setdefault(s.id, []).append(len(rows))
                 self._servers[s.id] = s
@@ -266,7 +266,7 @@ class ServersPage:
             (T.section.check_ping, lambda: self._on_ping(server.id)),
             not server.is_json and (T.section.copy_link, lambda: win.on_copy(server.raw)),
             manual and "-",
-            manual and (T.section.delete, lambda: self._on_delete_server(server)),
+            manual and (T.common.delete, lambda: self._on_delete_server(server)),
         ], plain(split_flag(server.name)[1] or server.name))
 
     def _head_menu(self, sub_id: str) -> None:
@@ -275,7 +275,7 @@ class ServersPage:
             return
         win.menu([
             (T.section.menu_refresh, lambda: self._on_head_refresh(sub_id)),
-            (T.section.menu_edit, lambda: self._on_edit(sub)),
+            (T.common.edit, lambda: self._on_edit(sub)),
             (T.section.menu_copy_url, lambda: win.on_copy(sub.url)),
             "-",
             (T.section.menu_delete, lambda: self._on_delete(sub)),
@@ -381,7 +381,7 @@ class ServersPage:
         self._win.ctrl.subs.update(sub)
 
     def _on_delete(self, sub: Subscription) -> None:
-        self._win.confirm(T.subs.delete_title, T.subs.delete_ask.format(name=sub.name),
+        self._win.confirm(T.section.menu_delete, T.subs.delete_ask.format(name=sub.name),
                           lambda: self._on_delete_confirmed(sub))
 
     def _on_delete_confirmed(self, sub: Subscription) -> None:

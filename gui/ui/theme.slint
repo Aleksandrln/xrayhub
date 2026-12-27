@@ -728,8 +728,8 @@ export component SortHeader inherits Text {
     in property <string> label;
     in property <string> sort;
     callback clicked(string);
-    property <string> mark: root.sort == root.key ? T.view.sort_up
-        : root.sort == "-" + root.key ? T.view.sort_down : "";
+    property <string> mark: root.sort == root.key ? T.units.up
+        : root.sort == "-" + root.key ? T.units.down : "";
     text: root.mark == "" ? root.label : root.horizontal-alignment == TextHorizontalAlignment.right
         ? root.mark + " " + root.label : root.label + " " + root.mark;
     font-size: Theme.small;

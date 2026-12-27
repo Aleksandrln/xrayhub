@@ -79,7 +79,7 @@ class RuleDialog:
         title = (T.rule_dialog.title_edit if edit else T.rule_dialog.title_site if self._site
                  else T.rule_dialog.title_app)
         self._layer.open("rule", title,
-                         T.dialog.save if edit else T.dialog.add, lambda: self._on_ok(r, on_save))
+                         T.common.save if edit else T.common.add, lambda: self._on_ok(r, on_save))
 
     def _add_process(self, name: str) -> None:
         lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]

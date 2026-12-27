@@ -256,7 +256,7 @@ export component ConnectionsPage inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             PageTitle {
-                text: T.conns.title;
+                text: T.nav.conns;
                 horizontal-stretch: 1;
             }
             Button {
@@ -288,27 +288,27 @@ export component ConnectionsPage inherits Rectangle {
             Header {
                 width: ConnColumns.out;
                 key: "out";
-                label: T.conns.col_out;
+                label: T.conn_info.out;
             }
             HorizontalLayout {
                 width: ConnColumns.rule;
                 padding-left: 7px;  // как текст RuleCell: рамка и отступ
                 Header {
                     key: "rule";
-                    label: T.conns.col_rule;
+                    label: T.conn_info.rule;
                 }
             }
             Header {
                 width: ConnColumns.bytes * 2 + ConnColumns.spacing;
                 key: "total";
                 horizontal-alignment: right;
-                label: T.conns.col_total;
+                label: T.conn_info.traffic;
             }
             Header {
                 width: ConnColumns.speed;
                 key: "speed";
                 horizontal-alignment: right;
-                label: T.conns.col_speed;
+                label: T.conn_info.speed;
             }
             Header {
                 width: ConnColumns.time;

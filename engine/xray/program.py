@@ -120,5 +120,5 @@ class Xray(Program):
         try:
             r = self.call(["version"])
         except OSError as e:
-            raise RuntimeError(T.xray.not_starting.format(error=e)) from e
+            raise RuntimeError(T.xray.start_failed.format(error=e)) from e
         return (r.out.splitlines() or [r.err.strip()])[0]

@@ -266,10 +266,7 @@ export component MainWindow inherits Window {
                         GroupsPanel { width: 440px; }
                     }
                 }
-                RulesPage {
-                    visible: Status.page == "rules";
-                    hint: Status.sites ? T.rules.apps_hint_sites : T.rules.apps_hint;
-                }
+                RulesPage { visible: Status.page == "rules"; }
                 if Status.sites: RulesPage {
                     visible: Status.page == "sites";
                     sites: true;

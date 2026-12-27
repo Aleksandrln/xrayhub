@@ -34,7 +34,7 @@ def find_exe(name: str) -> str:
 
 def missing(path: str) -> str:
     """Что не так с путём к xray, без запуска; пусто — файл есть."""
-    return "" if path and Path(path).is_file() else T.process.exe_missing.format(name=XRAY)
+    return "" if path and Path(path).is_file() else T.xray.not_found
 
 
 def router_missing(path: str) -> str:

@@ -235,7 +235,7 @@ class XrayCore:
             except ApiError as e:
                 self._api_fails += 1
                 if self._api_fails >= _API_FAILS_BEFORE_RESTART:
-                    self._events.log(T.xray.api_down.format(error=e))
+                    self._events.log(T.xray.api_restart.format(error=e))
                     self._restart(T.xray.reason_api)
                 continue
             self._events.send(CoreEvent.STATS, {"groups": self._rates(stats), "sys": sysinfo})

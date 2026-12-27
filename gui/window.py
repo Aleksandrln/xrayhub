@@ -371,7 +371,7 @@ class MainWindow:
         u = self.ctrl.updates
         self._about.show_update()
         if auto and u.state == updates.AVAILABLE and u.release:
-            self.toast(T.update.available_toast.format(version=u.release.version), ACCENT,
+            self.toast(T.update.available.format(version=u.release.version), ACCENT,
                        (T.update.details, lambda: self._nav("about")))
         elif u.state == updates.UNGUARDED:
             self.confirm(T.update.unguarded_title, f"{u.error}\n\n{T.update.unguarded_ask}", self._on_install_unguarded,
