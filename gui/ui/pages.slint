@@ -75,26 +75,26 @@ export component LogPage inherits Rectangle {
                     }
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                Segmented {
-                    value: Log.source;
-                    items: [
-                        { key: "all", text: T.log.all },
-                        { key: "app", text: "XrayHub" },
-                        { key: "xray", text: "xray" },
-                        { key: "sing-box", text: "sing-box" },
-                    ];
-                    picked(key) => {
-                        Log.source = key;
-                        root.filter();
-                    }
-                }
-            }
             PromptLine {
                 placeholder: T.log.search;
                 text <=> Log.search;
                 edited => { root.filter(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                value: Log.source;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "app", text: "XrayHub" },
+                    { key: "xray", text: "xray" },
+                    { key: "sing-box", text: "sing-box" },
+                ];
+                picked(key) => {
+                    Log.source = key;
+                    root.filter();
+                }
             }
         }
         Rectangle {
