@@ -166,7 +166,12 @@ export global Prefs {
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
     in-out property <string> port-login;
     in-out property <string> port-password;
+    in property <string> saved-port-login;     // из настроек; отличается от формы — ApplyButtons
+    in property <string> saved-port-password;  // "" — порты без пароля
+    out property <bool> port-auth-changed: port-lock != (saved-port-password != "")
+        || (port-lock && (port-login != saved-port-login || port-password != saved-port-password));
     callback port-lock-toggled();
+    callback apply-port-auth();
     in-out property <string> first-port;
     in-out property <string> probe-url;
     in-out property <string> ip-url;
@@ -175,7 +180,7 @@ export global Prefs {
     in-out property <bool> auto-refresh;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
-    in property <int> saved-language;  // пункт языка из настроек: другой выбран — кнопка «Применить»
+    in property <int> saved-language;  // пункт языка из настроек: другой выбран — ApplyButtons
     callback browse-xray();
     callback save();
     callback apply-language();
@@ -260,6 +265,25 @@ component RowField inherits HorizontalLayout {
     @children
 }
 
+// Поле изменено, но не сохранено: вернуть сохранённое (крестик) или применить только его (галочка).
+component ApplyButtons inherits HorizontalLayout {
+    callback apply();
+    callback cancel();
+    IconButton {
+        icon: @image-url("icons/close.svg");
+        hint: T.common.cancel;
+        anchor: false;
+        clicked => { root.cancel(); }
+    }
+    IconButton {
+        icon: @image-url("icons/check.svg");
+        tint: Theme.accent;
+        hint: T.common.apply;
+        anchor: false;
+        clicked => { root.apply(); }
+    }
+}
+
 component SwitchField inherits RowField {
     in-out property <bool> checked;
     callback toggled();
@@ -326,12 +350,9 @@ export component SettingsPage inherits Rectangle {
                                 model: Prefs.languages;
                                 current-index <=> Prefs.language;
                             }
-                            if Prefs.language != Prefs.saved-language: IconButton {
-                                icon: @image-url("icons/check.svg");
-                                tint: Theme.accent;
-                                hint: T.settings.language_apply;
-                                anchor: false;
-                                clicked => { Prefs.apply-language(); }
+                            if Prefs.language != Prefs.saved-language: ApplyButtons {
+                                apply => { Prefs.apply-language(); }
+                                cancel => { Prefs.language = Prefs.saved-language; }
                             }
                         }
                     }
@@ -411,6 +432,17 @@ export component SettingsPage inherits Rectangle {
                             TextField {
                                 label: T.settings.port_pass;
                                 text <=> Prefs.port-password;
+                            }
+                        }
+                        if Prefs.port-auth-changed: HorizontalLayout {
+                            alignment: end;
+                            ApplyButtons {
+                                apply => { Prefs.apply-port-auth(); }
+                                cancel => {
+                                    Prefs.port-lock = Prefs.saved-port-password != "";
+                                    Prefs.port-login = Prefs.saved-port-login;
+                                    Prefs.port-password = Prefs.saved-port-password;
+                                }
                             }
                         }
                     }
