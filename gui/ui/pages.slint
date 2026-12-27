@@ -35,34 +35,27 @@ export component LogPage inherits Rectangle {
     VerticalLayout {
         padding: 16px;
         spacing: 10px;
-        HorizontalLayout {
-            spacing: 8px;
-            PageTitle {
-                text: T.log.title;
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: T.log.show_file;
-                clicked => { Log.show-file(); }
-            }
-            Button {
-                text: T.log.copy;
-                clicked => { Log.copy(); }
-            }
-            Button {
-                text: T.log.clear;
-                clicked => {
-                    root.follow = true;
-                    Log.clear();
-                }
-            }
+        PageTitle {
+            text: T.log.title;
+            height: 32px;   // как у страниц с кнопками в строке заголовка
         }
         HorizontalLayout {
             spacing: 10px;
             VerticalLayout {
-                spacing: 10px;
+                horizontal-stretch: 0;
+                padding-top: 2px;   // панели ниже кнопок и поиска на 4px: строки — по одной середине
+                padding-bottom: 2px;
+                spacing: 12px;
                 HorizontalLayout {
                     alignment: start;
+                    spacing: 10px;
+                    level-label := Text {
+                        text: T.log.level;
+                        width: max(level-label.preferred-width, source-label.preferred-width);
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
                     Segmented {
                         value: Log.level;
                         items: [
@@ -79,6 +72,14 @@ export component LogPage inherits Rectangle {
                 }
                 HorizontalLayout {
                     alignment: start;
+                    spacing: 10px;
+                    source-label := Text {
+                        text: T.log.source;
+                        width: max(level-label.preferred-width, source-label.preferred-width);
+                        font-size: Theme.small;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
                     Segmented {
                         value: Log.source;
                         items: [
@@ -95,7 +96,27 @@ export component LogPage inherits Rectangle {
                 }
             }
             VerticalLayout {
-                alignment: end;
+                horizontal-stretch: 1;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button {
+                        text: T.log.show_file;
+                        clicked => { Log.show-file(); }
+                    }
+                    Button {
+                        text: T.log.copy;
+                        clicked => { Log.copy(); }
+                    }
+                    Button {
+                        text: T.log.clear;
+                        clicked => {
+                            root.follow = true;
+                            Log.clear();
+                        }
+                    }
+                }
                 PromptLine {
                     placeholder: T.log.search;
                     text <=> Log.search;
