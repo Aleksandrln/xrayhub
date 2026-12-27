@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 _SOURCE_URL = f"https://github.com/{updates.REPO}"
 _FRAME = timedelta(milliseconds=33)
 _MAX_DT = 0.05  # с: после паузы (окно не отрисовывалось) мир не прыгает
+_NEWS_MAX = 5                      # пунктов «Что нового» в вопросе об обновлении
 _DUE_EVERY = timedelta(hours=1)    # проверка, не пора ли искать обновление (Updates.due)
 _DUE_FIRST = timedelta(seconds=15)  # первая — после запуска
 
@@ -33,6 +34,19 @@ def _license() -> Path:
     """LICENSE.txt рядом с exe (кладёт run_build.bat), при запуске из исходников — LICENSE репозитория."""
     near = Path(sys.argv[0]).resolve().parent / "LICENSE.txt"
     return near if near.is_file() else paths.ROOT / "LICENSE"
+
+
+def _question(news: tuple[str, ...], routing: bool) -> str:
+    """Текст вопроса об обновлении: что нового и, если работает sing-box, что сеть будет заблокирована."""
+    parts = []
+    if news:
+        lines = [T.update.notes + ":", *(f"• {n}" for n in news[:_NEWS_MAX])]
+        if len(news) > _NEWS_MAX:
+            lines.append(T.update.more.format(n=len(news) - _NEWS_MAX))
+        parts.append("\n".join(lines))
+    if routing:
+        parts.append(T.update.routing_ask)
+    return "\n\n".join(parts)
 
 
 class AboutPage:
@@ -122,12 +136,13 @@ class AboutPage:
 
     def _on_update(self) -> None:
         """Кнопка действия: проверить; найдена версия — скачать последнюю (без MSI — страница релиза); сбой — повторить.
-        sing-box работает — сначала предупреждение: на время установки сеть блокируется."""
+        Перед загрузкой — вопрос (_question); сказать нечего — без него."""
         u = self._updates
         r = u.release
         if u.state in (updates.AVAILABLE, updates.UNGUARDED, updates.FAILED) and r and r.msi:
-            if self._win.ctrl.tun.status.state == State.RUNNING:
-                self._win.confirm(T.update.routing_title, T.update.routing_ask, self._on_download, T.update.install)
+            if text := _question(r.news, self._win.ctrl.tun.status.state == State.RUNNING):
+                self._win.confirm(T.update.ask_title.format(version=r.version), text, self._on_download,
+                                  T.update.install)
             else:
                 u.download()
         elif u.state == updates.AVAILABLE and r:
