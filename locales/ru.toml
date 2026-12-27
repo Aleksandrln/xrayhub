@@ -20,6 +20,7 @@ quit = "выход"
 log_start = "запуск: {argv} · pid {pid} · Python {version}"
 crash_unhandled = "необработанное исключение"
 crash_thread = "поток {name}"
+crash_event = "событие ядра «{kind}»"
 crash_unraisable = "исключение при освобождении {type}"
 
 [tray]

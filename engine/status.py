@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Callable
 
+from common import applog
+from common.texts import T
+
 
 class State(str, Enum):
     STOPPED = "stopped"
@@ -30,7 +33,8 @@ type EventCb = Callable[[CoreEvent, dict], None]   # подписчик собы
 
 
 class CoreEvents:
-    """События процесса ядра — подписчику, и текущее состояние процесса. Ошибка подписчика не роняет поток ядра."""
+    """События процесса ядра — подписчику, и текущее состояние процесса. Ошибка подписчика не роняет поток ядра —
+    она в файле лога."""
 
     def __init__(self, on_event: EventCb) -> None:
         self._on_event = on_event
@@ -39,8 +43,8 @@ class CoreEvents:
     def send(self, kind: CoreEvent, data: dict) -> None:
         try:
             self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — любая ошибка подписчика
-            pass
+        except Exception as e:  # noqa: BLE001 — любая ошибка подписчика
+            applog.crash(T.app.crash_event.format(kind=kind), e)
 
     def log(self, line: str) -> None:
         self.send(CoreEvent.LOG, {"line": line})

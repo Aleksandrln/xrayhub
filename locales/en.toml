@@ -19,6 +19,7 @@ quit = "exit"
 log_start = "start: {argv} · pid {pid} · Python {version}"
 crash_unhandled = "unhandled exception"
 crash_thread = "thread {name}"
+crash_event = "core event \"{kind}\""
 crash_unraisable = "exception while releasing {type}"
 
 [tray]

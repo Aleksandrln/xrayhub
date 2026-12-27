@@ -51,7 +51,8 @@ def write(text: str) -> None:
             pass  # диск переполнен или файл закрыт при выходе: лог не должен ронять программу
 
 
-def _crash(where: str, e: BaseException) -> None:
+def crash(where: str, e: BaseException) -> None:
+    """Исключение со стеком — в файл лога и в консоль."""
     text = "".join(traceback.format_exception(e))
     write(f"{T.app.log_crash}{where}\n{text}")
     if _console:
@@ -59,18 +60,18 @@ def _crash(where: str, e: BaseException) -> None:
 
 
 def _on_exception(tp: type[BaseException], e: BaseException, tb: object) -> None:
-    _crash(T.app.crash_unhandled, e)
+    crash(T.app.crash_unhandled, e)
 
 
 def _on_thread_exception(args: threading.ExceptHookArgs) -> None:
     if args.exc_value is not None:
-        _crash(T.app.crash_thread.format(name=args.thread.name if args.thread else "?"), args.exc_value)
+        crash(T.app.crash_thread.format(name=args.thread.name if args.thread else "?"), args.exc_value)
 
 
 def _on_unraisable(u: sys.UnraisableHookArgs) -> None:
     """Исключение в __del__ и при освобождении объекта (pyo3: объект Slint освобождается не в своём потоке)."""
     if u.exc_value is not None:
-        _crash(u.err_msg or T.app.crash_unraisable.format(type=type(u.object).__name__), u.exc_value)
+        crash(u.err_msg or T.app.crash_unraisable.format(type=type(u.object).__name__), u.exc_value)
 
 
 def start(path: Path) -> None:
