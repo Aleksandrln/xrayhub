@@ -1,10 +1,19 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb } from "theme.slint";
+import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb, PromptLine, Segmented } from "theme.slint";
+
+export struct LogRow {
+    text: string,
+    tone: string,
+}
 
 export global Log {
-    in property <[string]> lines;
+    in property <[LogRow]> lines;  // прошедшие фильтр
+    in-out property <string> level: "all";  // all, info, warning, error: этот уровень и важнее
+    in-out property <string> source: "all";  // all, app, xray, sing-box
+    in-out property <string> search;
+    callback filter-changed();
     callback clear();
     callback copy();
     callback show-file();  // файл лога в проводнике
@@ -12,9 +21,16 @@ export global Log {
 
 export component LogPage inherits Rectangle {
     background: Theme.bg;
-    // Python вызывает после добавления строк: список прокручивается к последней.
+    property <bool> follow: true;  // список прокручен к концу; прокрутили вверх — новые строки его не сдвигают
+    // Python вызывает после добавления строк и смены фильтра.
     public function scroll-end() {
-        list.content-y = min(0px, list.visible-height - list.content-height);
+        if (root.follow) {
+            list.content-y = min(0px, list.visible-height - list.content-height);
+        }
+    }
+    function filter() {
+        root.follow = true;
+        Log.filter-changed();
     }
     VerticalLayout {
         padding: 16px;
@@ -35,7 +51,50 @@ export component LogPage inherits Rectangle {
             }
             Button {
                 text: T.log.clear;
-                clicked => { Log.clear(); }
+                clicked => {
+                    root.follow = true;
+                    Log.clear();
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    value: Log.level;
+                    items: [
+                        { key: "all", text: T.log.all },
+                        { key: "info", text: T.log.info },
+                        { key: "warning", text: T.log.warning },
+                        { key: "error", text: T.log.error },
+                    ];
+                    picked(key) => {
+                        Log.level = key;
+                        root.filter();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Segmented {
+                    value: Log.source;
+                    items: [
+                        { key: "all", text: T.log.all },
+                        { key: "app", text: "XrayHub" },
+                        { key: "xray", text: "xray" },
+                        { key: "sing-box", text: "sing-box" },
+                    ];
+                    picked(key) => {
+                        Log.source = key;
+                        root.filter();
+                    }
+                }
+            }
+            PromptLine {
+                placeholder: T.log.search;
+                text <=> Log.search;
+                edited => { root.filter(); }
             }
         }
         Rectangle {
@@ -43,14 +102,20 @@ export component LogPage inherits Rectangle {
             border-radius: 6px;
             vertical-stretch: 1;
             list := ListView {
+                scrolled => { root.follow = self.content-y <= self.visible-height - self.content-height + 18px; }
                 for line in Log.lines: Text {
                     x: 8px;
                     height: 18px;
-                    text: line;
+                    text: line.text;
                     font-size: Theme.small;
-                    color: Theme.text;
+                    color: Theme.tone(line.tone);
                     vertical-alignment: center;
                 }
+            }
+            if Log.lines.length == 0 && (Log.level != "all" || Log.source != "all" || Log.search != ""): Text {
+                text: T.log.empty;
+                font-size: Theme.body;
+                color: Theme.muted;
             }
         }
     }
@@ -67,6 +132,7 @@ export global Prefs {
     in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
     in-out property <bool> autostart;
     in-out property <string> xray;
+    in property <string> router-note;  // версия sing-box в роутере или почему он не запускается
     in-out property <bool> lan;
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
     in-out property <string> port-login;
@@ -281,7 +347,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Field {
                             label: T.settings.router;
-                            hint: T.settings.router_note;
+                            hint: Prefs.router-note;
                         }
                     }
                     Section {

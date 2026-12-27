@@ -17,8 +17,8 @@ from gui import procs
 from gui.dialogs import layer as dialogs
 from gui.dialogs import rule
 from gui.kit import menu, ui
-from gui.kit.theme import GREEN, YELLOW
-from gui.pages import connections, servers, settings
+from gui.kit.theme import GREEN, RED, YELLOW
+from gui.pages import connections, log, servers, settings
 from gui.pages.groups import apps, panel
 
 _APP = Path(__file__).resolve().parent.parent / "gui" / "ui" / "app.slint"
@@ -185,6 +185,99 @@ def test_settings_check_in_background():
     assert calls == ["/x/xray.exe"] and toasts == [(T.settings.saved.format(version=_VERSIONS), GREEN)]
     then((True, _VERSIONS, "warn"))
     assert toasts[-1] == (T.settings.saved.format(version="warn"), YELLOW)
+
+
+def _log_page(monkeypatch):
+    monkeypatch.setattr(log.applog, "write", lambda text: None)
+    ui = SimpleNamespace(Log=SimpleNamespace(level="all", source="all", search=""))
+    copied = []
+    page = log.LogPage(SimpleNamespace(ui=ui, bind=lambda *a, **kw: None, later=lambda *a: None,
+                                       on_copy=copied.append))
+    return page, ui.Log, copied
+
+
+@pytest.mark.parametrize("text, level", [
+    ("[xray] [Info] [87] proxy/vless/inbound: firstLen = 2282", "info"),
+    ("[xray :10808] [Warning] [1] core: x", "warning"),
+    ("[xray] [Error] x", "error"),
+    ("[xray] [Debug] x", "all"),
+    ("[xray] from 1.1.1.1 accepted tcp:error.com:443", "info"),
+    ("[xray] Failed to start: main: x", "error"),
+    ("[sing-box] INFO [23 0ms] router: found process path: C:\\ERROR\\x.exe", "info"),
+    ("[sing-box] WARN x", "warning"),
+    ("[sing-box] FATAL x", "error"),
+])
+def test_log_level(text, level):
+    assert log._level(text) == log._THRESHOLDS[level]
+
+
+def test_log_level_of_own_messages():
+    """Пометка уровня в текстах XrayHub — одна во всех языках."""
+    try:
+        for lang in texts.LANGS:
+            texts.use(lang)
+            assert log._level(T.app.log_error + "x") == log._level(T.singbox.helper_crash) == log._ERROR
+            assert log._level(T.xray.front_failed_log) == log._level(T.xray.server_rejected_log) == log._ERROR
+            assert {log._level(t) for t in (T.subs.gone, T.subs.insecure, T.xray.retry, T.singbox.retry)} \
+                == {log._WARNING}
+            assert log._level(T.app.log_file) == log._level(T.subs.pinned) == log._INFO
+    finally:
+        texts.use("ru")
+
+
+def test_log_filter(monkeypatch):
+    """Уровень — выбранный и важнее, источник и поиск действуют вместе, строки одного сообщения — тоже; копируются
+    показанные строки."""
+    page, ui, copied = _log_page(monkeypatch)
+    for text in ("[xray] [Info] a.com", "[xray :1080] [Warning] a.com", "[sing-box] ERROR b.com\nподробности",
+                 "[xrayhub] c"):
+        page.append(text)
+
+    def shown(level="all", source="all", search=""):
+        ui.level, ui.source, ui.search = level, source, search
+        page._on_filter()
+        return [r["text"].split(" ", 1)[-1] for r in page._rows.items]
+    warning, error = "[xray :1080] [Warning] a.com", "[sing-box] ERROR b.com"
+    assert len(shown()) == 5
+    assert shown("warning") == [warning, error, "подробности"]
+    assert shown(source="xray", search=" A.COM ") == ["[xray] [Info] a.com", warning]
+    assert shown(source="app") == ["[xrayhub] c"]
+    assert shown("error", "sing-box") == [error, "подробности"]
+    page.append("[sing-box] INFO скрыта")
+    page.append("[sing-box] ERROR ещё")
+    assert [r["tone"] for r in page._rows.items] == [RED] * 3
+    page._on_copy()
+    assert copied[0].count("\n") == 2 and "скрыта" not in copied[0]
+    page._on_clear()
+    assert not page._rows.items and not shown()
+
+
+def test_log_limit_with_filter(monkeypatch):
+    """Старые строки уходят по общему пределу, скрытые фильтром — тоже."""
+    monkeypatch.setattr(log, "_LOG_LIMIT", 4)
+    page, ui, _ = _log_page(monkeypatch)
+    ui.level = "error"
+    for i in range(6):
+        page.append(f"[sing-box] {'ERROR' if i % 2 else 'INFO'} {i}")
+    assert [r["text"][-1] for r in page._rows.items] == ["3", "5"] and len(page._all) == 4
+    assert [line.row for line in page._shown] == page._rows.items
+
+
+def test_settings_router_version(monkeypatch):
+    """Подсказка «sing-box»: версия роутера — в фоне при открытии страницы; ошибка — её текст и новая попытка при
+    следующем открытии, узнанная версия — без повторного запуска."""
+    answers = [(False, "не запускается"), (True, "sb-router, sing-box v1.14.2")]
+    monkeypatch.setattr(settings.exes, "check_router", lambda path: answers.pop(0))
+    ctrl = SimpleNamespace(store=SimpleNamespace(settings=Settings()), tun=SimpleNamespace(exe="/x/sb-router"))
+    win = SimpleNamespace(ui=SimpleNamespace(Prefs=SimpleNamespace()), ctrl=ctrl, bind=lambda *a, **kw: None,
+                          background=lambda work, then: then(work()))
+    page = settings.SettingsPage(win)
+    assert len(answers) == 2 and win.ui.Prefs.router_note == T.settings.router_note.format(version="…")
+    page.check_router()
+    assert win.ui.Prefs.router_note == "не запускается"
+    page.check_router()
+    page.check_router()
+    assert not answers and win.ui.Prefs.router_note == T.settings.router_note.format(version="1.14.2")
 
 
 @pytest.mark.parametrize("button", ["_on_apply_language", "_on_save"])

@@ -9,6 +9,7 @@ from common.texts import T
 
 # Тона: имя цвета, которое разметка переводит в цвет (Theme.tone). В строках моделей — строкой, чтобы
 # сравнение строк при обновлении (ui.Rows) не зависело от объектов цвета.
+TEXT = "text"
 MUTED = "muted"
 ACCENT = "accent"
 GREEN = "green"
