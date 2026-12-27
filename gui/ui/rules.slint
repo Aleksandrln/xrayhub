@@ -190,9 +190,9 @@ component RuleLine inherits Rectangle {
         }
         // Флажки окна правила: голубой — стоит; меняются только там, щелчок открывает окно.
         if !root.site: HorizontalLayout {
-            spacing: 4px;
             IconButton {
                 icon: @image-url("icons/over-parent.svg");
+                pad: 2px;
                 hint: root.r.over-parent ? T.hint.over_parent_on : T.hint.over_parent_off;
                 on: root.r.over-parent;
                 tint: Theme.grey;
@@ -201,6 +201,7 @@ component RuleLine inherits Rectangle {
             }
             IconButton {
                 icon: @image-url("icons/children.svg");
+                pad: 2px;
                 hint: root.r.children ? T.hint.children_on : T.hint.children_off;
                 on: root.r.children;
                 tint: Theme.grey;
