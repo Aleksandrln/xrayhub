@@ -38,7 +38,7 @@ func findPid(network string, source netip.AddrPort) (uint32, error) {
 }
 
 // queryProcess — процесс; false — его нет или к нему нет доступа. Завершившийся виден, пока кто-то держит его handle:
-// терминал Cygwin (MobaXterm, Git Bash) держит так процесс, запустивший bash, — без него предков у bash нет.
+// в MobaXterm cygtermd.exe держит так свою копию, запустившую bash, — без неё предков у bash нет.
 func queryProcess(pid uint32) (procInfo, bool) {
 	if pid == 0 {
 		return procInfo{}, false
