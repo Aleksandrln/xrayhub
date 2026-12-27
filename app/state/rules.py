@@ -2,17 +2,12 @@
 (только exe и папки, у каждого одно правило). Адреса и сети проверяются раньше приложений, затем «Все остальные»."""
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import PurePath, PureWindowsPath
 
 from .models import GROUP, OTHERS, Group, Rule, new_id
-
-_VERSIONED = re.compile(r"(app-|v)?\d+(\.\d+)+([-+_.][\da-z.]+)?", re.IGNORECASE)  # «app-1.0.9175», «v2.1-beta»
-# Общие папки программ: из папки с версией в них правило не поднимается.
-_SHARED = {"program files", "program files (x86)", "programdata", "programs", "local", "roaming"}
 
 
 def is_folder(process: str) -> bool:
@@ -32,23 +27,6 @@ def folder_path(path: str) -> str:
 
 def is_full_path(path: str) -> bool:
     return _pure(path).is_absolute()
-
-
-def program_folder(path: str) -> str:
-    """Папка для правила по пути программы. Папка с версией в имени после обновления будет другой, поэтому берётся
-    та, где она лежит, если это не диск и не общая папка программ. "" — путь неполный или приложение Microsoft Store:
-    у него версия в имени самой папки, а выше — все приложения Store."""
-    if not is_full_path(path):
-        return ""
-    folder = _pure(path).parent
-    if any(p.lower() == "windowsapps" for p in folder.parts):
-        return ""
-    for outer in reversed([folder, *folder.parents]):
-        above = outer.parent
-        if _VERSIONED.fullmatch(outer.name) and above.name and above.name.lower() not in _SHARED:
-            folder = above
-            break
-    return folder_path(str(folder))
 
 
 def app_key(process: str) -> str:

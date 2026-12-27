@@ -13,7 +13,7 @@ import slint
 
 from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Rule
-from app.state.rules import app_key, program_folder
+from app.state.rules import app_key, folder_path, is_full_path
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T, plural
@@ -124,6 +124,11 @@ def _is_ip(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _folder(path: str) -> str:
+    """Папка программы для правила; "" — путь программы не известен."""
+    return folder_path(path[:-len(exe_name(path))]) if is_full_path(path) else ""
 
 
 class ConnectionsPage:
@@ -256,7 +261,7 @@ class ConnectionsPage:
         rule = store.rules.get(first.rule_id) if all(c.rule_id == first.rule_id for c in part) else None
         group = store.groups.get(rule.group_id) if rule and rule.action == GROUP else None
         target = conn.target if conn else ""
-        folder = program_folder(first.path)
+        folder = _folder(first.path)
         return [
             bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
                                "rules"),
