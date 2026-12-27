@@ -2,7 +2,8 @@
 import pytest
 
 from engine.status import State
-from engine.xray import config as xray_config, core
+from engine.xray import config as xray_config
+from engine.xray import core
 from engine.xray.core import XrayCore
 
 

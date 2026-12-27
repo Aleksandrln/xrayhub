@@ -2,8 +2,8 @@
 import base64
 import json
 
-from engine.xray import config as xray_config
 from common.parser.parse import _parse_link, parse_text, subscription_url
+from engine.xray import config as xray_config
 
 VLESS_REALITY = ("vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?type=xhttp&security=reality"
                  "&sni=example.com&fp=chrome&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&sid=6ba8"
@@ -55,13 +55,6 @@ def test_json_config_fragment_remaps_tags():
     assert [r.get("outboundTag") or r.get("balancerTag") for r in f.routing_rules] == [
         "obs-10809-7-direct", "bl-10809-7-auto", "obs-10809-7-proxy-a"]  # правило для api отброшено
     assert not any("inboundTag" in r for r in f.routing_rules)   # вход задаёт сборка: хаб или inbound пинга
-
-
-def test_batch_config_default_is_block():
-    frag = xray_config.fragment(_parse_link(VLESS_REALITY), 10808, 1)
-    c = xray_config.batch_config({10808: frag})
-    assert c["outbounds"][0]["protocol"] == "blackhole"
-    assert c["inbounds"][0]["protocol"] == "mixed"
 
 
 def test_happ_server_description():

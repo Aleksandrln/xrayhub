@@ -8,13 +8,10 @@
 import ast
 import functools
 import re
-from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
-# Модули в корне и пакеты (каталоги с __init__.py); tests и .venv не пакеты.
-_FILES = (sorted(_ROOT.glob("*.py")) + sorted(f for i in _ROOT.glob("*/__init__.py") for f in i.parent.rglob("*.py"))
-          + [_ROOT / "run.pyw"])
-_TREES = {f.relative_to(_ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in _FILES}
+from helpers import ROOT, SOURCES
+
+_TREES = {f.relative_to(ROOT).as_posix(): ast.parse(f.read_text("utf-8")) for f in SOURCES}
 # Переопределённые методы базовых классов: имя задаёт библиотека, вызывает она же (slint.Model).
 _OVERRIDES = {"row_count", "row_data"}
 _CONST = re.compile(r"_?[A-Z][A-Z0-9_]*$")

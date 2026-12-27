@@ -7,7 +7,6 @@ import queue
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
@@ -16,8 +15,8 @@ from common import loopback, wfp
 from common.runtime import guard, updater
 from common.texts import T
 from engine.status import State, Status
+from helpers import ROOT
 
-_ROOT = Path(__file__).resolve().parents[1]
 # Новая версия: подключается к консоли, как run.pyw (updater.Report), и сообщает состояния из файла states.
 _APP = '''#!{python}
 import sys, time
@@ -136,7 +135,7 @@ def update(tmp_path, monkeypatch):
     if sys.platform == "win32":
         pytest.skip("имитация — скрипт с shebang")
     exe = tmp_path / "app"
-    exe.write_text(_APP.format(python=sys.executable, root=str(_ROOT)))
+    exe.write_text(_APP.format(python=sys.executable, root=str(ROOT)))
     exe.chmod(0o755)
     apps = []
 

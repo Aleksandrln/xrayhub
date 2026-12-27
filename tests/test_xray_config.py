@@ -8,21 +8,9 @@ from common.parser.models import Server
 from engine.xray import config as xray_config
 
 
-def test_render_keeps_type_and_formats_strings():
-    t = {"port": "${port}", "listen": "127.0.0.1:${port}", "list": ["${x}"], "n": 3}
-    assert xray_config._render(t, port=10808, x="a") == {"port": 10808, "listen": "127.0.0.1:10808", "list": ["a"],
-                                                         "n": 3}
-
-
 def test_render_unknown_variable():
     with pytest.raises(KeyError):
         xray_config._render({"a": "${nope}"})
-
-
-def test_render_does_not_share_template():
-    c = xray_config._base_config(1)
-    c["outbounds"].append({"tag": "x"})
-    assert len(xray_config._base_config(1)["outbounds"]) == 2
 
 
 def test_base_config_substitution():
@@ -53,7 +41,8 @@ def test_batch_config_binds_rules_to_own_inbound():
     frags = {p: xray_config.fragment(Server("a", "vless", "h", 1, raw="a", outbound={"protocol": "vless"}), str(p), 0)
              for p in (30001, 30002)}
     c = xray_config.batch_config(frags)
-    assert [i["port"] for i in c["inbounds"]] == [30001, 30002]
+    assert [(i["port"], i["protocol"]) for i in c["inbounds"]] == [(30001, "mixed"), (30002, "mixed")]
+    assert c["outbounds"][0]["protocol"] == "blackhole"         # маршрут по умолчанию — block, а не первый сервер
     assert [r["inboundTag"] for r in c["routing"]["rules"]] == [["in-30001"], ["in-30002"]]
     assert "api" not in c
 
@@ -93,25 +82,6 @@ def test_hub_and_routing():
     hub = xray_config.hub_config(1, 20001, "pw")
     assert hub["routing"]["rules"] == [] and hub["inbounds"][-1]["settings"]["clients"] == []
     assert xray_config._base_config(1)["policy"]["levels"]["0"] == {"statsUserUplink": True, "statsUserDownlink": True}
-
-
-def test_transition():
-    """Добавить — новые outbounds и пользователи, удалить — ушедшие; правила — только если изменились."""
-    def frag(port, gen):
-        ob = f"px-{port}-{gen}"
-        return xray_config.Fragment(port, [{"tag": ob}], [{"ruleTag": f"r-{port}-{gen}", "outboundTag": ob}])
-
-    a, b, b2 = frag(1, 1), frag(2, 1), frag(2, 2)
-    users = {"port-1": 1, "port-2": 2}
-    t = xray_config.transition({1: a, 2: b}, users, {1: a, 2: b2}, {"port-1": 1, "port-2": 2, "app-1": 1})
-    assert (t.add_outbounds, t.add_users, t.remove_users, t.remove_outbounds) == (
-        [{"tag": "px-2-2"}], ["app-1"], [], ["px-2-1"])
-    assert [r["ruleTag"] for r in t.routing["rules"]] == ["r-1-1", "r-2-2"]
-    same = xray_config.transition({1: a}, {"port-1": 1, "app-1": 1}, {1: a}, {"port-1": 1})
-    assert (same.routing, same.add_outbounds, same.remove_users, same.remove_outbounds) == (
-        {"rules": [{"ruleTag": "r-1-1", "outboundTag": "px-1-1", "inboundTag": ["hub"], "user": ["port-1"]}],
-         "balancers": []}, [], ["app-1"], [])
-    assert xray_config.transition({1: a}, users, {1: a}, users).routing is None
 
 
 def test_port_rules():

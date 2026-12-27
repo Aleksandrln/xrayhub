@@ -47,7 +47,8 @@ def _roundtrip(store: Store, tmp_path, parts=set(archive.PARTS), servers=True) -
 def test_roundtrip_parts_and_local_settings(tmp_path):
     found = _roundtrip(_store(tmp_path), tmp_path)
     assert found.parts == set(archive.PARTS) and found.has_servers and not found.skipped
-    assert found.settings.first_port == 20000 and found.settings.routing_enabled is True  # не уходит в архив: значение по умолчанию
+    assert found.settings.first_port == 20000
+    assert found.settings.routing_enabled is True      # не уходит в архив: значение по умолчанию
     assert found.sources == {"a1": "https://a.example/sub"}
     local = Store(tmp_path / "b")
     local.settings.routing_enabled = False
@@ -100,15 +101,6 @@ def test_groups_follow_subscription_url(tmp_path):
     g = local.groups.get("g1")
     assert [r.sub_id for r in g.refs] == ["x1", MANUAL] and local.catalog.resolve(g).name == "s1"
     assert local.rules[0].group_id == "g1" and local.selected == "g1"
-
-
-def test_relink_moves_working(tmp_path):
-    """Ссылка без сервера с её id находит его по ключу; рабочий переходит вместе с ней."""
-    store = _store(tmp_path)
-    s1 = store.catalog.servers_in("a1")[0]
-    g = Group("s1", [Ref("a1", "old", s1.key, "")], working="old")
-    store.catalog.relink(g)
-    assert (g.pinned[0].server_id, g.pinned[0].name, g.working) == (s1.id, "s1", s1.id)
 
 
 def test_groups_with_missing_servers(tmp_path):

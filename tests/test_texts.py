@@ -5,22 +5,20 @@ import ast
 import re
 import string
 import tomllib
-from pathlib import Path
 
 import pytest
 
 from common import texts
+from helpers import ROOT, SOURCES
 
-_ROOT = Path(__file__).resolve().parent.parent
 _SOURCE = "ru"
-_FILES = sorted(f for i in _ROOT.glob("*/__init__.py") for f in i.parent.rglob("*.py")) + [_ROOT / "run.pyw"]
-_SLINT = sorted((_ROOT / "gui").rglob("*.slint"))
+_SLINT = sorted((ROOT / "gui").rglob("*.slint"))
 _SLINT_KEY = re.compile(r"\bT\.([\w-]+)\.([\w-]+)")
 
 
 def _used() -> set[tuple[str, str]]:
     out = set()
-    for f in _FILES:
+    for f in SOURCES:
         for n in ast.walk(ast.parse(f.read_text("utf-8"))):
             if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Attribute)
                     and isinstance(n.value.value, ast.Name) and n.value.value.id == "T"):
@@ -31,7 +29,7 @@ def _used() -> set[tuple[str, str]]:
 
 
 def _locale(code: str) -> dict[tuple[str, str], str]:
-    data = tomllib.loads((_ROOT / "locales" / f"{code}.toml").read_text("utf-8"))
+    data = tomllib.loads((ROOT / "locales" / f"{code}.toml").read_text("utf-8"))
     return {(section, key): v for section, keys in data.items() if section != "meta" for key, v in keys.items()}
 
 
@@ -64,12 +62,8 @@ def test_language_choice(monkeypatch):
     assert texts.resolve("") == "en" and texts.resolve("xx") == "en"
 
 
-def test_plural():
-    try:
-        texts.use("en")
-        assert [texts.plural(n, "one", "few", "many") for n in (1, 2, 21)] == ["one", "many", "many"]
-        texts.use("ru")
-        forms = [texts.plural(n, "one", "few", "many") for n in (1, 2, 5, 21, 12)]
-        assert forms == ["one", "few", "many", "one", "many"]
-    finally:
-        texts.use("ru")
+def test_plural(restore_language):
+    texts.use("en")
+    assert [texts.plural(n, "one", "few", "many") for n in (1, 2, 21)] == ["one", "many", "many"]
+    texts.use("ru")
+    assert [texts.plural(n, "one", "few", "many") for n in (1, 2, 5, 21, 12)] == ["one", "few", "many", "one", "many"]

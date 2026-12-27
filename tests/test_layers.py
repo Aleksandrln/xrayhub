@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-_ROOT = Path(__file__).resolve().parent.parent
+from helpers import ROOT
+
 # Пакеты проекта верхнего уровня: импорт из остального (stdlib, сторонние) не проверяется.
-_OWN = {p.parent.name for p in _ROOT.glob("*/__init__.py")}
+_OWN = {p.parent.name for p in ROOT.glob("*/__init__.py")}
 # Пакет (с подпакетами) → пакеты, из которых он импортирует.
 _ALLOWED = {
     "common": {"common"},
@@ -25,7 +26,7 @@ _ALLOWED = {
 
 
 def _module(path: Path) -> str:
-    return ".".join(path.relative_to(_ROOT).with_suffix("").parts)
+    return ".".join(path.relative_to(ROOT).with_suffix("").parts)
 
 
 def _imported(path: Path) -> set[str]:
@@ -48,15 +49,15 @@ def _inside(module: str, package: str) -> bool:
 
 @pytest.mark.parametrize("package", sorted(_ALLOWED))
 def test_package_imports(package):
-    for path in _ROOT.joinpath(*package.split(".")).rglob("*.py"):
+    for path in ROOT.joinpath(*package.split(".")).rglob("*.py"):
         extra = {m for m in _imported(path) if not any(_inside(m, p) for p in _ALLOWED[package])}
-        assert not extra, f"{path.relative_to(_ROOT)} импортирует из {sorted(extra)}"
+        assert not extra, f"{path.relative_to(ROOT)} импортирует из {sorted(extra)}"
 
 
 def test_no_parent_relative_imports():
     """CODESTYLE: «..» в импортах не используется — вне своего пакета импорт абсолютный."""
-    bad = [f"{p.relative_to(_ROOT)}:{n.lineno}"
-           for p in [*_ROOT.glob("*/**/*.py"), _ROOT / "run.pyw"] if ".venv" not in p.parts
+    bad = [f"{p.relative_to(ROOT)}:{n.lineno}"
+           for p in [*ROOT.glob("*/**/*.py"), ROOT / "run.pyw"] if ".venv" not in p.parts
            for n in ast.walk(ast.parse(p.read_text("utf-8"))) if isinstance(n, ast.ImportFrom) and n.level > 1]
     assert not bad, "импорт через «..»: " + ", ".join(bad)
 
@@ -66,7 +67,7 @@ def test_helper_without_gui():
     code = ("import sys, common.winapi, common.runtime.helper, common.runtime.updater, engine.singbox.remote; "
             "import common.texts; "
             "print(' '.join(m for m in sys.modules if m.split('.')[0] in ('slint', 'psutil', 'app', 'gui')))")
-    loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
+    loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert not loaded.stdout.split()
 
 
@@ -75,5 +76,5 @@ def test_startup_without_network():
     code = ("import sys, app.controller, gui.window, gui.tray, engine.singbox.remote; "
             "print(' '.join(m for m in ('urllib.request', 'urllib3', 'http.client', 'email.message', 'email.parser') "
             "if m in sys.modules))")
-    loaded = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True, text=True, check=True)
+    loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert not loaded.stdout.split()
