@@ -11,6 +11,7 @@ from email.message import Message
 from types import SimpleNamespace
 
 from app.actions import probe as probe_actions
+from app.actions.apps import MoveChange
 from app.actions.groups import free_port
 from app.actions.subs import Subscriptions
 from app import controller
@@ -350,10 +351,10 @@ def test_others_through_group(tmp_path, monkeypatch):
     assert s.rules.others.enabled
 
     (srv,) = c.store.catalog.servers_in(MANUAL)
-    assert c.apps.move_to_server([OTHERS], srv) is None       # «Через» → сервер: группа только из него — g, уже там
+    assert c.apps.move_to_server({OTHERS: []}, srv) is None   # «Через» → сервер: группа только из него — g, уже там
     c.groups.remove(g.id)                                     # группы нет — «Если порт остановлен»
     assert (others.action, others.group_id) == (DIRECT, "")
-    c.apps.move_to_server([OTHERS], srv)                      # новая группа сервера держится на «Все остальные»
+    c.apps.move_to_server({OTHERS: []}, srv)                  # новая группа сервера держится на «Все остальные»
     auto = c.store.server_group(srv)
     assert auto.auto_port and c.store.rules.of(auto) == [others]
 
@@ -941,7 +942,7 @@ def test_release_port(tmp_path, monkeypatch):
     other = c.groups.new(y)
     assert other.port == 10808 and "10808" in c.groups.revert_port(g.id, 10808) and g.port == 0
     c.rules.save(Rule("tg", ["tg.exe"]))
-    c.apps.move_to_server([c.store.rules[0].id], z)
+    c.apps.move_to_server({c.store.rules[0].id: []}, z)
     auto = c.store.server_group(z)
     assert auto.auto_port and auto.port == 0 and auto.enabled
     assert c.groups.open_port(auto.id) == auto.port == 10810 and not auto.auto_port
@@ -1011,13 +1012,13 @@ def test_server_groups(tmp_path, monkeypatch):
     for name in ("tg", "discord", "steam"):
         c.rules.save(Rule(name, [f"{name}.exe"]))
     tg, discord, steam = c.store.rules
-    c.apps.move_to_server([tg.id], y)
-    c.apps.move_to_server([discord.id], y)
+    c.apps.move_to_server({tg.id: []}, y)
+    c.apps.move_to_server({discord.id: []}, y)
     gy = c.store.server_group(y)
     assert (gy.name, gy.pinned, gy.free.server_id, gy.working, gy.port, gy.enabled, gy.auto_port) == \
         ("y", [], y.id, y.id, 0, True, True)
     assert c.store.rules.of(gy) == [tg, discord] and c.store.selected_group() is manual  # выбор не меняется
-    c.apps.move_to_server([steam.id], x)                       # у x уже есть группа только из него — в неё
+    c.apps.move_to_server({steam.id: []}, x)                   # у x уже есть группа только из него — в неё
     assert c.store.rules.of(manual) == [steam] and len(c.store.groups) == 2
     c.rules.route_direct(tg.id, BLOCK)
     c.rules.route_direct(discord.id, BLOCK)                    # последнее правило ушло — группа удалена
@@ -1025,7 +1026,7 @@ def test_server_groups(tmp_path, monkeypatch):
     c.rules.remove(steam.id)                                   # группа без auto_port остаётся
     assert c.store.groups == [manual]
 
-    c.apps.move_to_server([tg.id], z)
+    c.apps.move_to_server({tg.id: []}, z)
     gz = c.store.server_group(z)
     assert c.groups.rename(gz.id, "Игры") == "" and gz.auto_port       # имя auto_port не снимает
     assert c.groups.set_port(gz.id, 10900) == "" and not gz.auto_port  # порт задан вручную — группа остаётся
@@ -1052,22 +1053,22 @@ def test_move_to_server_swaps_own_group(tmp_path, monkeypatch):
     for name in ("tg", "discord"):
         c.rules.save(Rule(name, [f"{name}.exe"]))
     tg, discord = c.store.rules
-    c.apps.move_to_server([tg.id], x)
+    c.apps.move_to_server({tg.id: []}, x)
     g = c.store.server_group(x)
     assert c.groups.rename(g.id, "Телеграм") == ""
     port = g.port
-    change = c.apps.move_to_server([tg.id], y)
+    change = c.apps.move_to_server({tg.id: []}, y)
     assert c.store.groups == [g] and tg.group_id == g.id
     assert (g.name, g.port, g.free.server_id, g.working, g.pinned) == ("Телеграм", port, y.id, y.id, [])
     c.apps.revert(change)
     assert (g.free.server_id, g.working, tg.group_id) == (x.id, x.id, g.id)
-    c.apps.move_to_server([discord.id], x)
-    c.apps.move_to_server([tg.id], z)
+    c.apps.move_to_server({discord.id: []}, x)
+    c.apps.move_to_server({tg.id: []}, z)
     assert g.free.server_id == x.id and tg.group_id == c.store.server_group(z).id != g.id
     gz = c.store.groups.get(tg.group_id)
-    c.apps.move_to_server([tg.id], x)                          # tg — один в gz, у x есть g: сервер меняется в gz
+    c.apps.move_to_server({tg.id: []}, x)                      # tg — один в gz, у x есть g: сервер меняется в gz
     assert (tg.group_id, gz.free.server_id, len(c.store.groups)) == (gz.id, x.id, 2)
-    assert c.apps.move_to_server([tg.id], x) is None
+    assert c.apps.move_to_server({tg.id: []}, x) is None
 
 
 def test_move_apps(tmp_path, monkeypatch):
@@ -1078,47 +1079,47 @@ def test_move_apps(tmp_path, monkeypatch):
     for name in ("tg", "discord", "steam", "zoom"):
         c.rules.save(Rule(name, [f"{name}.exe"]))
     tg, discord, steam, zoom = c.store.rules
-    c.apps.move_to_server([tg.id, discord.id], x)
-    c.apps.move_to_server([steam.id], y)
+    c.apps.move_to_server({tg.id: [], discord.id: []}, x)
+    c.apps.move_to_server({steam.id: []}, y)
     gx, gy = c.store.server_group(x), c.store.server_group(y)
     gx.port, gy.enabled = 10810, False                               # порт — у групп, созданных прежними версиями
     syncs = []
     monkeypatch.setattr(c._ops, "submit", lambda *a: syncs.append(1))   # sync
 
-    assert c.apps.move_apps([steam.id], gy.id) is None               # уже в цели — ничего
-    change = c.apps.move_apps([tg.id], gy.id)                    # цель выключена — перенос разрешён, она не меняется
+    assert c.apps.move_apps({steam.id: []}, gy.id) is None           # уже в цели — ничего
+    change = c.apps.move_apps({tg.id: []}, gy.id)                # цель выключена — перенос разрешён, она не меняется
     assert c.store.rules.of(gy) == [tg, steam] and not gy.enabled
     assert c.store.rules.of(gx) == [discord] and len(syncs) == 1
     c.apps.revert(change)
     assert c.store.rules.of(gx) == [tg, discord] and c.store.rules.of(gy) == [steam]
 
-    change = c.apps.move_apps([discord.id, tg.id], manual.id)        # источник опустел и удалён
+    change = c.apps.move_apps({discord.id: [], tg.id: []}, manual.id)  # источник опустел и удалён
     assert c.store.groups.get(gx.id) is None and c.store.rules.of(manual) == [tg, discord] and len(syncs) == 3
     assert c.apps.revert(change) == []                               # вернулась с портом и сервером
     gx = c.store.groups.get(gx.id)
     assert (gx.port, c.store.catalog.resolve(gx), c.store.rules.of(gx)) == (10810, x, [tg, discord])
     assert c.store.groups == [gy, gx, manual]                       # новые — первыми, вернулась на своё место
 
-    change = c.apps.move_apps([tg.id, discord.id], manual.id)
+    change = c.apps.move_apps({tg.id: [], discord.id: []}, manual.id)
     monkeypatch.setattr(loopback, "port_free", lambda port: port not in (10809, 10810))  # прежний порт занят
     (moved,) = c.apps.revert(change)
     gx = c.store.groups.get(gx.id)
     assert moved == (gx, 10810) and gx.port == 10811
 
-    change = c.apps.move_to_server([steam.id, zoom.id], z)           # новая группа z, gy опустела — удалена
+    change = c.apps.move_to_server({steam.id: [], zoom.id: []}, z)   # новая группа z, gy опустела — удалена
     gz = c.store.server_group(z)
     assert c.store.rules.of(gz) == [steam, zoom] and c.store.groups.get(gy.id) is None and gz.enabled
     c.apps.revert(change)                                            # новая удалена, прежняя вернулась
     assert c.store.server_group(z) is None and c.store.rules.of(c.store.groups.get(gy.id)) == [steam]
     assert (zoom.action, zoom.group_id) == (DIRECT, "")
-    assert c.apps.move_to_server(["nope"], z) is None and c.store.server_group(z) is None
+    assert c.apps.move_to_server({"nope": []}, z) is None and c.store.server_group(z) is None
 
     change = c.apps.remove_app(steam.id)                             # последнее приложение — группа удалена
     assert c.store.rules.get(steam.id) is None and c.store.groups.get(gy.id) is None
     c.apps.revert(change)                                            # правило и группа на прежних местах
     assert c.store.rules == [tg, discord, steam, zoom] and c.store.rules.of(c.store.groups.get(gy.id)) == [steam]
     assert c.apps.remove_app(OTHERS) is None and c.apps.remove_app(zoom.id) is None  # «Все остальные», не группа
-    c.apps.move_apps([discord.id], manual.id)
+    c.apps.move_apps({discord.id: []}, manual.id)
     change = c.apps.remove_app(discord.id)                           # группа без auto_port остаётся
     assert c.store.rules.get(discord.id) is None and c.store.groups.get(manual.id)
     c.apps.revert(change)
@@ -1133,7 +1134,7 @@ def test_new_app_rule_takes_exes(tmp_path, monkeypatch):
     c.rules.save(Rule("chat", ["slack.exe", "zoom.exe"]))
     c.rules.save(Rule("web", domains=["zoom.us"]))
     web, tg, chat = c.store.rules
-    c.apps.move_to_server([chat.id], y)
+    c.apps.move_to_server({chat.id: []}, y)
     new = Rule("", ["telegram.exe", "zoom.exe"], action=GROUP, group_id=g.id)
     c.rules.save(new)
     assert c.store.rules == [web, chat, new] and chat.processes == ["slack.exe"]
@@ -1156,7 +1157,7 @@ def test_rules_from_connections(tmp_path, monkeypatch):
     assert c.rules.app_rule("telegram.exe") is tg and tg.enabled and tg.action == BLOCK
     ff = c.rules.app_rule("firefox.exe", "C:\\Apps\\firefox.exe")
     assert c.store.rules == [web, tg, ff] and ff.action == DIRECT and c.store.apps["firefox.exe"]
-    c.apps.move_to_server([ff.id], y)
+    c.apps.move_to_server({ff.id: []}, y)
     host = Rule("", domains=["claude.ai"], action=DIRECT)
     c.rules.add_site_first(host)
     other = Rule("", ip_cidr=["1.2.3.4/32"], action=BLOCK)
@@ -1327,16 +1328,16 @@ def test_move_exe(tmp_path, monkeypatch):
     g = c.groups.new(a)
     c.rules.save(Rule("moba", ["a.exe", "b.exe", "c.exe"], domains=["x.com"], enabled=False))
     (moba,) = c.store.rules
-    change = c.apps.move_apps([moba.id], g.id, {moba.id: ["b.exe"]})
+    change = c.apps.move_apps({moba.id: ["b.exe"]}, g.id)
     part, rest = c.store.rules
     assert rest is moba and moba.processes == ["a.exe", "c.exe"] and (moba.action, moba.group_id) == (DIRECT, "")
     assert (part.name, part.processes, part.domains, part.enabled) == ("", ["b.exe"], ["x.com"], False)
     assert (part.action, part.group_id) == (GROUP, g.id) and part.domains is not moba.domains
     c.apps.revert(change)
     assert c.store.rules == [moba] and moba.processes == ["a.exe", "b.exe", "c.exe"]
-    assert c.apps.move_apps([moba.id], g.id, {moba.id: ["nope.exe"]}) is None
-    c.apps.move_apps([moba.id], g.id, {moba.id: []})                     # без exe — правило целиком
-    assert c.store.rules.of(g) == [moba] and c.apps.move_apps([moba.id], g.id, {moba.id: ["a.exe"]}) is None  # уже там
+    assert c.apps.move_apps({moba.id: ["nope.exe"]}, g.id) is None
+    c.apps.move_apps({moba.id: []}, g.id)                                # без exe — правило целиком
+    assert c.store.rules.of(g) == [moba] and c.apps.move_apps({moba.id: ["a.exe"]}, g.id) is None             # уже там
 
 
 def test_move_picked_exes(tmp_path, monkeypatch):
@@ -1348,18 +1349,58 @@ def test_move_picked_exes(tmp_path, monkeypatch):
     c.rules.save(Rule("web", ["d.exe", "e.exe"]))
     c.rules.save(Rule("two", ["f.exe", "g.exe"]))
     ide, web, two = c.store.rules
-    c.apps.move_to_server([ide.id], x)
+    c.apps.move_to_server({ide.id: []}, x)
     gx = c.store.groups.get(ide.group_id)
     picks = {ide.id: ["a.exe", "c.exe"], web.id: ["d.exe", "e.exe"], two.id: ["g.exe"]}
-    change = c.apps.move_apps(list(picks), g.id, picks)
+    change = c.apps.move_apps(picks, g.id)
     assert [r.processes for r in c.store.rules.of(g)] == [["a.exe", "c.exe"], ["d.exe", "e.exe"], ["g.exe"]]
     assert web in c.store.rules.of(g) and c.store.rules.of(gx) == [ide] and ide.processes == ["b.exe"]
     c.apps.revert(change)
     assert c.store.rules == [ide, web, two] and not c.store.rules.of(g)
     assert [len(r.processes) for r in c.store.rules] == [3, 2, 2] and c.store.rules.of(gx) == [ide]
-    c.apps.move_to_server([ide.id], y, {ide.id: ["b.exe"]})
+    c.apps.move_to_server({ide.id: ["b.exe"]}, y)
     assert c.store.catalog.resolve(gx) is x and ide.group_id == gx.id and ide.processes == ["a.exe", "c.exe"]
     assert [r.processes for r in c.store.rules.of(c.store.server_group(y))] == [["b.exe"]]
+
+
+def test_revert_keeps_edits(tmp_path, monkeypatch):
+    """«Вернуть» после правок правил: добавленные exe остаются, занятые другим правилом не дублируются, без исходного
+    правила отделённое остаётся на прежнем месте."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    g = c.groups.new(a)
+
+    def moved() -> tuple[Rule, MoveChange]:
+        c.store.rules.clear()
+        c.rules.save(Rule("ide", ["a.exe", "b.exe", "c.exe"]))
+        (ide,) = c.store.rules
+        return ide, c.apps.move_apps({ide.id: ["a.exe", "b.exe"]}, g.id)
+
+    def after(change: MoveChange) -> list[tuple[str, list[str], str]]:
+        c.apps.revert(change)
+        return [(r.name, r.processes, r.action) for r in c.store.rules]
+
+    ide, change = moved()
+    c.rules.save(replace(ide, processes=["new.exe", "c.exe"]))
+    assert after(change) == [("ide", ["a.exe", "b.exe", "c.exe", "new.exe"], DIRECT)]
+    ide, change = moved()
+    c.rules.save(Rule("other", ["b.exe"]))
+    assert after(change) == [("ide", ["a.exe", "c.exe"], DIRECT), ("other", ["b.exe"], DIRECT)]
+    ide, change = moved()
+    c.rules.remove(ide.id)
+    assert after(change) == [("", ["a.exe", "b.exe"], DIRECT)]
+    ide, change = moved()
+    c.rules.save(replace(ide, processes=[], domains=["x.com"]))
+    assert after(change) == [("ide", [], DIRECT), ("", ["a.exe", "b.exe"], DIRECT)]
+
+
+def test_move_gone_exe(tmp_path, monkeypatch):
+    """Exe ушёл из правила, пока выбирали сервер: переносить нечего, новая группа не создаётся."""
+    c, sub, a, x, y, z = _two_subs(tmp_path, monkeypatch)
+    c.rules.save(Rule("ide", ["a.exe", "b.exe"]))
+    (ide,) = c.store.rules
+    groups = list(c.store.groups)
+    assert c.apps.move_to_server({ide.id: ["gone.exe"]}, x) is None and c.store.groups == groups
+    assert ide.processes == ["a.exe", "b.exe"] and ide.action == DIRECT
 
 
 @pytest.mark.parametrize("platform", ["win32", "linux"])

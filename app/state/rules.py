@@ -2,7 +2,7 @@
 (только exe, у каждого exe одно правило). Адреса и сети проверяются раньше приложений, затем «Все остальные»."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import PureWindowsPath
@@ -187,6 +187,17 @@ class RuleList(list[Rule]):
         r.processes = [p for p in r.processes if p not in taken]
         self.insert(self.index(r), part)
         return part
+
+    def attach(self, rule_id: str, part_id: str, order: Sequence[str]) -> None:
+        """Обратно detach: приложения отделённого правила — в исходное, order — прежний порядок. Правила могли с тех
+        пор изменить: возвращается то, что осталось в отделённом, добавленное в исходное — в конце. Исходного нет или
+        оно теперь адресов и сетей — отделённое остаётся своим правилом."""
+        r, part = self.get(rule_id), self.get(part_id)
+        if not r or is_site(r) or not part:
+            return
+        now = r.processes + part.processes
+        r.processes = [p for p in order if p in now] + [p for p in now if p not in order]
+        self.delete({part_id})
 
     def delete(self, rule_ids: set[str]) -> None:
         self[:] = [r for r in self if r.id not in rule_ids]

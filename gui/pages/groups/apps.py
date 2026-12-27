@@ -30,6 +30,11 @@ def _head_name(r: Rule) -> tuple[str, tuple[str, ...]]:
     return (r.name, exes) if r.name else (exes[0], exes[1:])
 
 
+def _dragged(rule_id: str, exe: str) -> dict[str, list[str]]:
+    """Перетаскиваемое для Apps.move_apps: exe — чип одного exe правила нескольких, "" — правило целиком."""
+    return {rule_id: [exe] if exe else []}
+
+
 class Apps:
     def __init__(self, win: MainWindow) -> None:
         self._win = win
@@ -134,13 +139,13 @@ class Apps:
 
     def _on_move_server(self, apps: dict[str, list[str]], server: Server) -> None:
         ctrl = self._win.ctrl
-        change = ctrl.apps.move_to_server(list(apps), server, apps)
+        change = ctrl.apps.move_to_server(apps, server)
         if change and (r := ctrl.store.rules.get(change.targets[0][0])):
             self._moved(change, ctrl.store.groups.get(r.group_id))
 
     def _on_move(self, apps: dict[str, list[str]], group_id: str) -> None:
         ctrl = self._win.ctrl
-        if change := ctrl.apps.move_apps(list(apps), group_id, apps):
+        if change := ctrl.apps.move_apps(apps, group_id):
             self._moved(change, ctrl.store.groups.get(group_id))
 
     def _on_others(self, action: str) -> None:
@@ -152,7 +157,7 @@ class Apps:
         ctrl = self._win.ctrl
         r = ctrl.store.rules.get(rule_id)
         moving = group_id and r and r.group_id != group_id
-        change = ctrl.apps.move_apps([rule_id], group_id, {rule_id: [exe] if exe else []}) if moving else None
+        change = ctrl.apps.move_apps(_dragged(rule_id, exe), group_id) if moving else None
         if change:
             self._moved(change, ctrl.store.groups.get(group_id))
         else:
@@ -162,7 +167,7 @@ class Apps:
         """Бросок на пустое место: выбор сервера, приложение — в группу только этого сервера (новую, если её нет)."""
         self._win.groups.refresh()
         if self._win.ctrl.store.rules.get(rule_id):
-            self._win.dialogs.server(lambda s: self._on_move_server({rule_id: [exe] if exe else []}, s))
+            self._win.dialogs.server(lambda s: self._on_move_server(_dragged(rule_id, exe), s))
 
     # --- обработчики: режим выбора ---
 

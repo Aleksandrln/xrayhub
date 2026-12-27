@@ -32,7 +32,7 @@ export struct AppChip {
     hue: int,
     checked: bool,  // отмечено в режиме выбора
     count: string,  // свёрнутое правило нескольких exe: их число, щелчок — раскрыть группу; "" — нет
-    exe: string,  // чип exe правила нескольких (раскрытая группа): перетаскивается и отмечается только он; "" — правило целиком
+    exe: string,  // чип exe правила нескольких (раскрытая группа): перенос и отметка — только он; "" — всё правило
     stay: string,  // у такого чипа: сколько exe останется в правиле (плашка цели)
     hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
     off: bool,  // правило выключено или выключена группа: чип серый
@@ -152,7 +152,8 @@ export global Groups {
     in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
     in-out property <string> hover-app;  // правило чипа под курсором: правило показывает note
     in-out property <string> hover-frame;  // правило, над подложкой которого курсор: подсвечены все её куски
-    // Режим выбора: группы раскрыты, у приложений флажки (pick-app(правило, exe), "" — правило целиком), внизу плашка «Выбрано: N».
+    // Режим выбора: группы раскрыты, у приложений флажки, внизу плашка «Выбрано: N». pick-app — правило и exe,
+    // "" — правило целиком.
     in property <bool> selecting;
     in property <int> picked;
     in property <string> picked_text;
@@ -1622,7 +1623,10 @@ export component GroupsPanel inherits Rectangle {
                             enabled: Groups.picked > 0;
                             text: T.groups.move_to;
                             icon: @image-url("icons/caret.svg");
-                            clicked => { Groups.select-move(); }
+                            clicked => {
+                                Groups.menu-app = "";  // меню отмеченных: чип прежнего меню не подсвечен
+                                Groups.select-move();
+                            }
                         }
                     }
                 }
