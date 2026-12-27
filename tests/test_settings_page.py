@@ -69,21 +69,18 @@ def test_language_applied_at_once(restore_language, button):
 
 
 def test_port_auth_applied_alone():
-    """Галочка у пароля портов: сохраняется только он, недопустимый — тост; крестик возвращает сохранённое."""
+    """Галочка у пароля портов: сохраняется только он, недопустимый — тост."""
     store, toasts = SimpleNamespace(settings=Settings()), []
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new))
     page, p = _page(ctrl, None, toast=lambda *a: toasts.append(a))
-    p.port_lock = p.lan = True
-    page._on_port_lock()
-    page._on_cancel_port_auth()
-    assert not p.port_lock and not p.port_password and store.settings == Settings()
-    p.port_lock, p.port_login, p.port_password = True, "me", "два слова"
+    p.lan = p.port_lock = True
+    p.port_login, p.port_password = "me", "два слова"
     page._on_apply_port_auth()
-    assert toasts == [(T.settings.port_auth_error,)] and not p.saved_port_lock and store.settings == Settings()
+    assert toasts == [(T.settings.port_auth_error,)] and not p.saved_port_password and store.settings == Settings()
     p.port_password = " secret "
     page._on_apply_port_auth()
     assert store.settings == Settings(port_login="me", port_password="secret")
-    assert p.saved_port_lock and (p.saved_port_login, p.saved_port_password) == (p.port_login, p.port_password)
+    assert (p.saved_port_login, p.saved_port_password) == (p.port_login, p.port_password)
     p.port_lock = False
     page._on_apply_port_auth()
-    assert store.settings == Settings(port_login="me") and not p.saved_port_lock and p.lan
+    assert store.settings == Settings(port_login="me") and not p.saved_port_password and p.lan

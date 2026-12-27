@@ -55,7 +55,7 @@ class SettingsPage:
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, save=self._on_save,
                  apply_language=self._on_apply_language, backup_save=self._on_backup_save,
                  backup_load=self._on_backup_load, check_url=self._on_check_url, port_lock_toggled=self._on_port_lock,
-                 apply_port_auth=self._on_apply_port_auth, cancel_port_auth=self._on_cancel_port_auth)
+                 apply_port_auth=self._on_apply_port_auth)
 
     def _show_system_lang(self) -> None:
         self._lang_names[0] = T.settings.language_system.format(name=texts.LANGS[texts.resolve("")])
@@ -89,16 +89,15 @@ class SettingsPage:
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.xray = s.xray_path
         p.lan, p.first_port, p.probe_url, p.ip_url = s.listen_lan, str(s.first_port), s.probe_url, s.ip_url
-        self._mark_port_auth()
-        self._on_cancel_port_auth()
+        p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
+        self._show_saved_port_auth()
         p.loglevel, p.tray, p.auto_refresh = s.loglevel, s.close_to_tray, s.auto_refresh
         p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
-    def _mark_port_auth(self) -> None:
-        """Сохранённый пароль портов: форма отличается от него — рядом «Применить» и «Отмена»."""
+    def _show_saved_port_auth(self) -> None:
+        """С чем разметка сравнивает пароль портов в форме."""
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
-        p.saved_port_lock = bool(s.port_password)
         p.saved_port_login, p.saved_port_password = s.port_login, s.port_password
 
     def _port_auth(self) -> tuple[str, str] | None:
@@ -135,7 +134,7 @@ class SettingsPage:
             port_login=auth[0], port_password=auth[1], probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
             auto_refresh=p.auto_refresh))
-        self._mark_port_auth()
+        self._show_saved_port_auth()
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)
@@ -169,12 +168,7 @@ class SettingsPage:
             self._win.toast(T.settings.port_auth_error)
             return
         ctrl.update_settings(replace(ctrl.store.settings, port_login=auth[0], port_password=auth[1]))
-        self._mark_port_auth()
-
-    def _on_cancel_port_auth(self) -> None:
-        """Крестик там же: форма — снова как в настройках."""
-        p = self._win.ui.Prefs
-        p.port_lock, p.port_login, p.port_password = p.saved_port_lock, p.saved_port_login, p.saved_port_password
+        self._show_saved_port_auth()
 
     def _on_check_url(self) -> None:
         """URL из поля (пусто — из настроек) напрямую и через первые _CHECK_GROUPS работающих групп, в пуле окна."""

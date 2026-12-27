@@ -166,14 +166,12 @@ export global Prefs {
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
     in-out property <string> port-login;
     in-out property <string> port-password;
-    in property <bool> saved-port-lock;  // пароль портов из настроек
-    in property <string> saved-port-login;
-    in property <string> saved-port-password;
-    out property <bool> port-auth-changed: port-lock != saved-port-lock
+    in property <string> saved-port-login;     // из настроек; отличается от формы — ApplyButtons
+    in property <string> saved-port-password;  // "" — порты без пароля
+    out property <bool> port-auth-changed: port-lock != (saved-port-password != "")
         || (port-lock && (port-login != saved-port-login || port-password != saved-port-password));
     callback port-lock-toggled();
     callback apply-port-auth();
-    callback cancel-port-auth();
     in-out property <string> first-port;
     in-out property <string> probe-url;
     in-out property <string> ip-url;
@@ -440,7 +438,11 @@ export component SettingsPage inherits Rectangle {
                             alignment: end;
                             ApplyButtons {
                                 apply => { Prefs.apply-port-auth(); }
-                                cancel => { Prefs.cancel-port-auth(); }
+                                cancel => {
+                                    Prefs.port-lock = Prefs.saved-port-password != "";
+                                    Prefs.port-login = Prefs.saved-port-login;
+                                    Prefs.port-password = Prefs.saved-port-password;
+                                }
                             }
                         }
                     }
