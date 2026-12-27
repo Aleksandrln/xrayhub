@@ -84,7 +84,7 @@ class RulesPage:
             return
         ctrl, g = self._win.ctrl, self._win.ui.Rules
         g.routing = ctrl.store.settings.routing_enabled
-        g.status, g.status_tone = tun_status(ctrl)
+        g.status, g.status_tone, g.status_hint = tun_status(ctrl)
         g.fallback = ctrl.store.settings.on_port_down
         self._show_conflicts(ctrl.tun.conflicts if g.routing else [])
         group = ctrl.store.groups.get(self._group) if self._group else None

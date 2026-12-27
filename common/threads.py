@@ -9,14 +9,20 @@ from .events import Event
 
 class ThreadPool:
     """Исключение задачи — post_event(Event.ERROR, "Тип: сообщение"), а не молча оставшийся Future.
-    Однопоточный пул выполняет задачи строго по очереди."""
+    Однопоточный пул выполняет задачи строго по очереди. close отменяет ожидающие задачи и те, что придут позже:
+    процессы ядер останавливаются после пулов и ещё шлют события."""
 
     def __init__(self, name: str, workers: int, post_event: Callable[..., None]) -> None:
         self._executor = ThreadPoolExecutor(workers, thread_name_prefix=name)
         self._post_event = post_event
+        self._closed = False
 
     def submit(self, fn: Callable, *args) -> Future[None]:
         """Future — чтобы дождаться задачи; исключение в него не попадает."""
+        if self._closed:
+            late: Future[None] = Future()
+            late.cancel()
+            return late
         return self._executor.submit(self._run, fn, args)
 
     def _run(self, fn: Callable, args: tuple) -> None:
@@ -26,4 +32,5 @@ class ThreadPool:
             self._post_event(Event.ERROR, f"{type(e).__name__}: {e}")
 
     def close(self) -> None:
+        self._closed = True
         self._executor.shutdown(wait=False, cancel_futures=True)

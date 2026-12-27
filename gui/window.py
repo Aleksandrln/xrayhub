@@ -323,9 +323,10 @@ class MainWindow:
         self.later(self._rules.refresh)
 
     def _show_tun(self) -> None:
-        text, tone = tun_status(self.ctrl)
+        text, tone, hint = tun_status(self.ctrl)
         self.ui.Status.routing = self.ctrl.store.settings.routing_enabled
         self.ui.Status.tun_tone = tone
+        self.ui.Status.tun_hint = hint
         self.ui.Status.tun = f"{T.tun.routing}: " + " · ".join(text.splitlines())
 
     def _on_fastest(self, group_id: str) -> None:

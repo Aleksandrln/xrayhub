@@ -19,6 +19,8 @@ CORES = "cores"  # conn_rule: соединение ядра XrayHub (роуте�
 # Подписка заканчивается: осталось меньше доли трафика или времени, с.
 _LOW_TRAFFIC, _LOW_TIME = 0.1, 3 * 86400
 
+_REASON_MAX = 120  # символов в строке причины сбоя sing-box
+
 # Тон состояния ядра и sing-box; остальные — GREY.
 _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
 
@@ -105,16 +107,20 @@ def core_status(ctrl: Controller, sys_stats: dict) -> tuple[str, str]:
     return text, color
 
 
-def tun_status(ctrl: Controller) -> tuple[str, str]:
-    """Состояние роутера sing-box; при ошибке — вторая строка с причиной."""
-    st = ctrl.tun.status.state
+def tun_status(ctrl: Controller) -> tuple[str, str, str]:
+    """Состояние роутера sing-box, тон и подсказка. При ошибке в тексте — пауза до повтора и причина коротко,
+    в подсказке — причина целиком."""
+    status = ctrl.tun.status
+    st = status.state
     color = _STATE_TONE.get(st, GREY)
     text = {State.RUNNING: T.tun.running, State.STARTING: T.tun.starting, State.RESTARTING: T.tun.restarting,
             State.FAILED: T.tun.failed, State.STOPPED: T.tun.stopped}[st]
-    if st == State.FAILED and (lines := ctrl.tun.status.detail.strip().splitlines()):
-        # первая строка — что случилось, последняя — вывод sing-box с причиной
-        text += "".join("\n" + line[:120] for line in dict.fromkeys((lines[0], lines[-1])))
-    return text, color
+    if st != State.FAILED:
+        return text, color, ""
+    if status.retry:
+        text = T.tun.failed_retry.format(sec=status.retry)
+    reason = (line if len(line) <= _REASON_MAX else line[:_REASON_MAX] + "…" for line in status.reason)
+    return "\n".join((text, *reason)), color, status.detail.strip()
 
 
 def action_name(action: str) -> str:

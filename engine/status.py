@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Callable
 
+from common import applog
+from common.texts import T
+
 
 class State(str, Enum):
     STOPPED = "stopped"
@@ -16,7 +19,7 @@ class State(str, Enum):
 
 class CoreEvent(StrEnum):
     """Событие процесса ядра подписчику (службе): on_event(вид, данные)."""
-    STATE = "state"   # {"state": State, "detail": str}
+    STATE = "state"   # поля Status
     LOG = "log"       # {"line": str} — вывод ядра с префиксом [xray] / [sing-box]
     STATS = "stats"   # xray: {"groups": {id группы: GroupStats}, "sys": dict}
     # xray: {"group": id, "ok": bool, "error": str, "detail": str — вывод xray, если ok False}: сервер группы применён
@@ -30,7 +33,8 @@ type EventCb = Callable[[CoreEvent, dict], None]   # подписчик собы
 
 
 class CoreEvents:
-    """События процесса ядра — подписчику, и текущее состояние процесса. Ошибка подписчика не роняет поток ядра."""
+    """События процесса ядра — подписчику, и текущее состояние процесса. Ошибка подписчика не роняет поток ядра —
+    она в файле лога."""
 
     def __init__(self, on_event: EventCb) -> None:
         self._on_event = on_event
@@ -39,15 +43,15 @@ class CoreEvents:
     def send(self, kind: CoreEvent, data: dict) -> None:
         try:
             self._on_event(kind, data)
-        except Exception:  # noqa: BLE001 — любая ошибка подписчика
-            pass
+        except Exception as e:  # noqa: BLE001 — любая ошибка подписчика
+            applog.crash(T.app.crash_event.format(kind=kind), e)
 
     def log(self, line: str) -> None:
         self.send(CoreEvent.LOG, {"line": line})
 
-    def set_state(self, state: State, detail: str = "") -> None:
+    def set_state(self, state: State, detail: str = "", retry: int = 0) -> None:
         self.state = state
-        self.send(CoreEvent.STATE, {"state": state, "detail": detail})
+        self.send(CoreEvent.STATE, {"state": state, "detail": detail, "retry": retry})
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,13 @@ class Status:
     """Состояние процесса и причина сбоя — событие "state"."""
     state: State = State.STOPPED
     detail: str = ""
+    retry: int = 0  # с: через сколько роутер попробует снова; 0 — не будет; xray паузу не сообщает
+
+    @property
+    def reason(self) -> list[str]:
+        """Причина коротко: первая строка — что случилось, последняя — вывод ядра с причиной; одинаковые — одна."""
+        lines = self.detail.strip().splitlines()
+        return list(dict.fromkeys((lines[0], lines[-1]))) if lines else []
 
 
 @dataclass(frozen=True)

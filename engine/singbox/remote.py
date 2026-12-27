@@ -16,7 +16,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-from common import loopback, texts, winapi
+from common import applog, loopback, texts, winapi
 from common.loopback import JsonLines
 from common.runtime import guard, helper
 from common.texts import T
@@ -38,6 +38,8 @@ def main(args: helper.Args) -> None:
             data = {**data, "state": data["state"].value}
         link.send({"kind": kind, "data": data})
 
+    # консоли и файла лога у посредника нет: его сбои — в лог приложения
+    applog.forward(lambda text: send(CoreEvent.LOG, {"line": T.singbox.helper_crash.format(error=text)}))
     router: Router | None = None
     try:
         link.send({"token": args.token})
@@ -56,8 +58,8 @@ def main(args: helper.Args) -> None:
                 except RouterError as e:
                     reply = {"error": str(e)}
                 link.send(reply | {"n": msg["n"]})
-    except (OSError, ValueError):
-        pass  # приложение пропало — остановиться
+    except Exception as e:  # noqa: BLE001 — остановить роутер и выйти; приложение пропало — crash отдать некому
+        applog.crash(T.app.crash_unhandled, e)
     finally:
         if router:
             router.stop()
@@ -168,7 +170,7 @@ class RemoteRouter(BaseRouter):
                     continue
                 kind, data = CoreEvent(msg["kind"]), msg["data"]
                 if kind == CoreEvent.STATE:
-                    self._events.set_state(State(data["state"]), data["detail"])
+                    self._events.set_state(State(data["state"]), data["detail"], data["retry"])
                 else:
                     self._events.send(kind, data)
         except (OSError, ValueError, KeyError):

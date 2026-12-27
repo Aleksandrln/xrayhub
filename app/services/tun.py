@@ -56,6 +56,7 @@ class Tun:
         self.conflicts: list[str] = []  # перехватчики, найденные при последнем запуске sing-box (_warn_conflicts)
         self._ipv6: singbox_config.IPv6 | None = None  # _ipv6_mode без sing-box: с ним маршрут IPv6 задаёт сам TUN
         self.on_status: Callable[[Status], None] = lambda status: None  # каждое новое status (консоль обновления)
+        self._warned = False  # о сбое уже сообщено; снова — после работы sing-box или включения маршрутизации
         self._problem = ""  # почему sing-box не запускается при включённой маршрутизации
         self._pool = ThreadPool("tun", 1, post_event)
         # TUN требует прав администратора: без них роутер запускается через посредника с UAC, само приложение
@@ -99,9 +100,10 @@ class Tun:
         if problem:
             self._set_status(Status(State.FAILED, problem))
 
-    def allow_uac(self) -> None:
-        """Снова разрешить запрос UAC, если прежний был отклонён."""
+    def rearm(self) -> None:
+        """Маршрутизацию включили: снова разрешить запрос UAC, если прежний был отклонён, и сообщить о новом сбое."""
         self._router.declined = False
+        self._warned = False
 
     def block_network(self, cores: list[str]) -> guard.Guard | None:
         """Заблокировать сеть на время обновления, кроме cores (exe ядер). Здесь, потому что права администратора есть
@@ -122,11 +124,20 @@ class Tun:
 
     def _on_router(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
-            self._set_status(Status(data["state"], data["detail"]))
+            self._set_status(Status(**data))
+            self._warn_failed()
         elif kind == CoreEvent.REJECTED:
             self._post_event(Event.ERROR, T.singbox.rules_failed.format(error=data["error"]))
         elif kind == CoreEvent.LOG:
             self._post_event(Event.LOG, data["line"])
+
+    def _warn_failed(self) -> None:
+        """Тост о сбое sing-box — один на серию повторных попыток."""
+        if self.status.state in (State.RUNNING, State.STOPPED):
+            self._warned = False
+        elif self.status.state == State.FAILED and not self._warned:
+            self._warned = True
+            self._post_event(Event.ERROR, T.tun.failed_toast.format(error="\n".join(self.status.reason)))
 
     def _warn_conflicts(self) -> None:
         """Перехватчики трафика → conflicts; найдены — короткое предупреждение, как настроить — рамка на странице

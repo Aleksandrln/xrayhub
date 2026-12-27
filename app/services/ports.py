@@ -198,7 +198,7 @@ class Ports:
     def _on_core(self, kind: CoreEvent, data: dict) -> None:
         if kind == CoreEvent.STATE:
             was_failed = self.status.state == State.FAILED
-            self.status = Status(data["state"], data["detail"])
+            self.status = Status(**data)
             self._post_event(Event.CORE)
             if was_failed != (self.status.state == State.FAILED):
                 self._on_changed()

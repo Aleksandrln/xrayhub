@@ -90,34 +90,42 @@ export global Prefs {
     callback check-url();
 }
 
-// note — справка: значок у подписи, текст — подсказкой при наведении.
+// Подпись поля; note — справка: значок у подписи, текст — подсказкой при наведении.
+component FieldLabel inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> note;
+    alignment: start;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        font-size: Theme.body;
+        color: Theme.text;
+    }
+    if root.note != "": Icon {
+        source: @image-url("icons/info.svg");
+        size: 14px;
+        tint: Theme.grey;
+        HintArea { hint: root.note; }
+    }
+}
+
+component FieldHint inherits Text {
+    font-size: Theme.small;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
 component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> hint;
     in property <string> note;
     spacing: 4px;
-    HorizontalLayout {
-        alignment: start;
-        spacing: 6px;
-        Text {
-            text: root.label;
-            font-size: Theme.body;
-            color: Theme.text;
-        }
-        if root.note != "": Icon {
-            source: @image-url("icons/info.svg");
-            size: 14px;
-            tint: Theme.grey;
-            HintArea { hint: root.note; }
-        }
+    FieldLabel {
+        label: root.label;
+        note: root.note;
     }
     @children
-    if root.hint != "": Text {
-        text: root.hint;
-        font-size: Theme.small;
-        color: Theme.muted;
-        wrap: word-wrap;
-    }
+    if root.hint != "": FieldHint { text: root.hint; }
 }
 
 component TextField inherits Field {
@@ -139,34 +147,35 @@ component PathField inherits Field {
     }
 }
 
-component SwitchField inherits HorizontalLayout {
+// Строка настройки: подпись с пояснением слева, элемент — справа.
+component RowField inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
-    in-out property <bool> checked;
-    callback toggled();
+    in property <string> note;
     spacing: 12px;
     VerticalLayout {
         horizontal-stretch: 1;
         spacing: 4px;
-        Text {
-            text: root.label;
-            font-size: Theme.body;
-            color: Theme.text;
+        FieldLabel {
+            label: root.label;
+            note: root.note;
         }
-        Text {
-            text: root.hint;
-            font-size: Theme.small;
-            color: Theme.muted;
-            wrap: word-wrap;
-        }
+        FieldHint { text: root.hint; }
     }
+    @children
+}
+
+component SwitchField inherits RowField {
+    in-out property <bool> checked;
+    callback toggled();
     Switch {
         checked <=> root.checked;
         toggled => { root.toggled(); }
     }
 }
 
-// Раздел настроек: заголовок и карточка с полями; в строке карточки тянутся по высоте большей.
+// Раздел настроек: заголовок и карточка с полями; в строке карточки тянутся по высоте большей,
+// лишняя высота — в промежутках между полями, а не пустотой внизу.
 component Section inherits VerticalLayout {
     in property <string> title;
     spacing: 6px;
@@ -182,7 +191,7 @@ component Section inherits VerticalLayout {
         background: Theme.card;
         border-radius: 8px;
         VerticalLayout {
-            alignment: start;
+            alignment: space-between;
             padding: 16px;
             spacing: 14px;
             @children
@@ -193,7 +202,7 @@ component Section inherits VerticalLayout {
 // Форма — вне раскладки страницы: её ширина не ограничивает ширину окна.
 export component SettingsPage inherits Rectangle {
     background: Theme.bg;
-    // «Общие» — узкие, «Ядра» — остаток; «Порты» — во всю ширину
+    // «Общие» — узкие, «Ядра» и «Порты» — остаток; «Проверка серверов» — во всю ширину.
     // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа.
     flick := Flickable {
         width: root.width;
@@ -262,7 +271,7 @@ export component SettingsPage inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 16px;
                     Section {
-                        vertical-stretch: 1;
+                        vertical-stretch: 0;
                         title: T.settings.cores;
                         PathField {
                             label: T.settings.xray;
@@ -276,8 +285,22 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                     Section {
-                        vertical-stretch: 0;
-                        title: T.settings.port_password;
+                        vertical-stretch: 1;
+                        title: T.settings.ports;
+                        RowField {
+                            label: T.settings.first_port;
+                            hint: T.settings.first_port_hint;
+                            note: T.settings.ports_note;
+                            TextLine {
+                                width: 100px;
+                                text <=> Prefs.first-port;
+                            }
+                        }
+                        SwitchField {
+                            label: T.settings.lan;
+                            hint: T.settings.lan_hint;
+                            checked <=> Prefs.lan;
+                        }
                         SwitchField {
                             label: T.settings.port_password_ask;
                             hint: T.settings.port_password_hint;
@@ -299,24 +322,7 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             Section {
-                title: T.settings.ports;
-                Field {
-                    label: T.settings.first_port;
-                    hint: T.settings.first_port_hint;
-                    note: T.settings.ports_note;
-                    HorizontalLayout {
-                        alignment: start;
-                        TextLine {
-                            width: 160px;
-                            text <=> Prefs.first-port;
-                        }
-                    }
-                }
-                SwitchField {
-                    label: T.settings.lan;
-                    hint: T.settings.lan_hint;
-                    checked <=> Prefs.lan;
-                }
+                title: T.settings.probe;
                 Field {
                     label: T.settings.probe_url;
                     hint: T.settings.probe_url_hint;

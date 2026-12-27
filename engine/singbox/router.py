@@ -15,6 +15,7 @@ from engine.status import CoreEvent, CoreEvents, EventCb, State
 from .program import RouterError, SingBox
 
 _POLL_INTERVAL = 2.0
+_RETRY_DELAYS = (1, 1, 5, 10, 20, 30)  # с: первые три попытки — подряд, дальше паузы растут
 _UPTIME = re.compile(r"^([A-Z]+)\[\d+\]")  # INFO[0005]: секунды от запуска sing-box
 
 
@@ -48,7 +49,7 @@ class BaseRouter(ABC):
 class Router(BaseRouter):
     """Один процесс sb-router. Методы блокирующие и потокобезопасные, события — из фоновых потоков: STATE, REJECTED
     (правила не приняты, действуют прежние) и LOG (вывод sing-box — без секунд от запуска). Не запустившийся или упавший
-    процесс перезапускается с паузой 1…30 с, с последними конфигом и правилами."""
+    процесс перезапускается с паузами _RETRY_DELAYS, с последними конфигом и правилами."""
 
     def __init__(self, exe: str, config_path: Path, on_event: EventCb) -> None:
         self._events = CoreEvents(on_event)
@@ -59,7 +60,7 @@ class Router(BaseRouter):
         self._lock = threading.RLock()
         self._watch: threading.Thread | None = None
         self._wake = threading.Event()
-        self._backoff = Backoff()
+        self._backoff = Backoff(_RETRY_DELAYS)
 
     @property
     def running(self) -> bool:
@@ -77,7 +78,8 @@ class Router(BaseRouter):
                 except RouterError as e:
                     self._events.send(CoreEvent.REJECTED, {"error": str(e)})
                 return
-            self._backoff.reset()
+            if not same:   # правка правил при сбое паузы не сбрасывает: попытка сразу, после неё — следующая по счёту
+                self._backoff.reset()
             self._launch()
             if not self._watch or not self._watch.is_alive():
                 self._watch = threading.Thread(target=self._watchdog, name="router-watchdog", daemon=True)
@@ -121,13 +123,13 @@ class Router(BaseRouter):
         self._events.set_state(State.RUNNING)
 
     def _fail(self, detail: str) -> None:
-        self._events.set_state(State.FAILED, detail)
         delay = self._backoff.failed()
+        self._events.set_state(State.FAILED, detail, delay)
         self._events.log(T.singbox.retry.format(detail=detail.splitlines()[0], delay=delay))
 
     def _watchdog(self) -> None:
         while True:
-            self._wake.wait(_POLL_INTERVAL)
+            self._wake.wait(min(_POLL_INTERVAL, self._backoff.left))
             self._wake.clear()
             with self._lock:
                 if self._config is None:

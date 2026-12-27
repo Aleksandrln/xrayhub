@@ -144,6 +144,25 @@ def test_crash_restarts_with_last_rules(router):
     assert _rules(r) == {"v": 2}
 
 
+def test_retry_pauses(router):
+    """Три попытки через 1 с, затем паузы растут до 30 с. Правка правил — попытка сразу, очередная
+    отсчитывается от неё."""
+    r, events, _ = router
+    with r._lock:   # сторож не вмешивается
+        r.apply(_CONFIG, {"fail": 1})
+        assert events[-2] == ("state", {"state": State.FAILED, "detail": _detail(events), "retry": 1})
+        assert [r._backoff.failed() for _ in range(3)] == [1, 5, 10]
+        r._backoff._retry_at = 0                    # очередная попытка — вот-вот
+        r.apply(_CONFIG, {"fail": 2})
+        assert _states(events) == [State.STARTING, State.FAILED] * 2 and 15 < r._backoff.left <= 20
+        assert [r._backoff.failed() for _ in range(2)] == [30, 30]
+        r.apply(_CONFIG, {"v": 3})
+    assert _states(events)[-1] == State.RUNNING and _rules(r) == {"v": 3}
+    r.apply(None)
+    r.apply(_CONFIG, {"fail": 1})                   # выключили и включили — паузы с первой
+    assert r._backoff.left <= 1
+
+
 def test_no_answer(router):
     """Ответа нет — RouterError по тайм-ауту, следующие команды получают свои ответы."""
     r, _, _ = router
@@ -213,6 +232,14 @@ def test_remote_router(remote):
         r.ask({"cmd": "conns"})
 
 
+def test_remote_retry(remote):
+    """Пауза до повтора доходит из посредника."""
+    r, events, _ = remote
+    r.apply(_CONFIG, {"fail": 1})
+    assert _wait(events, State.FAILED)
+    assert next(d["retry"] for k, d in events if k == "state" and d["state"] == State.FAILED) == 1
+
+
 def test_remote_helper_lost(remote):
     """Посредник пропал — команды не ждут тайм-аута, состояние FAILED."""
     r, events, helpers = remote
@@ -222,6 +249,18 @@ def test_remote_helper_lost(remote):
     assert _wait(events, State.FAILED)
     with pytest.raises(RouterError):
         r.ask({"cmd": "conns"})
+
+
+def test_remote_crash_logged(remote):
+    """Посредник упал сам — стек в логе приложения."""
+    r, events, _ = remote
+    r.apply(_CONFIG, {"v": 1})
+    assert _wait(events, State.RUNNING)
+    r._link.send({"apply": None})                    # нет "lang" — KeyError
+    assert _wait(events, State.FAILED) and _detail(events) == T.singbox.helper_exited
+    crash = next(line for line in _log(events) if "KeyError: 'lang'" in line)
+    assert crash.startswith("[сбой] процесс с правами администратора: ") and "in main" in crash
+    assert _log(events)[-1] == "[sing-box] bye"      # роутер остановлен обычным образом
 
 
 def test_remote_guard(remote):
@@ -247,6 +286,27 @@ def test_remote_declined(router, monkeypatch):
     r.declined = False
     r.apply(_CONFIG, {})
     assert len(calls) == 2
+
+
+def test_tun_failed_toast(tmp_path):
+    """Тост о сбое — один на серию попыток; снова — после работы sing-box и после включения маршрутизации."""
+    events = []
+    t = tun.Tun("router", tmp_path / "sb.json", lambda *e: events.append(e), lambda: None)
+
+    def toasts(*states):
+        events.clear()
+        for state in states:
+            t._on_router("state", {"state": state, "detail": "не вышло:\nлог\nпричина"
+                                   if state == State.FAILED else ""})
+        return [args[0] for kind, *args in events if kind == "error"]
+    try:
+        text = T.tun.failed_toast.format(error="не вышло:\nпричина")
+        assert toasts(*(State.STARTING, State.FAILED) * 4) == [text]
+        assert toasts(State.STARTING, State.RUNNING, State.FAILED) == [text]
+        t.rearm()
+        assert toasts(State.FAILED) == [text]
+    finally:
+        t.close()
 
 
 def test_tun_declined_turns_routing_off(tmp_path, monkeypatch):

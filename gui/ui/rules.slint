@@ -42,6 +42,7 @@ export global Rules {
     in property <bool> routing;
     in property <string> status;
     in property <string> status_tone;
+    in property <string> status_hint;  // причина сбоя целиком
     in property <string> fallback;  // «Если прокси не работает»: direct, block
     in property <RuleRow> others;  // «Все остальные»
     in property <string> filter;  // «Группа «…»»: показаны только её правила; "" — все
@@ -459,6 +460,7 @@ export component RulesPage inherits Rectangle {
                     vertical-alignment: center;
                     wrap: word-wrap;
                     horizontal-stretch: 1;
+                    HintArea { hint: Rules.status_hint; }
                 }
                 Fallback { }
             }

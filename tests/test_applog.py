@@ -1,11 +1,16 @@
-"""common/applog.py: файл лога, перенос большого лога при запуске и при переполнении, исключения потоков."""
+"""common/applog.py: файл лога, перенос большого лога при запуске и при переполнении, исключения потоков и
+подписчиков событий ядра."""
 import faulthandler
 import sys
 import threading
 
 import pytest
 
+from app.services.ports import Ports
+from app.state.models import Settings
 from common import applog
+from common.threads import ThreadPool
+from engine.status import CoreEvents, State
 
 
 @pytest.fixture
@@ -52,3 +57,53 @@ def test_write_and_thread_exception(log):
     assert "строка\nвторая\n" in text
     assert "[сбой] поток conns_0" in text and "ValueError: сломалось" in text
 
+
+
+def test_forward(monkeypatch):
+    """Без файла лога (посредник) исключения потоков — в send; связь потеряна — молча."""
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(applog, "_forward", None)
+    sent = []
+
+    def fail():
+        raise KeyError("lang")
+
+    def run():
+        t = threading.Thread(target=fail, name="router-watchdog")
+        t.start()
+        t.join()
+
+    applog.forward(sent.append)
+    run()
+    assert len(sent) == 1 and sent[0].startswith("поток router-watchdog\n") and sent[0].endswith("KeyError: 'lang'")
+
+    def lost(text):
+        raise BrokenPipeError
+
+    applog.forward(lost)
+    applog.crash("место", KeyError("x"))
+
+
+def test_core_event_exception(log):
+    """Ошибка подписчика — в файле лога со стеком, поток ядра продолжает работу."""
+    applog.start(log)
+
+    def fail(kind, data):
+        raise TypeError("лишнее поле")
+
+    events = CoreEvents(fail)
+    events.set_state(State.RUNNING)
+    text = log.read_text("utf-8")
+    assert events.state == State.RUNNING
+    assert "[сбой] событие ядра «state»" in text and "TypeError: лишнее поле" in text and "in fail" in text
+
+
+def test_exit_with_failed_core(log):
+    """Выход при упавшем ядре: пул маршрутизации уже закрыт (Controller.close) — это не сбой."""
+    applog.start(log)
+    ops = ThreadPool("ops", 1, lambda *e: None)
+    ports = Ports(Settings(), lambda *e: None, lambda: ops.submit(print))
+    ports.core._events.set_state(State.FAILED, "причина")
+    ops.close()
+    ports.close()
+    assert ports.status.state == State.STOPPED and "[сбой]" not in log.read_text("utf-8")
