@@ -128,12 +128,30 @@ Linux, TUN, тот же хаб xray 26.11.9; прежняя схема — оф�
 | `-trimpath` | без путей сборочной машины в exe |
 | `-ldflags "-s -w"` | без отладочных таблиц: exe меньше |
 
-Тесты — из `router`, `-race` требует компилятор C (gcc):
+Тесты — из `router`, `-race` требует компилятор C (gcc).
 
-```
-go vet -tags with_gvisor . && GOOS=windows go vet -tags with_gvisor .
-go test -race -tags with_gvisor .
-```
+- Linux (bash):
+
+  ```
+  go vet -tags with_gvisor . && GOOS=windows go vet -tags with_gvisor .
+  go test -race -tags with_gvisor .
+  ```
+
+- Windows (PowerShell; 5.1 не знает `&&`, а `GOOS=…` перед командой не понимает и 7). `proc_windows_test.go` выполняется только здесь:
+
+  ```
+  go vet -tags with_gvisor .
+  go test -tags with_gvisor .
+  ```
+
+  Без прав администратора ETW недоступен: `TestEventsArriveSoon` пропускается, остальные идут без событий о процессах. С правами администратора сначала выключить маршрутизацию в XrayHub: тесты берут то же имя сеанса ETW и закрывают сеанс работающего роутера.
+
+  Без gcc в `PATH` Go отключает cgo, и `-race` отвечает `-race requires cgo`. Для поиска гонок нужен gcc из MinGW-w64, затем в новом окне:
+
+  ```
+  $env:CGO_ENABLED = "1"
+  go test -race -tags with_gvisor .
+  ```
 
 Новая версия sing-box: `go get github.com/sagernet/sing-box@v<версия>`, `go mod tidy`, тесты, `scripts/check_router.py` на Windows; `go.mod` и `go.sum` — в один коммит. Версия названа и в начале этого документа.
 
