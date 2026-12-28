@@ -169,23 +169,24 @@ def test_rule_target_off_group():
 
 
 def test_rule_menu_merge():
-    """«Сгруппировать с»: подходящие правила, ниже серые той же цели с причиной; с другой целью — нет."""
+    """«Сгруппировать с»: сверху — какие правила группируются, ниже — только подходящие."""
     store = Store()
     page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _on_merge=None)
 
-    def menu(*rules: Rule) -> list:
+    def menu(*rules: Rule, at: int = 0) -> list:
         store.rules[:] = [Rule(processes=["me.exe"]), *rules]
-        return [x if x == "-" else (x.text, x.hint, x.disabled)
-                for x in RulesPage._merge_items(page, store.rules[0].id)]
+        return [x if x == "-" or isinstance(x, tuple) else (x.text, x.hint, x.disabled)
+                for x in RulesPage._merge_items(page, store.rules[at].id)]
 
     fit, many = Rule(processes=["a.exe"]), Rule(processes=["b.exe", "c.exe"])
-    flags, off = Rule(processes=["d.exe"], children=False), Rule(processes=["e.exe"], enabled=False, obey=True)
-    grey = [("d.exe", T.rules.merge_flags, True), ("e.exe", f"{T.rules.merge_off}, {T.rules.merge_flags}", True)]
-    assert menu(Rule(processes=["x.exe"], action=BLOCK), Rule(ports=[443])) == []
-    assert menu(flags, off) == grey
-    assert menu(flags, fit, off) == [("a.exe", "", False), "-", *grey]
-    assert menu(fit, many) == [(T.rules.merge_all.format(n=2), "", False), "-", ("a.exe", "", False),
-                               ("b.exe, c.exe", "2", False)]
+    alien = [Rule(processes=["d.exe"], children=False), Rule(processes=["e.exe"], enabled=False),
+             Rule(processes=["x.exe"], action=BLOCK)]
+    hint = (T.rules.merge_hint,)
+    assert menu(Rule(ports=[443])) == menu(fit, Rule(ports=[443]), at=2) == []
+    assert menu(*alien) == [hint, (T.rules.merge_none, "", True)]
+    assert menu(fit, *alien) == [hint, ("a.exe", "", False)]
+    assert menu(fit, many, *alien) == [hint, (T.rules.merge_all.format(n=2), "", False), "-", ("a.exe", "", False),
+                                       ("b.exe, c.exe", "2", False)]
 
 
 def test_rule_menu_group_item():

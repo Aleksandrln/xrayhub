@@ -46,11 +46,6 @@ def is_site(rule: Rule) -> bool:
     return not rule.processes
 
 
-def same_flags(a: Rule, b: Rule) -> bool:
-    """Одинаковые флажки окна правила: children и obey."""
-    return (a.children, a.obey) == (b.children, b.obey)
-
-
 def _has(rule: Rule, exe: str) -> bool:
     exe = exe.lower()
     return any(app_key(p) == exe for p in rule.processes)
@@ -178,17 +173,16 @@ class RuleList(list[Rule]):
         self.insert(self.index(other) + after, r)
         return True
 
-    def same_target(self, rule_id: str) -> list[Rule]:
-        """Другие правила приложений с той же целью."""
-        r = self.get(rule_id)
-        if r not in self or is_site(r):
-            return []
-        return [x for x in self.apps if x is not r and (x.action, x.group_id) == (r.action, r.group_id)]
-
     def mergeable(self, rule_id: str) -> list[Rule]:
         """Правила приложений, которые можно объединить с этим: цель, включённость, children и obey те же."""
         r = self.get(rule_id)
-        return [x for x in self.same_target(rule_id) if x.enabled == r.enabled and same_flags(x, r)]
+        if r not in self or is_site(r):
+            return []
+
+        def key(x: Rule) -> tuple:
+            return x.action, x.group_id, x.enabled, x.children, x.obey
+
+        return [x for x in self.apps if x is not r and key(x) == key(r)]
 
     def merge(self, rule_id: str, other_ids: set[str]) -> bool:
         """Приложения правил other_ids (из mergeable) — в это правило; оно встаёт на место верхнего из них,

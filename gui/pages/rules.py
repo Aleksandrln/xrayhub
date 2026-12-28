@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from app.services.tun import PROXIFIER
 from app.state.models import GROUP, OTHERS, Group, Rule
-from app.state.rules import is_site, same_flags
+from app.state.rules import is_site
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuHead, MenuItem
 from common.texts import T
@@ -47,12 +47,6 @@ def _fits(r: Rule, query: str) -> bool:
     """Поиск: имя правила, приложения, хосты, адреса, порты."""
     return any(query in str(x).lower() for x in (rule_title(r), *r.processes, *map(host_text, r.domains), *r.ip_cidr,
                                                  *r.ports))
-
-
-def _mismatch(rule: Rule, other: Rule) -> str:
-    """Почему правило other с той же целью не объединить с rule."""
-    state = "" if other.enabled == rule.enabled else T.rules.merge_on if other.enabled else T.rules.merge_off
-    return ", ".join(x for x in (state, "" if same_flags(rule, other) else T.rules.merge_flags) if x)
 
 
 def _target_key(store: Store, r: Rule) -> str:
@@ -204,18 +198,18 @@ class RulesPage:
         self._win.ctrl.rules.split(rule_id)
 
     def _merge_items(self, rule_id: str) -> list[MenuItem]:
-        """«Сгруппировать с ›»: правила приложений с той же целью. Подходящие (RuleList.mergeable), при нескольких —
-        сначала все; ниже — серые, справа — что не совпало."""
+        """«Сгруппировать с ›»: сверху — какие правила группируются, ниже — подходящие (RuleList.mergeable), при
+        нескольких — сначала все. [] — у правила адресов и сетей и у единственного правила приложений."""
         rules = self._win.ctrl.store.rules
-        rule, fit = rules.get(rule_id), rules.mergeable(rule_id)
+        if rules.get(rule_id) not in (apps := rules.apps) or len(apps) < 2:
+            return []
+        fit = rules.mergeable(rule_id)
         each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
                      hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in fit]
         if len(fit) > 1:
             each[:0] = [Item(T.rules.merge_all.format(n=len(fit)),
                              lambda: self._on_merge(rule_id, {r.id for r in fit})), "-"]
-        rest = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}), hint=_mismatch(rule, r), disabled=True)
-                for r in rules.same_target(rule_id) if r not in fit]
-        return [*each, *(["-"] if each and rest else []), *rest]
+        return [(T.rules.merge_hint,), *(each or [Item(T.rules.merge_none, lambda: None, disabled=True)])]
 
     def _group_item(self, rule: Rule) -> Item | None:
         """Как запустить группу правила: пустой — выбрать сервер, выключенной — включить; серый пункт — рабочего
