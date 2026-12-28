@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
@@ -43,6 +43,14 @@ def _apps_title(procs: list[str]) -> str:
 
 def _proc_lines(text: str) -> list[str]:
     return [x.strip().strip('"') for x in text.splitlines() if x.strip().strip('"')]
+
+
+def _unique(lines: Iterable[str]) -> list[str]:
+    """Без повторов, регистр не важен; остаётся первая запись."""
+    out: dict[str, str] = {}
+    for x in lines:
+        out.setdefault(x.lower(), x)
+    return list(out.values())
 
 
 def _folder_line(line: str) -> str:
@@ -91,10 +99,7 @@ class RuleDialog:
                          T.common.save if edit else T.common.add, lambda: self._on_ok(r, on_save))
 
     def _add_process(self, name: str) -> None:
-        lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]
-        if name.lower() not in {x.lower() for x in lines}:
-            lines.append(name)
-        self._g.procs = "\n".join(lines)
+        self._g.procs = "\n".join(_unique([*_proc_lines(self._g.procs), name]))
         self._on_procs_edited()
 
     def _taken(self) -> str:
@@ -123,7 +128,7 @@ class RuleDialog:
         ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
         site = self._site
-        processes = [] if site else list(dict.fromkeys(map(_folder_line, _proc_lines(g.procs))))
+        processes = [] if site else _unique(map(_folder_line, _proc_lines(g.procs)))
         rule = replace(r, name=g.rule_name.strip(), processes=processes,
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
                        ports=ports if site else [], action=action, group_id=group_id,

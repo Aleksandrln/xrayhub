@@ -23,10 +23,10 @@ def test_rule_dialog_new_group_name():
                                   rule_over_parent=False)
     saved = []
     for g.rule_name, g.procs in [("", "C:\\Apps\\Claude.exe\n\"steam.exe\"\nclaude.exe"), (" Игры ", "steam.exe"),
-                                 ("", ""), ("Повтор", "D:\\Games\\\nD:\\\\Games\\\nx.exe\nx.exe")]:
+                                 ("", ""), ("Повтор", "D:\\Games\\\nD:\\\\Games\\\nC:\\x.exe\nx.exe\nX.EXE")]:
         rule.RuleDialog._on_ok(page, Rule(), saved.append)
     assert created == ["Claude, steam", "Игры", "", "Повтор"]
-    assert saved[-1].processes == ["D:\\Games\\", "x.exe"]
+    assert saved[-1].processes == ["D:\\Games\\", "C:\\x.exe", "x.exe"]
     assert all(r.action == GROUP and r.group_id == "g" and not r.children and r.obey for r in saved)
 
 
