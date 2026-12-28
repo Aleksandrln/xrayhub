@@ -13,7 +13,7 @@ from gui.rows import new_group_item
 from common.texts import T
 from gui.kit.theme import fmt_speed
 from gui.present import action_name, apps_text, exe_name, group_title, rule_speeds, rule_title
-from .shared import address, group_items, rule_picks, set_rule_enabled, undo_move, warn_group_off
+from .shared import address, group_items, rule_picks, save_rule, set_rule_enabled, undo_move
 
 if TYPE_CHECKING:
     from gui.window import MainWindow
@@ -212,8 +212,7 @@ class Apps:
             self._win.dialogs.rule(self._on_rule_save, r)
 
     def _on_rule_save(self, rule: Rule) -> None:
-        self._win.ctrl.rules.save(rule)
-        warn_group_off(self._win, rule.id)
+        save_rule(self._win, rule)
 
     def _on_app_remove(self, rule_id: str) -> None:
         """Без подтверждения: тост с «Вернуть»."""

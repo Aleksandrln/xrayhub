@@ -9,6 +9,7 @@ from common import loopback
 from common.parser.models import Server
 from app.services.ports import Ports
 from app.state.models import GROUP, OTHERS, Group, Rule
+from app.state.rules import Claim
 from app.state.store import Store
 from .changes import Changes
 from .groups import free_port, server_group
@@ -16,16 +17,23 @@ from .groups import free_port, server_group
 
 @dataclass(frozen=True)
 class MoveChange:
-    """Перенос приложений или удаление правила приложения: прежнее состояние для «Вернуть». groups — (место в
-    списке групп, копия) групп с auto_port, которые могут опустеть и удалиться, targets — (id правила, action,
+    """Перенос приложений, удаление или сохранение правила приложения: прежнее состояние для «Вернуть». groups —
+    (место в списке групп, копия) групп с auto_port, которые могут опустеть и удалиться, targets — (id правила, action,
     group_id) приложений, removed — (место, правило) удалённых правил; перенос части exe правил — detached:
     (id исходного правила, его прежние exe, id отделённого) каждого; swapped — копия группы, в которой сменился
-    сервер (Apps.move_to_server)."""
+    сервер (Apps.move_to_server); claim — приложения, которые забрало сохранённое правило (Rules.save)."""
     groups: tuple[tuple[int, Group], ...]
     targets: tuple[tuple[str, str, str], ...]
     removed: tuple[tuple[int, Rule], ...] = ()
     detached: tuple[tuple[str, tuple[str, ...], str], ...] = ()
     swapped: Group | None = None
+    claim: Claim | None = None
+
+
+def left_groups(store: Store, rules: Sequence[Rule]) -> tuple[tuple[int, Group], ...]:
+    """(место, копия) групп с auto_port, из которых уходят правила: опустевшие удалятся (MoveChange.groups)."""
+    sources = {r.group_id for r in rules if r.action == GROUP}
+    return tuple((i, copy.deepcopy(g)) for i, g in enumerate(store.groups) if g.auto_port and g.id in sources)
 
 
 def _is_part(rule: Rule, exes: Sequence[str]) -> bool:
@@ -131,19 +139,18 @@ class Apps:
         return change
 
     def _rules_change(self, rules: list[Rule]) -> MoveChange:
-        """Цели правил и копии групп с auto_port, из которых они уходят: опустевшие удалятся."""
-        sources = {r.group_id for r in rules if r.action == GROUP}
-        return MoveChange(tuple((i, copy.deepcopy(g)) for i, g in enumerate(self._store.groups)
-                                if g.auto_port and g.id in sources),
-                          tuple((r.id, r.action, r.group_id) for r in rules))
+        """Цели правил и группы, из которых они уходят."""
+        return MoveChange(left_groups(self._store, rules), tuple((r.id, r.action, r.group_id) for r in rules))
 
     def revert(self, change: MoveChange) -> list[tuple[Group, int]]:
         """«Вернуть»: приложения и удалённые правила — на прежние места, правки правил после переноса остаются
-        (RuleList.attach); сменённый сервер группы — прежний; удалённая группа возвращается с прежним портом, если он
-        свободен, иначе с новым. Возвращает (группа, прежний порт) тех, чей порт сменился."""
+        (RuleList.attach, give_back); сменённый сервер группы — прежний; удалённая группа возвращается с прежним
+        портом, если он свободен, иначе с новым. Возвращает (группа, прежний порт) тех, чей порт сменился."""
         s = self._store
         if (old := change.swapped) and (g := s.groups.get(old.id)):
             g.pinned, g.free, g.working = copy.deepcopy(old.pinned), copy.deepcopy(old.free), old.working
+        if change.claim:
+            s.rules.give_back(change.claim)
         for rule_id, was, part_id in change.detached:
             s.rules.attach(rule_id, part_id, was)
         for rule_id, action, group_id in change.targets:
@@ -155,7 +162,7 @@ class Apps:
         s.drop_unused()  # группа, созданная переносом, освобождает порт до возврата прежних
         moved = []
         for i, old in change.groups:
-            if not s.groups.get(old.id):
+            if not s.groups.get(old.id) and s.rules.of(old):
                 g = copy.deepcopy(old)
                 if g.port and not self._port_reusable(g.port):
                     moved.append((g, g.port))

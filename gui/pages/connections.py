@@ -21,7 +21,7 @@ from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
-from .groups.shared import warn_group_off
+from .groups.shared import save_rule, warn_group_off
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -346,8 +346,7 @@ class ConnectionsPage:
             self._win.dialogs.rule(self._on_rule_saved, rule)
 
     def _on_rule_saved(self, rule: Rule) -> None:
-        self.ctrl.rules.save(rule)
-        warn_group_off(self._win, rule.id)
+        save_rule(self._win, rule)
 
     def _on_folder_rule(self, folder: str) -> None:
         """Правило, в котором эта папка уже есть, или новое с ней, действие не выбрано."""

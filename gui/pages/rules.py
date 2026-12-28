@@ -18,7 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
-from .groups.shared import on_group_on, set_rule_enabled, warn_group_off
+from .groups.shared import on_group_on, save_rule, set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -175,8 +175,7 @@ class RulesPage:
         self._win.dialogs.rule(self._on_save, site=kind == "site")
 
     def _on_save(self, rule: Rule) -> None:
-        self._win.ctrl.rules.save(rule)
-        warn_group_off(self._win, rule.id)
+        save_rule(self._win, rule)
 
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)

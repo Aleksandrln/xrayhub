@@ -6,6 +6,7 @@ from engine.singbox import rules as sb_rules
 from app.state.models import GROUP, OTHERS, Rule
 from app.state.rules import pure_path
 from app.state.store import Store
+from .apps import MoveChange, left_groups
 from .changes import Changes
 
 
@@ -37,10 +38,15 @@ class Rules:
             return T.rules.no_via
         return ""
 
-    def save(self, rule: Rule) -> None:
-        """Новое или изменённое правило (RuleList.put): exe правила приложений уходят из других правил."""
-        self._store.rules.put(rule)
+    def save(self, rule: Rule) -> MoveChange | None:
+        """Новое или изменённое правило (RuleList.put). Приложения ушли в него из других правил — состояние для
+        «Вернуть» (Apps.revert), иначе None."""
+        change = None
+        if claim := self._store.rules.put(rule):
+            left = [was for _, was in claim.losers] + [claim.before] * bool(claim.before)
+            change = MoveChange(left_groups(self._store, left), (), claim=claim)
         self._changes.rules()
+        return change
 
     def duplicate(self, rule_id: str) -> Rule | None:
         if copy := self._store.rules.duplicate(rule_id):
