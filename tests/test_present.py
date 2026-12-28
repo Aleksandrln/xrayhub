@@ -168,6 +168,26 @@ def test_rule_target_off_group():
     assert detail(rule) == detail(others) == action_name(BLOCK)
 
 
+def test_rule_menu_merge():
+    """«Сгруппировать с»: подходящие правила, ниже серые той же цели с причиной; с другой целью — нет."""
+    store = Store()
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _on_merge=None)
+
+    def menu(*rules: Rule) -> list:
+        store.rules[:] = [Rule(processes=["me.exe"]), *rules]
+        return [x if x == "-" else (x.text, x.hint, x.disabled)
+                for x in RulesPage._merge_items(page, store.rules[0].id)]
+
+    fit, many = Rule(processes=["a.exe"]), Rule(processes=["b.exe", "c.exe"])
+    flags, off = Rule(processes=["d.exe"], children=False), Rule(processes=["e.exe"], enabled=False, obey=True)
+    grey = [("d.exe", T.rules.merge_flags, True), ("e.exe", f"{T.rules.merge_off}, {T.rules.merge_flags}", True)]
+    assert menu(Rule(processes=["x.exe"], action=BLOCK), Rule(ports=[443])) == []
+    assert menu(flags, off) == grey
+    assert menu(flags, fit, off) == [("a.exe", "", False), "-", *grey]
+    assert menu(fit, many) == [(T.rules.merge_all.format(n=2), "", False), "-", ("a.exe", "", False),
+                               ("b.exe, c.exe", "2", False)]
+
+
 def test_rule_menu_group_item():
     """Меню правила: пустой группе — выбор сервера, выключенной — включение (серое без рабочего сервера)."""
     store = Store()
