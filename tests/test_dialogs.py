@@ -48,8 +48,9 @@ def test_rule_dialog_taken(tmp_path):
     off, off_two = Rule(processes=["off.exe"], enabled=False), Rule("Старое", ["b.exe", "c.exe"], enabled=False)
     mine = Rule(processes=["mine.exe"])
     store.rules.extend([one, two, off, off_two, mine])
+    procs_text = "\n".join(["mine.exe", "new.exe", "C:\\X\\ON.exe", "d:\\games", "off.exe", "b.exe", "B.exe"])
     page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _rule_id=mine.id,
-                           _g=SimpleNamespace(procs="mine.exe\nnew.exe\nC:\\X\\ON.exe\nd:\\games\noff.exe\nb.exe\nB.exe"))
+                           _g=SimpleNamespace(procs=procs_text))
     direct, block = T.rules.direct, T.rules.block
     assert rule.RuleDialog._taken(page).splitlines() == [
         t.app_taken.format(exe="on.exe", target=direct),
