@@ -4,7 +4,7 @@ from __future__ import annotations
 from common.texts import T
 from engine.singbox import rules as sb_rules
 from app.state.models import GROUP, OTHERS, Rule
-from app.state.rules import is_folder, is_full_path
+from app.state.rules import pure_path
 from app.state.store import Store
 from .changes import Changes
 
@@ -16,8 +16,8 @@ class Rules:
 
     def check(self, rule: Rule) -> str:
         """'' или текст ошибки. Правило без условий ловит весь трафик — это только «Все остальные». Приложения
-        с хостами, IP или портами в одном правиле не сочетаются. Папка — полный путь: роутер сравнивает с ним начало
-        пути программы. Правило адресов и сетей — хотя бы на TUN или порты."""
+        с хостами, IP или портами в одном правиле не сочетаются. Приложение — имя exe или полный путь: неполный роутер
+        ни с чем не сопоставит. Правило адресов и сетей — хотя бы на TUN или порты."""
         try:
             sb_rules.port_ranges(rule.ports)
             sb_rules.check_cidr(rule.ip_cidr)
@@ -29,8 +29,10 @@ class Rules:
             return T.rules.no_conditions
         if rule.processes and (rule.domains or rule.ip_cidr or rule.ports):
             return T.rules.mixed
-        if relative := next((p for p in rule.processes if is_folder(p) and not is_full_path(p)), ""):
-            return T.rules.folder_relative.format(folder=relative)
+        for p in rule.processes:
+            path = pure_path(p)
+            if p != path.name and not path.is_absolute():
+                return T.rules.path_relative.format(path=p)
         if rule.id != OTHERS and not rule.processes and not (rule.via_tun or rule.via_ports):
             return T.rules.no_via
         return ""

@@ -197,8 +197,9 @@ def test_folder_rules(routed, tmp_path):
     assert applied[-1]["rules"][-1]["apps"] == ["f:\\games", "G:\\Games"]
 
 
-def test_folder_needs_full_path(routed):
+def test_path_is_full(routed):
+    """Неполный путь к папке или exe роутер ни с чем не сопоставит."""
     c, _, _ = routed
-    assert c.rules.check(Rule("", ["D:\\Games\\", "x.exe"])) == ""
-    for bad in ("Games\\", "D:Games\\", "%APPDATA%\\Games\\", "\\Games\\"):
+    assert c.rules.check(Rule("", ["D:\\Games\\", "D:\\Games", "D:\\x.exe", "x.exe"])) == ""
+    for bad in ("Games\\", "D:Games\\", "%APPDATA%\\Games\\", "\\Games\\", "Games\\x.exe", "%APPDATA%\\Games"):
         assert bad in c.rules.check(Rule("", ["x.exe", bad]))

@@ -15,18 +15,14 @@ def is_folder(process: str) -> bool:
     return process.endswith(("\\", "/"))
 
 
-def _pure(path: str) -> PurePath:
+def pure_path(path: str) -> PurePath:
     return PureWindowsPath(path) if "\\" in path else PurePath(path)
 
 
 def folder_path(path: str) -> str:
     """Папка для правила: без повторных разделителей (роутер сравнивает начало пути буквально), с одним на конце."""
-    p = _pure(path)
+    p = pure_path(path)
     return str(p).rstrip(p.parser.sep) + p.parser.sep
-
-
-def is_full_path(path: str) -> bool:
-    return _pure(path).is_absolute()
 
 
 def is_place(process: str) -> bool:
@@ -46,9 +42,13 @@ def is_site(rule: Rule) -> bool:
     return not rule.processes
 
 
-def _has(rule: Rule, exe: str) -> bool:
-    exe = exe.lower()
-    return any(app_key(p) == exe for p in rule.processes)
+def _owners(rules: Iterable[Rule]) -> dict[str, Rule]:
+    """app_key → первое правило с этим приложением."""
+    out: dict[str, Rule] = {}
+    for r in rules:
+        for p in r.processes:
+            out.setdefault(app_key(p), r)
+    return out
 
 
 def _twin(rule: Rule, **changes: object) -> Rule:
@@ -77,7 +77,7 @@ class RuleList(list[Rule]):
     def add(self, rules: Iterable[Rule]) -> None:
         """Правила — в конец своего вида; exe, у которого уже есть правило, остаётся в нём, опустевшие правила
         не добавляются."""
-        seen = {app_key(p) for r in self.apps for p in r.processes}
+        seen = set(self.owners())
         for r in rules:
             if not is_site(r):
                 r.processes = [p for p in r.processes if app_key(p) not in seen]
@@ -101,15 +101,11 @@ class RuleList(list[Rule]):
     def for_app(self, exe: str) -> Rule | None:
         """Первое правило, в списке приложений которого есть exe (имя) или папка (ключ — app_key). Программу внутри
         папки по правилу папки не находит."""
-        return next((r for r in self if _has(r, exe)), None)
+        return self.owners().get(exe.lower())
 
     def owners(self) -> dict[str, Rule]:
         """app_key → правило приложения, как у for_app: для поиска многих сразу."""
-        out: dict[str, Rule] = {}
-        for r in self:
-            for p in r.processes:
-                out.setdefault(app_key(p), r)
-        return out
+        return _owners(self)
 
     def own(self, exe: str) -> Rule | None:
         """Своё правило приложения exe: правило, под которое оно подходит, если exe в нём один."""
@@ -119,12 +115,8 @@ class RuleList(list[Rule]):
     def bindings(self) -> dict[str, str]:
         """Имя exe или папка (app_key) → id группы, к которой приложение привязано: у первого включённого правила
         с ним действие — группа."""
-        first: dict[str, Rule] = {}
-        for r in self:
-            if r.enabled:
-                for p in r.processes:
-                    first.setdefault(app_key(p), r)
-        return {exe: r.group_id for exe, r in first.items() if r.action == GROUP}
+        on = _owners(r for r in self if r.enabled)
+        return {exe: r.group_id for exe, r in on.items() if r.action == GROUP}
 
     def apps_of(self, group_id: str) -> list[str]:
         """Приложения (app_key), привязанные к группе (bindings)."""

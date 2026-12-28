@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import functools
 import time
-from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
 from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Group, Rule, SubInfo
 from app.state.catalog import MANUAL
-from app.state.rules import is_folder
+from app.state.rules import is_folder, pure_path
 from engine.routing.plan import BLOCK
 from engine.status import State
 from common.texts import T, plural
@@ -131,9 +130,7 @@ def action_name(action: str) -> str:
 @functools.lru_cache(4096)
 def exe_name(path: str) -> str:
     """Имя exe; у папки правила — её имя с разделителем на конце («Games\\»), у корня диска — весь путь."""
-    if not path:
-        return ""
-    name = (PureWindowsPath(path) if "\\" in path else PurePath(path)).name
+    name = pure_path(path).name
     return (name + path[-1] if name else path) if is_folder(path) else name
 
 

@@ -47,7 +47,7 @@ def _proc_lines(text: str) -> list[str]:
 
 def _folder_line(line: str) -> str:
     """Папка из поля — в виде для правила. Существующая — настоящим путём: программу из папки-ссылки (junction, subst)
-    роутер видит под ним; разделитель на конце ей можно не писать: без него роутер считает строку путём к exe."""
+    роутер видит под ним; разделитель на конце ей можно не писать. Прочие строки — как введены."""
     if os.path.isabs(line) and os.path.isdir(line):
         return folder_path(os.path.realpath(line))
     return folder_path(line) if is_folder(line) else line
@@ -123,7 +123,7 @@ class RuleDialog:
         ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
         site = self._site
-        processes = [] if site else [_folder_line(x) for x in _proc_lines(g.procs)]
+        processes = [] if site else list(dict.fromkeys(map(_folder_line, _proc_lines(g.procs))))
         rule = replace(r, name=g.rule_name.strip(), processes=processes,
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
                        ports=ports if site else [], action=action, group_id=group_id,

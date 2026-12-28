@@ -13,7 +13,7 @@ import slint
 
 from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Rule
-from app.state.rules import app_key, folder_path, is_full_path
+from app.state.rules import app_key, folder_path, pure_path
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T, plural
@@ -128,7 +128,8 @@ def _is_ip(text: str) -> bool:
 
 def _folder(path: str) -> str:
     """Папка программы для правила; "" — путь программы не известен."""
-    return folder_path(path[:-len(exe_name(path))]) if is_full_path(path) else ""
+    exe = pure_path(path)
+    return folder_path(str(exe.parent)) if exe.is_absolute() else ""
 
 
 class ConnectionsPage:
