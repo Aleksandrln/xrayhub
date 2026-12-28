@@ -60,19 +60,25 @@ func TestMain(m *testing.M) {
 	}
 }
 
-// client шлёт «x» каждые 20 мс и печатает «ok», «-» (нет ответа) или «closed».
+// client шлёт «x» каждые 20 мс и печатает «ok», «-» (нет ответа) или «closed» (только TCP: о закрытом порте UDP Linux
+// сообщает ошибкой, а Go в Windows — нет). Завершается, когда закрыт stdin: лаунчера, который его запустил, уже может
+// не быть.
 func client(proxy, network, addr string) {
+	go func() {
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}()
 	dialer := socks.NewClient(N.SystemDialer, M.ParseSocksaddr("127.0.0.1:"+proxy), socks.Version5, "", "")
 	c, err := dialer.DialContext(context.Background(), network, M.ParseSocksaddr(addr))
 	b := make([]byte, 64)
 	for err == nil {
 		c.SetDeadline(time.Now().Add(200 * time.Millisecond))
-		if _, err = c.Write([]byte("x")); err != nil {
-			break
+		if _, err = c.Write([]byte("x")); err == nil {
+			_, err = c.Read(b)
 		}
-		if _, err = c.Read(b); err == nil {
+		if err == nil {
 			fmt.Println("ok")
-		} else if e, ok := err.(net.Error); ok && e.Timeout() {
+		} else if e, ok := err.(net.Error); network == "udp" || ok && e.Timeout() {
 			fmt.Println("-")
 			err = nil
 		}
@@ -97,16 +103,23 @@ func spawn(t *testing.T, role string, args ...string) *prog {
 	t.Helper()
 	p := &prog{exec.Command(args[0], args[1:]...), make(chan line, 1000)}
 	p.cmd.Env = append(os.Environ(), roleEnv+"="+role)
+	in, _ := p.cmd.StdinPipe()
 	out, _ := p.cmd.StdoutPipe()
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
+		defer close(p.lines)
 		for s := stdbufio.NewScanner(out); s.Scan(); {
 			p.lines <- line{time.Now(), s.Text()}
 		}
 	}()
-	t.Cleanup(func() { p.cmd.Process.Kill(); p.cmd.Wait() })
+	t.Cleanup(func() {
+		in.Close()
+		for range p.lines { // вывод закончится, когда завершатся и потомки: в Windows exe работающих не удалить
+		}
+		p.cmd.Wait()
+	})
 	return p
 }
 
@@ -117,7 +130,10 @@ func (p *prog) want(t *testing.T, text string) {
 	last := "ничего"
 	for {
 		select {
-		case l := <-p.lines:
+		case l, ok := <-p.lines:
+			if !ok {
+				t.Fatalf("ждали %q, программа завершилась, последнее — %q", text, last)
+			}
 			last = l.text
 			if last == text && l.at.After(changedAt.Add(50*time.Millisecond)) || last == text && text == "closed" {
 				return
@@ -198,15 +214,15 @@ func startHub(t *testing.T) uint16 {
 type session struct {
 	t      *testing.T
 	in     io.Writer
-	out    *json.Decoder
+	out    chan event
 	router *router
 }
 
 func (s *session) read() event {
 	s.t.Helper()
-	var e event
-	if err := s.out.Decode(&e); err != nil {
-		s.t.Fatal(err)
+	e, ok := <-s.out
+	if !ok {
+		s.t.Fatal("вывод закончился")
 	}
 	return e
 }
@@ -229,6 +245,27 @@ func (s *session) apply(st state) int {
 	return e.Closed
 }
 
+// readEvents читает вывод app с самого начала: io.Pipe без буфера, и warning из newApp (в Windows без прав
+// администратора нет ETW) иначе ждал бы читателя вечно.
+func readEvents(t *testing.T, in io.Reader) chan event {
+	out := make(chan event, 10)
+	go func() {
+		defer close(out)
+		for d := json.NewDecoder(in); ; {
+			var e event
+			if d.Decode(&e) != nil {
+				return
+			}
+			if e.Event == "warning" {
+				t.Log(e.Error)
+				continue
+			}
+			out <- e
+		}
+	}()
+	return out
+}
+
 func startSession(t *testing.T, st state) (*session, string) {
 	port := freePort(t)
 	config := fmt.Appendf(nil, `{"log":{"disabled":true},"inbounds":[{"type":"mixed","listen":"127.0.0.1",
@@ -236,6 +273,7 @@ func startSession(t *testing.T, st state) (*session, string) {
 		"route":{"find_process":true,"final":"router"}}`, port)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
+	out := readEvents(t, outR)
 	a, err := newApp(config, &events{out: json.NewEncoder(outW)})
 	if err != nil {
 		t.Fatal(err)
@@ -247,8 +285,8 @@ func startSession(t *testing.T, st state) (*session, string) {
 			t.Error(err)
 		}
 	}()
-	t.Cleanup(func() { inW.Close(); <-done; a.close() })
-	s := &session{t: t, in: inW, out: json.NewDecoder(outR)}
+	t.Cleanup(func() { inW.Close(); <-done; outW.Close(); a.close() })
+	s := &session{t: t, in: inW, out: out}
 	s.apply(st)
 	if e := s.read(); e.Event != "ready" {
 		t.Fatalf("%+v", e)
@@ -318,7 +356,7 @@ func TestRouting(t *testing.T) {
 		t.Errorf("закрыто %d, ждали 2: TCP и UDP потомков", n)
 	}
 	inherited.want(t, "closed")
-	orphan.want(t, "closed") // UDP через SOCKS закрывается вместе с сеансом; в TUN сокет живёт дальше
+	orphan.want(t, "-") // сеанс UDP закрыт, а сокет программы живёт дальше
 	game.want(t, "ok")
 
 	st.Rules = rules(block, direct)
