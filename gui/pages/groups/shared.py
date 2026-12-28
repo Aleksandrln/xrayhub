@@ -9,19 +9,22 @@ from urllib.parse import quote
 from app.actions.apps import MoveChange
 from app.actions.groups import FreeChange
 from app.state.models import OTHERS, Group, Rule
+from app.state.rules import app_key, is_place
 from common import loopback
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T
 from gui.kit.theme import GREEN, YELLOW, app_hue, plain, split_flag
-from gui.present import exe_name, group_title, rule_title
+from gui.present import apps_text, exe_name, group_title, rule_title
 from gui.rows import group_entry
 
 if TYPE_CHECKING:
     from app.controller import Controller
+    from app.state.store import Store
     from gui.window import MainWindow
 
 _APPS_MAX = 12  # приложений в раскрытой группе
+_TAKEN_MAX = 3  # имён в тосте о приложениях из другого правила, больше — их число
 
 
 def address(g: Group) -> str:
@@ -43,16 +46,21 @@ def _chip(r: Rule, name: str, hint: list[str], checked: bool) -> dict:
             "hint": "\n".join(hint)}
 
 
+def _place(process: str) -> str:
+    """В подсказке чипа: exe — имя, папка — весь путь: одноимённых бывает несколько."""
+    return process if is_place(process) else exe_name(process)
+
+
 def _rule_chip(r: Rule, checked: bool, fate: str = "") -> dict:
     """Чип правила: «Все остальные» — со звёздочкой, как на странице «Правила»; у правила нескольких exe — имя
     правила (без имени — первый exe), число exe (count) и их список в подсказке. Выключенное правило — серое (off),
     в подсказке — куда идёт его трафик (fate, present.off_fate; "" — без неё). Свёрнутая группа — такие чипы,
-    в раскрытой — правило целиком у кусков подложки его exe."""
+    в раскрытой — правило целиком у кусков подложки его exe. У папки в подсказке — путь."""
     off = [T.groups.app_disabled.format(fate=fate)] * bool(fate and not r.enabled)
-    exes = [exe_name(p) for p in r.processes]
-    if len(exes) < 2:
-        return _chip(r, rule_title(r), off, checked)
-    return _chip(r, r.name or exes[0], [*off, ", ".join(exes)], checked) | {"count": str(len(exes))}
+    if len(r.processes) < 2:
+        return _chip(r, rule_title(r), off + [p for p in r.processes if is_place(p)], checked)
+    name = r.name or exe_name(r.processes[0])
+    return _chip(r, name, [*off, ", ".join(map(_place, r.processes))], checked) | {"count": str(len(r.processes))}
 
 
 def rule_picks(r: Rule) -> set[tuple[str, str]]:
@@ -61,10 +69,11 @@ def rule_picks(r: Rule) -> set[tuple[str, str]]:
 
 
 def _exe_chips(r: Rule, picked: set[tuple[str, str]]) -> list[dict]:
-    """Чипы exe правила в раскрытой группе, без подсказки (куда идёт трафик выключенного — note подложки): exe —
-    перетаскивается и отмечается только он, stay — сколько exe останется в правиле."""
+    """Чипы exe правила в раскрытой группе, подсказка — только путь папки (куда идёт трафик выключенного — note
+    подложки): exe — перетаскивается и отмечается только он, stay — сколько exe останется в правиле."""
     stay = T.groups.drop_stay.format(n=len(r.processes) - 1)
-    return [_chip(r, exe_name(p), [], (r.id, p) in picked) | {"exe": p, "stay": stay} for p in r.processes]
+    return [_chip(r, exe_name(p), [p] if is_place(p) else [], (r.id, p) in picked) | {"exe": p, "stay": stay}
+            for p in r.processes]
 
 
 def _size(r: Rule) -> int:
@@ -169,7 +178,7 @@ def _on_undo_move(win: MainWindow, change: MoveChange) -> None:
 
 
 def undo_move(win: MainWindow, text: str, change: MoveChange) -> None:
-    """Тост переноса или удаления приложения с «Вернуть»."""
+    """Тост переноса, удаления приложения или сохранения правила с «Вернуть»."""
     win.toast(plain(text), GREEN, (T.section.revert, lambda: _on_undo_move(win, change)))
 
 
@@ -198,16 +207,42 @@ def on_group_on(win: MainWindow, group_id: str, server: Server | None = None) ->
     win.ctrl.groups.set_enabled(group_id, True)
 
 
+def _off_group(store: Store, rule_id: str) -> Group | None:
+    """Выключенная группа включённого правила: в ней оно не действует (Store.rule_on)."""
+    r = store.rules.get(rule_id)
+    return store.groups.get(r.group_id) if r and r.enabled and not store.rule_on(r) else None
+
+
 def warn_group_off(win: MainWindow, *rule_ids: str) -> None:
-    """Включённое правило в выключенной группе не действует (Store.rule_on): тост с «Включить группу». После
-    любой команды, которая включает правило или меняет его цель на группу."""
-    store = win.ctrl.store
+    """Включённое правило в выключенной группе: тост с «Включить группу». После любой команды, которая включает
+    правило или меняет его цель на группу."""
     for rule_id in rule_ids:
-        if (r := store.rules.get(rule_id)) and r.enabled and not store.rule_on(r) \
-                and (g := store.groups.get(r.group_id)):
+        if g := _off_group(win.ctrl.store, rule_id):
             win.toast(T.rules.group_off.format(group=group_title(g)), YELLOW,
                       (T.rules.group_on, lambda: on_group_on(win, g.id)))
             return
+
+
+def _taken_text(rule: Rule, was: Rule) -> str:
+    """Что ушло в rule из прежнего правила was; от него без имени ничего не осталось — «удалено»."""
+    ours = {app_key(p) for p in rule.processes}
+    taken = [exe_name(p) for p in was.processes if app_key(p) in ours]
+    apps = ", ".join(taken) if len(taken) <= _TAKEN_MAX else apps_text(len(taken))
+    if len(taken) == len(was.processes) and not was.name:
+        return T.rules.taken_gone.format(apps=apps)
+    return T.rules.taken.format(apps=apps, rule=rule_title(was))
+
+
+def save_rule(win: MainWindow, rule: Rule) -> None:
+    """Сохранить правило из окна. Приложения ушли в него из других правил — тост об этом с «Вернуть», иначе —
+    warn_group_off; тост один, поэтому о выключенной группе в первом — только текст."""
+    if not (change := win.ctrl.rules.save(rule)):
+        warn_group_off(win, rule.id)
+        return
+    parts = [_taken_text(rule, was) for _, was in change.claim.losers]
+    if g := _off_group(win.ctrl.store, rule.id):
+        parts.append(T.rules.group_off.format(group=group_title(g)))
+    undo_move(win, " · ".join(parts), change)
 
 
 def set_rule_enabled(win: MainWindow, rule_id: str, on: bool) -> None:

@@ -1,7 +1,7 @@
 """Страница «Соединения»: соединения роутера sing-box разделами по приложениям — выход (группа, напрямую, отказ),
 правило XrayHub, трафик, скорость, время, PID и строка запуска процесса; поиск, сортировка, разрыв, «Сведения».
-Меню правила: куда идёт приложение (его правило), правило для хоста, изменить сработавшее правило, группа выхода
-на странице «Серверы»."""
+Меню правила: куда идёт приложение (его правило), правило для папки программы, правило для хоста, изменить
+сработавшее правило, группа выхода на странице «Серверы»."""
 from __future__ import annotations
 
 import ipaddress
@@ -13,6 +13,7 @@ import slint
 
 from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Rule
+from app.state.rules import app_key, folder_path, pure_path
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T, plural
@@ -20,7 +21,7 @@ from gui.kit.theme import app_hue, fmt_bytes, fmt_traffic, fmt_uptime
 from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import CORES, apps_text, conn_out, conn_rule, exe_name, rule_title
-from .groups.shared import warn_group_off
+from .groups.shared import save_rule, warn_group_off
 
 if TYPE_CHECKING:
     from app.controller import Controller
@@ -123,6 +124,12 @@ def _is_ip(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _folder(path: str) -> str:
+    """Папка программы для правила; "" — путь программы не известен."""
+    exe = pure_path(path)
+    return folder_path(str(exe.parent)) if exe.is_absolute() else ""
 
 
 class ConnectionsPage:
@@ -244,8 +251,8 @@ class ConnectionsPage:
 
     def _rule_items(self, key: str) -> list[MenuItem]:
         """Пункты назначения правила для приложения (key — его ключ) или соединения (id): куда идёт приложение,
-        правило для хоста соединения; сработавшее правило (кроме «Все остальные») и его группа — общие у всех
-        соединений раздела."""
+        правило для его папки и для хоста соединения; сработавшее правило (кроме «Все остальные») и его группа —
+        общие у всех соединений раздела."""
         conn = self._conns.get(key)
         part = [conn] if conn else [c for c in self._conns.values() if c.app == key]
         if not part or part[0].app == CORES:
@@ -255,9 +262,12 @@ class ConnectionsPage:
         rule = store.rules.get(first.rule_id) if all(c.rule_id == first.rule_id for c in part) else None
         group = store.groups.get(rule.group_id) if rule and rule.action == GROUP else None
         target = conn.target if conn else ""
+        folder = _folder(first.path)
         return [
             bool(exe) and Item(T.conns.route_app.format(app=exe), lambda: self._on_route_app(exe, first.path),
                                "rules"),
+            bool(folder) and Item(T.conns.folder_rule.format(folder=exe_name(folder)),
+                                  lambda: self._on_folder_rule(folder), "folder"),
             bool(target) and store.settings.debug
             and Item(T.conns.host_rule.format(host=target), lambda: self._on_host_rule(key), "plus"),
             rule is not None and rule.id != OTHERS and Item(T.conns.edit_rule.format(rule=rule_title(rule)),
@@ -336,8 +346,12 @@ class ConnectionsPage:
             self._win.dialogs.rule(self._on_rule_saved, rule)
 
     def _on_rule_saved(self, rule: Rule) -> None:
-        self.ctrl.rules.save(rule)
-        warn_group_off(self._win, rule.id)
+        save_rule(self._win, rule)
+
+    def _on_folder_rule(self, folder: str) -> None:
+        """Правило, в котором эта папка уже есть, или новое с ней, действие не выбрано."""
+        rule = self.ctrl.store.rules.for_app(app_key(folder))
+        self._win.dialogs.rule(self._on_rule_saved, rule or Rule(processes=[folder], action=""), new=not rule)
 
     def _on_host_rule(self, conn_id: str) -> None:
         """Новое правило адресов и сетей: хост соединения, действие не выбрано; встаёт первым (Rules.add_site_first)."""

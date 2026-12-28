@@ -33,7 +33,7 @@ type target struct {
 // ruleSpec — правило из команды apply: либо программы (Apps), либо адреса и сети (остальные условия через И).
 type ruleSpec struct {
 	ID       string   `json:"id"`
-	Apps     []string `json:"apps"`     // «имя.exe», полный путь или папка — с разделителем на конце
+	Apps     []string `json:"apps"`     // «имя.exe» или полный путь: exe или папка; с разделителем на конце — только папка
 	Children bool     `json:"children"` // и потомкам
 	Obey     bool     `json:"obey"`     // правило предка с Children важнее этого, кроме «напрямую»
 	Domains  []string `json:"domains"`  // «a.com» — домен и поддомены, «.a.com» — только поддомены
@@ -186,11 +186,16 @@ func compileRules(specs []ruleSpec, protect []string, others target) (*ruleSet, 
 			if key == "" {
 				return nil, fmt.Errorf("правило %s: пустая программа", r.ID)
 			}
-			if strings.HasSuffix(key, `\`) {
-				s.folders = append(s.folders, folder{key, r})
-			} else if s.exes[key] == nil {
-				s.exes[key] = r
+			if !strings.HasSuffix(key, `\`) {
+				if s.exes[key] == nil {
+					s.exes[key] = r
+				}
+				if !strings.Contains(key, `\`) {
+					continue
+				}
+				key += `\` // путь может быть и папкой: видно по программе, диск не проверяется
 			}
+			s.folders = append(s.folders, folder{key, r})
 		}
 	}
 	slices.SortStableFunc(s.folders, func(a, b folder) int { return len(b.prefix) - len(a.prefix) })

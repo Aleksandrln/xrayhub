@@ -201,6 +201,44 @@ def test_revert_keeps_edits(two_subs):
     assert after(change) == [("ide", [], DIRECT), ("", ["a.exe", "b.exe"], DIRECT)]
 
 
+def test_revert_claimed(two_subs):
+    """«Вернуть» после сохранения правила, забравшего приложения: они — в прежних правилах, на своих местах и с группой,
+    остальное в сохранённом остаётся."""
+    c, sub, a, x, y, z = two_subs
+    rules = c.store.rules
+
+    def state() -> list[tuple[str, list[str], str]]:
+        return [(r.name, r.processes, r.action) for r in rules]
+
+    assert c.rules.save(Rule("one", ["D:\\Games\\"])) is None
+    c.rules.save(Rule("two", ["a.exe", "b.exe", "c.exe"]))
+    c.apps.move_to_server({rules[0].id: []}, y)
+    (group,), was = c.store.groups, state()
+    change = c.rules.save(Rule("new", ["d:\\games", "B.exe"], action=BLOCK))              # опустевшее новое
+    assert state() == [("two", ["a.exe", "c.exe"], DIRECT), ("new", ["d:\\games", "B.exe"], BLOCK)]
+    assert not c.store.groups                                                            # опустевшая группа
+    assert c.apps.revert(change) == [] and state() == was and [g.id for g in c.store.groups] == [group.id]
+
+    change = c.rules.save(Rule("new", ["d:\\games", "own.exe"], action=BLOCK))            # своё приложение остаётся
+    c.apps.revert(change)
+    assert state() == [*was, ("new", ["own.exe"], BLOCK)]
+    new = rules[-1]
+    change = c.rules.save(replace(new, processes=["a.exe"], action=DIRECT))              # опустевшее — в прежнем виде
+    c.apps.revert(change)
+    assert state() == [*was, ("new", ["own.exe"], BLOCK)]
+
+    change = c.rules.save(Rule("last", ["a.exe", "b.exe"]))                              # b.exe уже в другом правиле
+    c.rules.save(Rule("other", ["b.exe"]))
+    c.apps.revert(change)
+    assert [(n, p) for n, p, _ in state()[1:]] == [("two", ["a.exe", "c.exe"]), ("new", ["own.exe"]),
+                                                   ("other", ["b.exe"])]
+    change = c.rules.save(Rule("site", ["a.exe"]))                                       # забравшее стало адресным
+    c.rules.save(replace(rules[-1], processes=[], domains=["x.com"]))
+    before = state()
+    c.apps.revert(change)
+    assert state() == before
+
+
 def test_move_gone_exe(two_subs):
     """Exe ушёл из правила, пока выбирали сервер: переносить нечего, новая группа не создаётся."""
     c, sub, a, x, y, z = two_subs

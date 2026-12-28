@@ -1,7 +1,8 @@
 """Обработчики событий в gui/ — функции и методы `on_*` / `_on_*`; lambda только передаёт им аргументы.
 
 Проверяются колбэки Slint (`bind(цель, имя=обработчик)`), таймеры (`Timer.start`, `Timer.single_shot`), пункты
-меню (`menu`), выбор файла (`pick_file`, `pick_exe`), подтверждение (`confirm`) и колбэки диалогов (`dialogs.*`).
+меню (`menu`), выбор файла (`pick_file`, `pick_exe`, `pick_folder`), подтверждение (`confirm`) и
+колбэки диалогов (`dialogs.*`).
 """
 import ast
 import re
@@ -10,7 +11,7 @@ from helpers import ROOT
 
 _HANDLER = re.compile(r"_?on_\w+")
 # функция или метод → индекс колбэка среди позиционных аргументов
-_POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "pick_exe": 1, "confirm": 2}
+_POSITIONS = {"start": 2, "single_shot": 1, "pick_file": 2, "pick_exe": 1, "pick_folder": 1, "confirm": 2}
 # методы MainWindow.dialogs → индексы колбэков
 _DIALOGS = {"subscription": (0,), "rename": (1,), "pin_server": (1,), "server": (0,), "free_server": (1,),
             "rule": (0,), "target": (2, 3, 4), "backup": (1,)}

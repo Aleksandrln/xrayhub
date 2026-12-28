@@ -16,7 +16,8 @@ from gui.kit.theme import MUTED, RED, YELLOW
 from gui.pages.groups import counters
 from gui.pages.groups.shared import _exe_chips, _rule_chip, apps_row
 from gui.pages.rules import RulesPage
-from gui.present import CORES, action_name, conn_out, conn_rule, off_fate, rule_speeds, rule_target, sub_usage
+from gui.present import CORES, action_name, conn_out, conn_rule, exe_name, off_fate, rule_speeds, rule_target, \
+    rule_title, sub_usage
 
 
 def test_rule_speeds():
@@ -90,6 +91,19 @@ def test_chips():
     assert (named["name"], named["count"]) == ("Moba", "2")
 
 
+def test_folder_names():
+    """Папка — имя с разделителем, корень диска — весь путь; в подсказке чипа — полный путь."""
+    assert [exe_name(p) for p in ("D:\\Games\\", "D:\\", "/opt/games/", "D:\\Games\\x.exe", "")] == [
+        "Games\\", "D:\\", "games/", "x.exe", ""]
+    one, two = Rule(processes=["D:\\Games\\"]), Rule(processes=["x.exe", "D:\\Games\\"])
+    assert rule_title(two) == "x.exe, Games\\"
+    assert [(c["name"], c["hint"]) for c in (_rule_chip(one, False), _rule_chip(two, False))] == [
+        ("Games\\", "D:\\Games\\"), ("x.exe", "x.exe, D:\\Games\\")]
+    assert [c["hint"] for c in _exe_chips(two, set())] == ["", "D:\\Games\\"]
+    bare = _rule_chip(Rule(processes=["D:\\Games"]), False)
+    assert (bare["name"], bare["hint"]) == ("Games", "D:\\Games")
+
+
 def test_apps_row():
     """Свёрнуто — чип на правило; раскрыто — один поток: exe правил нескольких exe на кусках подложки, за ними
     остальные; предел — по правилам целиком."""
@@ -152,6 +166,27 @@ def test_rule_target_off_group():
     assert detail(rule) == off_fate(ctrl) and detail(others) == action_name(BLOCK)
     g.enabled = True
     assert detail(rule) == detail(others) == action_name(BLOCK)
+
+
+def test_rule_menu_merge():
+    """«Сгруппировать с»: сверху — какие правила группируются, ниже — только подходящие."""
+    store = Store()
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _on_merge=None)
+
+    def menu(*rules: Rule, at: int = 0) -> list:
+        store.rules[:] = [Rule(processes=["me.exe"]), *rules]
+        return [x if x == "-" or isinstance(x, tuple) else (x.text, x.hint, x.disabled)
+                for x in RulesPage._merge_items(page, store.rules[at].id)]
+
+    fit, many = Rule(processes=["a.exe"]), Rule(processes=["b.exe", "c.exe"])
+    alien = [Rule(processes=["d.exe"], children=False), Rule(processes=["e.exe"], enabled=False),
+             Rule(processes=["x.exe"], action=BLOCK)]
+    hint = (T.rules.merge_hint,)
+    assert menu(Rule(ports=[443])) == menu(fit, Rule(ports=[443]), at=2) == []
+    assert menu(*alien) == [hint, (T.rules.merge_none, "", True)]
+    assert menu(fit, *alien) == [hint, ("a.exe", "", False)]
+    assert menu(fit, many, *alien) == [hint, (T.rules.merge_all.format(n=2), "", False), "-", ("a.exe", "", False),
+                                       ("b.exe, c.exe", "2", False)]
 
 
 def test_rule_menu_group_item():

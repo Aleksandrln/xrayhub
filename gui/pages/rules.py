@@ -18,7 +18,7 @@ from gui.kit.ui import Rows
 from gui.rows import rule_choice
 from gui.present import exe_name, group_title, host_text, rule_conditions, rule_speeds, rule_target, rule_title, \
     tun_status
-from .groups.shared import on_group_on, set_rule_enabled, warn_group_off
+from .groups.shared import on_group_on, save_rule, set_rule_enabled, warn_group_off
 
 if TYPE_CHECKING:
     from app.state.store import Store
@@ -175,8 +175,7 @@ class RulesPage:
         self._win.dialogs.rule(self._on_save, site=kind == "site")
 
     def _on_save(self, rule: Rule) -> None:
-        self._win.ctrl.rules.save(rule)
-        warn_group_off(self._win, rule.id)
+        save_rule(self._win, rule)
 
     def _on_duplicate(self, rule_id: str) -> None:
         self._win.ctrl.rules.duplicate(rule_id)
@@ -198,12 +197,18 @@ class RulesPage:
         self._win.ctrl.rules.split(rule_id)
 
     def _merge_items(self, rule_id: str) -> list[MenuItem]:
-        """«Сгруппировать с ›»: правила приложений с той же целью (RuleList.mergeable), при нескольких — сначала все."""
-        rules = self._win.ctrl.store.rules.mergeable(rule_id)
+        """«Сгруппировать с ›»: сверху — какие правила группируются, ниже — подходящие (RuleList.mergeable), при
+        нескольких — сначала все. [] — у правила адресов и сетей и у единственного правила приложений."""
+        rules = self._win.ctrl.store.rules
+        if rules.get(rule_id) not in (apps := rules.apps) or len(apps) < 2:
+            return []
+        fit = rules.mergeable(rule_id)
         each = [Item(rule_title(r), lambda r=r: self._on_merge(rule_id, {r.id}),
-                     hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in rules]
-        every = Item(T.rules.merge_all.format(n=len(rules)), lambda: self._on_merge(rule_id, {r.id for r in rules}))
-        return [every, "-", *each] if len(rules) > 1 else each
+                     hint=str(len(r.processes)) if len(r.processes) > 1 else "") for r in fit]
+        if len(fit) > 1:
+            each[:0] = [Item(T.rules.merge_all.format(n=len(fit)),
+                             lambda: self._on_merge(rule_id, {r.id for r in fit})), "-"]
+        return [(T.rules.merge_hint,), *(each or [Item(T.rules.merge_none, lambda: None, disabled=True)])]
 
     def _group_item(self, rule: Rule) -> Item | None:
         """Как запустить группу правила: пустой — выбрать сервер, выключенной — включить; серый пункт — рабочего

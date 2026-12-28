@@ -6,7 +6,8 @@ from app.state.store import Store
 from common.texts import T
 from engine.routing.plan import BLOCK, DIRECT
 from gui.kit import menu
-from gui.pages.groups import apps, panel
+from gui.pages.groups import apps, panel, shared
+from gui.present import apps_text
 
 
 def test_group_search(tmp_path):
@@ -17,6 +18,27 @@ def test_group_search(tmp_path):
     ctrl = SimpleNamespace(store=store)
     assert all(panel._found(ctrl, q) == [g] for q in ("", "браузер", "233", "poland", "zoom"))
     assert panel._found(ctrl, "ssh") == []
+
+
+def test_save_rule_toast(two_subs):
+    """Сохранённое правило забрало приложения — тост, откуда, и «Вернуть»; не забрало — о выключенной группе."""
+    c, _, a, *_ = two_subs
+    toasts, t = [], T.rules
+    win = SimpleNamespace(ctrl=c, toast=lambda text, tone, action=None: toasts.append((text, action and action[0])))
+    g = c.groups.new(a, "Игры")
+    shared.save_rule(win, Rule(processes=["D:\\Games\\"], action=GROUP, group_id=g.id))
+    shared.save_rule(win, Rule("Пять", ["a.exe", "b.exe", "c.exe", "d.exe", "e.exe"]))
+    assert toasts == []
+    c.groups.set_enabled(g.id, False)
+    off = t.group_off.format(group="Игры")
+    shared.save_rule(win, Rule("x", ["x.exe"], action=GROUP, group_id=g.id))
+    shared.save_rule(win, Rule(processes=["d:\\games", "a.exe"], action=GROUP, group_id=g.id))
+    shared.save_rule(win, Rule(processes=["b.exe", "c.exe", "d.exe", "e.exe"]))
+    assert toasts == [
+        (off, t.group_on),
+        (" · ".join([t.taken_gone.format(apps="Games\\"), t.taken.format(apps="a.exe", rule="Пять"), off]),
+         T.section.revert),
+        (t.taken.format(apps=apps_text(4), rule="Пять"), T.section.revert)]
 
 
 def test_others_chip_menu(tmp_path):

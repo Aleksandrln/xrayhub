@@ -23,7 +23,8 @@ class Conn:
     action: str                   # куда идёт: "direct", "block" или "group" (group — id группы)
     group: str = ""
     rule: str = ""                # id правила XrayHub; "" — protect
-    reason: str = ""              # почему это правило: "exe", "child", "site", "others", "protect" (ядро XrayHub)
+    reason: str = ""              # почему это правило: "exe", "folder", "child", "site", "others",
+                                  # "protect" (ядро XrayHub)
     by: str = ""                  # "child": путь exe предка, чьё это правило
     network: str = "tcp"
     source: str = ""              # адрес:порт

@@ -51,11 +51,11 @@ def test_rule_target_follows_port_state(routed):
 
 
 def test_children(routed):
-    """Потомкам — правило предка, если у него флажок. Недействующее правило (выключено или его
-    группа) роутер не получает: его приложение наследует правило предка."""
+    """Потомкам — правило предка, если у него флажок (у нового правила он есть). Недействующее правило (выключено
+    или его группа) роутер не получает: его приложение наследует правило предка."""
     c, g, applied = routed
-    c.rules.save(Rule("steam", ["steam"], action=DIRECT, children=True))
-    c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id))
+    c.rules.save(Rule("steam", ["steam"], action=DIRECT))
+    c.rules.save(Rule("game", ["game"], action=GROUP, group_id=g.id, children=False))
 
     def rules() -> list[tuple]:
         return [(r["apps"], r["children"]) for r in applied[-1]["rules"]]

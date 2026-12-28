@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import functools
 import time
-from pathlib import PurePath, PureWindowsPath
 
 from app.controller import Controller
 from app.services.conns import Conn
 from app.state.models import GROUP, OTHERS, Group, Rule, SubInfo
 from app.state.catalog import MANUAL
+from app.state.rules import is_folder, pure_path
 from engine.routing.plan import BLOCK
 from engine.status import State
 from common.texts import T, plural
@@ -129,7 +129,9 @@ def action_name(action: str) -> str:
 
 @functools.lru_cache(4096)
 def exe_name(path: str) -> str:
-    return (PureWindowsPath(path) if "\\" in path else PurePath(path)).name if path else ""
+    """Имя exe; у папки правила — её имя с разделителем на конце («Games\\»), у корня диска — весь путь."""
+    name = pure_path(path).name
+    return (name + path[-1] if name else path) if is_folder(path) else name
 
 
 def host_text(domain: str) -> str:
@@ -143,7 +145,7 @@ def rule_conditions(rule: Rule) -> str:
 
 
 def rule_title(rule: Rule) -> str:
-    """Имя правила, имена его exe или условия."""
+    """Имя правила, имена его exe и папок или условия."""
     if rule.id == OTHERS:
         return T.rules.others
     return rule.name or ", ".join(exe_name(p) for p in rule.processes) or rule_conditions(rule) or T.rules.unnamed

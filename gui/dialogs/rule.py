@@ -1,17 +1,18 @@
-"""Диалог правила: приложений (exe из запущенных или файл) или адресов и сетей (хосты, IP, порты); действие — окно
-цели поверх (как «Через»); «Новая группа…» — группа с сервером из панели рядом и свободным портом, создаётся
-включённой при сохранении."""
+"""Диалог правила: приложений (exe из запущенных или файл, папка) или адресов и сетей (хосты, IP, порты);
+действие — окно цели поверх (как «Через»); «Новая группа…» — группа с сервером из панели рядом и свободным
+портом, создаётся включённой при сохранении."""
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
 from app.state.models import GROUP, Rule
 from common.parser.models import Server
-from app.state.rules import app_name, is_site
+from app.state.rules import app_key, folder_path, is_folder, is_site
 from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
 from gui.kit.flags import flag
@@ -32,7 +33,7 @@ def _split(text: str) -> list[str]:
 
 
 def _apps_title(procs: list[str]) -> str:
-    """Имя новой группы по приложениям правила: имена exe без .exe через запятую."""
+    """Имя новой группы по приложениям правила: имена exe без .exe и папок через запятую."""
     names = {}
     for p in procs:
         n = PureWindowsPath(p).name
@@ -42,6 +43,22 @@ def _apps_title(procs: list[str]) -> str:
 
 def _proc_lines(text: str) -> list[str]:
     return [x.strip().strip('"') for x in text.splitlines() if x.strip().strip('"')]
+
+
+def _unique(lines: Iterable[str]) -> list[str]:
+    """Без повторов, регистр не важен; остаётся первая запись."""
+    out: dict[str, str] = {}
+    for x in lines:
+        out.setdefault(x.lower(), x)
+    return list(out.values())
+
+
+def _folder_line(line: str) -> str:
+    """Папка из поля — в виде для правила. Существующая — настоящим путём: программу из папки-ссылки (junction, subst)
+    роутер видит под ним; разделитель на конце ей можно не писать. Прочие строки — как введены."""
+    if os.path.isabs(line) and os.path.isdir(line):
+        return folder_path(os.path.realpath(line))
+    return folder_path(line) if is_folder(line) else line
 
 
 class RuleDialog:
@@ -54,8 +71,8 @@ class RuleDialog:
         self._rule_id = ""  # правило в окне: его exe не считаются занятыми
         self._server: Server | None = None  # сервер новой группы
         self._choice = ("", "")  # (действие, id группы); "" — не выбрано
-        win.bind(self._g, browse=self._on_browse, running=self._on_running, procs_edited=self._on_procs_edited,
-                 action_pick=self._on_action_pick)
+        win.bind(self._g, browse=self._on_browse, browse_folder=self._on_browse_folder, running=self._on_running,
+                 procs_edited=self._on_procs_edited, action_pick=self._on_action_pick)
 
     def open(self, on_save: Callable[[Rule], None], rule: Rule | None = None, new: bool = False,
              site: bool = False) -> None:
@@ -82,22 +99,22 @@ class RuleDialog:
                          T.common.save if edit else T.common.add, lambda: self._on_ok(r, on_save))
 
     def _add_process(self, name: str) -> None:
-        lines = [x.strip() for x in self._g.procs.splitlines() if x.strip()]
-        if name.lower() not in {x.lower() for x in lines}:
-            lines.append(name)
-        self._g.procs = "\n".join(lines)
+        self._g.procs = "\n".join(_unique([*_proc_lines(self._g.procs), name]))
         self._on_procs_edited()
 
     def _taken(self) -> str:
-        """По строке на введённый exe, у которого уже есть другое включённое правило: куда он идёт сейчас
-        (RuleList.put перенесёт его в это правило)."""
+        """По строке на введённый exe или папку, у которых уже есть другое правило: куда они идут сейчас или что
+        правило выключено (RuleList.put перенесёт их в это правило, опустевшее удалит)."""
         ctrl = self._win.ctrl
+        owners = ctrl.store.rules.owners()
         out = []
-        for exe in dict.fromkeys(map(app_name, _proc_lines(self._g.procs))):
-            if (r := ctrl.store.rules.for_app(exe)) and r.enabled and r.id != self._rule_id:
-                target = rule_target(ctrl, r)["target"]
-                out.append(T.rule_dialog.app_taken_rule.format(exe=exe, target=target, rule=rule_title(r))
-                           if len(r.processes) > 1 else T.rule_dialog.app_taken.format(exe=exe, target=target))
+        for exe in dict.fromkeys(map(app_key, _proc_lines(self._g.procs))):
+            if (r := owners.get(exe)) and r.id != self._rule_id:
+                if len(r.processes) > 1:
+                    text = T.rule_dialog.app_taken_rule if r.enabled else T.rule_dialog.app_taken_off_rule
+                else:
+                    text = T.rule_dialog.app_taken if r.enabled else T.rule_dialog.app_taken_off
+                out.append(text.format(exe=exe, target=rule_target(ctrl, r)["target"], rule=rule_title(r)))
         return "\n".join(out)
 
     # --- обработчики ---
@@ -111,7 +128,8 @@ class RuleDialog:
         ports = [int(p) if p.isdigit() else p for p in _split(g.ports)]
         domains = [d.lower().removeprefix("*") for d in _split(g.domains)]
         site = self._site
-        rule = replace(r, name=g.rule_name.strip(), processes=[] if site else _proc_lines(g.procs),
+        processes = [] if site else _unique(map(_folder_line, _proc_lines(g.procs)))
+        rule = replace(r, name=g.rule_name.strip(), processes=processes,
                        domains=domains if site else [], ip_cidr=_split(g.ip) if site else [],
                        ports=ports if site else [], action=action, group_id=group_id,
                        via_tun=g.rule_tun or not site, via_ports=g.rule_ports and site,
@@ -162,8 +180,14 @@ class RuleDialog:
     def _on_picked_exe(self, path: str) -> None:
         self._add_process(PureWindowsPath(path).name)
 
+    def _on_browse_folder(self) -> None:
+        self._win.pick_folder(T.rule_dialog.title_app, self._on_picked_folder)
+
+    def _on_picked_folder(self, path: str) -> None:
+        self._add_process(_folder_line(path))
+
     def _on_procs_edited(self) -> None:
-        """Под полем — exe, которые перейдут из других правил."""
+        """Под полем — exe и папки, которые перейдут из других правил."""
         self._g.procs_note = "" if self._site else self._taken()
 
     def _on_running(self) -> None:
