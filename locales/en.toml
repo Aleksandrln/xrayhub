@@ -436,6 +436,8 @@ no_action = "Select an action"
 new_group = "New group · {server}"
 app_taken = "{exe}: now → {target}, will move here"
 app_taken_rule = "{exe}: now → {target} in rule “{rule}”, will move here"
+app_taken_off = "{exe}: will move here, its disabled rule → {target} will be deleted"
+app_taken_off_rule = "{exe}: now in disabled rule “{rule}” → {target}, will move here"
 
 [proc_dialog]
 title = "Running apps"

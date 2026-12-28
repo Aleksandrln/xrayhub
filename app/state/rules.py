@@ -108,6 +108,14 @@ class RuleList(list[Rule]):
         папки по правилу папки не находит."""
         return next((r for r in self if _has(r, exe)), None)
 
+    def owners(self) -> dict[str, Rule]:
+        """app_key → правило приложения, как у for_app: для поиска многих сразу."""
+        out: dict[str, Rule] = {}
+        for r in self:
+            for p in r.processes:
+                out.setdefault(app_key(p), r)
+        return out
+
     def own(self, exe: str) -> Rule | None:
         """Своё правило приложения exe: правило, под которое оно подходит, если exe в нём один."""
         r = self.for_app(exe)

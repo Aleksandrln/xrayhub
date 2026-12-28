@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from app.state.models import GROUP, Rule
 from app.state.store import Store
 from common.texts import T
+from engine.routing.plan import BLOCK
 from gui import procs
 from gui.dialogs import layer as dialogs
 from gui.dialogs import rule
@@ -38,6 +39,23 @@ def test_rule_dialog_folder(tmp_path):
                         f"{tmp_path}/link/": f"{tmp_path}/games/", f"{tmp_path}/none/": f"{tmp_path}/none/"}.items():
         assert rule._folder_line(line) == saved
     assert rule._apps_title(["D:\\Games\\", "D:\\", "Steam.exe"]) == "Games, Steam"
+
+
+def test_rule_dialog_taken(tmp_path):
+    """Приложение из другого правила, включённого или нет, — строка под полем; из этого же правила — нет."""
+    store, t = Store(tmp_path), T.rule_dialog
+    one, two = Rule(processes=["on.exe"]), Rule("Пара", ["a.exe", "D:\\Games\\"], action=BLOCK)
+    off, off_two = Rule(processes=["off.exe"], enabled=False), Rule("Старое", ["b.exe", "c.exe"], enabled=False)
+    mine = Rule(processes=["mine.exe"])
+    store.rules.extend([one, two, off, off_two, mine])
+    page = SimpleNamespace(_win=SimpleNamespace(ctrl=SimpleNamespace(store=store)), _rule_id=mine.id,
+                           _g=SimpleNamespace(procs="mine.exe\nnew.exe\nC:\\X\\ON.exe\nd:\\games\noff.exe\nb.exe\nB.exe"))
+    direct, block = T.rules.direct, T.rules.block
+    assert rule.RuleDialog._taken(page).splitlines() == [
+        t.app_taken.format(exe="on.exe", target=direct),
+        t.app_taken_rule.format(exe="d:\\games\\", target=block, rule="Пара"),
+        t.app_taken_off.format(exe="off.exe", target=direct),
+        t.app_taken_off_rule.format(exe="b.exe", target=direct, rule="Старое")]
 
 
 def test_subscription_dialog_server_link(tmp_path):

@@ -98,15 +98,18 @@ class RuleDialog:
         self._on_procs_edited()
 
     def _taken(self) -> str:
-        """По строке на введённый exe или папку, у которых уже есть другое включённое правило: куда они идут сейчас
-        (RuleList.put перенесёт его в это правило)."""
+        """По строке на введённый exe или папку, у которых уже есть другое правило: куда они идут сейчас или что
+        правило выключено (RuleList.put перенесёт их в это правило, опустевшее удалит)."""
         ctrl = self._win.ctrl
+        owners = ctrl.store.rules.owners()
         out = []
         for exe in dict.fromkeys(map(app_key, _proc_lines(self._g.procs))):
-            if (r := ctrl.store.rules.for_app(exe)) and r.enabled and r.id != self._rule_id:
-                target = rule_target(ctrl, r)["target"]
-                out.append(T.rule_dialog.app_taken_rule.format(exe=exe, target=target, rule=rule_title(r))
-                           if len(r.processes) > 1 else T.rule_dialog.app_taken.format(exe=exe, target=target))
+            if (r := owners.get(exe)) and r.id != self._rule_id:
+                if len(r.processes) > 1:
+                    text = T.rule_dialog.app_taken_rule if r.enabled else T.rule_dialog.app_taken_off_rule
+                else:
+                    text = T.rule_dialog.app_taken if r.enabled else T.rule_dialog.app_taken_off
+                out.append(text.format(exe=exe, target=rule_target(ctrl, r)["target"], rule=rule_title(r)))
         return "\n".join(out)
 
     # --- обработчики ---

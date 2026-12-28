@@ -438,6 +438,8 @@ no_action = "Выберите действие"
 new_group = "Новая группа · {server}"
 app_taken = "{exe}: сейчас → {target}, перейдёт сюда"
 app_taken_rule = "{exe}: сейчас → {target} в правиле «{rule}», перейдёт сюда"
+app_taken_off = "{exe}: перейдёт сюда, его выключенное правило → {target} удалится"
+app_taken_off_rule = "{exe}: сейчас в выключенном правиле «{rule}» → {target}, перейдёт сюда"
 
 [proc_dialog]
 title = "Запущенные приложения"
