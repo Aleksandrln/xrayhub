@@ -457,7 +457,7 @@ search = "Search the log"
 
 [about]
 copyright = "Copyright (C) 2026 AleksandrLn"
-license = "Free software: GNU General Public License version 3."
+license = "Free software: GNU General Public License version 3 or later."
 warranty = "It comes without any warranty."
 cores = "The xray core (MPL-2.0) is a separate program, sb-router is a part of XrayHub based on sing-box (GPL-3.0-or-later); sources: bin\\THIRD-PARTY.txt."
 open_license = "License text"
