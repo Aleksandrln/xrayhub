@@ -459,7 +459,7 @@ search = "Поиск по логу"
 
 [about]
 copyright = "Copyright (C) 2026 AleksandrLn"
-license = "Свободная программа: GNU General Public License версии 3."
+license = "Свободная программа: GNU General Public License версии 3 или более поздней."
 warranty = "Распространяется без каких-либо гарантий."
 cores = "Ядро xray (MPL-2.0) — отдельная программа, sb-router — часть XrayHub на основе sing-box (GPL-3.0-or-later); исходники — bin\\THIRD-PARTY.txt."
 open_license = "Текст лицензии"
