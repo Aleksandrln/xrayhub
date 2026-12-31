@@ -10,6 +10,7 @@ from pathlib import Path
 from common import paths
 from common.texts import T
 from .singbox.program import SingBox
+from .xray.config import min_version
 from .xray.program import Xray
 
 XRAY, ROUTER = "xray", "sb-router"   # имена ядер: exe без .exe, каталоги bin\<имя>\; xray — и раздел cores.toml
@@ -51,9 +52,22 @@ def _check(path: str, problem: str, runtime: type[Xray] | type[SingBox]) -> tupl
         return False, str(e)
 
 
+def number(version: str) -> str:
+    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «sb-router, sing-box v1.14.2»; нет — вся строка."""
+    return m.group() if (m := _NUMBER.search(version)) else version
+
+
+def _release(version: str) -> list[int]:
+    return [int(n) for n in version.split(".")]
+
+
 def check_xray(path: str) -> tuple[bool, str]:
-    """(True, версия) или (False, что не так)."""
-    return _check(path, missing(path), Xray)
+    """(True, версия) или (False, что не так, в том числе версия старее min_version)."""
+    ok, line = _check(path, missing(path), Xray)
+    low = min_version()
+    if ok and _NUMBER.search(line) and _release(number(line)) < _release(low):
+        return False, T.xray.outdated.format(got=number(line), min=low)
+    return ok, line
 
 
 def check_router(path: str) -> tuple[bool, str]:
@@ -67,11 +81,6 @@ def _tested(name: str) -> str:
         return tomllib.loads(_CORES.read_text("utf-8"))[name]["version"]
     except (OSError, tomllib.TOMLDecodeError, KeyError):
         return ""
-
-
-def number(version: str) -> str:
-    """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «sb-router, sing-box v1.14.2»; нет — вся строка."""
-    return m.group() if (m := _NUMBER.search(version)) else version
 
 
 def untested(name: str, version: str) -> str:

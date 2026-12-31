@@ -92,6 +92,18 @@ def test_untested_version():
     assert exes.number("strange") == "strange"
 
 
+def test_outdated_xray(monkeypatch):
+    """xray старее base.version.min шаблона — ошибка с обеими версиями; ядро сборки не старее."""
+    def check(version):
+        monkeypatch.setattr(exes, "_check", lambda *a: (True, f"Xray {version} (Xray, Penetrates Everything.)"))
+        return exes.check_xray("xray")
+    low = exes.min_version()
+    ok, error = check("26.9.30")   # по числам, а не как строки
+    assert not ok and "26.9.30" in error and low in error
+    assert check(low)[0] and check("27.1")[0] and check(exes._tested("xray"))[0]
+    assert check("dev")[0]         # без номера: решает сам xray при запуске
+
+
 @pytest.mark.parametrize("culture", ["ru-RU", "en-US"])
 def test_license_rtf(culture):
     """Вступление из .wxl, абзацы GPL — одной строкой, заголовки жирным, только ASCII."""
