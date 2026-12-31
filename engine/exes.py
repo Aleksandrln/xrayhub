@@ -59,6 +59,11 @@ def _check(path: str, problem: str, runtime: type[Xray] | type[SingBox]) -> tupl
         return False, str(e)
 
 
+def check_router(path: str) -> tuple[bool, str]:
+    """(True, строка с версией sing-box) или (False, что не так)."""
+    return _check(path, router_missing(path), SingBox)
+
+
 def number(version: str) -> str:
     """Номер из строки `version` ядра: «Xray 26.11.9 (Xray, …) …», «sb-router, sing-box v1.14.2»; нет — вся строка."""
     return m.group() if (m := _NUMBER.search(version)) else version
@@ -99,8 +104,3 @@ def pick_xray(path: str) -> XrayPick:
     if ok and not _outdated(number(line)):
         return XrayPick(own, number(line), T.xray.fallback.format(problem=problem))
     return XrayPick(path, "", problem)
-
-
-def check_router(path: str) -> tuple[bool, str]:
-    """(True, строка с версией sing-box) или (False, что не так)."""
-    return _check(path, router_missing(path), SingBox)

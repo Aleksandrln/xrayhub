@@ -5,7 +5,6 @@ import uuid
 from dataclasses import asdict, dataclass, field
 
 _PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard", "masque"}
-_NESTED = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http"}  # у них был вложенный вид settings (flatten)
 
 
 def flatten(outbounds: list[dict]) -> None:
@@ -13,7 +12,7 @@ def flatten(outbounds: list[dict]) -> None:
     удалил, но панели ещё отдают его в xray-JSON подписок."""
     for ob in outbounds:
         settings = ob.get("settings") or {}
-        if ob.get("protocol") in _NESTED and (nodes := settings.get("vnext") or settings.get("servers")):
+        if nodes := settings.get("vnext") or settings.get("servers"):
             node = nodes[0]
             user = (node.get("users") or [{}])[0]
             ob["settings"] = {k: v for k, v in (node | user | settings).items()
