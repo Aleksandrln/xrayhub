@@ -5,6 +5,7 @@ import pytest
 
 from common import loopback
 from common.parser.models import Server
+from engine.singbox import config as singbox_config
 from engine.xray import config as xray_config
 
 
@@ -19,6 +20,12 @@ def test_base_config_substitution():
     assert c["log"]["loglevel"] == "debug"
     assert c["burstObservatory"]["subjectSelector"] == [xray_config._OBS_PREFIX]
     assert c["burstObservatory"]["pingConfig"]["destination"] == "http://probe/204"
+
+
+def test_base_knows_router_fakeip():
+    """Диапазоны FakeIP — как у роутера: иначе адрес из порта группы ушёл бы на сервер вместо домена."""
+    pools = [p["ipPool"] for p in xray_config._base_config(1)["fakedns"]]
+    assert pools == [r.value for r in singbox_config._FakeIP]
 
 
 def test_front_config():
