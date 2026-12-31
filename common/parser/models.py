@@ -10,7 +10,7 @@ _NESTED = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http"}  # у н�
 
 def flatten(outbounds: list[dict]) -> None:
     """Сервер и пользователь — из settings.vnext и settings.servers прямо в settings: вложенный вид xray 26.12.22
-    удалил. Он есть в xray-JSON подписок и в серверах, сохранённых прежними версиями."""
+    удалил, но панели ещё отдают его в xray-JSON подписок."""
     for ob in outbounds:
         settings = ob.get("settings") or {}
         if ob.get("protocol") in _NESTED and (nodes := settings.get("vnext") or settings.get("servers")):
@@ -105,5 +105,5 @@ class Server:
     @classmethod
     def from_dict(cls, d: dict) -> "Server":
         srv = cls(**d)
-        flatten(srv.outbounds)
+        flatten(srv.outbounds)  # временно, убрать в 0.5: серверы, сохранённые XrayHub 0.2 и раньше
         return srv
