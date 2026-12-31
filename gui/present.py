@@ -182,7 +182,7 @@ def off_fate(ctrl: Controller) -> str:
     s = ctrl.store
     o = s.rules.others
     g = s.groups.get(o.group_id) if o.action == GROUP else None
-    if g and ctrl.ports.group_up(g):
+    if g and ctrl.ports.route_up(g):
         return T.groups.off_group.format(group=group_title(g))
     return T.groups.off_block if (o.action if o.action != GROUP else s.settings.on_port_down) == BLOCK \
         else T.groups.off_direct
@@ -202,7 +202,7 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
                       "detail_tone": RED, "dot_tone": RED}
     srv = ctrl.store.catalog.resolve(g)
     out["target"] = group_title(g)
-    if ctrl.ports.group_up(g):
+    if ctrl.ports.route_up(g):   # порт группы правилу не нужен, как и в Routing._target
         ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
         name = split_flag(srv.name)[1] if srv else ""
         detail = " · ".join(x for x in (name, ping, f":{g.port}" if g.port else "") if x)

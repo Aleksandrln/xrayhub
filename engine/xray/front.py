@@ -22,7 +22,8 @@ class _Front:
     def __init__(self, exe: str, port: int, spec: FrontSpec, on_line: Callable[[str], None]) -> None:
         self.port, self.spec = port, spec
         self.xray = Xray(exe, on_line)
-        self.error = ""   # почему не работает; пусто — слушает порт
+        self.opened = False  # порт открыт; запускается или не работает — False
+        self.error = ""      # почему не работает; пусто — слушает порт или запускается
         self.backoff = Backoff()
 
 
@@ -42,7 +43,7 @@ class Fronts:
     def up(self, port: int) -> bool:
         """Передний порта запущен и открыл порт."""
         f = self._fronts.get(port)
-        return bool(f and not f.error and f.xray.alive)
+        return bool(f and f.opened and f.xray.alive)
 
     def apply(self, want: dict[int, FrontSpec]) -> None:
         """Передние процессы портов want: лишние останавливаются, новые и с другой спецификацией запускаются."""
@@ -109,6 +110,7 @@ class Fronts:
     def _start(self, f: _Front, check_busy: bool = False) -> None:
         """check_busy — порт, который не слушал свой передний: занят ли он другой программой. После своего процесса
         не проверяется: ОС может освободить порт не сразу."""
+        f.opened = False
         if check_busy and not loopback.port_free(f.port):
             self._failed(f, T.xray.port_busy, T.xray.port_busy)
             return
@@ -120,7 +122,7 @@ class Fronts:
         if detail:
             self._failed(f, detail, T.xray.front_failed)
             return
-        f.error = ""
+        f.error, f.opened = "", True
         f.backoff.started()
         self._events.send(CoreEvent.FRONT, {"port": f.port, "ok": True, "error": ""})
 
