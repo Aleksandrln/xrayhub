@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from common.texts import T
 from .errors import LinkError
-from .models import Server, main_outbound, ob_address
+from .models import Server, flatten, main_outbound, ob_address
 
 
 def _b64decode(s: str) -> bytes:
@@ -125,11 +125,10 @@ def _vless_trojan(link: str, proto: str) -> Server:
     if not secret:
         raise LinkError(T.parse.no_id)
     if proto == "vless":
-        settings = {"vnext": [{"address": host, "port": port, "users": [_clean({
-            "id": secret, "encryption": q.get("encryption") or "none", "flow": q.get("flow"),
-        })]}]}
+        settings = _clean({"address": host, "port": port, "id": secret,
+                           "encryption": q.get("encryption") or "none", "flow": q.get("flow")})
     else:
-        settings = {"servers": [{"address": host, "port": port, "password": secret}]}
+        settings = {"address": host, "port": port, "password": secret}
         q.setdefault("security", "tls")
     ob = {"protocol": proto, "settings": settings, "streamSettings": _stream(q, host)}
     return _link_server(u.fragment, proto, host, port, link, ob)
@@ -150,9 +149,10 @@ def _vmess(link: str) -> Server:
         "serviceName": j.get("path") if net == "grpc" else None,
     }
     q = {k: str(v) for k, v in q.items() if v}
-    ob = {"protocol": "vmess", "settings": {"vnext": [{"address": host, "port": port, "users": [{
-        "id": j["id"], "alterId": int(j.get("aid") or 0), "security": j.get("scy") or "auto",
-    }]}]}, "streamSettings": _stream(q, host)}
+    ob = {"protocol": "vmess", "settings": {
+        "address": host, "port": port, "id": j["id"], "alterId": int(j.get("aid") or 0),
+        "security": j.get("scy") or "auto",
+    }, "streamSettings": _stream(q, host)}
     return _link_server(j.get("ps") or "", "vmess", host, port, link, ob)
 
 
@@ -173,19 +173,19 @@ def _shadowsocks(link: str) -> Server:
     method, password = _userinfo(userinfo)
     u = urlsplit("//" + hostport)
     host, port = _hostport(u)
-    ob = {"protocol": "shadowsocks", "settings": {"servers": [
-        {"address": host, "port": port, "method": method, "password": password}]}}
+    ob = {"protocol": "shadowsocks",
+          "settings": {"address": host, "port": port, "method": method, "password": password}}
     return _link_server(frag, "shadowsocks", host, port, link, ob)
 
 
 def _socks_http(link: str, proto: str) -> Server:
     u = urlsplit(link)
     host, port = _hostport(u)
-    srv: dict = {"address": host, "port": port}
+    settings: dict = {"address": host, "port": port}
     if u.username:
         user, pwd = (_userinfo(u.username) if u.password is None else (unquote(u.username), unquote(u.password)))
-        srv["users"] = [{"user": user, "pass": pwd}]
-    ob = {"protocol": proto, "settings": {"servers": [srv]}}
+        settings |= {"user": user, "pass": pwd}
+    ob = {"protocol": proto, "settings": settings}
     if proto == "http" and link.startswith("https://"):
         ob["streamSettings"] = {"security": "tls", "tlsSettings": {"serverName": host}}
     return _link_server(u.fragment, proto, host, port, link, ob)
@@ -264,8 +264,9 @@ def _server_from_json(cfg: dict, index: int = 0) -> Server:
     ob = main_outbound(cfg)
     if not ob:
         raise LinkError(T.parse.no_outbound)
-    host, port = ob_address(ob)
     raw = json.dumps(cfg, sort_keys=True, ensure_ascii=False)
+    flatten(cfg["outbounds"])
+    host, port = ob_address(ob)
     name = cfg.get("remarks") or f"json-{index + 1}"
     return Server(name, ob["protocol"], host, port, raw, config=cfg)
 

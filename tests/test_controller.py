@@ -1,4 +1,4 @@
-"""Controller: вид окна, отложенная запись state.json, порт для запросов программы, версии ядер."""
+"""Controller: вид окна, отложенная запись state.json, порт для запросов программы, замена старого xray."""
 import json
 import threading
 
@@ -7,8 +7,9 @@ from app.controller import Controller
 from app.state.catalog import MANUAL, Catalog
 from app.state.models import Group, Subscription
 from app.state.store import Store
+from common.events import Event
 from engine import exes
-from fakes import LOADED, FakeCore, FakeFronts, loaded, saved, servers
+from fakes import LOADED, FakeCore, FakeFronts, drain, loaded, saved, servers
 
 
 def test_collapsed_persists(ctrl):
@@ -98,16 +99,20 @@ def test_group_port(ctrl, monkeypatch):
     assert port() == 0
 
 
-def test_check_cores(ctrl, monkeypatch):
-    """Версии ядер для тоста «Сохранено»: номера, предупреждение о непроверенной версии xray и о роутере, которого нет
-    или который не запускается; ошибка xray — без версий."""
-    xray = exes._tested("xray")
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, "Xray 1.2.3 (Xray, Penetrates Everything.)"))
-    monkeypatch.setattr(exes, "check_router", lambda path: (True, "sb-router, sing-box v1.14.2"))
-    ok, versions, notes = ctrl.check_cores()
-    assert ok and versions == "xray 1.2.3 · sing-box 1.14.2" and "1.2.3" in notes and xray in notes
-    monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))
-    monkeypatch.setattr(exes, "check_router", lambda path: (False, "нет"))
-    assert ctrl.check_cores() == (True, f"xray {xray}", "нет")
-    monkeypatch.setattr(exes, "check_xray", lambda path: (False, "Не найден"))
-    assert ctrl.check_cores() == (False, "Не найден", "")
+def test_old_xray_replaced(ctrl, monkeypatch, inline_pool):
+    """Перезапуск ядра со старым xray в настройках: ядро, порты и пинги — на встроенном, тост; путь в настройках
+    прежний. xray из настроек подходит — без тоста, даже если о нём есть предупреждение."""
+    picks = {"old": exes.XrayPick("own", "2.0", "старый"), "new": exes.XrayPick("new", "99.1", "не проверялся")}
+    monkeypatch.setattr(exes, "pick_xray", picks.get)
+    pinged = []
+    monkeypatch.setattr(ctrl.pings, "check", lambda servers, xray, *a: pinged.append(xray))
+
+    def errors(path):
+        ctrl.store.settings.xray_path = path
+        ctrl.restart_core()
+        ctrl.probe.ping([])
+        assert ctrl.store.settings.xray_path == path
+        return [e for e in drain(ctrl) if e[0] == Event.ERROR]
+    assert errors("old") == [(Event.ERROR, "старый")] and ctrl.ports.xray == "own"
+    assert errors("new") == [] and ctrl.ports.xray == "new"
+    assert pinged == ["own", "new"]

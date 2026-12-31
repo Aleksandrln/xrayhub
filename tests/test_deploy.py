@@ -85,11 +85,35 @@ def test_untested_version():
     cores = tomllib.loads((_DEPLOY / "config" / "cores.toml").read_text("utf-8"))
     xray = cores["xray"]["version"]
     assert exes._tested("xray") == xray and exes._tested("nope") == ""
-    assert exes.untested("xray", f"Xray {xray} (Xray, Penetrates Everything.) abc (go1.25 windows/amd64)") == ""
-    note = exes.untested("xray", "Xray 1.13.0 (Xray, Penetrates Everything.)")
+    assert exes._untested(xray) == ""
+    note = exes._untested("1.13.0")
     assert "1.13.0" in note and xray in note
     assert exes.number("sb-router, sing-box v1.14.2") == "1.14.2"
     assert exes.number("strange") == "strange"
+
+
+def test_outdated_xray():
+    """Старее base.version.min шаблона — по числам, а не как строки; ядро сборки не старее."""
+    low = exes.min_version()
+    assert exes._outdated("26.9.30")
+    assert not any(map(exes._outdated, (low, "27.1", exes._tested("xray"), "dev")))   # dev: решает сам xray
+
+
+def test_pick_xray(monkeypatch):
+    """Свой xray старее нужного — встроенный, с причиной; остальные случаи — путь из настроек."""
+    tested = exes._tested("xray")
+    versions = {"own": tested, "old": "26.9.30", "new": "99.1"}
+    monkeypatch.setattr(exes, "find_exe", lambda name: "own")
+    monkeypatch.setattr(exes, "_check", lambda path, *a: (
+        (True, f"Xray {versions[path]} (Xray, Penetrates Everything.)") if path in versions else (False, "нет файла")))
+    exe, version, note = exes.pick_xray("old")
+    assert (exe, version) == ("own", tested) and "26.9.30" in note and exes.min_version() in note
+    assert exes.pick_xray("own") == ("own", tested, "")
+    assert exes.pick_xray("new") == ("new", "99.1", exes._untested("99.1"))
+    assert exes.pick_xray("нет") == ("нет", "", "нет файла")
+    versions["own"] = "26.1.1"     # встроенный тоже не подходит: ошибку покажет запуск
+    exe, version, note = exes.pick_xray("old")
+    assert (exe, version) == ("old", "") and "26.9.30" in note
 
 
 @pytest.mark.parametrize("culture", ["ru-RU", "en-US"])

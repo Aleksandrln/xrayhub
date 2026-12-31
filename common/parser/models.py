@@ -7,11 +7,21 @@ from dataclasses import asdict, dataclass, field
 _PROXY_PROTOCOLS = {"vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard", "masque"}
 
 
+def flatten(outbounds: list[dict]) -> None:
+    """Сервер и пользователь — из settings.vnext и settings.servers прямо в settings: вложенный вид xray 26.12.22
+    удалил, но панели ещё отдают его в xray-JSON подписок."""
+    for ob in outbounds:
+        settings = ob.get("settings") or {}
+        if nodes := settings.get("vnext") or settings.get("servers"):
+            node = nodes[0]
+            user = (node.get("users") or [{}])[0]
+            ob["settings"] = {k: v for k, v in (node | user | settings).items()
+                              if k not in ("vnext", "servers", "users")}
+
+
 def _user(settings: dict) -> str:
-    """uuid или пароль первого пользователя outbound."""
-    node = (settings.get("vnext") or settings.get("servers") or [settings])[0]
-    user = (node.get("users") or [node])[0]
-    return str(user.get("id") or user.get("password") or user.get("user") or "")
+    """uuid, пароль или логин пользователя outbound."""
+    return str(settings.get("id") or settings.get("password") or settings.get("user") or "")
 
 
 def ob_address(ob: dict) -> tuple[str, int]:
@@ -20,8 +30,7 @@ def ob_address(ob: dict) -> tuple[str, int]:
     if ob.get("protocol") == "wireguard":
         host, _, port = ((s.get("peers") or [{}])[0].get("endpoint") or "").rpartition(":")
         return host.strip("[]"), int(port) if port.isdigit() else 0
-    node = (s.get("vnext") or s.get("servers") or [s])[0]
-    return str(node.get("address", "")), int(node.get("port") or 0)
+    return str(s.get("address", "")), int(s.get("port") or 0)
 
 
 def ob_tls(ob: dict) -> dict:

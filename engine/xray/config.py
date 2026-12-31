@@ -35,6 +35,7 @@ _OWN_OUTBOUNDS = ("direct", "block")  # цели PortRule, кроме групп
 _LOCAL_PROTOCOLS = ("socks", "http", "mixed")
 DEFAULT_PROBE_URL = "http://www.gstatic.com/generate_204"
 _TEMPLATE_PATH = paths.ASSETS / "xray.toml"
+_BLOCK_ALL = [{"action": "block", "delay": 0, "logLevel": "none"}]  # firewall у freedom: отбросить всё сразу
 
 _VAR = re.compile(r"\$\{(\w+)\}")
 
@@ -42,14 +43,19 @@ _VAR = re.compile(r"\$\{(\w+)\}")
 def _load_templates(path: Path = _TEMPLATE_PATH) -> dict:
     t = tomllib.loads(path.read_text("utf-8"))
     obs = t["base"]["outbounds"]
-    if not obs or obs[0].get("protocol") != "blackhole":
-        raise ValueError(T.xray.base_blackhole.format(path=path))
+    if not obs or obs[0].get("settings", {}).get("firewall") != _BLOCK_ALL:
+        raise ValueError(T.xray.base_block.format(path=path))
     if t["base"]["routing"].get("rules") or t["base"]["routing"].get("balancers"):
         raise ValueError(T.xray.base_routing.format(path=path))
     return t
 
 
 _TEMPLATES = _load_templates()
+
+
+def min_version() -> str:
+    """Самый старый xray, который запускается с шаблоном."""
+    return _TEMPLATES["base"]["version"]["min"]
 
 
 def _render(node: Any, **env: Any) -> Any:

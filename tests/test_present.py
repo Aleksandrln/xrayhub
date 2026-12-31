@@ -137,7 +137,7 @@ def test_off_fate():
     g = Group("США", port=1, enabled=True)
     store.groups[:] = [g]
     up = {True}
-    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: x is g and True in up))
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(route_up=lambda x: x is g and True in up))
     store.rules.others.action = BLOCK
     assert off_fate(ctrl) == T.groups.off_block
     store.rules.others.action, store.rules.others.group_id = GROUP, g.id
@@ -151,12 +151,12 @@ def test_off_fate():
 
 def test_rule_target_off_group():
     """Выключенная группа: правило пропускается — трафик как у «Все остальные» (off_fate); сами «Все остальные»
-    через неё и группа, у которой не поднят порт, — on_port_down."""
+    через неё и группа, сервер которой не поднялся, — on_port_down."""
     store = Store()
     g = Group("США", port=1, enabled=False)
     store.groups[:] = [g]
     store.settings.on_port_down = BLOCK
-    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(group_up=lambda x: False))
+    ctrl = SimpleNamespace(store=store, ports=SimpleNamespace(route_up=lambda x: False))
     others, rule = store.rules.others, Rule(processes=["a.exe"], action=GROUP, group_id=g.id)
     others.action, others.group_id = GROUP, g.id
 

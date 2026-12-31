@@ -641,6 +641,8 @@ untested = "{name} {got} has not been tested with XrayHub (tested with {version}
 
 [xray]
 not_found = "xray.exe not found — set the path in Settings"
+outdated = "xray {got} is not supported: {min} or newer is required"
+fallback = "{problem}. Using the bundled one: change the xray path in Settings or clear it"
 start_failed = "could not start xray: {error}"
 exited_at_start = "xray exited at startup:\n{lines}"
 exited = "xray exited unexpectedly (code {code}):\n{lines}"
@@ -660,7 +662,7 @@ front_failed_log = "[xrayhub] ERROR port {port}: {error}"
 front_timeout = "xray did not open the port in {sec} s"
 front_retry = "[xrayhub] WARN port {port}: restarting in {delay} s"
 unsupported = "the server config is not supported: {error}"
-base_blackhole = "{path}: the first base outbound must be blackhole"
+base_block = "{path}: the first base outbound must drop all traffic (firewall block)"
 base_routing = "{path}: rules and balancers in base.routing must be empty — hot reconfiguration replaces them entirely"
 no_outbounds = "the config has no outbounds"
 

@@ -12,6 +12,7 @@ from common import loopback
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
+from engine import exes
 from engine.routing.plan import HubGroup
 from engine.status import CoreEvent, GroupStats, State, Status
 from engine.xray import config as xray_config
@@ -69,11 +70,12 @@ class Ports:
         self._auth: tuple[str, str] | None = None  # Settings.port_auth
         self._port_rules: list[xray_config.PortRule] = []  # правила без приложений для портов
         self._dirty = False                  # apply или set_port_rules не переданы ядру
+        self.xray = settings.xray_path       # какой xray запускается; выбирает restart: `version` — не из потока GUI
         self.core, self._fronts = self._new_core(settings)
 
     def _new_core(self, s: Settings) -> tuple[XrayCore, Fronts]:
-        return (XrayCore(s.xray_path, self._on_core, self.secret, s.loglevel, s.probe_url),
-                Fronts(s.xray_path, self._on_front, s.loglevel))
+        return (XrayCore(self.xray, self._on_core, self.secret, s.loglevel, s.probe_url),
+                Fronts(self.xray, self._on_front, s.loglevel))
 
     @property
     def hub_port(self) -> int:
@@ -174,13 +176,17 @@ class Ports:
         self._fronts.restart({p for p, group in self._ports.items() if group in switched})
 
     def restart(self, settings: Settings) -> None:
-        """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Группы и пользователи хаба
-        передаются заново: apply, set_port_rules."""
+        """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Вместо старого xray — встроенный,
+        с тостом (exes.pick_xray). Группы и пользователи хаба передаются заново: apply, set_port_rules."""
+        xray = exes.pick_xray(settings.xray_path)
+        if xray.exe != settings.xray_path:
+            self._post_event(Event.ERROR, xray.note)
         self.core.stop()
         self._fronts.close()
         self._loaded, self._ports = {}, {}
         self._port_rules, self._dirty = [], False
         self._front_errors.clear()
+        self.xray = xray.exe
         self.core, self._fronts = self._new_core(settings)
 
     def close(self) -> None:

@@ -21,6 +21,7 @@ from .groups import GroupList
 from .models import Group, Ref, Rule, Settings, Subscription, new_id
 from .rules import RuleList
 from .store import Store
+from .upgrade import upgrade_server
 
 SETTINGS, SUBS, GROUPS = "settings", "subscriptions", "groups"
 PARTS = (SETTINGS, SUBS, GROUPS)
@@ -84,7 +85,7 @@ def write(path: Path, files: dict[str, bytes]) -> None:
 
 
 def _archived_server(d: dict) -> Server:
-    return Server.from_dict({k: v for k, v in d.items() if k in _SERVER_FIELDS})
+    return Server.from_dict({k: v for k, v in upgrade_server(d).items() if k in _SERVER_FIELDS})
 
 
 class _Taker:

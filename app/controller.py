@@ -89,19 +89,9 @@ class Controller:
         self._save_queued = False
         self.store.save()
 
-    def check_cores(self) -> tuple[bool, str, str]:
-        """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
-        предупреждения: версия xray не из cores.toml, роутера нет или он не запускается)."""
-        ok, line = exes.check_xray(self.store.settings.xray_path)
-        if not ok:
-            return False, line, ""
-        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [exes.untested(exes.XRAY, line)]
-        ok, line = exes.check_router(self.tun.exe)
-        if ok:
-            versions.append(f"sing-box {exes.number(line)}")
-        else:
-            notes.append(line)
-        return True, " · ".join(versions), " · ".join(n for n in notes if n)
+    def check_cores(self) -> tuple[exes.XrayPick, tuple[bool, str]]:
+        """Запуск `version` ядер: какой xray работает (exes.pick_xray) и роутер (exes.check_router)."""
+        return exes.pick_xray(self.store.settings.xray_path), exes.check_router(self.tun.exe)
 
     def xray_missing(self) -> str:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""
@@ -113,7 +103,7 @@ class Controller:
         return next((self.ports.open(g) for g in groups if self.ports.group_up(g)), None)
 
     def _block_network(self) -> Guard | None:
-        return self.tun.block_network([self.store.settings.xray_path, self.tun.exe])
+        return self.tun.block_network([self.ports.xray, self.tun.exe])
 
     def updated(self, report: Report) -> None:
         """Программу запустила консоль обновления, до sync: состояние TUN — ей. Маршрутизация включается: до обновления
@@ -168,7 +158,8 @@ class Controller:
             self.ports.push()  # маршрутизация не дошла до хаба — группы всё равно в ядро
 
     def restart_core(self) -> None:
-        """Пересоздать ядро и передние процессы (после смены пути к xray, loglevel, адреса проверки)."""
+        """Пересоздать ядро и передние процессы (при старте программы, после смены пути к xray, loglevel, адреса
+        проверки)."""
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:

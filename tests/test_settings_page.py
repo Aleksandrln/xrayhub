@@ -6,10 +6,12 @@ import pytest
 
 from app.state.models import Settings
 from common.texts import T
-from gui.kit.theme import GREEN, YELLOW
+from engine.exes import XrayPick
+from gui.kit.theme import GREEN, RED, YELLOW
 from gui.pages import settings
 
-_VERSIONS = "xray 1.0"   # строка версий из заглушки Controller.check_cores
+_XRAY = XrayPick("/x/xray.exe", "1.0", "")
+_CORES = _XRAY, (True, "sb-router, sing-box v1.14.2")   # ответ Controller.check_cores: всё в порядке
 
 
 def _page(ctrl: SimpleNamespace, background, **window) -> tuple[settings.SettingsPage, SimpleNamespace]:
@@ -20,35 +22,44 @@ def _page(ctrl: SimpleNamespace, background, **window) -> tuple[settings.Setting
 
 
 def test_settings_check_in_background():
-    """Сохранение: настройки применяются сразу, `xray version` — в work (фон), тост — в then."""
+    """Сохранение: настройки применяются сразу, `version` ядер — в work (фон), тост и предупреждения — в then."""
     calls, jobs, toasts = [], [], []
     store = SimpleNamespace(settings=Settings())
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
-                           check_cores=lambda: calls.append(store.settings.xray_path) or (True, _VERSIONS, ""))
+                           check_cores=lambda: calls.append(store.settings.xray_path) or _CORES)
     page, prefs = _page(ctrl, lambda work, then: jobs.append((work, then)), toast=lambda *a: toasts.append(a))
     prefs.xray = " /x/xray.exe "
     page._on_save()
     assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
-    work, then = jobs.pop()
+    [(work, then)] = jobs
     then(work())
-    assert calls == ["/x/xray.exe"] and toasts == [(T.settings.saved.format(version=_VERSIONS), GREEN)]
-    then((True, _VERSIONS, "warn"))
-    assert toasts[-1] == (T.settings.saved.format(version="warn"), YELLOW)
+    assert calls == ["/x/xray.exe"] and prefs.xray_warning == ""
+    then((_XRAY._replace(note="старый"), (False, "нет роутера")))
+    assert prefs.xray_warning == "старый" and prefs.router_note == "нет роутера"
+    then((XrayPick("/x/xray.exe", "", "сбой"), _CORES[1]))
+    assert toasts == [(T.settings.saved.format(version="xray 1.0 · sing-box 1.14.2"), GREEN),
+                      (T.settings.saved.format(version="старый · нет роутера"), YELLOW), ("сбой", RED)]
 
 
-def test_settings_router_version(monkeypatch):
-    """Подсказка «sing-box»: версия роутера — в фоне при открытии страницы; ошибка — её текст и новая попытка при
-    следующем открытии, узнанная версия — без повторного запуска."""
-    answers = [(False, "не запускается"), (True, "sb-router, sing-box v1.14.2")]
-    monkeypatch.setattr(settings.exes, "check_router", lambda path: answers.pop(0))
-    ctrl = SimpleNamespace(store=SimpleNamespace(settings=Settings()), tun=SimpleNamespace(exe="/x/sb-router"))
+def test_empty_xray_path_is_bundled(monkeypatch):
+    """Поле пути к xray очищено — в настройках и в поле сразу путь встроенного."""
+    monkeypatch.setattr(settings.exes, "find_exe", lambda name: "own")
+    store = SimpleNamespace(settings=Settings(xray_path="old"))
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new), check_cores=None)
+    page, prefs = _page(ctrl, lambda work, then: None)
+    prefs.xray = " "
+    page._on_save()
+    assert store.settings.xray_path == prefs.xray == "own"
+
+
+def test_settings_cores_on_open():
+    """Страница открыта: версия sing-box («…» — до ответа) и предупреждение под путём к xray, без тоста."""
+    ctrl = SimpleNamespace(store=SimpleNamespace(settings=Settings()),
+                           check_cores=lambda: (_XRAY._replace(note="старый"), _CORES[1]))
     page, prefs = _page(ctrl, lambda work, then: then(work()))
-    assert len(answers) == 2 and prefs.router_note == T.settings.router_note.format(version="…")
-    page.check_router()
-    assert prefs.router_note == "не запускается"
-    page.check_router()
-    page.check_router()
-    assert not answers and prefs.router_note == T.settings.router_note.format(version="1.14.2")
+    assert prefs.router_note == T.settings.router_note.format(version="…")
+    page.check_cores()
+    assert prefs.router_note == T.settings.router_note.format(version="1.14.2") and prefs.xray_warning == "старый"
 
 
 @pytest.mark.parametrize("button", ["_on_apply_language", "_on_save"])

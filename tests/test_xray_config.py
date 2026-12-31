@@ -34,8 +34,8 @@ def test_front_config():
     ib, ob = c["inbounds"][0], c["outbounds"][0]
     assert (ib["listen"], ib["port"], ib["protocol"], ib["settings"]) == ("0.0.0.0", 10808, "mixed",
                                                                           {"auth": "noauth", "udp": True})
-    assert ob["protocol"] == "vless" and ob["settings"]["vnext"] == [
-        {"address": "127.0.0.1", "port": 20001, "users": [{"id": "uuid-1", "encryption": "none"}]}]
+    assert ob["protocol"] == "vless" and ob["settings"] == {"address": "127.0.0.1", "port": 20001, "id": "uuid-1",
+                                                           "encryption": "none"}
     assert c["log"] == {"loglevel": "error", "access": "none"}
     c = xray_config.front_config(10808, replace(spec, auth=("u", "p")))
     assert c["inbounds"][0]["settings"] == {"auth": "password", "udp": True,
@@ -49,7 +49,7 @@ def test_batch_config_binds_rules_to_own_inbound():
              for p in (30001, 30002)}
     c = xray_config.batch_config(frags)
     assert [(i["port"], i["protocol"]) for i in c["inbounds"]] == [(30001, "mixed"), (30002, "mixed")]
-    assert c["outbounds"][0]["protocol"] == "blackhole"         # маршрут по умолчанию — block, а не первый сервер
+    assert c["outbounds"][0]["tag"] == "block"                  # маршрут по умолчанию — block, а не первый сервер
     assert [r["inboundTag"] for r in c["routing"]["rules"]] == [["in-30001"], ["in-30002"]]
     assert "api" not in c
 
@@ -63,7 +63,8 @@ def test_template_requires_block_first(tmp_path):
 
 def test_template_requires_empty_routing(tmp_path):
     p = tmp_path / "xray.toml"
-    p.write_text('[[base.outbounds]]\ntag = "block"\nprotocol = "blackhole"\n'
+    p.write_text('[[base.outbounds]]\ntag = "block"\nprotocol = "freedom"\n'
+                 'settings.firewall = [{ action = "block", delay = 0, logLevel = "none" }]\n'
                  '[base.routing]\nrules = [{ outboundTag = "direct" }]\n', "utf-8")
     with pytest.raises(ValueError):
         xray_config._load_templates(p)
