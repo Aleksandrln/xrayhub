@@ -161,6 +161,7 @@ export global Prefs {
     in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
     in-out property <bool> autostart;
     in-out property <string> xray;
+    in property <string> xray-warning;  // свой xray не подходит, не найден или не проверялся; "" — всё в порядке
     in property <string> router-note;  // версия sing-box в роутере или почему он не запускается
     in-out property <bool> lan;
     in-out property <bool> port-lock;  // порты групп — по логину и паролю
@@ -236,6 +237,7 @@ component TextField inherits Field {
 // Путь к файлу: поле и, где есть диалог выбора, «Обзор…».
 component PathField inherits Field {
     in-out property <string> path;
+    in property <string> warning;
     callback browse();
     HorizontalLayout {
         spacing: 6px;
@@ -244,6 +246,10 @@ component PathField inherits Field {
             text: T.settings.browse;
             clicked => { root.browse(); }
         }
+    }
+    if root.warning != "": FieldHint {
+        text: root.warning;
+        color: Theme.yellow;
     }
 }
 
@@ -392,6 +398,7 @@ export component SettingsPage inherits Rectangle {
                         PathField {
                             label: T.settings.xray;
                             hint: T.settings.xray_hint;
+                            warning: Prefs.xray-warning;
                             path <=> Prefs.xray;
                             browse => { Prefs.browse-xray(); }
                         }

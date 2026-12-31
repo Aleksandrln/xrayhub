@@ -76,16 +76,14 @@ def check_xray(path: str) -> tuple[bool, str]:
 
 
 def usable_xray(path: str) -> tuple[str, str]:
-    """(какой xray запускать, предупреждение): path из настроек, а если он старее min_version — встроенный. Запускает
-    `version`, если path — не встроенный."""
+    """(какой xray запускать, чем не подошёл path): path из настроек, а если он старее min_version — встроенный.
+    Запускает `version`, если path — не встроенный."""
     own = find_exe(XRAY)
     if not own or Path(path) == Path(own):
         return path, ""
     ok, line = _check(path, missing(path), Xray)
-    if ok and (problem := _outdated(line)):
-        ok, line = check_xray(own)
-        if ok:
-            return own, T.xray.fallback.format(problem=problem, version=number(line))
+    if ok and (problem := _outdated(line)) and check_xray(own)[0]:
+        return own, problem
     return path, ""
 
 

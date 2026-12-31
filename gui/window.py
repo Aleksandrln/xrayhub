@@ -202,6 +202,7 @@ class MainWindow:
             self._conns.poll()
         elif key == "settings":
             self._settings.check_router()
+            self._settings.check_xray()
 
     def show_rules(self, group_id: str) -> None:
         """Страница «Правила» с правилами группы."""

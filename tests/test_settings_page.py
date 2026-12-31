@@ -24,12 +24,14 @@ def test_settings_check_in_background():
     calls, jobs, toasts = [], [], []
     store = SimpleNamespace(settings=Settings())
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
-                           check_cores=lambda: calls.append(store.settings.xray_path) or (True, _VERSIONS, ""))
+                           xray_note=lambda: "старый", check_cores=lambda: calls.append(store.settings.xray_path) or (True, _VERSIONS, ""))
     page, prefs = _page(ctrl, lambda work, then: jobs.append((work, then)), toast=lambda *a: toasts.append(a))
     prefs.xray = " /x/xray.exe "
     page._on_save()
     assert store.settings.xray_path == "/x/xray.exe" and not calls and not toasts
-    work, then = jobs.pop()
+    (note, show), (work, then) = jobs
+    show(note())
+    assert prefs.xray_warning == "старый"
     then(work())
     assert calls == ["/x/xray.exe"] and toasts == [(T.settings.saved.format(version=_VERSIONS), GREEN)]
     then((True, _VERSIONS, "warn"))
@@ -58,7 +60,7 @@ def test_language_applied_at_once(restore_language, button):
     redraws = []
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
                            set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
-                           sync=lambda: redraws.append("sync"), check_cores=None)
+                           sync=lambda: redraws.append("sync"), check_cores=None, xray_note=None)
     page, p = _page(ctrl, lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))
     getattr(page, button)()
     assert not redraws                                         # язык не менялся

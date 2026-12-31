@@ -105,13 +105,13 @@ def test_outdated_xray(monkeypatch):
 
 
 def test_usable_xray(monkeypatch):
-    """Свой xray старее нужного — запускается встроенный, с предупреждением; остальные случаи — путь из настроек."""
+    """Свой xray старее нужного — запускается встроенный, с причиной; остальные случаи — путь из настроек."""
     tested = exes._tested("xray")
     versions = {"own": tested, "old": "26.9.30", "new": "99.1"}
     monkeypatch.setattr(exes, "find_exe", lambda name: "own")
     monkeypatch.setattr(exes, "_check", lambda path, *a: (path in versions, f"Xray {versions.get(path)} (Xray)"))
-    exe, note = exes.usable_xray("old")
-    assert exe == "own" and "26.9.30" in note and tested in note
+    exe, problem = exes.usable_xray("old")
+    assert exe == "own" and "26.9.30" in problem and exes.min_version() in problem
     assert [exes.usable_xray(p) for p in ("own", "new", "нет")] == [("own", ""), ("new", ""), ("нет", "")]
     versions["own"] = "26.1.1"     # встроенный тоже не подходит: ошибку покажет запуск
     assert exes.usable_xray("old") == ("old", "")

@@ -69,6 +69,7 @@ class SettingsPage:
             self._win.ctrl.sync()   # причины сбоя в состоянии ядер — тоже на новом языке
             self._show_system_lang()
             self._show_router()
+            self.check_xray()
 
     def _show_router(self) -> None:
         """Подсказка «sing-box»: версия (до ответа роутера — «…») или почему он не запускается."""
@@ -83,6 +84,13 @@ class SettingsPage:
     def _on_router(self, result: tuple[bool, str]) -> None:
         self._router = result
         self._show_router()
+
+    def check_xray(self) -> None:
+        """Страница открыта, настройки сохранены: предупреждение под путём к xray, в пуле окна."""
+        self._win.background(self._win.ctrl.xray_note, self._on_xray)
+
+    def _on_xray(self, note: str) -> None:
+        self._win.ui.Prefs.xray_warning = note
 
     def _show(self) -> None:
         """Поля формы — из настроек."""
@@ -134,7 +142,9 @@ class SettingsPage:
             port_login=auth[0], port_password=auth[1], probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
             auto_refresh=p.auto_refresh))
+        p.xray = ctrl.store.settings.xray_path   # пустой — уже путь встроенного
         self._show_saved_port_auth()
+        self.check_xray()
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)
@@ -196,6 +206,7 @@ class SettingsPage:
         """Архив загружен: настройки могли смениться."""
         self._apply_language()
         self._show()
+        self.check_xray()
 
     def _on_checked(self, result: tuple[bool, str, str]) -> None:
         """Итог `version` ядер (пул окна): настройки уже применены, тост — версии, предупреждение или что не так."""

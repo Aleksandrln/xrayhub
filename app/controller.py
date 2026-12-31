@@ -13,6 +13,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from common.events import Event
+from common.texts import T
 from common.threads import ThreadPool
 from engine import exes
 from engine.status import State
@@ -93,17 +94,27 @@ class Controller:
         """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
         предупреждения: вместо старого xray работает встроенный, версия xray не из cores.toml, роутера нет или он
         не запускается)."""
-        exe, note = exes.usable_xray(self.store.settings.xray_path)
+        exe, problem = exes.usable_xray(self.store.settings.xray_path)
         ok, line = exes.check_xray(exe)
         if not ok:
             return False, line, ""
-        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [note or exes.untested(exes.XRAY, line)]
+        versions = [f"{exes.XRAY} {exes.number(line)}"]
+        notes = [T.xray.fallback.format(problem=problem) if problem else exes.untested(exes.XRAY, line)]
         ok, line = exes.check_router(self.tun.exe)
         if ok:
             versions.append(f"sing-box {exes.number(line)}")
         else:
             notes.append(line)
         return True, " · ".join(versions), " · ".join(n for n in notes if n)
+
+    def xray_note(self) -> str:
+        """Предупреждение под путём к xray в настройках: вместо него работает встроенный, не найден, не запускается,
+        версия не проверялась; пусто — всё в порядке. Запускает `version`: не из потока GUI."""
+        exe, problem = exes.usable_xray(self.store.settings.xray_path)
+        if problem:
+            return T.settings.xray_replaced.format(problem=problem)
+        ok, line = exes.check_xray(exe)
+        return exes.untested(exes.XRAY, line) if ok else line
 
     def xray_missing(self) -> str:
         """Что не так с путём к xray, без запуска; пусто — файл есть."""
@@ -127,7 +138,10 @@ class Controller:
     # --- настройки и вид окна ---
 
     def update_settings(self, new: Settings) -> None:
-        """Сохранить настройки; изменения конфига ядра перезапускают его, роутер получает новый конфиг."""
+        """Сохранить настройки; изменения конфига ядра перезапускают его, роутер получает новый конфиг. Пустой путь
+        к xray — встроенный."""
+        if not new.xray_path:
+            new = replace(new, xray_path=exes.find_exe(exes.XRAY))
         old, self.store.settings = self.store.settings, new
         self._save_soon()
         self.post_event(Event.GROUPS)  # адрес прослушивания в карточках групп
@@ -175,8 +189,8 @@ class Controller:
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:
-        if note := self.ports.restart(self.store.settings):
-            self.post_event(Event.ERROR, note)
+        if problem := self.ports.restart(self.store.settings):
+            self.post_event(Event.ERROR, T.xray.fallback.format(problem=problem))
         self._sync()
 
     # --- маршрутизация по приложениям ---

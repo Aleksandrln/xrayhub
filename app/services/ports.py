@@ -177,15 +177,16 @@ class Ports:
 
     def restart(self, settings: Settings) -> str:
         """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Группы и пользователи хаба
-        передаются заново: apply, set_port_rules. Возвращает предупреждение exes.usable_xray."""
+        передаются заново: apply, set_port_rules. Возвращает, чем не подошёл xray из настроек
+        (exes.usable_xray)."""
         self.core.stop()
         self._fronts.close()
         self._loaded, self._ports = {}, {}
         self._port_rules, self._dirty = [], False
         self._front_errors.clear()
-        self.xray, note = exes.usable_xray(settings.xray_path)
+        self.xray, problem = exes.usable_xray(settings.xray_path)
         self.core, self._fronts = self._new_core(settings)
-        return note
+        return problem
 
     def close(self) -> None:
         self._fronts.close()
