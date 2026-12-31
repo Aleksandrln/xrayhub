@@ -40,6 +40,7 @@
 | `state/models.py` | данные: `Settings`, `Subscription`, `Group`, `Ref`, `Rule`, `View` |
 | `state/catalog.py`, `state/groups.py`, `state/rules.py` | подписки и серверы; списки групп и правил |
 | `state/store.py`, `state/archive.py` | `state.json` и операции над несколькими коллекциями; архив настроек |
+| `state/upgrade.py` | временные переводы данных, сохранённых прежними версиями |
 | `services/ports.py` | `Ports`: группы → серверы в `XrayCore` и передние процессы |
 | `services/routing.py`, `services/tun.py` | `Routing`: правила → xray и роутер; `Tun`: роутер, конфликтующие программы |
 | `services/loader.py`, `services/updates.py`, `services/conns.py` | загрузка подписок; обновление программы; соединения роутера |

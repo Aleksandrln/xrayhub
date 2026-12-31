@@ -14,8 +14,9 @@ from .catalog import MANUAL, Catalog
 from .groups import GroupList
 from .models import GROUP, Group, Rule, Settings, Subscription, View
 from .rules import RuleList, is_place
+from .upgrade import upgrade_server
 
-# Формат state.json; при загрузке не проверяется — переводов из старых форматов нет.
+# Формат state.json; при загрузке не проверяется: переводы (upgrade.py) узнают прежний вид по самим данным.
 _VERSION = 1
 
 
@@ -45,7 +46,7 @@ class _State(NamedTuple):
 
 
 def _parse(d: dict) -> _State:
-    servers = {k: [Server.from_dict(s) for s in v] for k, v in d.get("servers", {}).items()}
+    servers = {k: [Server.from_dict(upgrade_server(s)) for s in v] for k, v in d.get("servers", {}).items()}
     servers.setdefault(MANUAL, [])
     return _State(
         settings=Settings.from_dict(d.get("settings", {})),

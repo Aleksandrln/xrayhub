@@ -104,6 +104,4 @@ class Server:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Server":
-        srv = cls(**d)
-        flatten(srv.outbounds)  # временно, убрать в 0.5: серверы, сохранённые XrayHub 0.2 и раньше
-        return srv
+        return cls(**d)
