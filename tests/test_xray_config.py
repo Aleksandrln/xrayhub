@@ -34,8 +34,8 @@ def test_front_config():
     ib, ob = c["inbounds"][0], c["outbounds"][0]
     assert (ib["listen"], ib["port"], ib["protocol"], ib["settings"]) == ("0.0.0.0", 10808, "mixed",
                                                                           {"auth": "noauth", "udp": True})
-    assert ob["protocol"] == "vless" and ob["settings"]["vnext"] == [
-        {"address": "127.0.0.1", "port": 20001, "users": [{"id": "uuid-1", "encryption": "none"}]}]
+    assert ob["protocol"] == "vless" and ob["settings"] == {"address": "127.0.0.1", "port": 20001, "id": "uuid-1",
+                                                           "encryption": "none"}
     assert c["log"] == {"loglevel": "error", "access": "none"}
     c = xray_config.front_config(10808, replace(spec, auth=("u", "p")))
     assert c["inbounds"][0]["settings"] == {"auth": "password", "udp": True,

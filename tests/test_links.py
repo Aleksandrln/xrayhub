@@ -2,6 +2,7 @@
 import base64
 import json
 
+from common.parser.models import Server
 from common.parser.parse import _parse_link, parse_text, subscription_url
 from engine.xray import config as xray_config
 
@@ -16,7 +17,8 @@ def test_vless_reality_xhttp():
     ss = s.outbound["streamSettings"]
     assert ss["xhttpSettings"] == {"path": "/x", "mode": "auto"}
     assert ss["realitySettings"]["publicKey"].startswith("Z84J")
-    assert s.outbound["settings"]["vnext"][0]["users"][0]["encryption"] == "none"
+    assert s.outbound["settings"] == {"address": "1.2.3.4", "port": 443, "encryption": "none",
+                                      "id": "b831381d-6324-4d53-ad4f-8cda48b30811"}
 
 
 def test_vmess_trojan_ss():
@@ -27,8 +29,31 @@ def test_vmess_trojan_ss():
     t = _parse_link("trojan://pass@h.com:443?sni=h.com#tr")
     assert t.outbound["streamSettings"]["security"] == "tls"
     ss = _parse_link("ss://" + base64.urlsafe_b64encode(b"aes-128-gcm:p@ss").decode() + "@h.com:8388#ss")
-    assert ss.outbound["settings"]["servers"][0] == {"address": "h.com", "port": 8388,
-                                                      "method": "aes-128-gcm", "password": "p@ss"}
+    assert ss.outbound["settings"] == {"address": "h.com", "port": 8388,
+                                       "method": "aes-128-gcm", "password": "p@ss"}
+
+
+def test_nested_settings_flattened():
+    """vnext и servers (xray-JSON подписок и сохранённые прежними версиями серверы) — в нынешний вид. raw, адрес и
+    ключ прежние: иначе после обновления группы потеряли бы сервер."""
+    user = {"id": "u", "encryption": "none", "flow": "f"}
+    flat = {"address": "h.com", "port": 443}
+    obs = [{"protocol": "vless", "settings": {"vnext": [flat | {"users": [user]}]}},
+           {"protocol": "http", "settings": {"servers": [flat | {"users": [{"user": "a", "pass": "b"}]}],
+                                             "headers": {}}},
+           {"protocol": "trojan", "settings": {"servers": [flat | {"password": "p"}]}},
+           {"protocol": "socks", "settings": {"servers": [flat]}},
+           {"protocol": "vless", "settings": flat | user}, {"protocol": "freedom"}]
+    want = [flat | user, flat | {"user": "a", "pass": "b", "headers": {}}, flat | {"password": "p"}, flat, flat | user,
+            None]
+    text = json.dumps({"outbounds": obs}, sort_keys=True)
+    s = parse_text(text)[0][0]
+    assert [o.get("settings") for o in s.outbounds] == want
+    assert (s.raw, s.address, s.port, s.key) == (text, "h.com", 443, "vless|h.com|443|u")
+    link = _parse_link("vless://u@h.com:443?flow=f")
+    saved = link.to_dict() | {"outbound": link.outbound | {"settings": obs[0]["settings"]}}
+    assert Server.from_dict(saved) == link
+    assert Server.from_dict(s.to_dict() | {"config": {"outbounds": obs}}).config == s.config
 
 
 def test_subscription_base64_and_skips():

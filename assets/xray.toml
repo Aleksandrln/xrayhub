@@ -51,17 +51,18 @@ poolSize = 1
 
 # block — первый, то есть маршрут по умолчанию: трафик порта без правил (момент смены
 # сервера) отбрасывается, а не уходит напрямую в обход прокси. Проверяется при загрузке.
+# xray 26.12.22 считает blackhole устаревшим (предупреждение в логе), взамен — freedom с firewall block. Не заменён:
+# в настройках можно указать свой xray, а прежние версии поля firewall не знают и пустили бы этот трафик напрямую.
 [[base.outbounds]]
 tag = "block"
 protocol = "blackhole"
 
-# direct — цель правил XrayHub без приложений для портов групп. Без finalRules (после xray 26.11.9 — firewall,
-# прежнее имя принимается) freedom закрывает частные адреса (LAN, 127.0.0.1) у соединений со входа VLESS,
-# а хаб — VLESS.
+# direct — цель правил XrayHub без приложений для портов групп. Без firewall freedom закрывает частные
+# адреса (LAN, 127.0.0.1) у соединений со входа VLESS, а хаб — VLESS.
 [[base.outbounds]]
 tag = "direct"
 protocol = "freedom"
-settings.finalRules = [{ action = "allow" }]
+settings.firewall = [{ action = "allow" }]
 
 # Правила и балансировщики — только фрагменты портов: горячая перенастройка заменяет их
 # целиком (adrules без -append). Проверяется при загрузке.
@@ -121,7 +122,8 @@ udp = true
 [[front.outbounds]]
 protocol = "vless"
 
-[[front.outbounds.settings.vnext]]
+[front.outbounds.settings]
 address = "127.0.0.1"
 port = "${hub_port}"
-users = [{ id = "${user_id}", encryption = "none" }]
+id = "${user_id}"
+encryption = "none"
