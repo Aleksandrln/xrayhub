@@ -642,6 +642,7 @@ untested = "{name} {got} has not been tested with XrayHub (tested with {version}
 [xray]
 not_found = "xray.exe not found — set the path in Settings"
 outdated = "xray {got} is not supported: {min} or newer is required"
+fallback = "{problem}. Using the bundled xray {version}"
 start_failed = "could not start xray: {error}"
 exited_at_start = "xray exited at startup:\n{lines}"
 exited = "xray exited unexpectedly (code {code}):\n{lines}"

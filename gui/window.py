@@ -287,7 +287,7 @@ class MainWindow:
         if msg := self.ctrl.xray_missing():
             self.toast(msg)
             self._nav("settings")
-        self.ctrl.sync()
+        self.ctrl.restart_core()   # не sync: проверяется и версия xray из настроек
 
     # --- события контроллера ---
 

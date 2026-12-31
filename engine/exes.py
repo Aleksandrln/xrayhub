@@ -61,13 +61,32 @@ def _release(version: str) -> list[int]:
     return [int(n) for n in version.split(".")]
 
 
+def _outdated(version: str) -> str:
+    """Ошибка, если xray (строка `version`) старее min_version; пусто — подходит или номера в строке нет."""
+    got, low = number(version), min_version()
+    old = _NUMBER.search(version) and _release(got) < _release(low)
+    return T.xray.outdated.format(got=got, min=low) if old else ""
+
+
 def check_xray(path: str) -> tuple[bool, str]:
     """(True, версия) или (False, что не так, в том числе версия старее min_version)."""
     ok, line = _check(path, missing(path), Xray)
-    low = min_version()
-    if ok and _NUMBER.search(line) and _release(number(line)) < _release(low):
-        return False, T.xray.outdated.format(got=number(line), min=low)
-    return ok, line
+    problem = _outdated(line) if ok else ""
+    return (False, problem) if problem else (ok, line)
+
+
+def usable_xray(path: str) -> tuple[str, str]:
+    """(какой xray запускать, предупреждение): path из настроек, а если он старее min_version — встроенный. Запускает
+    `version`, если path — не встроенный."""
+    own = find_exe(XRAY)
+    if not own or Path(path) == Path(own):
+        return path, ""
+    ok, line = _check(path, missing(path), Xray)
+    if ok and (problem := _outdated(line)):
+        ok, line = check_xray(own)
+        if ok:
+            return own, T.xray.fallback.format(problem=problem, version=number(line))
+    return path, ""
 
 
 def check_router(path: str) -> tuple[bool, str]:

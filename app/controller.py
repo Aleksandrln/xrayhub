@@ -91,11 +91,13 @@ class Controller:
 
     def check_cores(self) -> tuple[bool, str, str]:
         """Запуск `version` ядер: (False, что не так с xray, "") или (True, «xray 26.11.9 · sing-box 1.14.2»,
-        предупреждения: версия xray не из cores.toml, роутера нет или он не запускается)."""
-        ok, line = exes.check_xray(self.store.settings.xray_path)
+        предупреждения: вместо старого xray работает встроенный, версия xray не из cores.toml, роутера нет или он
+        не запускается)."""
+        exe, note = exes.usable_xray(self.store.settings.xray_path)
+        ok, line = exes.check_xray(exe)
         if not ok:
             return False, line, ""
-        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [exes.untested(exes.XRAY, line)]
+        versions, notes = [f"{exes.XRAY} {exes.number(line)}"], [note or exes.untested(exes.XRAY, line)]
         ok, line = exes.check_router(self.tun.exe)
         if ok:
             versions.append(f"sing-box {exes.number(line)}")
@@ -113,7 +115,7 @@ class Controller:
         return next((self.ports.open(g) for g in groups if self.ports.group_up(g)), None)
 
     def _block_network(self) -> Guard | None:
-        return self.tun.block_network([self.store.settings.xray_path, self.tun.exe])
+        return self.tun.block_network([self.ports.xray, self.tun.exe])
 
     def updated(self, report: Report) -> None:
         """Программу запустила консоль обновления, до sync: состояние TUN — ей. Маршрутизация включается: до обновления
@@ -168,11 +170,13 @@ class Controller:
             self.ports.push()  # маршрутизация не дошла до хаба — группы всё равно в ядро
 
     def restart_core(self) -> None:
-        """Пересоздать ядро и передние процессы (после смены пути к xray, loglevel, адреса проверки)."""
+        """Пересоздать ядро и передние процессы (при старте программы, после смены пути к xray, loglevel, адреса
+        проверки)."""
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:
-        self.ports.restart(self.store.settings)
+        if note := self.ports.restart(self.store.settings):
+            self.post_event(Event.ERROR, note)
         self._sync()
 
     # --- маршрутизация по приложениям ---

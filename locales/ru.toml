@@ -644,6 +644,7 @@ untested = "{name} {got} — с этой версией XrayHub не прове�
 [xray]
 not_found = "Не найден xray.exe — укажите путь в настройках"
 outdated = "xray {got} не подходит: нужен {min} или новее"
+fallback = "{problem}. Работает встроенный xray {version}"
 start_failed = "не удалось запустить xray: {error}"
 exited_at_start = "xray завершился при запуске:\n{lines}"
 exited = "xray неожиданно завершился (код {code}):\n{lines}"

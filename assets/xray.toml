@@ -7,7 +7,7 @@
 [base]
 inbounds = []
 
-# Старее — xray не запускается: firewall у freedom он молча пропустил бы, и block пускал бы трафик напрямую.
+# Старее — xray не запускается (вместо него — встроенный, engine/exes.usable_xray): firewall у freedom он молча пропустил бы, и block пускал бы трафик напрямую.
 [base.version]
 min = "26.12.22"
 

@@ -7,8 +7,9 @@ from app.controller import Controller
 from app.state.catalog import MANUAL, Catalog
 from app.state.models import Group, Subscription
 from app.state.store import Store
+from common.events import Event
 from engine import exes
-from fakes import LOADED, FakeCore, FakeFronts, loaded, saved, servers
+from fakes import LOADED, FakeCore, FakeFronts, drain, loaded, saved, servers
 
 
 def test_collapsed_persists(ctrl):
@@ -109,5 +110,20 @@ def test_check_cores(ctrl, monkeypatch):
     monkeypatch.setattr(exes, "check_xray", lambda path: (True, f"Xray {xray} (Xray, Penetrates Everything.)"))
     monkeypatch.setattr(exes, "check_router", lambda path: (False, "нет"))
     assert ctrl.check_cores() == (True, f"xray {xray}", "нет")
+    monkeypatch.setattr(exes, "usable_xray", lambda path: ("own", "работает встроенный"))
+    assert ctrl.check_cores() == (True, f"xray {xray}", "работает встроенный · нет")
     monkeypatch.setattr(exes, "check_xray", lambda path: (False, "Не найден"))
     assert ctrl.check_cores() == (False, "Не найден", "")
+
+
+def test_old_xray_replaced(ctrl, monkeypatch, inline_pool):
+    """Перезапуск ядра со старым xray в настройках: ядро, порты и пинги — на встроенном, тост; путь в настройках
+    прежний."""
+    ctrl.store.settings.xray_path = "old"
+    monkeypatch.setattr(exes, "usable_xray", lambda path: ("own", "встроенный") if path == "old" else (path, ""))
+    pinged = []
+    monkeypatch.setattr(ctrl.pings, "check", lambda servers, xray, *a: pinged.append(xray))
+    ctrl.restart_core()
+    ctrl.probe.ping([])
+    assert ctrl.ports.xray == "own" and pinged == ["own"] and ctrl.store.settings.xray_path == "old"
+    assert (Event.ERROR, "встроенный") in drain(ctrl)
