@@ -163,11 +163,7 @@ class Controller:
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:
-        s = self.store.settings
-        xray = exes.pick_xray(s.xray_path)
-        if xray.exe != s.xray_path:
-            self.post_event(Event.ERROR, xray.note)
-        self.ports.restart(xray.exe, s)
+        self.ports.restart(self.store.settings)
         self._sync()
 
     # --- маршрутизация по приложениям ---
