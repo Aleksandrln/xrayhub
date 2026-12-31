@@ -107,7 +107,7 @@ def test_ports_and_hub_users_in_one_push(routed_core):
     assert len(core.applied) == 1 and g.id in frags and users == {f"port-{g.id}": g.id, f"app-{g.id}": g.id}
     assert verdicts(c) == [g.id]
 
-    c.ports.restart(c.store.settings)
+    c.ports.restart("xray", c.store.settings)
     core, _ = FakeCore(c.ports, on_apply), FakeFronts(c.ports)
     rejected.add(g.id)
     c.sync()

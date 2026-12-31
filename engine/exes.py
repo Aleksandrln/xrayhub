@@ -6,6 +6,7 @@ import shutil
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 from common import paths
 from common.texts import T
@@ -17,6 +18,12 @@ XRAY, ROUTER = "xray", "sb-router"   # имена ядер: exe без .exe, к�
 _DIR = Path(sys.argv[0]).resolve().parent  # каталог run.pyw или собранного exe
 _CORES = paths.CONFIG / "cores.toml"  # версии ядер сборки (deploy/fetch_cores.py) — проверенные
 _NUMBER = re.compile(r"\d+(?:\.\d+)+")
+
+
+class XrayPick(NamedTuple):
+    exe: str      # какой запускать: из настроек или встроенный
+    version: str  # его номер; пусто — не найден, не запускается или слишком старый
+    note: str     # что не так с xray из настроек; пусто — всё в порядке
 
 
 def exe_name(name: str) -> str:
@@ -57,39 +64,12 @@ def number(version: str) -> str:
     return m.group() if (m := _NUMBER.search(version)) else version
 
 
-def _release(version: str) -> list[int]:
-    return [int(n) for n in version.split(".")]
-
-
-def _outdated(version: str) -> str:
-    """Ошибка, если xray (строка `version`) старее min_version; пусто — подходит или номера в строке нет."""
-    got, low = number(version), min_version()
-    old = _NUMBER.search(version) and _release(got) < _release(low)
-    return T.xray.outdated.format(got=got, min=low) if old else ""
-
-
-def check_xray(path: str) -> tuple[bool, str]:
-    """(True, версия) или (False, что не так, в том числе версия старее min_version)."""
-    ok, line = _check(path, missing(path), Xray)
-    problem = _outdated(line) if ok else ""
-    return (False, problem) if problem else (ok, line)
-
-
-def usable_xray(path: str) -> tuple[str, str]:
-    """(какой xray запускать, чем не подошёл path): path из настроек, а если он старее min_version — встроенный.
-    Запускает `version`, если path — не встроенный."""
-    own = find_exe(XRAY)
-    if not own or Path(path) == Path(own):
-        return path, ""
-    ok, line = _check(path, missing(path), Xray)
-    if ok and (problem := _outdated(line)) and check_xray(own)[0]:
-        return own, problem
-    return path, ""
-
-
-def check_router(path: str) -> tuple[bool, str]:
-    """(True, строка с версией sing-box) или (False, что не так)."""
-    return _check(path, router_missing(path), SingBox)
+def _outdated(version: str) -> bool:
+    """version (number) старее min_version. Номера нет (своя сборка) — решает сам xray при запуске."""
+    if not _NUMBER.fullmatch(version):
+        return False
+    got, low = ([int(n) for n in v.split(".")] for v in (version, min_version()))
+    return got < low
 
 
 def _tested(name: str) -> str:
@@ -100,7 +80,27 @@ def _tested(name: str) -> str:
         return ""
 
 
-def untested(name: str, version: str) -> str:
-    """Предупреждение, если версия ядра (строка `version`) не из cores.toml; пусто — та же или сравнивать не с чем."""
-    want, got = _tested(name), number(version)
-    return T.process.untested.format(name=name, got=got, version=want) if want and got != want else ""
+def _untested(version: str) -> str:
+    """Предупреждение, если xray не той версии, что в cores.toml; пусто — та же или сравнивать не с чем."""
+    want = _tested(XRAY)
+    return T.process.untested.format(name=XRAY, got=version, version=want) if want and version != want else ""
+
+
+def pick_xray(path: str) -> XrayPick:
+    """Какой xray запускать: path из настроек, а если он старее min_version — встроенный. Запускает `version`."""
+    ok, line = _check(path, missing(path), Xray)
+    if not ok:
+        return XrayPick(path, "", line)
+    version = number(line)
+    if not _outdated(version):
+        return XrayPick(path, version, _untested(version))
+    problem, own = T.xray.outdated.format(got=version, min=min_version()), find_exe(XRAY)
+    ok, line = _check(own, missing(own), Xray)
+    if ok and not _outdated(number(line)):
+        return XrayPick(own, number(line), T.xray.fallback.format(problem=problem))
+    return XrayPick(path, "", problem)
+
+
+def check_router(path: str) -> tuple[bool, str]:
+    """(True, строка с версией sing-box) или (False, что не так)."""
+    return _check(path, router_missing(path), SingBox)

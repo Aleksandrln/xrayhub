@@ -12,7 +12,6 @@ from common import loopback
 from common.events import Event
 from common.parser.models import Server
 from common.texts import T
-from engine import exes
 from engine.routing.plan import HubGroup
 from engine.status import CoreEvent, GroupStats, State, Status
 from engine.xray import config as xray_config
@@ -70,7 +69,7 @@ class Ports:
         self._auth: tuple[str, str] | None = None  # Settings.port_auth
         self._port_rules: list[xray_config.PortRule] = []  # правила без приложений для портов
         self._dirty = False                  # apply или set_port_rules не переданы ядру
-        self.xray = settings.xray_path       # какой xray запускается: restart может заменить его встроенным
+        self.xray = settings.xray_path       # какой xray запускается; меняет restart
         self.core, self._fronts = self._new_core(settings)
 
     def _new_core(self, s: Settings) -> tuple[XrayCore, Fronts]:
@@ -175,18 +174,16 @@ class Ports:
         self._fronts.apply({p: self._spec(group, self._listen) for p, group in self._ports.items()})
         self._fronts.restart({p for p, group in self._ports.items() if group in switched})
 
-    def restart(self, settings: Settings) -> str:
-        """Новое ядро и передние процессы (путь к xray, loglevel, адрес проверки). Группы и пользователи хаба
-        передаются заново: apply, set_port_rules. Возвращает, чем не подошёл xray из настроек
-        (exes.usable_xray)."""
+    def restart(self, xray: str, settings: Settings) -> None:
+        """Новое ядро и передние процессы на xray (exes.pick_xray), с loglevel и адресом проверки из settings. Группы
+        и пользователи хаба передаются заново: apply, set_port_rules."""
         self.core.stop()
         self._fronts.close()
         self._loaded, self._ports = {}, {}
         self._port_rules, self._dirty = [], False
         self._front_errors.clear()
-        self.xray, problem = exes.usable_xray(settings.xray_path)
+        self.xray = xray
         self.core, self._fronts = self._new_core(settings)
-        return problem
 
     def close(self) -> None:
         self._fronts.close()

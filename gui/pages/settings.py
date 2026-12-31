@@ -46,11 +46,10 @@ class SettingsPage:
         self._langs = ["", *texts.LANGS]  # пункты списка «Язык»: '' — как в ОС
         self._lang_names = slint.ListModel(["", *texts.LANGS.values()])
         win.ui.Prefs.languages = self._lang_names
-        self._router: tuple[bool, str] | None = None  # итог check_router; None — ещё не запускался
         self._checks = Rows()
         win.ui.Prefs.check_lines = self._checks
         self._show_system_lang()
-        self._show_router()
+        win.ui.Prefs.router_note = T.settings.router_note.format(version="…")   # до check_cores
         self._show()
         win.bind(win.ui.Prefs, browse_xray=self._on_browse_xray, save=self._on_save,
                  apply_language=self._on_apply_language, backup_save=self._on_backup_save,
@@ -68,29 +67,17 @@ class SettingsPage:
             self._win.retranslate()
             self._win.ctrl.sync()   # причины сбоя в состоянии ядер — тоже на новом языке
             self._show_system_lang()
-            self._show_router()
-            self.check_xray()
+            self.check_cores()
 
-    def _show_router(self) -> None:
-        """Подсказка «sing-box»: версия (до ответа роутера — «…») или почему он не запускается."""
-        ok, line = self._router or (True, "…")
-        self._win.ui.Prefs.router_note = T.settings.router_note.format(version=exes.number(line)) if ok else line
+    def check_cores(self) -> None:
+        """Страница открыта, сменился язык, загружен архив: версии ядер и что с ними не так, в пуле окна."""
+        self._win.background(self._win.ctrl.check_cores, self._show_cores)
 
-    def check_router(self) -> None:
-        """Страница открыта: версия sing-box — у самого роутера, в пуле окна. Узнана — больше не запускается."""
-        if not (self._router and self._router[0]):
-            self._win.background(lambda: exes.check_router(self._win.ctrl.tun.exe), self._on_router)
-
-    def _on_router(self, result: tuple[bool, str]) -> None:
-        self._router = result
-        self._show_router()
-
-    def check_xray(self) -> None:
-        """Страница открыта, настройки сохранены: предупреждение под путём к xray, в пуле окна."""
-        self._win.background(self._win.ctrl.xray_note, self._on_xray)
-
-    def _on_xray(self, note: str) -> None:
-        self._win.ui.Prefs.xray_warning = note
+    def _show_cores(self, cores: tuple[exes.XrayPick, tuple[bool, str]]) -> None:
+        """Предупреждение под путём к xray; подсказка «sing-box» — версия или почему он не запускается."""
+        p, (xray, (ok, router)) = self._win.ui.Prefs, cores
+        p.xray_warning = xray.note
+        p.router_note = T.settings.router_note.format(version=exes.number(router)) if ok else router
 
     def _show(self) -> None:
         """Поля формы — из настроек."""
@@ -137,20 +124,20 @@ class SettingsPage:
                 return
         self._on_apply_language()
         old = ctrl.store.settings
+        p.xray = p.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
         ctrl.update_settings(replace(
-            old, xray_path=p.xray.strip(), listen_lan=p.lan, loglevel=p.loglevel,
+            old, xray_path=p.xray, listen_lan=p.lan, loglevel=p.loglevel,
             port_login=auth[0], port_password=auth[1], probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
             auto_refresh=p.auto_refresh))
-        p.xray = ctrl.store.settings.xray_path   # пустой — уже путь встроенного
         self._show_saved_port_auth()
-        self.check_xray()
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)
             except OSError as e:
                 p.autostart = not p.autostart
                 win.toast(T.settings.autostart_error.format(error=e), RED)
+                self.check_cores()   # без тоста «Сохранено»
                 return
         win.background(ctrl.check_cores, self._on_checked)
 
@@ -206,12 +193,15 @@ class SettingsPage:
         """Архив загружен: настройки могли смениться."""
         self._apply_language()
         self._show()
-        self.check_xray()
+        self.check_cores()
 
-    def _on_checked(self, result: tuple[bool, str, str]) -> None:
-        """Итог `version` ядер (пул окна): настройки уже применены, тост — версии, предупреждение или что не так."""
-        ok, versions, notes = result
-        if not ok:
-            self._win.toast(versions, RED)
-        else:
-            self._win.toast(T.settings.saved.format(version=notes or versions), YELLOW if notes else GREEN)
+    def _on_checked(self, cores: tuple[exes.XrayPick, tuple[bool, str]]) -> None:
+        """Настройки сохранены и уже применены: тост — версии ядер, предупреждения или почему xray не работает."""
+        self._show_cores(cores)
+        xray, (ok, router) = cores
+        if not xray.version:
+            self._win.toast(xray.note, RED)
+            return
+        notes = " · ".join(n for n in (xray.note, "" if ok else router) if n)
+        versions = f"{exes.XRAY} {xray.version} · sing-box {exes.number(router)}"
+        self._win.toast(T.settings.saved.format(version=notes or versions), YELLOW if notes else GREEN)
