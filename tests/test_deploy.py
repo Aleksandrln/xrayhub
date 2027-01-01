@@ -84,7 +84,7 @@ def test_untested_version():
     """Проверенные версии — из deploy/config/cores.toml; другая — предупреждение с обеими версиями."""
     cores = tomllib.loads((_DEPLOY / "config" / "cores.toml").read_text("utf-8"))
     xray = cores["xray"]["version"]
-    assert exes._tested("xray") == xray and exes._tested("nope") == ""
+    assert exes._tested() == xray
     assert exes._untested(xray) == ""
     note = exes._untested("1.13.0")
     assert "1.13.0" in note and xray in note
@@ -96,12 +96,12 @@ def test_outdated_xray():
     """Старее base.version.min шаблона — по числам, а не как строки; ядро сборки не старее."""
     low = exes.min_version()
     assert exes._outdated("25.9.11")
-    assert not any(map(exes._outdated, (low, "26.1.13", exes._tested("xray"), "dev")))   # dev: решает сам xray
+    assert not any(map(exes._outdated, (low, "26.1.13", exes._tested(), "dev")))   # dev: решает сам xray
 
 
 def test_pick_xray(monkeypatch):
     """Свой xray старее нужного — встроенный, с причиной; остальные случаи — путь из настроек."""
-    tested = exes._tested("xray")
+    tested = exes._tested()
     versions = {"own": tested, "old": "25.9.11", "new": "99.1"}
     monkeypatch.setattr(exes, "find_exe", lambda name: "own")
     monkeypatch.setattr(exes, "_check", lambda path, *a: (

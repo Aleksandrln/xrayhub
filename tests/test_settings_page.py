@@ -64,17 +64,21 @@ def test_settings_cores_on_open():
 
 @pytest.mark.parametrize("button", ["_on_apply_language", "_on_save"])
 def test_language_applied_at_once(restore_language, button):
-    """Галочка у «Язык» и «Сохранить»: язык сохраняется, тексты, окно и причины сбоя ядер (sync) — сразу на нём."""
+    """Галочка у «Язык» и «Сохранить»: язык сохраняется, тексты, окно и причины сбоя ядер (sync) — сразу на нём;
+    ядра проверяются один раз."""
     store = SimpleNamespace(settings=Settings(language="ru"))
-    redraws = []
+    redraws, checks = [], []
     ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new),
                            set_language=lambda lang: setattr(store, "settings", replace(store.settings, language=lang)),
                            sync=lambda: redraws.append("sync"), check_cores=None)
-    page, p = _page(ctrl, lambda work, then: None, retranslate=lambda: redraws.append(T.settings.language))
+    page, p = _page(ctrl, lambda work, then: checks.append(work),
+                    retranslate=lambda: redraws.append(T.settings.language))
     getattr(page, button)()
     assert not redraws                                         # язык не менялся
     p.language = page._langs.index("en")
+    checks.clear()
     getattr(page, button)()
+    assert len(checks) == 1
     assert store.settings.language == "en" and p.saved_language == p.language and redraws == ["Language", "sync"]
     assert p.languages.row_data(0).startswith("System default")
 

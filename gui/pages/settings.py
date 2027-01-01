@@ -67,7 +67,6 @@ class SettingsPage:
             self._win.retranslate()
             self._win.ctrl.sync()   # причины сбоя в состоянии ядер — тоже на новом языке
             self._show_system_lang()
-            self.check_cores()
 
     def check_cores(self) -> None:
         """Страница открыта, сменился язык, загружен архив: версии ядер и что с ними не так, в пуле окна."""
@@ -122,7 +121,7 @@ class SettingsPage:
             if not ok:
                 win.toast(error)
                 return
-        self._on_apply_language()
+        self._save_language()
         old = ctrl.store.settings
         p.xray = p.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
         ctrl.update_settings(replace(
@@ -141,14 +140,19 @@ class SettingsPage:
                 return
         win.background(ctrl.check_cores, self._on_checked)
 
-    def _on_apply_language(self) -> None:
-        """Галочка у списка «Язык» (только язык) и «Сохранить» (вся форма): сохранить и применить сразу."""
+    def _save_language(self) -> None:
+        """Язык из формы: сохранить и применить сразу."""
         p = self._win.ui.Prefs
         if p.language == p.saved_language:
             return
         self._win.ctrl.set_language(self._langs[p.language])
         p.saved_language = p.language
         self._apply_language()
+
+    def _on_apply_language(self) -> None:
+        """Галочка у списка «Язык»: только язык. Предупреждения о ядрах — тоже на нём."""
+        self._save_language()
+        self.check_cores()
 
     def _on_port_lock(self) -> None:
         """Пароль портов включён: пустые поля — логин по умолчанию и случайный пароль, их можно заменить."""
