@@ -664,7 +664,7 @@ front_failed_log = "[xrayhub] ERROR порт {port}: {error}"
 front_timeout = "xray не открыл порт за {sec} с"
 front_retry = "[xrayhub] WARN порт {port}: повторный запуск через {delay} с"
 unsupported = "конфиг сервера не поддерживается: {error}"
-base_block = "{path}: первый outbound base должен отбрасывать весь трафик (firewall block)"
+base_blackhole = "{path}: первый outbound base должен быть blackhole"
 base_routing = "{path}: rules и balancers в base.routing должны быть пустыми — горячая перенастройка заменяет их целиком"
 no_outbounds = "в конфиге нет outbounds"
 

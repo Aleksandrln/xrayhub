@@ -49,7 +49,7 @@ def test_batch_config_binds_rules_to_own_inbound():
              for p in (30001, 30002)}
     c = xray_config.batch_config(frags)
     assert [(i["port"], i["protocol"]) for i in c["inbounds"]] == [(30001, "mixed"), (30002, "mixed")]
-    assert c["outbounds"][0]["tag"] == "block"                  # маршрут по умолчанию — block, а не первый сервер
+    assert c["outbounds"][0]["protocol"] == "blackhole"         # маршрут по умолчанию — block, а не первый сервер
     assert [r["inboundTag"] for r in c["routing"]["rules"]] == [["in-30001"], ["in-30002"]]
     assert "api" not in c
 
@@ -63,8 +63,7 @@ def test_template_requires_block_first(tmp_path):
 
 def test_template_requires_empty_routing(tmp_path):
     p = tmp_path / "xray.toml"
-    p.write_text('[[base.outbounds]]\ntag = "block"\nprotocol = "freedom"\n'
-                 'settings.firewall = [{ action = "block", delay = 0, logLevel = "none" }]\n'
+    p.write_text('[[base.outbounds]]\ntag = "block"\nprotocol = "blackhole"\n'
                  '[base.routing]\nrules = [{ outboundTag = "direct" }]\n', "utf-8")
     with pytest.raises(ValueError):
         xray_config._load_templates(p)

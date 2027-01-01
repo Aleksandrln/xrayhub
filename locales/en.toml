@@ -662,7 +662,7 @@ front_failed_log = "[xrayhub] ERROR port {port}: {error}"
 front_timeout = "xray did not open the port in {sec} s"
 front_retry = "[xrayhub] WARN port {port}: restarting in {delay} s"
 unsupported = "the server config is not supported: {error}"
-base_block = "{path}: the first base outbound must drop all traffic (firewall block)"
+base_blackhole = "{path}: the first base outbound must be blackhole"
 base_routing = "{path}: rules and balancers in base.routing must be empty — hot reconfiguration replaces them entirely"
 no_outbounds = "the config has no outbounds"
 

@@ -7,10 +7,10 @@
 [base]
 inbounds = []
 
-# Более старый xray не запускается, вместо него — встроенный (engine/exes.pick_xray): firewall у freedom он
-# молча пропустил бы, и block пускал бы трафик напрямую.
+# Вместо более старого xray работает встроенный (engine/exes.pick_xray): адрес и пользователя сервера прямо
+# в settings (common/parser/models.flatten) он не понимает.
 [base.version]
-min = "26.12.22"
+min = "25.10.15"
 
 [base.log]
 loglevel = "${loglevel}"
@@ -56,18 +56,18 @@ poolSize = 1
 
 # block — первый, то есть маршрут по умолчанию: трафик порта без правил (момент смены
 # сервера) отбрасывается, а не уходит напрямую в обход прокси. Проверяется при загрузке.
-# delay = 0 — закрывать соединение сразу: без него xray держит его 30–90 с.
+# xray новее 26.11.9 пишет в лог, что blackhole и finalRules устарели (вместо них — firewall у freedom), но принимает.
+# 26.11.9 поля firewall не знает и молча пропускает: block с ним пускал бы трафик напрямую.
 [[base.outbounds]]
 tag = "block"
-protocol = "freedom"
-settings.firewall = [{ action = "block", delay = 0, logLevel = "none" }]
+protocol = "blackhole"
 
-# direct — цель правил XrayHub без приложений для портов групп. Без firewall freedom закрывает частные
+# direct — цель правил XrayHub без приложений для портов групп. Без finalRules freedom закрывает частные
 # адреса (LAN, 127.0.0.1) у соединений со входа VLESS, а хаб — VLESS.
 [[base.outbounds]]
 tag = "direct"
 protocol = "freedom"
-settings.firewall = [{ action = "allow" }]
+settings.finalRules = [{ action = "allow" }]
 
 # Правила и балансировщики — только фрагменты портов: горячая перенастройка заменяет их
 # целиком (adrules без -append). Проверяется при загрузке.
