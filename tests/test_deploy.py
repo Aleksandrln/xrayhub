@@ -95,25 +95,25 @@ def test_untested_version():
 def test_outdated_xray():
     """Старее base.version.min шаблона — по числам, а не как строки; ядро сборки не старее."""
     low = exes.min_version()
-    assert exes._outdated("26.9.30")
-    assert not any(map(exes._outdated, (low, "27.1", exes._tested("xray"), "dev")))   # dev: решает сам xray
+    assert exes._outdated("25.9.11")
+    assert not any(map(exes._outdated, (low, "26.1.13", exes._tested("xray"), "dev")))   # dev: решает сам xray
 
 
 def test_pick_xray(monkeypatch):
     """Свой xray старее нужного — встроенный, с причиной; остальные случаи — путь из настроек."""
     tested = exes._tested("xray")
-    versions = {"own": tested, "old": "26.9.30", "new": "99.1"}
+    versions = {"own": tested, "old": "25.9.11", "new": "99.1"}
     monkeypatch.setattr(exes, "find_exe", lambda name: "own")
     monkeypatch.setattr(exes, "_check", lambda path, *a: (
         (True, f"Xray {versions[path]} (Xray, Penetrates Everything.)") if path in versions else (False, "нет файла")))
     exe, version, note = exes.pick_xray("old")
-    assert (exe, version) == ("own", tested) and "26.9.30" in note and exes.min_version() in note
+    assert (exe, version) == ("own", tested) and "25.9.11" in note and exes.min_version() in note
     assert exes.pick_xray("own") == ("own", tested, "")
     assert exes.pick_xray("new") == ("new", "99.1", exes._untested("99.1"))
     assert exes.pick_xray("нет") == ("нет", "", "нет файла")
-    versions["own"] = "26.1.1"     # встроенный тоже не подходит: ошибку покажет запуск
+    versions["own"] = "25.1.1"     # встроенный тоже не подходит: ошибку покажет запуск
     exe, version, note = exes.pick_xray("old")
-    assert (exe, version) == ("old", "") and "26.9.30" in note
+    assert (exe, version) == ("old", "") and "25.9.11" in note
 
 
 @pytest.mark.parametrize("culture", ["ru-RU", "en-US"])
