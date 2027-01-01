@@ -637,11 +637,11 @@ happ = "happ://{kind}/… skipped: encrypted and service Happ links are not supp
 [process]
 timeout = "no response in {sec} s"
 exit_code = "code {code}"
-untested = "{name} {got} has not been tested with XrayHub (tested with {version})"
 
 [xray]
 not_found = "xray.exe not found — set the path in Settings"
 outdated = "xray {got} is not supported: {min} or newer is required"
+untested = "xray {got} has not been tested with XrayHub (tested with {tested})"
 fallback = "{problem}. Using the bundled one: change the xray path in Settings or clear it"
 start_failed = "could not start xray: {error}"
 exited_at_start = "xray exited at startup:\n{lines}"

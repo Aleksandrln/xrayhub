@@ -8,7 +8,8 @@ from __future__ import annotations
 from common.parser.models import flatten
 
 
-# Удалить в 0.5. XrayHub 0.2 и раньше хранил серверы с settings.vnext и settings.servers, xray 26.12.22 их не принимает.
+# Удалить в 0.5. XrayHub 0.2 и раньше хранил серверы с settings.vnext и settings.servers; программа читает только
+# плоский вид (parser/models), а xray новее 26.11.9 вложенный не принимает.
 def upgrade_server(d: dict) -> dict:
     """Запись сервера; меняется на месте. flatten остаётся и после: его вызывает разбор подписок."""
     flatten([d["outbound"]] if d.get("outbound") else (d.get("config") or {}).get("outbounds") or [])

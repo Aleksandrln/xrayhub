@@ -639,11 +639,11 @@ happ = "happ://{kind}/… пропущена: шифрованные и служ
 [process]
 timeout = "нет ответа за {sec} с"
 exit_code = "код {code}"
-untested = "{name} {got} — с этой версией XrayHub не проверялся (проверен с {version})"
 
 [xray]
 not_found = "Не найден xray.exe — укажите путь в настройках"
 outdated = "xray {got} не подходит: нужен {min} или новее"
+untested = "xray {got} — с этой версией XrayHub не проверялся (проверен с {tested})"
 fallback = "{problem}. Работает встроенный: измените путь к xray в настройках или очистите его"
 start_failed = "не удалось запустить xray: {error}"
 exited_at_start = "xray завершился при запуске:\n{lines}"

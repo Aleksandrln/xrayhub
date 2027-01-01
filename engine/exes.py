@@ -77,18 +77,18 @@ def _outdated(version: str) -> bool:
     return got < low
 
 
-def _tested(name: str) -> str:
-    """Версия name из cores.toml; пусто — файла нет."""
+def _tested() -> str:
+    """Версия xray из cores.toml; пусто — файла нет."""
     try:
-        return tomllib.loads(_CORES.read_text("utf-8"))[name]["version"]
+        return tomllib.loads(_CORES.read_text("utf-8"))[XRAY]["version"]
     except (OSError, tomllib.TOMLDecodeError, KeyError):
         return ""
 
 
 def _untested(version: str) -> str:
     """Предупреждение, если xray не той версии, что в cores.toml; пусто — та же или сравнивать не с чем."""
-    want = _tested(XRAY)
-    return T.process.untested.format(name=XRAY, got=version, version=want) if want and version != want else ""
+    want = _tested()
+    return T.xray.untested.format(got=version, tested=want) if want and version != want else ""
 
 
 def pick_xray(path: str) -> XrayPick:
