@@ -127,6 +127,29 @@ class _DownGroups:
         return any(x.left and (x.group.id, x.server.id) == (group_id, server_id) for x in self._rows)
 
 
+class _Toast:
+    """Тост окна программы: время показа — как у обычного тоста, считает его окно."""
+
+    def __init__(self, win: MainWindow) -> None:
+        self._win = win
+        self.shown = False
+
+    def show(self, views: slint.ListModel) -> None:
+        """Показать вместо прежнего тоста; уже показан — отсчёт времени заново."""
+        self.shown = False   # иначе clear_toast закончил бы это сообщение
+        self._win.toast("")
+        self.shown = True
+        self.draw(views)
+
+    def draw(self, views: slint.ListModel) -> None:
+        self._win.ui.Status.down = views
+
+    def hide(self) -> None:
+        if self.shown:
+            self.shown = False
+            self.draw(ui.model([]))
+
+
 class _Notice:
     """Окно-уведомление: одно на программу, все группы сообщения — в нём. on_act(id группы) — кнопка строки: меняет
     сервер, не открывая главное окно; on_open(id группы) — «Открыть»; on_end — закрылось само или крестиком."""
@@ -183,7 +206,7 @@ class DownAlerts:
     def __init__(self, win: MainWindow, module: ModuleType) -> None:
         self._win = win
         self._groups = _DownGroups(win)
-        self._toast = False   # тост показан
+        self._toast = _Toast(win)
         self._notice = _Notice(win, module, self._on_act, self.open, self._on_end)
         self._held = False    # экран занят: сообщить, когда освободится
         self._front = False   # окно впереди других программ
@@ -193,13 +216,10 @@ class DownAlerts:
 
     def tell(self) -> None:
         """Рабочий сервер групп перестал отвечать. Экран занят (игра, видео, блокировка) — уведомление ждёт."""
-        self._held = False
-        if self._in_front():
-            self._show_toast()
-        elif self._win.ctrl.store.settings.notify_down:
-            self._held = winpopup.busy()
-            if not self._held:
-                self._show_notice()
+        front = self._in_front()
+        self._held = not front and winpopup.busy()
+        if not self._held:
+            self._show(self._toast if front else self._notice)
 
     def tell_held(self) -> None:
         """Отложенное уведомление, если экран освободился."""
@@ -215,85 +235,70 @@ class DownAlerts:
             self._remind = True
         if self._front and self._remind and not self._win.ui.Status.toast:
             self._remind = False
-            self._show_toast()
+            self._show(self._toast)
 
     def open(self, group_id: str) -> None:
         """Окно программы с этой группой и тостом."""
         self._win.bring_up()
         self._win.show_group(group_id)
-        self._show_toast()
+        self._show(self._toast)
 
     def refresh(self) -> None:
         """Группы изменились: показанное сообщение — обновить. Не показано, а с неотвечающего сервера ушли в окне
         программы — тост с «Вернуть»."""
         changed = self._groups.update()
-        if self._toast or self._notice.shown:
+        if self._shown:
             if changed:
                 self._draw()
         elif self._groups.left and self._in_front():
-            self._show_toast()
+            self._show(self._toast)
         self._on_end()
 
     def offers_back(self, group_id: str, server_id: str) -> bool:
         """С неотвечающего сервера группы только что ушли, и «Вернуть» уже есть в сообщении о нём."""
         self.refresh()
-        return self._toast and self._groups.left_from(group_id, server_id)
+        return self._toast.shown and self._groups.left_from(group_id, server_id)
 
     def hide_notice(self) -> None:
         self._notice.hide()
 
     def clear_toast(self) -> None:
-        if self._toast:
-            self._hide_toast()
+        if self._toast.shown:
+            self._toast.hide()
             self._on_end()
+
+    @property
+    def _shown(self) -> list[_Toast | _Notice]:
+        return [x for x in (self._toast, self._notice) if x.shown]
 
     def _in_front(self) -> bool:
         return self._win.visible and winapi.in_front()
 
-    def _show_toast(self) -> None:
-        """Тост, если есть о ком; прежний тост окна уходит, время показа — как у него, заново."""
-        if not self._win.ctrl.store.settings.notify_down:
-            return
-        self._groups.update()
-        if self._groups:
-            self._toast = False   # иначе clear_toast закончил бы это сообщение
-            self._win.toast("")
-            self._toast = True
-        self._draw()
+    def _show(self, where: _Toast | _Notice) -> None:
+        """Сообщить, если есть о ком."""
+        if self._win.ctrl.store.settings.notify_down:
+            self._groups.update()
+            self._draw(where)
 
-    def _show_notice(self) -> None:
-        self._groups.update()
-        if self._groups:
-            self._notice.show(self._groups.model())
-        self._draw()
-
-    def _draw(self) -> None:
-        """Показанное — по нынешним группам; их нет — скрыть."""
-        if not self._groups:
-            self._notice.hide()
-            self._hide_toast()
-            return
-        if self._toast:
-            self._win.ui.Status.down = self._groups.model()
-        if self._notice.shown:
-            self._notice.draw(self._groups.model())
-
-    def _hide_toast(self) -> None:
-        if self._toast:
-            self._toast = False
-            self._win.ui.Status.down = ui.model([])
+    def _draw(self, *anew: _Toast | _Notice) -> None:
+        """Показанное — по нынешним группам, их нет — скрыть; anew — показать, отсчёт времени — заново."""
+        for x in (self._toast, self._notice):
+            if not self._groups:
+                x.hide()
+            elif x in anew:
+                x.show(self._groups.model())
+            elif x.shown:
+                x.draw(self._groups.model())
 
     def _on_end(self) -> None:
-        if not (self._toast or self._notice.shown):
+        if not self._shown:
             self._groups.forget()
 
     def _on_act(self, group_id: str) -> None:
         """Кнопка строки. Отсчёт — заново: есть время передумать."""
         if self._groups.switch(group_id):
-            if self._notice.shown:
-                self._show_notice()
-            if self._toast:
-                self._show_toast()
+            self._groups.update()
+            self._draw(*self._shown)
 
     def _on_open(self, group_id: str) -> None:
         """Щелчок по строке тоста мимо кнопки."""

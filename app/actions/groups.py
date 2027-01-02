@@ -137,11 +137,10 @@ class Groups:
 
     def put_back(self, group_id: str, server: Server) -> None:
         """Сервер, с которого группа ушла, снова рабочий; в ней его уже нет — встаёт в свободный слот."""
-        if g := self._open(group_id):
-            if not self._store.catalog.ref_of(g, server):
-                g.free = self._store.catalog.ref(server)
-            g.working, g.enabled = server.id, True
-            self._changes.groups()
+        g = self._open(group_id)
+        if g and not self._store.catalog.ref_of(g, server):
+            g.free = self._store.catalog.ref(server)
+        self.pick(group_id, server.id)
 
     def pin(self, group_id: str) -> None:
         """Свободный — в конец закреплённых, слот пустеет, рабочий не меняется."""

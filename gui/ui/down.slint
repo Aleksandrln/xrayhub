@@ -25,6 +25,11 @@ export struct DownView {
     more: string,  // «ещё N»: групп больше, чем строк
 }
 
+global Sizes {
+    out property <length> head: 40px;  // заголовок уведомления
+    out property <length> row: 38px;
+}
+
 component DownText inherits Text {
     font-size: Theme.body;
     color: Theme.muted;
@@ -51,22 +56,18 @@ component DownServer inherits HorizontalLayout {
     }
 }
 
-// «Вернуть»: значок с подсказкой.
-component BackButton inherits Rectangle {
+// Кнопка с рамкой, без заливки.
+component OutlineButton inherits Rectangle {
+    in property <string> hint;
     callback clicked();
-    width: 30px;
     border-radius: 7px;
     background: area.has-hover ? Theme.border : transparent;
     border-width: 1px;
     border-color: area.has-hover ? Theme.line : Theme.edge;
-    Icon {
-        source: @image-url("icons/back.svg");
-        size: 15px;
-        tint: Theme.text;
-    }
+    @children
     area := HintArea {
         mouse-cursor: pointer;
-        hint: T.section.revert;
+        hint: root.hint;
         clicked => { root.clicked(); }
     }
 }
@@ -113,29 +114,18 @@ component DownAction inherits Rectangle {
                 font-size: Theme.small;
                 color: Theme.tone(root.card.ping_tone);
             }
-            if root.card.left: BackButton {
+            if root.card.left: OutlineButton {
                 x: parent.width - self.width;
+                width: 30px;
+                hint: T.section.revert;
                 clicked => { root.clicked(); }
+                Icon {
+                    source: @image-url("icons/back.svg");
+                    size: 15px;
+                    tint: Theme.text;
+                }
             }
         }
-    }
-}
-
-component OpenButton inherits Rectangle {
-    callback clicked();
-    width: label.preferred-width + 22px;
-    border-radius: 7px;
-    background: area.has-hover ? Theme.border : transparent;
-    border-width: 1px;
-    border-color: area.has-hover ? Theme.line : Theme.edge;
-    label := DownText {
-        text: T.health.open;
-        font-weight: 600;
-        color: Theme.text;
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
@@ -149,29 +139,16 @@ component CloseButton inherits TouchArea {
     }
 }
 
-component DownTitle inherits HorizontalLayout {
-    in property <DownView> view;
-    horizontal-stretch: 1;
-    alignment: start;
-    spacing: 8px;
-    DownText {
-        text: root.view.down == 0 ? T.health.switched : root.view.down == 1 ? T.health.title_one : T.health.title;
-        color: root.view.down == 0 ? Theme.green : Theme.red;
-    }
-    DownText { text: root.view.more; }
-}
-
 // Строка — группа, колонки — по самой широкой ячейке. Щелчок по строке мимо кнопки — open.
 component DownTable inherits Rectangle {
     in property <[DownCard]> cards;
-    in property <length> name-width: 200px;
+    in property <length> name-width;
     callback act(string);   // id группы
     callback open(string);
-    property <length> line: 38px;
-    height: line * cards.length;
+    height: Sizes.row * cards.length;
     for card[i] in root.cards: Rectangle {
-        y: i * root.line;
-        height: root.line;
+        y: i * Sizes.row;
+        height: Sizes.row;
         background: area.has-hover ? Theme.hover : transparent;
         Rectangle {
             y: 0;
@@ -189,7 +166,7 @@ component DownTable inherits Rectangle {
         spacing: 12px;
         VerticalLayout {
             for card in root.cards: DownText {
-                height: root.line;
+                height: Sizes.row;
                 max-width: 84px;
                 text: card.group;
                 overflow: elide;
@@ -198,7 +175,7 @@ component DownTable inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             for card in root.cards: DownServer {
-                height: root.line;
+                height: Sizes.row;
                 flag: card.flag;
                 name: card.name;
                 ink: card.left ? Theme.muted : Theme.text;
@@ -207,7 +184,7 @@ component DownTable inherits Rectangle {
         }
         VerticalLayout {
             for card in root.cards: VerticalLayout {
-                height: root.line;
+                height: Sizes.row;
                 padding-top: 5px;
                 padding-bottom: 4px;
                 if card.other != "": DownAction {
@@ -221,6 +198,54 @@ component DownTable inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// Сообщение целиком: заголовок и таблица.
+component DownBody inherits VerticalLayout {
+    in property <DownView> view;
+    in property <length> head;        // высота заголовка
+    in property <length> name-width;  // имя сервера — не шире
+    in property <bool> can-open;      // «Открыть» в заголовке
+    callback act(string);   // id группы
+    callback open(string);  // «Открыть» или щелчок по строке мимо кнопки
+    callback close();
+    HorizontalLayout {
+        height: root.head;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 8px;
+            DownText {
+                text: root.view.down == 0 ? T.health.switched
+                    : root.view.down == 1 ? T.health.title_one : T.health.title;
+                color: root.view.down == 0 ? Theme.green : Theme.red;
+            }
+            DownText { text: root.view.more; }
+        }
+        if root.can-open: VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            OutlineButton {
+                width: label.preferred-width + 22px;
+                clicked => { root.open(root.view.cards[0].id); }
+                label := DownText {
+                    text: T.health.open;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+            }
+        }
+        CloseButton { clicked => { root.close(); } }
+    }
+    DownTable {
+        cards: root.view.cards;
+        name-width: root.name-width;
+        act(id) => { root.act(id); }
+        open(id) => { root.open(id); }
     }
 }
 
@@ -239,20 +264,13 @@ export component DownToast inherits Rectangle {
     face := Rectangle {
         border-radius: 10px;
         clip: true;
-        VerticalLayout {
-            HorizontalLayout {
-                height: 34px;
-                padding-left: 14px;
-                padding-right: 10px;
-                spacing: 8px;
-                DownTitle { view: root.view; }
-                CloseButton { clicked => { root.close(); } }
-            }
-            DownTable {
-                cards: root.view.cards;
-                act(id) => { root.act(id); }
-                open(id) => { root.open(id); }
-            }
+        DownBody {
+            view: root.view;
+            head: 34px;
+            name-width: 200px;
+            act(id) => { root.act(id); }
+            open(id) => { root.open(id); }
+            close => { root.close(); }
         }
     }
     Rectangle {
@@ -270,33 +288,22 @@ export component DownNotice inherits Window {
     callback act(string);   // id группы
     callback open(string);  // «Открыть» или щелчок по строке
     callback dismiss();
-    property <int> count: root.views[0].cards.length;
     title: "XrayHub notice";
     no-frame: true;
     always-on-top: true;
-    out property <length> tall: 40px + 38px * root.count;
+    out property <length> tall: Sizes.head + Sizes.row * root.views[0].cards.length;
     width: clamp(body.preferred-width, 280px, 510px);
     height: tall;
     background: Theme.badge;
     body := VerticalLayout {
-        for view in root.views: VerticalLayout {
-            HorizontalLayout {
-                height: 40px;
-                padding-left: 14px;
-                padding-right: 10px;
-                padding-top: 6px;
-                padding-bottom: 6px;
-                spacing: 8px;
-                DownTitle { view: view; }
-                OpenButton { clicked => { root.open(view.cards[0].id); } }
-                CloseButton { clicked => { root.dismiss(); } }
-            }
-            DownTable {
-                cards: view.cards;
-                name-width: 110px;
-                act(id) => { root.act(id); }
-                open(id) => { root.open(id); }
-            }
+        for view in root.views: DownBody {
+            view: view;
+            head: Sizes.head;
+            name-width: 110px;
+            can-open: true;
+            act(id) => { root.act(id); }
+            open(id) => { root.open(id); }
+            close => { root.dismiss(); }
         }
     }
     Rectangle {
