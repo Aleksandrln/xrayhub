@@ -135,6 +135,13 @@ class Groups:
             g.enabled = True
             self._changes.groups()
 
+    def put_back(self, group_id: str, server: Server) -> None:
+        """Сервер, с которого группа ушла, снова рабочий; в ней его уже нет — встаёт в свободный слот."""
+        g = self._open(group_id)
+        if g and not self._store.catalog.ref_of(g, server):
+            g.free = self._store.catalog.ref(server)
+        self.pick(group_id, server.id)
+
     def pin(self, group_id: str) -> None:
         """Свободный — в конец закреплённых, слот пустеет, рабочий не меняется."""
         g = self._open(group_id)

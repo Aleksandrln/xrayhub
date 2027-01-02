@@ -1,5 +1,6 @@
-"""Счётчики групп: время работы — с перехода в «работает» (у плашки — пока работает хоть одна группа); объём
-трафика — с запуска приложения или сброса: сумма объёмов за интервал из событий ядра "stats"."""
+"""Счётчики групп: время работы — с включения (present.switch_status), отвечает ли сервер — не важно (у плашки — пока
+включена хоть одна группа); объём трафика — с запуска приложения или сброса: сумма объёмов за интервал из событий
+ядра "stats"."""
 from __future__ import annotations
 
 import time
@@ -7,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from common.texts import T
 from gui.kit.theme import GREEN, fmt_pair
-from gui.present import group_status
+from gui.present import switch_status
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -29,13 +30,14 @@ def traffic_cells(speed: tuple[float, float] | None, volume: tuple[int, int]) ->
 
 class Counters:
     def __init__(self) -> None:
-        self.since: dict[str, float] = {}  # id работающей группы → time.monotonic() перехода в «работает»
+        self.since: dict[str, float] = {}  # id включённой группы → time.monotonic() включения
         self.volume: dict[str, tuple[int, int]] = {}  # id группы → отправлено и получено
         self.total = (0, 0)  # отправлено и получено всеми группами, в том числе удалёнными
 
     def track(self, ctrl: Controller) -> None:
         now = time.monotonic()
-        self.since = {g.id: self.since.get(g.id, now) for g in ctrl.store.groups if group_status(ctrl, g)[1] == GREEN}
+        self.since = {g.id: self.since.get(g.id, now) for g in ctrl.store.groups
+                      if switch_status(ctrl, g)[1] == GREEN}
 
     def add(self, groups: Iterable[Group], stats: dict[str, GroupStats]) -> None:
         """stats — объём групп за интервал (Ports.stats)."""

@@ -1,6 +1,6 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, HintArea, Pill, Tag, EscScope, Anchor, Hint } from "theme.slint";
+import { Theme, Icon, IconButton, Toggle, Dot, HintArea, Pill, Tag, EscScope, Anchor, Hint, HintLayer } from "theme.slint";
 import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "list.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
@@ -8,8 +8,9 @@ import { Rules, RulesPage } from "rules.slint";
 import { Conns, ConnectionsPage } from "conns.slint";
 import { About, AboutPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
 import { Dialogs, DialogLayer } from "dialogs.slint";
+import { DownView, DownToast, DownNotice } from "down.slint";
 
-export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side }
+export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side, DownNotice }
 
 export global Status {
     in property <string> core;
@@ -24,8 +25,12 @@ export global Status {
     in property <string> toast_tone;
     in property <string> toast_action;  // кнопка тоста: «Вернуть», «Отменить»; "" — нет
     in property <bool> repaint;  // смена — перерисовка всего окна (docs/gui.md, «Перерисовка»)
+    in property <[DownView]> down;  // тост о неотвечающих группах, пусто — нет
     callback nav(string);
     callback toast-act();
+    callback down-act(string);   // id группы
+    callback down-open(string);  // щелчок мимо кнопки
+    callback down-close();
     callback restart-core();
     callback routing-changed(bool);
 }
@@ -334,6 +339,7 @@ export component MainWindow inherits Window {
         border-color: Theme.border;
         drop-shadow-blur: 12px;
         drop-shadow-color: Theme.shadow;
+        TouchArea { }  // щелчок мимо кнопки не проходит к тому, что под тостом
         row := HorizontalLayout {
             padding-left: 12px;
             padding-right: 6px;
@@ -365,6 +371,14 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    for view in Status.down: DownToast {
+        y: parent.height - self.height - 50px;
+        view: view;
+        act(id) => { Status.down-act(id); }
+        open(id) => { Status.down-open(id); }
+        close => { Status.down-close(); }
     }
 
     DialogLayer { }
@@ -538,42 +552,7 @@ export component MainWindow inherits Window {
         area-height: root.height;
     }
 
-    // подсказка — поверх меню и диалогов; показавший её элемент удалён (Tip не отметился) — убирается
-    Timer {
-        interval: 500ms;
-        running: Hint.text != "";
-        triggered => {
-            if !Hint.alive {
-                Hint.text = "";
-            }
-            Hint.alive = false;
-        }
-    }
-    if Hint.text != "": Rectangle {
-        x: max(4px, min(Hint.x, root.width - self.width - 4px));
-        y: Hint.above ? max(4px, Hint.y - self.height - 4px)
-            : Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
-        width: min(hint-line.preferred-width + 16px, root.width - 8px);
-        height: hint-text.preferred-height + 8px;
-        border-radius: 4px;
-        background: Theme.badge;
-        border-width: 1px;
-        border-color: Theme.border;
-        // текст из нескольких строк; строка шире окна переносится
-        hint-text := Text {
-            width: parent.width - 16px;
-            text: Hint.text;
-            font-size: Theme.small;
-            color: Theme.text;
-            wrap: word-wrap;
-        }
-        // замер ширины текста без переноса
-        hint-line := Text {
-            visible: false;
-            text: Hint.text;
-            font-size: Theme.small;
-        }
-    }
+    HintLayer { }  // поверх меню и диалогов
 
     // Status.repaint: слой во всё окно, смена его почти прозрачного фона перерисовывает окно целиком
     Rectangle {

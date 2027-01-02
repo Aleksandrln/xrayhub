@@ -1,0 +1,319 @@
+// Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и
+// окно-уведомление поверх других программ (DownNotice). В обоих — заголовок и таблица, строка — группа.
+import { T } from "texts.slint";
+import { Theme, Icon, Pic, HintArea, HintLayer } from "theme.slint";
+
+// other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
+export struct DownCard {
+    id: string,  // группы
+    group: string,
+    name: string,
+    flag: image,
+    left: bool,
+    other: string,
+    other_flag: image,
+    ping: string,
+    ping_tone: string,
+    note: string,
+}
+
+// Модель из одного DownView, новая при каждом показе: содержимое создаётся заново. Иначе окно, закрытое под курсором,
+// считало бы, что он всё ещё над кнопкой.
+export struct DownView {
+    cards: [DownCard],
+    down: int,     // групп, где неотвечающий сервер ещё рабочий
+    more: string,  // «ещё N»: групп больше, чем строк
+}
+
+global Sizes {
+    out property <length> head: 40px;  // заголовок уведомления
+    out property <length> row: 38px;
+}
+
+component DownText inherits Text {
+    font-size: Theme.body;
+    color: Theme.muted;
+    vertical-alignment: center;
+}
+
+// Флаг и имя сервера; длинное имя обрезается.
+component DownServer inherits HorizontalLayout {
+    in property <image> flag;
+    in property <string> name;
+    in property <length> name-width;  // не больше
+    in property <color> ink: Theme.text;
+    spacing: 7px;
+    VerticalLayout {
+        alignment: center;
+        Pic { source: root.flag; }
+    }
+    DownText {
+        max-width: root.name-width;
+        text: root.name;
+        font-weight: 600;
+        color: root.ink;
+        overflow: elide;
+    }
+}
+
+// Кнопка с рамкой, без заливки.
+component OutlineButton inherits Rectangle {
+    in property <string> hint;
+    callback clicked();
+    border-radius: 7px;
+    background: area.has-hover ? Theme.border : transparent;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : Theme.edge;
+    @children
+    area := HintArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => { root.clicked(); }
+    }
+}
+
+// «→ сервер, пинг» — кнопка перехода; перешли (left) — то же без рамки, на месте пинга «Вернуть». Размер одинаковый:
+// окно при переходе и возврате не меняется.
+component DownAction inherits Rectangle {
+    in property <DownCard> card;
+    in property <length> name-width;
+    callback clicked();
+    property <bool> hover: !card.left && area.has-hover;
+    border-radius: 7px;
+    background: card.left ? transparent : hover ? Theme.live-border : Theme.active;
+    border-width: card.left ? 0 : 1px;
+    border-color: hover ? Theme.accent : Theme.live-border;
+    area := TouchArea {
+        enabled: !root.card.left;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("icons/go.svg");
+                size: 14px;
+                tint: root.card.left ? Theme.green : Theme.accent;
+            }
+        }
+        DownServer {
+            horizontal-stretch: 1;
+            flag: root.card.other_flag;
+            name: root.card.other;
+            name-width: root.name-width;
+        }
+        Rectangle {
+            width: max(ping.preferred-width + 10px, 30px);
+            ping := DownText {
+                x: parent.width - self.width - 10px;
+                visible: !root.card.left;  // место занимает и тогда
+                text: root.card.ping;
+                font-size: Theme.small;
+                color: Theme.tone(root.card.ping_tone);
+            }
+            if root.card.left: OutlineButton {
+                x: parent.width - self.width;
+                width: 30px;
+                hint: T.section.revert;
+                clicked => { root.clicked(); }
+                Icon {
+                    source: @image-url("icons/back.svg");
+                    size: 15px;
+                    tint: Theme.text;
+                }
+            }
+        }
+    }
+}
+
+component CloseButton inherits TouchArea {
+    width: 20px;
+    mouse-cursor: pointer;
+    Icon {
+        source: @image-url("icons/close.svg");
+        size: 14px;
+        tint: root.has-hover ? Theme.text : Theme.grey;
+    }
+}
+
+// Строка — группа, колонки — по самой широкой ячейке. Щелчок по строке мимо кнопки — open.
+component DownTable inherits Rectangle {
+    in property <[DownCard]> cards;
+    in property <length> name-width;
+    callback act(string);   // id группы
+    callback open(string);
+    height: Sizes.row * cards.length;
+    for card[i] in root.cards: Rectangle {
+        y: i * Sizes.row;
+        height: Sizes.row;
+        background: area.has-hover ? Theme.hover : transparent;
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.edge;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(card.id); }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            for card in root.cards: DownText {
+                height: Sizes.row;
+                max-width: 84px;
+                text: card.group;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            for card in root.cards: DownServer {
+                height: Sizes.row;
+                flag: card.flag;
+                name: card.name;
+                ink: card.left ? Theme.muted : Theme.text;
+                name-width: root.name-width;
+            }
+        }
+        VerticalLayout {
+            for card in root.cards: VerticalLayout {
+                height: Sizes.row;
+                padding-top: 5px;
+                padding-bottom: 4px;
+                if card.other != "": DownAction {
+                    card: card;
+                    name-width: root.name-width;
+                    clicked => { root.act(card.id); }
+                }
+                if card.other == "": DownText {
+                    text: card.note;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+    }
+}
+
+// Сообщение целиком: заголовок и таблица.
+component DownBody inherits VerticalLayout {
+    in property <DownView> view;
+    in property <length> head;        // высота заголовка
+    in property <length> name-width;  // имя сервера — не шире
+    in property <bool> can-open;      // «Открыть» в заголовке
+    callback act(string);   // id группы
+    callback open(string);  // «Открыть» или щелчок по строке мимо кнопки
+    callback close();
+    HorizontalLayout {
+        height: root.head;
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: 8px;
+            DownText {
+                text: root.view.down == 0 ? T.health.switched
+                    : root.view.down == 1 ? T.health.title_one : T.health.title;
+                color: root.view.down == 0 ? Theme.green : Theme.red;
+            }
+            DownText { text: root.view.more; }
+        }
+        if root.can-open: VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            OutlineButton {
+                width: label.preferred-width + 22px;
+                clicked => { root.open(root.view.cards[0].id); }
+                label := DownText {
+                    text: T.health.open;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+            }
+        }
+        CloseButton { clicked => { root.close(); } }
+    }
+    DownTable {
+        cards: root.view.cards;
+        name-width: root.name-width;
+        act(id) => { root.act(id); }
+        open(id) => { root.open(id); }
+    }
+}
+
+export component DownToast inherits Rectangle {
+    in property <DownView> view;
+    callback act(string);   // id группы
+    callback open(string);  // щелчок по строке мимо кнопки
+    callback close();
+    width: face.preferred-width;
+    height: face.preferred-height;
+    border-radius: 10px;
+    background: Theme.badge;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea { }  // щелчок и наведение не проходят к тому, что под тостом
+    face := Rectangle {
+        border-radius: 10px;
+        clip: true;
+        DownBody {
+            view: root.view;
+            head: 34px;
+            name-width: 200px;
+            act(id) => { root.act(id); }
+            open(id) => { root.open(id); }
+            close => { root.close(); }
+        }
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.edge;
+    }
+}
+
+// Отдельное окно без рамки: место и поведение задаёт common/winpopup.py, он же находит его по высоте. Ширина — по
+// содержимому, при нехватке места обрезаются имена.
+export component DownNotice inherits Window {
+    in property <[DownView]> views;
+    in property <bool> framed;  // своя рамка: скруглённую рисует только Windows 11
+    callback act(string);   // id группы
+    callback open(string);  // «Открыть» или щелчок по строке
+    callback dismiss();
+    title: "XrayHub notice";
+    no-frame: true;
+    always-on-top: true;
+    out property <length> tall: Sizes.head + Sizes.row * root.views[0].cards.length;
+    width: clamp(body.preferred-width, 280px, 510px);
+    height: tall;
+    background: Theme.badge;
+    body := VerticalLayout {
+        for view in root.views: DownBody {
+            view: view;
+            head: Sizes.head;
+            name-width: 110px;
+            can-open: true;
+            act(id) => { root.act(id); }
+            open(id) => { root.open(id); }
+            close => { root.dismiss(); }
+        }
+    }
+    Rectangle {
+        border-width: root.framed ? 1px : 0;
+        border-color: Theme.edge;
+    }
+    Rectangle {
+        x: 0;
+        width: 3px;
+        background: root.views[0].down == 0 ? Theme.green : Theme.red;
+    }
+    HintLayer { }
+}

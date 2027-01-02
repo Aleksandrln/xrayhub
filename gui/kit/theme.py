@@ -50,6 +50,11 @@ def plain(text: str) -> str:
     return _ASTRAL.sub("", _FLAG.sub(_country, text))
 
 
+def plain_name(name: str) -> str:
+    """Имя сервера без флага и эмодзи; из одних эмодзи — с кодом страны вместо флага."""
+    return plain(split_flag(name)[1] or name)
+
+
 def _units() -> tuple[str, ...]:
     return T.units.bytes, T.units.kb, T.units.mb, T.units.gb
 

@@ -66,6 +66,7 @@ class Settings(_Record):
     loglevel: str = "warning"
     first_port: int = 10808
     close_to_tray: bool = True
+    notify_down: bool = True  # тост или уведомление в углу экрана, когда рабочий сервер не отвечает
     routing_enabled: bool = True
     on_port_down: str = BLOCK  # вместо группы правила, если её нет или её сервер не поднят
     auto_refresh: bool = True  # обновлять подписки по расписанию (Loader.due)

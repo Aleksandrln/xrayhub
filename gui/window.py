@@ -22,6 +22,7 @@ from .kit.menu import MenuHead, MenuItem
 from common.texts import T
 from .kit.theme import ACCENT, GREEN, RED, plain
 from .menu_layer import MenuLayer
+from .notice import DownAlerts
 from .side import SideList
 from .pages.about import AboutPage
 from .pages.connections import ConnectionsPage
@@ -31,7 +32,7 @@ from .pages.log import LogPage
 from .pages.rules import RulesPage
 from .pages.servers import ServersPage
 from .pages.settings import SettingsPage
-from .present import core_status, tun_status
+from .present import core_status, group_title, silent_groups, tun_status
 
 _UI = Path(__file__).resolve().parent / "ui" / "app.slint"
 _POLL = timedelta(milliseconds=100)
@@ -42,7 +43,8 @@ class MainWindow:
     def __init__(self, ctrl: Controller) -> None:
         self.ctrl = ctrl
         self.tray = None
-        self.ui = ui.load(_UI).MainWindow()
+        module = ui.load(_UI)
+        self.ui = module.MainWindow()
         self.visible = False
         self._quitting = False
         self.install = ""  # строка запуска установки обновления: run.pyw запускает её после выхода
@@ -53,6 +55,7 @@ class MainWindow:
         self._dialogs = ThreadPool("pick", 1, ctrl.post_event)  # диалоги выбора файла — по одному
         self._toast_timer = slint.Timer()
         self._toast_action: Callable[[], None] | None = None
+        self._alerts = DownAlerts(self, module)
         # Обработчики событий только ставят обновления в очередь: сотня пингов за такт — одна перерисовка.
         self._redraw = ui.Batch(self._report)
         self._events = {e: getattr(self, f"_on_{e}") for e in Event}
@@ -113,7 +116,12 @@ class MainWindow:
         self.ui.Status.toast_tone = tone
         self.ui.Status.toast_action = action[0] if action else ""
         self.ui.Status.toast = text
+        self._alerts.clear_toast()
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
+
+    def offers_back(self, group_id: str, server_id: str) -> bool:
+        """С сервера группы ушли, и вернуться на него предлагает сообщение о неотвечающих (DownAlerts)."""
+        return self._alerts.offers_back(group_id, server_id)
 
     def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None, beside: bool = False) -> None:
         """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title; beside —
@@ -155,7 +163,8 @@ class MainWindow:
         text, tone = core_status(self.ctrl, self._sys_stats)
         self.ui.Status.core_tone = tone
         self.ui.Status.core = " · ".join(text.splitlines())
-        tip = T.app.tooltip.format(status=text.splitlines()[0])
+        down = [f"{group_title(g)}: {state}" for g, state in silent_groups(self.ctrl)]
+        tip = "\n".join([T.app.tooltip.format(status=text.splitlines()[0]), *down])
         if self.tray and tip != self._tray_tip:
             self._tray_tip = tip
             self.tray.set_tooltip(tip)
@@ -225,17 +234,19 @@ class MainWindow:
 
     def show(self) -> None:
         self.ui.show()
+        self._alerts.hide_notice()   # после show: без видимых окон цикл событий завершился бы
         self.visible = True
         self._about.play(self.page() == "about")
         self.later(self._show_page)
         slint.Timer.single_shot(timedelta(milliseconds=50), self._on_shown)
 
     def run(self) -> None:
-        """Цикл событий. Закрытие окна крестиком завершает цикл: с треем и «Закрывать в трей» окно остаётся
-        скрытым, а цикл запускается снова; выход — из меню трея."""
+        """Цикл событий. Закрытие последнего видимого окна завершает цикл. Закрыто крестиком главное: с треем и
+        «Закрывать в трей» оно остаётся скрытым, а цикл запускается снова; выход — из меню трея. Закрылось уведомление
+        (DownAlerts), когда главное уже скрыто, — цикл запускается снова всегда."""
         while True:
             slint.run_event_loop()
-            if self._quitting or not (self.tray and self.ctrl.store.settings.close_to_tray):
+            if self._quitting or self.visible and not (self.tray and self.ctrl.store.settings.close_to_tray):
                 break
             self.visible = False
             self._about.play(False)
@@ -259,6 +270,7 @@ class MainWindow:
 
     def _on_toast_timeout(self) -> None:
         self.ui.Status.toast = ""
+        self._alerts.clear_toast()
         self._toast_action = None
 
     def _on_toast_act(self) -> None:
@@ -307,6 +319,7 @@ class MainWindow:
                 func(arg)
             except Exception as e:  # noqa: BLE001 — опрос не должен останавливаться
                 self._report(e)
+        self._alerts.watch_front()
         self._redraw.flush()
 
     def _on_subs(self) -> None:
@@ -319,6 +332,7 @@ class MainWindow:
         self.later(self.servers.refresh_groups)
         self.later(self.groups.refresh)
         self.later(self._rules.refresh)
+        self.later(self._alerts.refresh)
 
     def _on_rules(self) -> None:
         self.later(self._rules.refresh)
@@ -342,6 +356,9 @@ class MainWindow:
         """Пинг «Выбрать самый быстрый» закончен."""
         self.ctrl.probe.choose_fastest(group_id)
 
+    def _on_down(self, _server_id: str) -> None:
+        self._alerts.tell()
+
     def _on_ping(self, server_id: str) -> None:
         self.later(self.servers.update_ping, server_id)
         self.later(self.groups.refresh)
@@ -349,6 +366,7 @@ class MainWindow:
     def _on_stats(self, stats: dict[str, GroupStats], sys_stats: dict) -> None:
         """stats — Ports.stats этого события: объём за интервал учитывается ровно один раз."""
         self._sys_stats = sys_stats
+        self._alerts.tell_held()
         self.groups.add_traffic(stats)
         self.later(self.groups.refresh)
         self.later(self._update_core)
@@ -392,19 +410,24 @@ class MainWindow:
 
     def _on_tray(self, action: str | tuple) -> None:
         """Пункт меню трея (gui/tray.py). ("route", id правила, "group" | "action", значение) — куда перевести
-        приложение."""
-        if isinstance(action, tuple):
-            _, rule_id, kind, value = action
-            if kind == "group":
-                self.ctrl.rules.route_to_group(rule_id, value)
+        приложение; ("down", id группы) — показать группу с неотвечающим сервером."""
+        match action:
+            case "show":
+                self.bring_up()
+            case "exit":
+                self._quit()
+            case ("down", group_id):
+                self._alerts.open(group_id)
+            case ("route", rule_id, "group", group_id):
+                self.ctrl.rules.route_to_group(rule_id, group_id)
                 warn_group_off(self, rule_id)
-            else:
-                self.ctrl.rules.route_direct(rule_id, value)
-        elif action == "show":
-            self.show()
-            slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
-        elif action == "exit":
-            self._quit()
+            case ("route", rule_id, _, target):
+                self.ctrl.rules.route_direct(rule_id, target)
+
+    def bring_up(self) -> None:
+        """Показать окно впереди других программ."""
+        self.show()
+        slint.Timer.single_shot(timedelta(milliseconds=50), self._on_front)
 
     def _on_front(self) -> None:
         winapi.style_windows(front=True)

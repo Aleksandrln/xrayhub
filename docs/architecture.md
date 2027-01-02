@@ -15,7 +15,7 @@
 | `fetch.py` | HTTP GET: системный прокси, напрямую, через порт; файл с SHA-256 |
 | `events.py`, `threads.py` | виды событий для окна; `ThreadPool` |
 | `paths.py`, `texts.py`, `applog.py` | каталоги файлов программы, тексты и язык, файл лога |
-| `winapi.py`, `wintray.py`, `autostart.py`, `processes.py` | WinAPI через ctypes, трей, автозапуск, процессы (psutil) |
+| `winapi.py`, `wintray.py`, `winpopup.py`, `autostart.py`, `processes.py` | WinAPI через ctypes, трей, окно-уведомление, автозапуск, процессы (psutil) |
 
 ## engine — ядра
 
@@ -43,6 +43,7 @@
 | `state/upgrade.py` | временные переводы данных, сохранённых прежними версиями |
 | `services/ports.py` | `Ports`: группы → серверы в `XrayCore` и передние процессы |
 | `services/routing.py`, `services/tun.py` | `Routing`: правила → xray и роутер; `Tun`: роутер, конфликтующие программы |
+| `services/health.py` | `HealthCheck`: отвечают ли рабочие серверы групп |
 | `services/loader.py`, `services/updates.py`, `services/conns.py` | загрузка подписок; обновление программы; соединения роутера |
 | `actions/changes.py` | `Changes`: после правки — сохранить, событие, синхронизация ядра |
 | `actions/subs.py`, `groups.py`, `apps.py`, `rules.py`, `probe.py`, `backup.py` | команды GUI по областям (`ctrl.subs`, `ctrl.groups`…) |
@@ -54,7 +55,7 @@
 | Модуль | Назначение |
 |---|---|
 | `window.py` | `MainWindow`: цикл событий, навигация, строка состояния, обработчики событий `_on_<вид>`, тосты |
-| `menu_layer.py`, `side.py`, `tray.py` | меню окна; боковой список; меню трея |
+| `menu_layer.py`, `side.py`, `tray.py`, `notice.py` | меню окна; боковой список; меню трея; сообщения о неотвечающих группах: тост и уведомление в углу экрана |
 | `dialogs/layer.py` | `Dialogs`: слой диалогов, подписка, подтверждение |
 | `dialogs/rule.py`, `target.py`, `info.py`, `backup.py`, `servers.py`, `picker.py` | правило, цель правила, «Сведения», архив, выбор сервера, выбор запущенного приложения |
 | `rows.py`, `present.py`, `procs.py` | пункты меню и списков; состояние → текст и тон цвета; процессы для выбора приложения |

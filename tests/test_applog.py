@@ -101,7 +101,7 @@ def test_exit_with_failed_core(log):
     """Выход при упавшем ядре: пул маршрутизации уже закрыт (Controller.close) — это не сбой."""
     applog.start(log)
     ops = ThreadPool("ops", 1, lambda *e: None)
-    ports = Ports(Settings(), lambda *e: None, lambda: ops.submit(print))
+    ports = Ports(Settings(), lambda *e: None, lambda: ops.submit(print), lambda stats: None)
     ports.core._events.set_state(State.FAILED, "причина")
     ops.close()
     ports.close()

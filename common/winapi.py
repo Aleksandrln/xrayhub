@@ -63,6 +63,7 @@ if IS_WINDOWS:
     _u32.IsWindow.argtypes = (w.HWND,)
     _u32.IsWindowVisible.argtypes = (w.HWND,)
     _u32.IsIconic.argtypes = (w.HWND,)
+    _u32.GetForegroundWindow.restype = w.HWND
     _u32.ShowWindow.argtypes = (w.HWND, ctypes.c_int)
     _u32.SetForegroundWindow.argtypes = (w.HWND,)
     _u32.MessageBoxW.argtypes = (w.HWND, w.LPCWSTR, w.LPCWSTR, w.UINT)
@@ -72,6 +73,8 @@ if IS_WINDOWS:
     _u32.GetDC.argtypes = (w.HWND,)
     _u32.ReleaseDC.argtypes = (w.HWND, w.HDC)
     _WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    _u32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    _u32.GetWindowLongPtrW.argtypes = (w.HWND, ctypes.c_int)
     _u32.SetWindowLongPtrW.restype = ctypes.c_void_p
     _u32.SetWindowLongPtrW.argtypes = (w.HWND, ctypes.c_int, ctypes.c_void_p)
     _u32.CallWindowProcW.restype = ctypes.c_ssize_t
@@ -467,13 +470,15 @@ def pick_folder(title: str) -> str:
 
 
 def _own_windows() -> list[int]:
-    """Видимые окна верхнего уровня этого процесса (окно трея скрыто и сюда не попадает)."""
+    """Видимые окна верхнего уровня этого процесса, кроме уведомления (common/winpopup.py); окно трея скрыто и сюда
+    не попадает."""
     pid, found = os.getpid(), []
 
     def on_window(hwnd, _param):
         owner = w.DWORD()
         _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and _u32.IsWindowVisible(hwnd):
+        # -20 — GWL_EXSTYLE, 0x80 — WS_EX_TOOLWINDOW
+        if owner.value == pid and _u32.IsWindowVisible(hwnd) and not _u32.GetWindowLongPtrW(hwnd, -20) & 0x80:
             found.append(hwnd)
         return True
 
@@ -485,6 +490,17 @@ def minimized() -> bool:
     """Окна процесса (запомненные style_windows) свёрнуты или скрыты; не Windows или окон ещё нет — False."""
     return IS_WINDOWS and bool(_app_windows) and all(
         _u32.IsIconic(h) or not _u32.IsWindowVisible(h) for h in _app_windows)
+
+
+def in_front() -> bool:
+    """Окно, с которым работает пользователь, — этого процесса; не Windows — True. Скрытое окно
+    трея, которому Windows передаёт ввод на время меню, не в счёт."""
+    if not IS_WINDOWS:
+        return True
+    owner = w.DWORD()
+    front = _u32.GetForegroundWindow()
+    _u32.GetWindowThreadProcessId(front, ctypes.byref(owner))
+    return owner.value == os.getpid() and bool(_u32.IsWindowVisible(front))
 
 
 def _paint_wndproc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:

@@ -11,7 +11,7 @@ import slint
 
 from app.state.models import Group
 from common.texts import T
-from gui.kit.theme import ACCENT, GREY, MUTED, RED, YELLOW, fmt_clock
+from gui.kit.theme import ACCENT, GREEN, GREY, MUTED, RED, YELLOW, fmt_clock
 from gui.kit.ui import SEARCH_PAUSE, Rows
 from gui.present import group_status
 from .apps import Apps
@@ -94,7 +94,8 @@ class GroupsPanel:
         ctrl, groups, ui = self._win.ctrl, self._win.ctrl.store.groups, self._win.ui.Groups
         enabled = [g for g in groups if g.enabled]
         since = self._counters.since
-        running = T.groups.running.format(n=len(since), total=len(enabled))
+        green = sum(group_status(ctrl, g)[1] == GREEN for g in enabled)   # since — и те, чей сервер не отвечает
+        running = T.groups.running.format(n=green, total=len(enabled))
         if since:
             tone, caption = ACCENT, T.power.on
             clock = fmt_clock(time.monotonic() - min(since.values()))
