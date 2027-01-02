@@ -20,6 +20,11 @@ import (
 // dnsSettle — пауза после первой записи в реестр: смена DNS — несколько записей подряд.
 const dnsSettle = time.Second
 
+// dnsChanges — добавлен или удалён адаптер, записано значение. Без THREAD_AGNOSTIC подписка кончалась бы вместе с
+// потоком ОС, а его выбирает Go.
+const dnsChanges = windows.REG_NOTIFY_CHANGE_NAME | windows.REG_NOTIFY_CHANGE_LAST_SET |
+	windows.REG_NOTIFY_THREAD_AGNOSTIC
+
 // dnsKeys — здесь Windows хранит адреса DNS адаптеров, заданные вручную и от DHCP.
 var dnsKeys = []string{
 	`SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces`,
@@ -67,9 +72,8 @@ func watchKey(root registry.Key, path string, changed func()) error {
 	for {
 		time.Sleep(dnsSettle)
 		// Подписка — на одно изменение, поэтому возобновляется до changed: запись во время чтения не теряется.
-		// Без THREAD_AGNOSTIC она кончалась бы вместе с потоком ОС, а его выбирает Go.
-		if err = windows.RegNotifyChangeKeyValue(windows.Handle(key), true, windows.REG_NOTIFY_CHANGE_NAME|
-			windows.REG_NOTIFY_CHANGE_LAST_SET|windows.REG_NOTIFY_THREAD_AGNOSTIC, event, true); err != nil {
+		err = windows.RegNotifyChangeKeyValue(windows.Handle(key), true, dnsChanges, event, true)
+		if err != nil {
 			return err
 		}
 		changed()
