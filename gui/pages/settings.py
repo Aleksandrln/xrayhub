@@ -39,6 +39,16 @@ def _port_number(text: str) -> int:
     return int(text) if text.isdigit() and 1 <= int(text) <= loopback.MAX_PORT else 0
 
 
+def _set_autostart(on: bool) -> str:
+    """Записать автозапуск, если он другой; '' или текст ошибки."""
+    try:
+        if on != autostart.enabled():
+            autostart.set_enabled(on)
+    except OSError as e:
+        return T.settings.autostart_error.format(error=e)
+    return ""
+
+
 class SettingsPage:
     def __init__(self, win: "MainWindow") -> None:
         self._win = win
@@ -79,30 +89,26 @@ class SettingsPage:
         p.router_note = T.settings.router_note.format(version=exes.number(router)) if ok else router
 
     def _show(self) -> None:
-        """Поля формы — из настроек; saved — с чем разметка их сравнивает."""
+        """Форма — из настроек; saved* — с чем разметка её сравнивает."""
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
-        p.saved = saved = {"xray": s.xray_path, "lan": s.listen_lan, "first_port": str(s.first_port),
-                           "probe_url": s.probe_url, "ip_url": s.ip_url, "loglevel": s.loglevel,
-                           "tray": s.close_to_tray, "auto_refresh": s.auto_refresh, "autostart": autostart.enabled()}
-        for name, value in saved.items():
-            setattr(p, name, value)
-        p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
-        self._show_saved_port_auth()
+        p.form = p.saved = {"xray": s.xray_path, "lan": s.listen_lan, "first_port": str(s.first_port),
+                            "probe_url": s.probe_url, "ip_url": s.ip_url, "loglevel": s.loglevel,
+                            "tray": s.close_to_tray, "auto_refresh": s.auto_refresh, "autostart": autostart.enabled()}
+        p.port_auth = p.saved_port_auth = self._saved_port_auth()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
-    def _show_saved_port_auth(self) -> None:
-        """С чем разметка сравнивает пароль портов в форме."""
-        p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
-        p.saved_port_login, p.saved_port_password = s.port_login, s.port_password
+    def _saved_port_auth(self) -> dict:
+        s = self._win.ctrl.store.settings
+        return {"lock": bool(s.port_password), "login": s.port_login, "password": s.port_password}
 
     def _port_auth(self) -> tuple[str, str] | None:
         """Логин и пароль портов из формы ('' — без пароля); None — недопустимые."""
         p = self._win.ui.Prefs
-        if not p.port_lock:
+        if not p.port_auth.lock:
             return self._win.ctrl.store.settings.port_login, ""
-        p.port_login, p.port_password = p.port_login.strip(), p.port_password.strip()
-        ok = _LOGIN.fullmatch(p.port_login) and _PASSWORD.fullmatch(p.port_password)
-        return (p.port_login, p.port_password) if ok else None
+        login, password = p.port_auth.login.strip(), p.port_auth.password.strip()
+        p.port_auth = {"lock": True, "login": login, "password": password}
+        return (login, password) if _LOGIN.fullmatch(login) and _PASSWORD.fullmatch(password) else None
 
     # --- обработчики ---
 
@@ -111,12 +117,13 @@ class SettingsPage:
         self._win.pick_file(exe, [(exes.XRAY, exe), (T.settings.all_files, "*.*")], self._on_pick_xray)
 
     def _on_pick_xray(self, path: str) -> None:
-        self._win.ui.Prefs.xray = path
+        form = self._win.ui.Prefs.form   # копия: поле глобала меняется только присваиванием всей структуры
+        form.xray = path
+        self._win.ui.Prefs.form = form
 
     def _on_save(self) -> None:
-        p, win = self._win.ui.Prefs, self._win
-        ctrl = win.ctrl
-        first_port = _port_number(p.first_port)
+        win, ctrl, form = self._win, self._win.ctrl, self._win.ui.Prefs.form
+        first_port = _port_number(form.first_port)
         auth = self._port_auth()
         for ok, error in ((first_port, T.settings.first_port_error), (auth, T.settings.port_auth_error)):
             if not ok:
@@ -124,24 +131,19 @@ class SettingsPage:
                 return
         self._save_language()
         old = ctrl.store.settings
-        xray = p.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
+        xray = form.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
         ctrl.update_settings(replace(
-            old, xray_path=xray, listen_lan=p.lan, loglevel=p.loglevel,
-            port_login=auth[0], port_password=auth[1], probe_url=p.probe_url.strip() or old.probe_url,
-            ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
-            auto_refresh=p.auto_refresh))
-        autostart_error = ""
-        if p.autostart != autostart.enabled():
-            try:
-                autostart.set_enabled(p.autostart)
-            except OSError as e:
-                autostart_error = T.settings.autostart_error.format(error=e)
+            old, xray_path=xray, listen_lan=form.lan, loglevel=form.loglevel,
+            port_login=auth[0], port_password=auth[1], probe_url=form.probe_url.strip() or old.probe_url,
+            ip_url=form.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=form.tray,
+            auto_refresh=form.auto_refresh))
+        autostart_error = _set_autostart(form.autostart)
         self._show()   # в полях — то, что сохранено: без пробелов по краям, вместо пустых — прежние
         if autostart_error:
             win.toast(autostart_error, RED)
             self.check_cores()   # без тоста «Сохранено»
-            return
-        win.background(ctrl.check_cores, self._on_checked)
+        else:
+            win.background(ctrl.check_cores, self._on_checked)
 
     def _save_language(self) -> None:
         """Язык из формы: сохранить и применить сразу."""
@@ -160,9 +162,9 @@ class SettingsPage:
     def _on_port_lock(self) -> None:
         """Пароль портов включён: пустые поля — логин по умолчанию и случайный пароль, их можно заменить."""
         p = self._win.ui.Prefs
-        if p.port_lock:
-            p.port_login = p.port_login or Settings.port_login
-            p.port_password = p.port_password or secrets.token_urlsafe(9)
+        if p.port_auth.lock:
+            p.port_auth = {"lock": True, "login": p.port_auth.login or Settings.port_login,
+                           "password": p.port_auth.password or secrets.token_urlsafe(9)}
 
     def _on_apply_port_auth(self) -> None:
         """Галочка у «Подключаться к портам по паролю»: сохранить и применить только пароль портов."""
@@ -172,12 +174,12 @@ class SettingsPage:
             self._win.toast(T.settings.port_auth_error)
             return
         ctrl.update_settings(replace(ctrl.store.settings, port_login=auth[0], port_password=auth[1]))
-        self._show_saved_port_auth()
+        self._win.ui.Prefs.saved_port_auth = self._saved_port_auth()
 
     def _on_check_url(self) -> None:
         """URL из поля (пусто — из настроек) напрямую и через первые _CHECK_GROUPS работающих групп, в пуле окна."""
         ctrl = self._win.ctrl
-        url = self._win.ui.Prefs.probe_url.strip() or ctrl.store.settings.probe_url
+        url = self._win.ui.Prefs.form.probe_url.strip() or ctrl.store.settings.probe_url
         groups = [g for g in ctrl.store.groups if ctrl.ports.group_up(g)][:_CHECK_GROUPS]
         labels = [T.rules.direct, *(T.settings.check_group.format(group=group_title(g)) for g in groups)]
         self._checks.show([{"text": T.settings.check_running, "tone": GREY}])
@@ -209,8 +211,5 @@ class SettingsPage:
         if not xray.version:
             self._win.toast(xray.note, RED)
             return
-        notes = " · ".join(n for n in (xray.note, "" if ok else router) if n)
-        if notes:
-            self._win.toast(T.settings.saved_notes.format(notes=notes), YELLOW)
-        else:
-            self._win.toast(T.settings.saved, GREEN)
+        notes = [n for n in (xray.note, "" if ok else router) if n]
+        self._win.toast(" · ".join([T.settings.saved, *notes]), YELLOW if notes else GREEN)
