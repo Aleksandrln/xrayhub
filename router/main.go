@@ -173,6 +173,7 @@ func (a *app) serve(in io.Reader) error {
 			return err
 		}
 		started = true
+		watchDNS(a.router.ctx, a.router.logger)
 		a.events.send(event{Event: "ready"})
 	}
 	return lines.Err()
