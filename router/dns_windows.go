@@ -9,6 +9,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/dns/transport/local/systemconfig"
 	"github.com/sagernet/sing-box/log"
+	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/service"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -29,10 +30,10 @@ func watchDNS(ctx context.Context, logger log.ContextLogger) (func(), error) {
 	source := systemconfig.NewSource(ctx)
 	stop, err := watchRegistry(registry.LOCAL_MACHINE, dnsKeys, dnsSettle, func() {
 		source.Reset()
-		now := source.Configuration().Signature()
+		now := source.Configuration()
 		for _, t := range service.FromContext[adapter.DNSTransportManager](ctx).Transports() {
-			if local, ok := t.(systemDNS); ok && t.Type() == C.DNSTypeLocal && refreshDNS(now, local) {
-				logger.Info("DNS Windows сменился: ", strings.Join(now, ", "))
+			if local, ok := t.(systemDNS); ok && t.Type() == C.DNSTypeLocal && refreshDNS(now.Signature(), local) {
+				logger.Info("DNS Windows сменился: ", strings.Join(F.MapToString(now.Servers), ", "))
 			}
 		}
 	})
