@@ -7,50 +7,54 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-func TestWatchRegistry(t *testing.T) {
+func TestWatchKey(t *testing.T) {
 	const path, adapter = `Software\XrayHubRouterTest`, `Software\XrayHubRouterTest\adapter`
-	key, _, err := registry.CreateKey(registry.CURRENT_USER, adapter, registry.SET_VALUE)
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, adapter, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	remove := func() {
 		key.Close()
 		registry.DeleteKey(registry.CURRENT_USER, adapter)
 		registry.DeleteKey(registry.CURRENT_USER, path)
-	})
-	const settle = 200 * time.Millisecond
-	calls := make(chan struct{}, 100)
-	stop, err := watchRegistry(registry.CURRENT_USER, []string{path}, settle, func() { calls <- struct{}{} })
-	if err != nil {
-		t.Fatal(err)
 	}
-	once := func(when string) {
+	t.Cleanup(remove)
+	read, failed := make(chan string, 100), make(chan error, 1)
+	go func() {
+		failed <- watchKey(registry.CURRENT_USER, path, func() {
+			servers, _, _ := key.GetStringValue("NameServer")
+			read <- servers
+		})
+	}()
+	wait := func(want string) {
 		t.Helper()
-		select {
-		case <-calls:
-		case <-time.After(3 * time.Second):
-			t.Fatalf("%s: нет вызова", when)
-		}
-		select {
-		case <-calls:
-			t.Fatalf("%s: лишний вызов", when)
-		case <-time.After(3 * settle):
+		for timeout := time.After(5 * time.Second); ; {
+			select {
+			case got := <-read:
+				if got == want {
+					return
+				}
+			case <-timeout:
+				t.Fatalf("не прочитано %q", want)
+			}
 		}
 	}
-	once("после запуска")
+	wait("")
 	for _, servers := range []string{"1.1.1.1", "9.9.9.9"} { // вторая смена — подписка возобновлена
-		for _, name := range []string{"NameServer", "ProfileNameServer"} {
-			if err = key.SetStringValue(name, servers); err != nil {
+		for _, value := range []string{"", servers} {
+			if err = key.SetStringValue("NameServer", value); err != nil {
 				t.Fatal(err)
 			}
 		}
-		once("DNS " + servers)
+		wait(servers)
 	}
-	stop()
-	key.SetStringValue("NameServer", "8.8.8.8")
+	remove()
 	select {
-	case <-calls:
-		t.Fatal("вызов после остановки")
-	case <-time.After(3 * settle):
+	case err = <-failed:
+		if err == nil {
+			t.Fatal("раздел удалён, а ошибки нет")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("раздел удалён, а слежение не кончилось")
 	}
 }

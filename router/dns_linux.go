@@ -7,4 +7,4 @@ import (
 )
 
 // watchDNS: в Linux sing-box сам следит за resolv.conf.
-func watchDNS(context.Context, log.ContextLogger) (func(), error) { return func() {}, nil }
+func watchDNS(context.Context, log.ContextLogger) {}
