@@ -643,6 +643,8 @@ header_error = "User-Agent и HWID — только латиница, цифры
 [parse]
 bad_base64 = "невалидный base64: {error}"
 xhttp_extra = "xhttp extra не JSON: {error}"
+fm_json = "fm (finalmask) не JSON-объект: {error}"
+fm_mask = "маска {net} «{kind}» в fm не поддерживается"
 reality_pbk = "reality без pbk"
 port = "порт: {error}"
 no_address = "нет адреса или порта"

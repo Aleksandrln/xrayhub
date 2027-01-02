@@ -641,6 +641,8 @@ header_error = "User-Agent and HWID — Latin letters, digits and ASCII symbols 
 [parse]
 bad_base64 = "invalid base64: {error}"
 xhttp_extra = "xhttp extra is not JSON: {error}"
+fm_json = "fm (finalmask) is not a JSON object: {error}"
+fm_mask = "{net} mask “{kind}” in fm is not supported"
 reality_pbk = "reality without pbk"
 port = "port: {error}"
 no_address = "no address or port"

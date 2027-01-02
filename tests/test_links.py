@@ -1,6 +1,9 @@
 """Разбор ссылок/подписок и сборка фрагментов. Запуск: python -m pytest tests"""
 import base64
 import json
+from urllib.parse import quote
+
+import pytest
 
 from common.parser.parse import _parse_link, parse_text, subscription_url
 from engine.xray import config as xray_config
@@ -18,6 +21,33 @@ def test_vless_reality_xhttp():
     assert ss["realitySettings"]["publicKey"].startswith("Z84J")
     assert s.outbound["settings"] == {"address": "1.2.3.4", "port": 443, "encryption": "none",
                                       "id": "b831381d-6324-4d53-ad4f-8cda48b30811"}
+
+
+def _fm(text: str) -> str:
+    return f"id@h.com:443?type=tcp&security=tls&fm={quote(text)}#fm"
+
+
+@pytest.mark.parametrize("scheme", ["vless", "trojan"])
+def test_finalmask(scheme):
+    fm = {"tcp": [{"type": "fragment", "settings": {"packets": "tlshello", "length": "10-20"}}],
+          "udp": [{"type": "noise", "settings": {}}], "quicParams": {"congestion": "bbr"}}
+    s = _parse_link(f"{scheme}://{_fm(json.dumps(fm))}")
+    assert s.outbound["streamSettings"]["finalmask"] == fm
+    assert xray_config.fragment(s, 10808, 1).outbounds[0]["streamSettings"]["finalmask"] == fm
+
+
+@pytest.mark.parametrize("text", ["", "{}"])
+def test_finalmask_empty(text):
+    assert "finalmask" not in _parse_link(f"vless://{_fm(text)}").outbound["streamSettings"]
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"tcp": {}}', '{"tcp": ["fragment"]}', '{"tcp": [{"type": "new"}]}',
+                                  '{"tcp": [{"type": "noise"}]}'])
+def test_finalmask_bad_skips_server(text):
+    """Остальные ссылки подписки загружаются, причина — в ошибках."""
+    servers, errors = parse_text(f"vless://{_fm(text)}\nvless://{_fm('')}")
+    assert len(servers) == len(errors) == 1
+    assert "fm" in errors[0].partition("…: ")[2]
 
 
 def test_vmess_trojan_ss():
