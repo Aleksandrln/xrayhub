@@ -30,26 +30,26 @@ _LINGER = timedelta(seconds=2)   # ещё столько — после того
 
 @dataclass(frozen=True)
 class _DownGroup:
-    """Рабочий сервер группы не отвечает: server — он, was_free — был в свободном слоте. now — на какой с него ушли,
-    None — он ещё рабочий; spare — самый быстрый из остальных и его пинг, None — замены нет или группа с замком."""
+    """Рабочий сервер группы не отвечает: server — он, was_free — был в свободном слоте. other — самый быстрый из
+    остальных и его пинг, None — замены нет или группа с замком; left — с server уже ушли, other — куда."""
     group: Group
     server: Server
     was_free: bool
-    now: Server | None = None
-    spare: tuple[int, Server] | None = None
+    other: tuple[int | None, Server] | None
+    left: bool = False
 
     @property
-    def key(self) -> tuple[str, str, str, str]:
+    def key(self) -> tuple[str, str, str, bool]:
         """Меняется — сообщение пора перерисовать; новый пинг той же замены — не повод."""
-        return (self.group.id, self.server.id, self.now.id if self.now else "", self.spare[1].id if self.spare else "")
+        return self.group.id, self.server.id, self.other[1].id if self.other else "", self.left
 
     @property
     def card(self) -> dict:
         """Поля DownCard (down.slint)."""
-        ms, other = self.spare or (False, self.now)
+        ms, other = self.other or (False, None)
         ping, tone = ping_text(ms)
         return {"id": self.group.id, "group": group_title(self.group), "name": plain_name(self.server.name),
-                "flag": flag(split_flag(self.server.name)[0]), "left": bool(self.now),
+                "flag": flag(split_flag(self.server.name)[0]), "left": self.left,
                 "other": plain_name(other.name) if other else "",
                 "other_flag": flag(split_flag(other.name)[0] if other else ""), "ping": ping, "ping_tone": tone,
                 "note": T.health.locked if self.group.locked else T.health.no_spare}
@@ -70,7 +70,7 @@ class _DownGroups:
     @property
     def left(self) -> bool:
         """С какого-то из неотвечающих серверов ушли."""
-        return any(x.now for x in self._rows)
+        return any(x.left for x in self._rows)
 
     def update(self) -> bool:
         """Взять нынешние; False — те же группы и серверы, перерисовывать нечего."""
@@ -87,11 +87,14 @@ class _DownGroups:
         # прежняя строка — и пока ядро переводит группу на возвращённый сервер, и пока он проверяется
         if self._down(g) or same and ctrl.health.state(srv.id) in (Health.DOWN, Health.CHECKING):
             return _DownGroup(g, srv, g.free is not None and g.free.server_id == srv.id,
-                              spare=None if g.locked else ctrl.probe.spare(g))
+                              None if g.locked else ctrl.probe.spare(g))
         if not was or same or g.locked or not ctrl.store.catalog.find(ctrl.store.catalog.ref(was.server)):
             return None
-        # закреплённый убрали из группы — возвращать некуда, свободный — встанет на своё место
-        return replace(was, now=srv, spare=None) if was.was_free or g.ref(was.server.id) else None
+        if not (was.was_free or g.ref(was.server.id)):
+            return None   # закреплённый убрали из группы: возвращать некуда; свободный встал бы на своё место
+        # перешли на предложенный — пинг прежний: от него зависит ширина строки
+        known = was.other and was.other[1].id == srv.id
+        return replace(was, left=True, other=was.other if known else (ctrl.pings.ms.get(srv.id, False), srv))
 
     def _down(self, g: Group) -> bool:
         health = self._win.ctrl.health
@@ -99,21 +102,21 @@ class _DownGroups:
 
     def forget(self) -> None:
         """Сообщение закрылось: вернуться уже нельзя, остаются только неотвечающие сейчас."""
-        self._rows = [x for x in self._rows if not x.now and self._down(x.group)]
+        self._rows = [x for x in self._rows if not x.left and self._down(x.group)]
 
     def model(self) -> slint.ListModel:
         """[DownView] (down.slint)."""
         more = len(self._rows) - _ROWS
-        return ui.model([{"cards": [x.card for x in self._rows[:_ROWS]], "down": sum(not x.now for x in self._rows),
+        return ui.model([{"cards": [x.card for x in self._rows[:_ROWS]], "down": sum(not x.left for x in self._rows),
                           "more": T.groups.more.format(n=more) if more > 0 else ""}] if self._rows else [])
 
     def switch(self, group_id: str) -> bool:
         """Кнопка строки: перевести группу на замену или вернуть неотвечающий сервер; False — строки или замены нет."""
         groups = self._win.ctrl.groups
         match next((x for x in self._rows if x.group.id == group_id), None):
-            case _DownGroup(server=server, now=Server()):
+            case _DownGroup(server=server, left=True):
                 groups.put_back(group_id, server)
-            case _DownGroup(spare=(_, server)):
+            case _DownGroup(other=(_, server)):
                 groups.pick(group_id, server.id)
             case _:
                 return False
@@ -121,7 +124,7 @@ class _DownGroups:
         return True
 
     def left_from(self, group_id: str, server_id: str) -> bool:
-        return any(x.now and (x.group.id, x.server.id) == (group_id, server_id) for x in self._rows)
+        return any(x.left and (x.group.id, x.server.id) == (group_id, server_id) for x in self._rows)
 
 
 class _Notice:
