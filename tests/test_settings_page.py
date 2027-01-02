@@ -39,8 +39,8 @@ def test_settings_check_in_background():
     then((_XRAY._replace(note="старый"), (False, "нет роутера")))
     assert prefs.xray_warning == "старый" and prefs.router_note == "нет роутера"
     then((XrayPick("/x/xray.exe", "", "сбой"), _CORES[1]))
-    assert toasts == [(T.settings.saved.format(version="xray 1.0 · sing-box 1.14.2"), GREEN),
-                      (T.settings.saved.format(version="старый · нет роутера"), YELLOW), ("сбой", RED)]
+    assert toasts == [(T.settings.saved, GREEN),
+                      (T.settings.saved_notes.format(notes="старый · нет роутера"), YELLOW), ("сбой", RED)]
 
 
 def test_empty_xray_path_is_bundled(monkeypatch):

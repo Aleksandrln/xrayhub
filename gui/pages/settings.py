@@ -203,12 +203,14 @@ class SettingsPage:
         self.check_cores()
 
     def _on_checked(self, cores: tuple[exes.XrayPick, tuple[bool, str]]) -> None:
-        """Настройки сохранены и уже применены: тост — версии ядер, предупреждения или почему xray не работает."""
+        """Настройки сохранены и уже применены: тост — с предупреждениями о ядрах или почему xray не работает."""
         self._show_cores(cores)
         xray, (ok, router) = cores
         if not xray.version:
             self._win.toast(xray.note, RED)
             return
         notes = " · ".join(n for n in (xray.note, "" if ok else router) if n)
-        versions = f"{exes.XRAY} {xray.version} · sing-box {exes.number(router)}"
-        self._win.toast(T.settings.saved.format(version=notes or versions), YELLOW if notes else GREEN)
+        if notes:
+            self._win.toast(T.settings.saved_notes.format(notes=notes), YELLOW)
+        else:
+            self._win.toast(T.settings.saved, GREEN)
