@@ -1,7 +1,7 @@
-// Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и окно-уведомление поверх других программ
-// (DownNotice). В обоих — заголовок и таблица, строка — группа.
+// Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и
+// окно-уведомление поверх других программ (DownNotice). В обоих — заголовок и таблица, строка — группа.
 import { T } from "texts.slint";
-import { Theme, Icon, Pic } from "theme.slint";
+import { Theme, Icon, Pic, HintArea, HintLayer } from "theme.slint";
 
 // other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
 export struct DownCard {
@@ -51,49 +51,74 @@ component DownServer inherits HorizontalLayout {
     }
 }
 
-// «→ самый быстрый сервер группы, пинг».
-component DownButton inherits Rectangle {
+// «Вернуть»: значок с подсказкой.
+component BackButton inherits Rectangle {
+    callback clicked();
+    width: 30px;
+    border-radius: 7px;
+    background: area.has-hover ? Theme.border : transparent;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : Theme.edge;
+    Icon {
+        source: @image-url("icons/back.svg");
+        size: 15px;
+        tint: Theme.text;
+    }
+    area := HintArea {
+        mouse-cursor: pointer;
+        hint: T.section.revert;
+        clicked => { root.clicked(); }
+    }
+}
+
+// «→ сервер, пинг» — кнопка перехода; перешли (left) — то же без рамки, на месте пинга «Вернуть». Размер одинаковый:
+// окно при переходе и возврате не меняется.
+component DownAction inherits Rectangle {
     in property <DownCard> card;
     in property <length> name-width;
     callback clicked();
+    property <bool> hover: !card.left && area.has-hover;
     border-radius: 7px;
-    background: area.has-hover ? Theme.live-border : Theme.active;
-    border-width: 1px;
-    border-color: area.has-hover ? Theme.accent : Theme.live-border;
+    background: card.left ? transparent : hover ? Theme.live-border : Theme.active;
+    border-width: card.left ? 0 : 1px;
+    border-color: hover ? Theme.accent : Theme.live-border;
+    area := TouchArea {
+        enabled: !root.card.left;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
     HorizontalLayout {
         padding-left: 10px;
-        padding-right: 10px;
+        padding-right: root.card.left ? 0 : 10px;
         spacing: 8px;
         VerticalLayout {
             alignment: center;
             Icon {
                 source: @image-url("icons/go.svg");
                 size: 14px;
-                tint: Theme.accent;
+                tint: root.card.left ? Theme.green : Theme.accent;
             }
         }
         DownServer {
+            horizontal-stretch: 1;
             flag: root.card.other_flag;
             name: root.card.other;
             name-width: root.name-width;
         }
-        DownText {
-            horizontal-stretch: 1;
-            horizontal-alignment: right;
-            text: root.card.ping;
-            font-size: Theme.small;
-            color: Theme.tone(root.card.ping_tone);
+        HorizontalLayout {
+            width: root.card.left ? 58px : 48px;  // «1240 мс»
+            alignment: end;
+            if !root.card.left: DownText {
+                text: root.card.ping;
+                font-size: Theme.small;
+                color: Theme.tone(root.card.ping_tone);
+            }
+            if root.card.left: BackButton { clicked => { root.clicked(); } }
         }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
-// «Открыть», «Вернуть».
-component TextButton inherits Rectangle {
-    in property <string> text;
+component OpenButton inherits Rectangle {
     callback clicked();
     width: label.preferred-width + 22px;
     border-radius: 7px;
@@ -101,40 +126,13 @@ component TextButton inherits Rectangle {
     border-width: 1px;
     border-color: area.has-hover ? Theme.line : Theme.edge;
     label := DownText {
-        text: root.text;
+        text: T.health.open;
         font-weight: 600;
         color: Theme.text;
     }
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
-    }
-}
-
-// «→ новый сервер, Вернуть»: стрелка — там же, где у DownButton.
-component LeftCell inherits HorizontalLayout {
-    in property <DownCard> card;
-    in property <length> name-width;
-    callback back();
-    padding-left: 11px;
-    spacing: 8px;
-    VerticalLayout {
-        alignment: center;
-        Icon {
-            source: @image-url("icons/go.svg");
-            size: 14px;
-            tint: Theme.green;
-        }
-    }
-    DownServer {
-        horizontal-stretch: 1;
-        flag: root.card.other_flag;
-        name: root.card.other;
-        name-width: root.name-width;
-    }
-    TextButton {
-        text: T.section.revert;
-        clicked => { root.back(); }
     }
 }
 
@@ -209,12 +207,7 @@ component DownTable inherits Rectangle {
                 height: root.line;
                 padding-top: 5px;
                 padding-bottom: 4px;
-                if card.left: LeftCell {
-                    card: card;
-                    name-width: root.name-width;
-                    back => { root.act(card.id); }
-                }
-                if !card.left && card.other != "": DownButton {
+                if card.other != "": DownAction {
                     card: card;
                     name-width: root.name-width;
                     clicked => { root.act(card.id); }
@@ -292,10 +285,7 @@ export component DownNotice inherits Window {
                 padding-bottom: 6px;
                 spacing: 8px;
                 DownTitle { view: view; }
-                TextButton {
-                    text: T.health.open;
-                    clicked => { root.open(view.cards[0].id); }
-                }
+                OpenButton { clicked => { root.open(view.cards[0].id); } }
                 CloseButton { clicked => { root.dismiss(); } }
             }
             DownTable {
@@ -315,4 +305,5 @@ export component DownNotice inherits Window {
         width: 3px;
         background: root.views[0].down == 0 ? Theme.green : Theme.red;
     }
+    HintLayer { }
 }
