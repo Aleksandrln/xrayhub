@@ -2,11 +2,13 @@
 // серверы, приложения). Приложения перетаскиваются между группами, режим выбора — во всех.
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import {
-    Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, FlatButton, PowerButton, Pill, AppTile, Tip, HintArea,
-    MenuArea, Dashed, InlineLine, PromptLine, Reveal,
-} from "theme.slint";
-import { Menu, Side } from "list.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Pic, Pill, AppTile, Dashed } from "kit/basic.slint";
+import { Hint, Anchor, Tip, HintArea, MenuArea } from "kit/hints.slint";
+import { IconButton, SmallButton, FlatButton, PowerButton } from "kit/buttons.slint";
+import { InlineLine, PromptLine } from "kit/inputs.slint";
+import { Reveal } from "kit/scroll.slint";
+import { Menu, Side } from "kit/list.slint";
 import { Dialogs } from "dialogs.slint";
 
 // Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).

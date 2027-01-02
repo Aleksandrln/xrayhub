@@ -1,0 +1,54 @@
+// Палитра и кегли. Нейтральные цвета — шкала Radix Colors slate (dark).
+
+export global Theme {
+    // 1 фон, 2 панели, 3 карточки, 4 наведение, 5 бейджи, 6 границы, 7 рамка меню, 8 пунктир
+    out property <color> bg: #111113;
+    out property <color> panel: #18191b;
+    out property <color> card: #212225;
+    out property <color> hover: #272a2d;
+    out property <color> active: #0d2847;  // выбранная строка: Radix blue 3
+    out property <color> live: #152131;  // карточка работающей группы
+    out property <color> live-border: #2b4d6b;
+    out property <color> drop: #10283b;  // группа под перетаскиваемым приложением
+    out property <color> badge: #2e3135;
+    out property <color> border: #363a3f;
+    out property <color> edge: #43484e;  // рамка меню и бокового списка: на фоне badge видна, в отличие от border
+    out property <color> line: #5a6169;  // пунктир: Radix slate 8
+    // Контраст текста на card, hover и active не ниже 4.5:1 (WCAG AA): у muted ~6.9, у grey ~4.7, у red ~5.9.
+    out property <color> text: #edeef0;
+    out property <color> muted: #b0b4ba;
+    out property <color> accent: #57c8ff;
+    out property <color> green: #5cc98a;
+    out property <color> yellow: #e8b95a;
+    out property <color> red: #ff7f76;
+    out property <color> grey: #8e939b;
+    out property <color> danger: #c4423a;  // заливка красной кнопки: белый текст на ней 4.9:1
+    out property <color> on-danger: #ffffff;
+    out property <color> space: #07080b;  // небо мини-вселенной
+    out property <color> shadow: #00000080;  // тень меню, диалогов, тоста и перетаскиваемого
+    out property <color> veil: #00000073;  // затемнение под коротким диалогом
+    out property <color> backdrop: #000000a0;  // под формой: щелчок мимо её не закрывает
+    // Кегли: таймер под кнопкой питания, вторичный текст, основной, адрес порта и имя в шапке меню, заголовки секций
+    // и карточек, заголовок страницы.
+    out property <length> tiny: 11px;
+    out property <length> small: 12px;
+    out property <length> body: 13px;
+    out property <length> lead: 14px;
+    out property <length> title: 15px;
+    out property <length> page: 21px;
+    // Адреса, таймеры, скорости.
+    out property <string> mono: "Consolas";
+
+    // Тон из Python (gui/kit/theme.py) → цвет.
+    public pure function tone(name: string) -> color {
+        return name == "green" ? green : name == "red" ? red : name == "yellow" ? yellow : name == "accent" ? accent
+            : name == "muted" ? muted : name == "grey" ? grey : text;
+    }
+
+    // Фон значка приложения (буква на цветном квадрате): i — хеш имени (gui/kit/theme.py, app_hue).
+    // Контраст text к каждому не ниже 4.5:1.
+    public pure function app(i: int) -> color {
+        return i == 0 ? #2f6db0 : i == 1 ? #5b5bd6 : i == 2 ? #8a48c2 : i == 3 ? #b4407a : i == 4 ? #b83d0a
+            : i == 5 ? #985500 : i == 6 ? #2b7a4b : #0c7373;
+    }
+}

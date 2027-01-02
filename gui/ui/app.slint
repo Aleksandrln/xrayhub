@@ -1,13 +1,16 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, HintArea, Pill, Tag, EscScope, Anchor, Hint, HintLayer } from "theme.slint";
-import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "list.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Dot, Pill, Tag } from "kit/basic.slint";
+import { HintArea, EscScope, Anchor, Hint, HintLayer } from "kit/hints.slint";
+import { IconButton, Toggle } from "kit/buttons.slint";
+import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "kit/list.slint";
+import { Dialogs, DialogLayer } from "dialogs.slint";
 import { Servers, ServersPage } from "servers.slint";
 import { Groups, GroupsPanel } from "groups.slint";
 import { Rules, RulesPage } from "rules.slint";
 import { Conns, ConnectionsPage } from "conns.slint";
 import { About, AboutPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
-import { Dialogs, DialogLayer } from "dialogs.slint";
 import { DownView, DownToast, DownNotice } from "down.slint";
 
 export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side, DownNotice }

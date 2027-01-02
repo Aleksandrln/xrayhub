@@ -54,8 +54,7 @@ a = Analysis(
     datas=[(os.path.join(ROOT, src), dst) for src, dst in [
         ("assets/*", "assets"),
         ("locales/*.toml", "locales"),
-        ("gui/ui/*.slint", "gui/ui"),
-        ("gui/ui/icons/*.svg", "gui/ui/icons"),
+        ("gui/ui", "gui/ui"),   # разметка и значки, с подкаталогами
         ("deploy/config/version.txt", "deploy/config"),   # версия в «О программе»
         ("deploy/config/cores.toml", "deploy/config"),    # проверенные версии ядер (exes._tested)
     ]],

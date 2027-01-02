@@ -3,10 +3,12 @@
 // и карточка правил; строка — правило и куда идёт его трафик (кнопка «Через»).
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import {
-    Theme, Icon, IconButton, Toggle, Dot, PageTitle, HintArea, MenuArea, Dashed, Segmented, PromptLine, AppTile
-} from "theme.slint";
-import { Menu } from "list.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Dot, PageTitle, Dashed, AppTile } from "kit/basic.slint";
+import { HintArea, MenuArea } from "kit/hints.slint";
+import { IconButton, Toggle, Segmented } from "kit/buttons.slint";
+import { PromptLine } from "kit/inputs.slint";
+import { Menu } from "kit/list.slint";
 
 // Строка правила; target, detail и точка dot_tone — цель (present.rule_target) на кнопке «Через»;
 // key — ключ цели: кнопки с одной целью подсвечиваются вместе.

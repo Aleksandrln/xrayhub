@@ -1,0 +1,139 @@
+// Поля ввода.
+import { LineEdit, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// Сочетания полей ввода при кириллической раскладке. Slint узнаёт Ctrl+C/V/X/A/Z/Y по символу клавиши,
+// а при ЙЦУКЕН на тех же клавишах приходят «с», «м», «ч», «ф», «я», «н»: поле такое нажатие пропускает.
+global EditKeys {
+    public pure function action(e: KeyEvent) -> string {
+        if (!e.modifiers.control || e.modifiers.alt || e.modifiers.meta || e.modifiers.shift) {
+            return "";
+        }
+        return e.text == "с" || e.text == "С" ? "copy"
+            : e.text == "м" || e.text == "М" ? "paste"
+            : e.text == "ч" || e.text == "Ч" ? "cut"
+            : e.text == "ф" || e.text == "Ф" ? "select-all"
+            : e.text == "я" || e.text == "Я" ? "undo"
+            : e.text == "н" || e.text == "Н" ? "redo" : "";
+    }
+}
+
+// Поля ввода: LineEdit и TextEdit с сочетаниями из EditKeys. Других полей в разметке нет.
+export component TextLine inherits LineEdit {
+    key-pressed(e) => {
+        let a = EditKeys.action(e);
+        if (a == "copy") { self.copy(); }
+        else if (a == "paste") { self.paste(); }
+        else if (a == "cut") { self.cut(); }
+        else if (a == "select-all") { self.select-all(); }
+        else if (a == "undo") { self.undo(); }
+        else if (a == "redo") { self.redo(); }
+        else { return reject; }
+        accept
+    }
+}
+
+// Поле с подсказкой в пустом поле: placeholder-text у LineEdit яркий, как введённый текст, цвет не задаётся.
+export component PromptLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    forward-focus: input;
+    min-height: input.min-height;
+    preferred-height: input.preferred-height;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    input := TextLine {
+        width: 100%;
+        height: 100%;
+        edited(text) => { root.edited(text); }
+    }
+    if root.text == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.placeholder;
+        font-size: Theme.body;
+        color: Theme.grey;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Поле в строке карточки (порт, имя группы): голый TextInput — у LineEdit своя рамка, ширина от 160px и «×»,
+// которую не отключить. Подчёркнуто акцентом, сочетания — из EditKeys.
+export component InlineLine inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <InputType> input-type <=> input.input-type;
+    in property <bool> mono: true;
+    in property <length> font-size: Theme.lead;
+    in property <int> font-weight: 600;
+    callback accepted(string);
+    callback edited(string);
+    public function select-all() {
+        input.select-all();
+    }
+    forward-focus: input;
+    height: 28px;
+    border-radius: 4px;
+    clip: true;
+    background: Theme.panel;
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        clip: true;
+        // Прокрутка за курсором — как в LineEditBase из std-widgets.
+        input := TextInput {
+            property <length> scroll;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: 100%;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            font-family: root.mono ? Theme.mono : "";
+            color: Theme.text;
+            selection-background-color: Theme.accent.transparentize(0.6);
+            selection-foreground-color: Theme.text;
+            cursor-position-changed(p) => {
+                if (p.x + self.scroll < 0) {
+                    self.scroll = -p.x;
+                } else if (p.x + self.scroll > parent.width - self.text-cursor-width) {
+                    self.scroll = parent.width - p.x - self.text-cursor-width;
+                }
+            }
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+            key-pressed(e) => {
+                let a = EditKeys.action(e);
+                if (a == "copy") { self.copy(); }
+                else if (a == "paste") { self.paste(); }
+                else if (a == "cut") { self.cut(); }
+                else if (a == "select-all") { self.select-all(); }
+                else if (a == "undo") { self.undo(); }
+                else if (a == "redo") { self.redo(); }
+                else { return reject; }
+                accept
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: Theme.accent;
+    }
+}
+
+export component TextBox inherits TextEdit {
+    key-pressed(e) => {
+        let a = EditKeys.action(e);
+        if (a == "copy") { self.copy(); }
+        else if (a == "paste") { self.paste(); }
+        else if (a == "cut") { self.cut(); }
+        else if (a == "select-all") { self.select-all(); }
+        else { return reject; }  // undo/redo у TextEdit нет
+        accept
+    }
+}

@@ -1,0 +1,149 @@
+// Подсказки, правый щелчок и точка меню, закрытие по Esc.
+import { Theme } from "theme.slint";
+
+// Точка, под которой открывается меню: левый нижний угол нажатой кнопки или место правого клика. right и mid —
+// правый край и середина по высоте нажатой IconButton: меню сбоку от неё (Menu.beside).
+export global Anchor {
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> right;
+    in-out property <length> mid;
+}
+
+// Подсказка: одна на окно, рисуется поверх страниц, показывает её Tip. above — над y (y — верх элемента), иначе
+// под y. alive — Tip, показавший её, ещё есть: без отметок окно подсказку убирает (HintLayer).
+export global Hint {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> above;
+    in-out property <bool> alive;
+}
+
+// Подсказка text у точки (at-x, at-y) окна, "" — нет. Текст сменился — меняется и показанная. Удалённый элемент
+// убрать подсказку не может (удаление Slint не сообщает), поэтому живой отмечается в Hint.alive.
+export component Tip inherits Rectangle {
+    in property <string> text;
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <bool> above;
+    property <string> told;  // показанный текст
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    changed text => {
+        if root.text == "" {
+            if Hint.text == root.told {
+                Hint.text = "";
+            }
+            root.told = "";
+        } else if root.told == "" || Hint.text == root.told {
+            Hint.x = root.at-x;
+            Hint.y = root.at-y;
+            Hint.above = root.above;
+            Hint.alive = true;
+            Hint.text = root.text;
+            root.told = root.text;
+        }
+    }
+    Timer {
+        interval: 200ms;
+        running: root.told != "";
+        triggered => { Hint.alive = true; }
+    }
+}
+
+// Показывает подсказку окна; последний элемент в нём. Показавший её элемент удалён (Tip не отметился) — убирается.
+export component HintLayer inherits Rectangle {
+    Timer {
+        interval: 500ms;
+        running: Hint.text != "";
+        triggered => {
+            if !Hint.alive {
+                Hint.text = "";
+            }
+            Hint.alive = false;
+        }
+    }
+    if Hint.text != "": Rectangle {
+        x: max(4px, min(Hint.x, root.width - self.width - 4px));
+        y: Hint.above ? max(4px, Hint.y - self.height - 4px)
+            : Hint.y + self.height > root.height ? Hint.y - self.height - 36px : Hint.y;
+        width: min(hint-line.preferred-width + 16px, root.width - 8px);
+        height: hint-text.preferred-height + 8px;
+        border-radius: 4px;
+        background: Theme.badge;
+        border-width: 1px;
+        border-color: Theme.border;
+        // текст из нескольких строк; строка шире окна переносится
+        hint-text := Text {
+            width: parent.width - 16px;
+            text: Hint.text;
+            font-size: Theme.small;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        // замер ширины текста без переноса
+        hint-line := Text {
+            visible: false;
+            text: Hint.text;
+            font-size: Theme.small;
+        }
+    }
+}
+
+// TouchArea с подсказкой hint под ней; нажатие подсказку убирает.
+export component HintArea inherits TouchArea {
+    in property <string> hint;
+    in property <length> hint-gap: 4px;
+    changed pressed => {
+        if self.pressed {
+            Hint.text = "";
+        }
+    }
+    Tip {
+        text: root.has-hover ? root.hint : "";
+        at-x: root.absolute-position.x;
+        at-y: root.absolute-position.y + root.height + root.hint-gap;
+    }
+}
+
+// HintArea с правым щелчком: menu — точка меню (Anchor) уже под указателем. Кнопка забирает правый щелчок у строки
+// под ней, поэтому у кнопок строк и карточек тоже есть menu — меню этой строки.
+export component MenuArea inherits HintArea {
+    callback menu();
+    pointer-event(e) => {
+        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+            Hint.text = "";
+            Anchor.x = self.absolute-position.x + self.mouse-x;
+            Anchor.y = self.absolute-position.y + self.mouse-y;
+            root.menu();
+        }
+    }
+}
+
+// Esc — escape. grab — взять фокус при появлении; covered — сверху открыто другое окно: когда оно закрылось, фокус
+// снова здесь, иначе Esc не дошёл бы.
+export component EscScope inherits FocusScope {
+    in property <bool> grab;
+    in property <bool> covered;
+    callback escape();
+    init => {
+        if root.grab {
+            self.focus();
+        }
+    }
+    changed covered => {
+        if !root.covered {
+            self.focus();
+        }
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            root.escape();
+            return accept;
+        }
+        reject
+    }
+}

@@ -2,7 +2,11 @@
 // (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, Dot, AppTile, EscScope, PromptLine, ScrollThumb } from "theme.slint";
+import { Theme } from "theme.slint";
+import { Icon, Pic, Dot, AppTile } from "basic.slint";
+import { EscScope } from "hints.slint";
+import { PromptLine } from "inputs.slint";
+import { ScrollThumb } from "scroll.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
@@ -143,7 +147,7 @@ component ListItem inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
         Icon {
-            source: root.e.folded ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            source: root.e.folded ? @image-url("../icons/caret-right.svg") : @image-url("../icons/caret.svg");
             size: 14px;
             tint: Theme.accent;
         }
@@ -218,12 +222,12 @@ component ListItem inherits Rectangle {
         if root.e.checked || root.e.submenu || root.e.right != "": Rectangle {
             width: 14px;
             if root.e.checked: Icon {
-                source: @image-url("icons/check.svg");
+                source: @image-url("../icons/check.svg");
                 size: 14px;
                 tint: Theme.accent;
             }
             if root.e.submenu: Icon {
-                source: @image-url("icons/caret-right.svg");
+                source: @image-url("../icons/caret-right.svg");
                 size: 14px;
             }
         }
@@ -280,7 +284,7 @@ component ListItem inherits Rectangle {
         Rectangle {
             width: 14px;
             if root.e.checked: Icon {
-                source: @image-url("icons/check.svg");
+                source: @image-url("../icons/check.svg");
                 size: 14px;
                 tint: Theme.accent;
             }

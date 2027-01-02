@@ -5,8 +5,12 @@
 // пути) — нет.
 import { Button, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, FlatButton, EscScope, Pic, TextLine, TextBox } from "theme.slint";
-import { ListRow, ItemList, Side } from "list.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Pic } from "kit/basic.slint";
+import { EscScope } from "kit/hints.slint";
+import { IconButton, FlatButton } from "kit/buttons.slint";
+import { TextLine, TextBox } from "kit/inputs.slint";
+import { ListRow, ItemList, Side } from "kit/list.slint";
 
 // Строка «Сведений»: подпись и значение.
 export struct InfoRow {

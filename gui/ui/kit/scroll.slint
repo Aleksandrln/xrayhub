@@ -1,0 +1,53 @@
+// Прокрутка списков.
+import { Theme } from "theme.slint";
+
+// Прокрутка списка к элементу (Servers.reveal, Groups.reveal): новое content-y. Строка видна целиком — прежнее, список
+// не дёргается; иначе вверху видимой части — место to, в пределах списка. row, to — от начала списка.
+export global Reveal {
+    pure public function scroll(content-y: length, visible: length, content: length,
+                                row: length, height: length, to: length) -> length {
+        if row + content-y >= 0px && row + height + content-y <= visible {
+            return content-y;
+        }
+        return max(min(0px, visible - content), min(0px, -to));
+    }
+}
+
+// Тонкая полоса прокрутки поверх правого края списка (ListView с vertical-scrollbar-policy: always-off): у std она
+// широкая на тёмном фоне меню и видна уже при переполнении на пиксель. Ползунок тянется, колесо над полосой
+// прокручивает список. Не нужна — не видна и щелчков не забирает.
+export component ScrollThumb inherits Rectangle {
+    in property <length> content-height;
+    in property <length> visible-height;
+    in-out property <length> content-y;
+    property <length> range: max(0px, root.content-height - root.visible-height);
+    property <length> thumb-h: max(24px, root.height * root.visible-height / max(root.content-height, 1px));
+    width: 10px;
+    visible: root.range > 1px;
+    thumb := Rectangle {
+        x: parent.width - self.width - 2px;
+        y: (root.height - self.height) * (-root.content-y) / max(root.range, 1px);
+        width: area.has-hover || area.pressed ? 6px : 4px;
+        height: root.thumb-h;
+        border-radius: self.width / 2;
+        background: area.pressed ? Theme.muted : area.has-hover ? Theme.grey : Theme.line;
+    }
+    area := TouchArea {
+        property <length> start;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.start = -root.content-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.content-y = -clamp(self.start + (self.mouse-y - self.pressed-y) * root.range
+                    / max(root.height - root.thumb-h, 1px), 0px, root.range);
+            }
+        }
+        scroll-event(e) => {
+            root.content-y = -clamp(-root.content-y - e.delta-y, 0px, root.range);
+            accept
+        }
+    }
+}

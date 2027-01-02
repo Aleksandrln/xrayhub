@@ -1,4 +1,4 @@
-"""Тона цветов и форматирование для GUI. Сами цвета — в ui/theme.slint (Theme.tone)."""
+"""Тона цветов и форматирование для GUI. Сами цвета — в ui/kit/theme.slint (Theme.tone)."""
 from __future__ import annotations
 
 import functools

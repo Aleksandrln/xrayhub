@@ -1,4 +1,4 @@
-"""Пункты списков (меню, панель серверов, диалоги) и ItemList — список пунктов в разметке (list.slint)."""
+"""Пункты списков (меню, панель серверов, диалоги) и ItemList — список пунктов в разметке (ui/kit/list.slint)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -13,7 +13,7 @@ from .ui import Rows
 _ICONS = Path(__file__).resolve().parents[1] / "ui" / "icons"
 _icons: dict[str, slint.Image] = {}  # одна картинка на значок
 
-# Высоты в list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
+# Высоты в ui/kit/list.slint: пункт, пункт со второй строкой, разделитель, пояснение, заголовок раздела, сворачиваемый
 # раздел, поле поиска с отступом, плашка с отступом.
 _ITEM_H, _TALL_H, _SEP_H, _NOTE_H, _LABEL_H, _FOLD_H, _SEARCH_H, _WARN_H = 30, 42, 9, 62, 24, 34, 38, 62
 TITLE_H = 26  # заголовок меню (MenuTitle)
@@ -167,7 +167,7 @@ def _height(row: dict) -> int:
 
 
 class ItemList:
-    """Список пунктов в разметке (ItemList в list.slint): у target свойства <prefix>items и, с поиском,
+    """Список пунктов в разметке (ItemList в ui/kit/list.slint): у target свойства <prefix>items и, с поиском,
     <prefix>query. Колбэки <prefix>picked и <prefix>searched владелец привязывает к on_pick и on_search.
     Модель одна (Rows): при перестройке Slint получает только изменённые строки, прокрутка и наведение остаются."""
 

@@ -1,7 +1,9 @@
 // Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и
 // окно-уведомление поверх других программ (DownNotice). В обоих — заголовок и таблица, строка — группа.
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, HintArea, HintLayer } from "theme.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Pic } from "kit/basic.slint";
+import { HintArea, HintLayer } from "kit/hints.slint";
 
 // other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
 export struct DownCard {

@@ -2,7 +2,11 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, Anchor, Icon, IconButton, PageTitle, MenuArea, SortHeader, PromptLine, AppTile } from "theme.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, PageTitle, SortHeader, AppTile } from "kit/basic.slint";
+import { Anchor, MenuArea } from "kit/hints.slint";
+import { IconButton } from "kit/buttons.slint";
+import { PromptLine } from "kit/inputs.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {

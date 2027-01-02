@@ -1,7 +1,12 @@
 // Страницы «Лог», «Настройки», «О программе».
 import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme, HintArea, Icon, PageTitle, TextLine, IconButton, Dot, ScrollThumb, PromptLine, Segmented, Choice } from "theme.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, PageTitle, Dot } from "kit/basic.slint";
+import { HintArea } from "kit/hints.slint";
+import { IconButton, Segmented, Choice } from "kit/buttons.slint";
+import { TextLine, PromptLine } from "kit/inputs.slint";
+import { ScrollThumb } from "kit/scroll.slint";
 
 export struct LogRow {
     text: string,
@@ -617,6 +622,7 @@ export component SettingsPage inherits Rectangle {
 
 // Тело мини-вселенной (pages/universe.py): координаты и диаметр — px мира, центр диска — звезда.
 export struct SpaceBody { x: float, y: float, size: float, red: int, green: int, blue: int, glow: float }
+
 // Звезда фона: доли ширины и высоты неба.
 export struct SpaceStar { x: float, y: float, alpha: float }
 

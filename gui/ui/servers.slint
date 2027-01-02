@@ -1,10 +1,12 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import {
-    Theme, Icon, Pic, IconButton, Segmented, PageTitle, MenuArea, SortHeader, PromptLine, Dashed,
-    Reveal
-} from "theme.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Pic, PageTitle, SortHeader, Dashed } from "kit/basic.slint";
+import { MenuArea } from "kit/hints.slint";
+import { IconButton, Segmented } from "kit/buttons.slint";
+import { PromptLine } from "kit/inputs.slint";
+import { Reveal } from "kit/scroll.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {

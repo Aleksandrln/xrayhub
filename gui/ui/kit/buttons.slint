@@ -1,0 +1,227 @@
+// Кнопки и переключатели.
+import { Theme } from "theme.slint";
+import { Icon } from "basic.slint";
+import { Anchor, MenuArea } from "hints.slint";
+
+export struct Choice {
+    key: string,
+    text: string,
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> hint;
+    in property <length> size: 16px;
+    in property <color> tint: Theme.muted;
+    in property <bool> danger;  // красный значок, под курсором — красная подложка
+    in property <bool> anchor: true;  // щелчок ставит Anchor под кнопку: меню, открытое ею, — у неё
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    width: size + 12px;
+    min-height: size + 12px;
+    face := Rectangle {
+        width: root.size + 12px;
+        height: root.size + 12px;
+        border-radius: 4px;
+        background: !area.has-hover ? transparent : root.danger ? Theme.red.transparentize(0.86) : Theme.badge;
+        Icon {
+            source: root.icon;
+            size: root.size;
+            tint: root.danger ? Theme.red : area.has-hover ? Theme.text : root.tint;
+        }
+        area := MenuArea {
+            mouse-cursor: pointer;
+            hint: root.hint;
+            clicked => {
+                if root.anchor {
+                    Anchor.x = face.absolute-position.x;
+                    Anchor.y = face.absolute-position.y + face.height;
+                    Anchor.right = face.absolute-position.x + face.width;
+                    Anchor.mid = face.absolute-position.y + face.height / 2;
+                }
+                root.clicked();
+            }
+            menu => { root.menu(); }
+        }
+    }
+}
+
+// Кнопка строки «значок + подпись» постоянной ширины: подпись обрезается.
+export component SmallButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> hint;
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    height: 24px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: area.has-hover ? Theme.badge : transparent;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        Icon {
+            source: root.icon;
+            size: 12px;
+            tint: Theme.text;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := MenuArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => {
+            Anchor.x = root.absolute-position.x;
+            Anchor.y = root.absolute-position.y + root.height;
+            root.clicked();
+        }
+        menu => { root.menu(); }
+    }
+}
+
+// Кнопка с текстом: обычная, primary (акцент) или danger (красная); icon — значок справа, неактивная — бледная.
+export component FlatButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <color> ink: root.kind == "danger" ? Theme.on-danger : root.kind == "primary" ? Theme.bg : Theme.text;
+    property <bool> hot: area.has-hover && root.enabled;
+    width: max(80px, label.preferred-width + 24px);
+    height: 32px;
+    border-radius: 4px;
+    border-width: root.kind == "" ? 1px : 0;
+    border-color: Theme.border;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.kind == "danger" ? (root.hot ? Theme.danger.brighter(0.15) : Theme.danger)
+        : root.kind == "primary" ? (root.hot ? Theme.accent.brighter(0.1) : Theme.accent)
+        : root.hot ? Theme.border : Theme.badge;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        label := Text {
+            text: root.text;
+            font-size: Theme.body;
+            font-weight: root.kind == "" ? 400 : 600;
+            color: root.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.icon.width > 0: Icon {
+            source: root.icon;
+            size: 12px;
+            tint: root.ink;
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            Anchor.x = root.absolute-position.x;
+            Anchor.y = root.absolute-position.y + root.height;
+            root.clicked();
+        }
+    }
+}
+
+// Переключатель, который только показывает состояние из модели: нажатие — toggled, новое состояние приходит
+// из Python. У std Switch нажатие разорвало бы привязку checked к модели.
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    callback toggled(bool);
+    callback menu();  // правый щелчок, см. MenuArea
+    width: 36px;
+    min-height: 20px;
+    Rectangle {
+        width: 36px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.checked ? Theme.accent : Theme.badge;
+        border-width: root.checked ? 0 : 1px;
+        border-color: Theme.grey;
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            x: root.checked ? 20px : 4px;
+            background: root.checked ? Theme.bg : Theme.muted;
+            animate x { duration: 120ms; }
+        }
+        MenuArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggled(!root.checked); }
+            menu => { root.menu(); }
+        }
+    }
+}
+
+// Выбор одного из вариантов (группировка, фильтр).
+export component Segmented inherits Rectangle {
+    in property <[Choice]> items;
+    in property <string> value;
+    callback picked(string);
+    height: 28px;
+    border-radius: 6px;
+    background: Theme.card;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for it in root.items: Rectangle {
+            border-radius: 4px;
+            background: it.key == root.value ? Theme.badge : ta.has-hover ? Theme.hover : transparent;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: it.text;
+                    color: it.key == root.value ? Theme.text : Theme.muted;
+                    font-size: Theme.small;
+                    vertical-alignment: center;
+                }
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(it.key); }
+            }
+        }
+    }
+}
+
+export component PowerButton inherits Rectangle {
+    in property <color> tint: Theme.grey;
+    in property <bool> on;
+    in property <string> hint;
+    in property <length> size: 48px;
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    border-width: 2px;
+    border-color: tint;
+    background: on ? tint.transparentize(0.8) : area.has-hover ? Theme.hover : Theme.badge;
+    drop-shadow-blur: on ? 16px : 0;
+    drop-shadow-color: tint.transparentize(0.65);
+    Icon {
+        source: @image-url("../icons/power.svg");
+        size: root.size / 2.2;
+        tint: root.tint;
+    }
+    area := MenuArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => { root.clicked(); }
+        menu => { root.menu(); }
+    }
+}
