@@ -72,13 +72,15 @@ def test_form_is_saved_state_after_save(monkeypatch):
 
 
 def test_all_form_fields_in_changed():
-    """Каждое поле формы (in-out у Prefs) участвует в Prefs.changed — иначе о его правке не напомнят."""
+    """Каждое поле формы (in-out у Prefs) участвует в Prefs.changed — иначе о его правке не напомнят — и в разметке
+    сравнивается с сохранённым: changed у поля — жёлтая рамка."""
     markup = (ROOT / "gui" / "ui" / "pages.slint").read_text(encoding="utf-8")
     prefs = re.search(r"export global Prefs \{(.*?)\n\}", markup, re.S)[1]
     fields = set(re.findall(r"in-out property <[^>]+> ([\w-]+)", prefs))
     compared = {name for prop in ("changed", "port-auth-changed")
                 for name in re.findall(r"[\w.-]+", re.search(rf"out property <bool> {prop}:(.*?);", prefs, re.S)[1])}
-    assert fields and not fields - compared
+    marked = set(re.findall(r"changed: Prefs\.([\w-]+) != \(?Prefs\.saved", markup))
+    assert fields and not fields - compared and not fields - marked
 
 
 def test_settings_cores_on_open():
