@@ -1,159 +1,12 @@
-// Страницы «Лог», «Настройки», «О программе».
-import { AboutSlint, Button, ComboBox, ListView, Switch } from "std-widgets.slint";
+// Страница «Настройки».
+import { Button, ComboBox, Switch } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme } from "kit/theme.slint";
-import { Icon, PageTitle, Dot } from "kit/basic.slint";
-import { HintArea } from "kit/hints.slint";
-import { IconButton, Segmented, Choice } from "kit/buttons.slint";
-import { TextLine, PromptLine } from "kit/inputs.slint";
-import { ScrollThumb } from "kit/scroll.slint";
-
-export struct LogRow {
-    text: string,
-    tone: string,
-}
-
-export global Log {
-    in property <[LogRow]> lines;  // прошедшие фильтр
-    in-out property <string> level: "all";  // all, info, warning, error: этот уровень и важнее
-    in-out property <string> source: "all";  // all, app, xray, sing-box
-    in-out property <string> search;
-    callback filter-changed();
-    callback clear();
-    callback copy();
-    callback show-file();  // файл лога в проводнике
-}
-
-// Строка фильтра: подпись, варианты и то, что справа от них.
-component LogFilter inherits HorizontalLayout {
-    in property <string> label;
-    in property <length> label-width;
-    out property <length> text-width: caption.preferred-width;
-    in property <[Choice]> items;
-    in property <string> value;
-    callback picked(string);
-    spacing: 10px;
-    caption := Text {
-        text: root.label;
-        width: root.label-width;
-        font-size: Theme.small;
-        color: Theme.muted;
-        vertical-alignment: center;
-    }
-    VerticalLayout {
-        alignment: center;
-        Segmented {
-            items: root.items;
-            value: root.value;
-            picked(key) => { root.picked(key); }
-        }
-    }
-    @children
-}
-
-export component LogPage inherits Rectangle {
-    background: Theme.bg;
-    property <bool> follow: true;  // список прокручен к концу; прокрутили вверх — новые строки его не сдвигают
-    property <length> label-width: max(level.text-width, source.text-width);
-    // Python вызывает после добавления строк и смены фильтра.
-    public function scroll-end() {
-        if (root.follow) {
-            list.content-y = min(0px, list.visible-height - list.content-height);
-        }
-    }
-    function filter() {
-        root.follow = true;
-        Log.filter-changed();
-    }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
-        PageTitle {
-            text: T.nav.log;
-            height: 32px;   // как у страниц с кнопками в строке заголовка
-        }
-        VerticalLayout {
-            spacing: 8px;
-            level := LogFilter {
-                label: T.log.level;
-                label-width: root.label-width;
-                items: [
-                    { key: "all", text: T.log.all },
-                    { key: "info", text: T.log.info },
-                    { key: "warning", text: T.log.warning },
-                    { key: "error", text: T.log.error },
-                ];
-                value: Log.level;
-                picked(key) => {
-                    Log.level = key;
-                    root.filter();
-                }
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    alignment: end;
-                    spacing: 8px;
-                    Button {
-                        text: T.log.show_file;
-                        clicked => { Log.show-file(); }
-                    }
-                    Button {
-                        text: T.common.copy;
-                        clicked => { Log.copy(); }
-                    }
-                    Button {
-                        text: T.log.clear;
-                        clicked => {
-                            root.follow = true;
-                            Log.clear();
-                        }
-                    }
-                }
-            }
-            source := LogFilter {
-                label: T.log.source;
-                label-width: root.label-width;
-                items: [
-                    { key: "all", text: T.log.all },
-                    { key: "app", text: "XrayHub" },
-                    { key: "xray", text: "xray" },
-                    { key: "sing-box", text: "sing-box" },
-                ];
-                value: Log.source;
-                picked(key) => {
-                    Log.source = key;
-                    root.filter();
-                }
-                PromptLine {
-                    horizontal-stretch: 1;
-                    placeholder: T.log.search;
-                    text <=> Log.search;
-                    edited => { root.filter(); }
-                }
-            }
-        }
-        Rectangle {
-            background: Theme.card;
-            border-radius: 6px;
-            vertical-stretch: 1;
-            list := ListView {
-                scrolled => { root.follow = self.content-y <= self.visible-height - self.content-height + 18px; }
-                for line in Log.lines: Text {
-                    x: 8px;
-                    height: 18px;
-                    text: line.text;
-                    font-size: Theme.small;
-                    color: Theme.tone(line.tone);
-                    vertical-alignment: center;
-                }
-            }
-            if Log.lines.length == 0 && (Log.level != "all" || Log.source != "all" || Log.search != ""): Text {
-                text: T.common.not_found;
-                font-size: Theme.body;
-                color: Theme.muted;
-            }
-        }
-    }
-}
+import { Theme } from "../kit/theme.slint";
+import { Icon, PageTitle, Dot } from "../kit/basic.slint";
+import { HintArea } from "../kit/hints.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { TextLine } from "../kit/inputs.slint";
+import { ScrollThumb } from "../kit/scroll.slint";
 
 // Строка итога «Проверить» у URL проверки задержки: tone — тон точки (gui/kit/theme.py).
 export struct CheckLine {
@@ -223,7 +76,7 @@ component FieldLabel inherits HorizontalLayout {
         color: Theme.text;
     }
     if root.note != "": Icon {
-        source: @image-url("icons/info.svg");
+        source: @image-url("../icons/info.svg");
         size: 14px;
         tint: Theme.grey;
         HintArea { hint: root.note; }
@@ -329,13 +182,13 @@ component ApplyButtons inherits HorizontalLayout {
     callback apply();
     callback cancel();
     IconButton {
-        icon: @image-url("icons/close.svg");
+        icon: @image-url("../icons/close.svg");
         hint: T.common.cancel;
         anchor: false;
         clicked => { root.cancel(); }
     }
     IconButton {
-        icon: @image-url("icons/check.svg");
+        icon: @image-url("../icons/check.svg");
         tint: Theme.accent;
         hint: T.common.apply;
         anchor: false;
@@ -617,193 +470,5 @@ export component SettingsPage inherits Rectangle {
         content-height: flick.content-height;
         visible-height: flick.height;
         content-y <=> flick.content-y;
-    }
-}
-
-// Тело мини-вселенной (pages/universe.py): координаты и диаметр — px мира, центр диска — звезда.
-export struct SpaceBody { x: float, y: float, size: float, red: int, green: int, blue: int, glow: float }
-
-// Звезда фона: доли ширины и высоты неба.
-export struct SpaceStar { x: float, y: float, alpha: float }
-
-export global About {
-    in property <string> version;
-    in property <string> source;  // URL репозитория
-    in property <[SpaceBody]> bodies;
-    in property <[SpaceStar]> stars;
-    in property <float> radius;  // край диска мира, universe.RADIUS
-    callback open-license();
-    callback open-source();
-    callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
-    // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Отменить» — при загрузке,
-    // «Что нового» — страница релиза, значок справа от кнопки действия — проверить снова.
-    in property <string> update-text;
-    in property <string> update-tone;
-    in property <string> update-action;
-    in property <bool> update-busy;
-    in property <bool> update-cancel;
-    in property <bool> update-notes;
-    in property <bool> update-recheck;
-    callback update();
-    callback recheck-update();
-    callback cancel-update();
-    callback open-release();
-    callback spawn(float, float);  // точка мира
-}
-
-component AboutLine inherits Text {
-    font-size: Theme.body;
-    color: Theme.text;
-    overflow: elide;
-}
-
-// AboutSlint — условие Royalty-free лицензии Slint (виджет в «О программе»); под GPL не обязателен.
-export component AboutPage inherits Rectangle {
-    background: Theme.bg;
-    head := VerticalLayout {
-        x: 16px;
-        y: 16px;
-        width: root.width - 32px;
-        height: self.preferred-height;
-        spacing: 12px;
-        PageTitle { text: T.nav.about; }
-        Rectangle {
-            background: Theme.card;
-            border-radius: 8px;
-            // строки слева; справа внизу — обновление (состояние, кнопки) и рабочий каталог
-            HorizontalLayout {
-                padding: 16px;
-                spacing: 16px;
-                VerticalLayout {
-                    spacing: 8px;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: "XrayHub " + About.version;
-                        font-size: Theme.title;
-                        font-weight: 700;
-                        color: Theme.text;
-                    }
-                    AboutLine { text: T.about.copyright; color: Theme.muted; }
-                    AboutLine { text: T.about.license; }
-                    AboutLine { text: T.about.warranty; }
-                    AboutLine { text: T.about.cores; }
-                }
-                VerticalLayout {
-                    alignment: end;
-                    horizontal-stretch: 0;
-                    spacing: 8px;
-                    if About.update-text != "": Text {
-                        max-width: 480px;
-                        text: About.update-text;
-                        font-size: Theme.small;
-                        color: Theme.tone(About.update-tone);
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                    HorizontalLayout {
-                        alignment: end;
-                        spacing: 8px;
-                        if About.update-notes: Button {
-                            text: T.update.notes;
-                            clicked => { About.open-release(); }
-                        }
-                        if About.update-cancel: Button {
-                            text: T.update.cancel;
-                            clicked => { About.cancel-update(); }
-                        }
-                        Button {
-                            text: About.update-action;
-                            enabled: !About.update-busy;
-                            clicked => { About.update(); }
-                        }
-                        if About.update-recheck: IconButton {
-                            icon: @image-url("icons/refresh.svg");
-                            hint: T.update.check;
-                            anchor: false;
-                            clicked => { About.recheck-update(); }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: end;
-                        Button {
-                            text: T.about.open_dir;
-                            clicked => { About.open-dir(); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // Небо под карточкой: диск мира наклонён (сжат по y) и вписан в небо; щелчок — новая планета.
-    sky := Rectangle {
-        x: 16px;
-        y: head.y + head.height + 12px;
-        width: root.width - 32px;
-        height: root.height - self.y - 16px;
-        background: Theme.space;
-        border-radius: 8px;
-        clip: true;
-        property <float> tilt: max(0.35, min(1.0, self.height / max(self.width, 1px) * 1.3));
-        property <length> scale: min(self.width / 2, self.height / 2 / self.tilt) / max(About.radius, 1);
-        for s in About.stars: Rectangle {
-            x: s.x * sky.width;
-            y: s.y * sky.height;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: white.with-alpha(s.alpha);
-        }
-        for b in About.bodies: Rectangle {
-            width: b.size * sky.scale;
-            height: self.width;
-            x: sky.width / 2 + b.x * sky.scale - self.width / 2;
-            y: sky.height / 2 + b.y * sky.scale * sky.tilt - self.height / 2;
-            border-radius: self.width / 2;
-            background: rgb(b.red, b.green, b.blue);
-            drop-shadow-color: rgb(b.red, b.green, b.blue);
-            drop-shadow-blur: b.glow * sky.scale;
-        }
-        TouchArea {
-            clicked => {
-                About.spawn((self.mouse-x - sky.width / 2) / sky.scale,
-                            (self.mouse-y - sky.height / 2) / (sky.scale * sky.tilt));
-            }
-        }
-    }
-    // Левый нижний угол неба, по низу строки справа.
-    Button {
-        x: 28px;
-        y: root.height - self.height - 28px;
-        text: T.about.open_license;
-        clicked => { About.open-license(); }
-    }
-    // Правый нижний угол неба, одной строкой: ссылка на репозиторий, кнопка, AboutSlint; ссылка и кнопка — по низу.
-    HorizontalLayout {
-        x: root.width - self.width - 28px;
-        y: root.height - self.height - 28px;
-        width: self.preferred-width;
-        height: self.preferred-height;
-        spacing: 12px;
-        VerticalLayout {
-            alignment: end;
-            HorizontalLayout {
-                spacing: 12px;
-                Text {
-                    text: About.source;
-                    font-size: Theme.small;
-                    color: link-area.has-hover ? Theme.text : Theme.accent;
-                    vertical-alignment: center;
-                    link-area := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { About.open-source(); }
-                    }
-                }
-                Button {
-                    text: T.about.open_source;
-                    clicked => { About.open-source(); }
-                }
-            }
-        }
-        AboutSlint { width: 150px; }
     }
 }

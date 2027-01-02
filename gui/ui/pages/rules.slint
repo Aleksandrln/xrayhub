@@ -3,12 +3,12 @@
 // и карточка правил; строка — правило и куда идёт его трафик (кнопка «Через»).
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme } from "kit/theme.slint";
-import { Icon, Dot, PageTitle, Dashed, AppTile } from "kit/basic.slint";
-import { HintArea, MenuArea } from "kit/hints.slint";
-import { IconButton, Toggle, Segmented } from "kit/buttons.slint";
-import { PromptLine } from "kit/inputs.slint";
-import { Menu } from "kit/list.slint";
+import { Theme } from "../kit/theme.slint";
+import { Icon, Dot, PageTitle, Dashed, AppTile } from "../kit/basic.slint";
+import { HintArea, MenuArea } from "../kit/hints.slint";
+import { IconButton, Toggle, Segmented } from "../kit/buttons.slint";
+import { PromptLine } from "../kit/inputs.slint";
+import { Menu } from "../kit/list.slint";
 
 // Строка правила; target, detail и точка dot_tone — цель (present.rule_target) на кнопке «Через»;
 // key — ключ цели: кнопки с одной целью подсвечиваются вместе.
@@ -109,7 +109,7 @@ component RouteButton inherits Rectangle {
                 overflow: elide;
             }
         }
-        Icon { source: @image-url("icons/caret.svg"); size: 14px; }
+        Icon { source: @image-url("../icons/caret.svg"); size: 14px; }
     }
     area := MenuArea {
         mouse-cursor: pointer;
@@ -162,7 +162,7 @@ component RuleFlags inherits Rectangle {
     HorizontalLayout {
         padding: 1px;
         RuleFlag {
-            icon: @image-url("icons/over-parent.svg");
+            icon: @image-url("../icons/over-parent.svg");
             hint: root.r.over_parent ? T.rule_dialog.over_parent : T.hint.over_parent_off;
             on: root.r.over_parent;
             clicked => { root.clicked(); }
@@ -173,7 +173,7 @@ component RuleFlags inherits Rectangle {
             background: Theme.border;
         }
         RuleFlag {
-            icon: @image-url("icons/children.svg");
+            icon: @image-url("../icons/children.svg");
             hint: root.r.children ? T.hint.children_on : T.hint.children_off;
             on: root.r.children;
             clicked => { root.clicked(); }
@@ -267,13 +267,13 @@ component RuleLine inherits Rectangle {
         HorizontalLayout {
             width: RuleColumns.tools;
             IconButton {
-                icon: @image-url("icons/pencil.svg");
+                icon: @image-url("../icons/pencil.svg");
                 hint: T.hint.rule_edit;
                 clicked => { Rules.open(root.r.id); }
                 menu => { root.open-menu(); }
             }
             IconButton {
-                icon: @image-url("icons/more.svg");
+                icon: @image-url("../icons/more.svg");
                 hint: T.hint.rule_menu;
                 clicked => { root.open-menu(); }
                 menu => { root.open-menu(); }
@@ -353,7 +353,7 @@ component ConflictNote inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                     Icon {
-                        source: Rules.conflict-open ? @image-url("icons/caret-up.svg") : @image-url("icons/caret.svg");
+                        source: Rules.conflict-open ? @image-url("../icons/caret-up.svg") : @image-url("../icons/caret.svg");
                         tint: Theme.grey;
                     }
                 }
@@ -366,7 +366,7 @@ component ConflictNote inherits Rectangle {
                 padding-top: l.kind == "head" ? 6px : 0;
                 spacing: 6px;
                 if l.kind == "ok" || l.kind == "bad": Icon {
-                    source: l.kind == "ok" ? @image-url("icons/check.svg") : @image-url("icons/close.svg");
+                    source: l.kind == "ok" ? @image-url("../icons/check.svg") : @image-url("../icons/close.svg");
                     tint: l.kind == "ok" ? Theme.green : Theme.red;
                     size: 14px;
                 }
@@ -555,7 +555,7 @@ export component RulesPage inherits Rectangle {
                         max-width: 360px;
                     }
                     IconButton {
-                        icon: @image-url("icons/close.svg");
+                        icon: @image-url("../icons/close.svg");
                         size: 12px;
                         hint: T.hint.clear_filter;
                         clicked => { Rules.clear-filter(); }
@@ -575,7 +575,7 @@ export component RulesPage inherits Rectangle {
         if root.empty != "": EmptyRules {
             vertical-stretch: 1;
             title: root.empty;
-            icon: root.sites ? @image-url("icons/globe.svg") : @image-url("icons/rules.svg");
+            icon: root.sites ? @image-url("../icons/globe.svg") : @image-url("../icons/rules.svg");
         }
         if root.empty == "": sv := ScrollView {
             vertical-stretch: 1;

@@ -1,0 +1,194 @@
+// Страница «О программе».
+import { AboutSlint, Button } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { PageTitle } from "../kit/basic.slint";
+import { IconButton } from "../kit/buttons.slint";
+
+// Тело мини-вселенной (pages/universe.py): координаты и диаметр — px мира, центр диска — звезда.
+export struct SpaceBody { x: float, y: float, size: float, red: int, green: int, blue: int, glow: float }
+
+// Звезда фона: доли ширины и высоты неба.
+export struct SpaceStar { x: float, y: float, alpha: float }
+
+export global About {
+    in property <string> version;
+    in property <string> source;  // URL репозитория
+    in property <[SpaceBody]> bodies;
+    in property <[SpaceStar]> stars;
+    in property <float> radius;  // край диска мира, universe.RADIUS
+    callback open-license();
+    callback open-source();
+    callback open-dir();  // каталог состояния: state.json, лог, конфиги ядер
+    // Обновление (pages/about.py): строка состояния и тон, подпись кнопки действия, «Отменить» — при загрузке,
+    // «Что нового» — страница релиза, значок справа от кнопки действия — проверить снова.
+    in property <string> update-text;
+    in property <string> update-tone;
+    in property <string> update-action;
+    in property <bool> update-busy;
+    in property <bool> update-cancel;
+    in property <bool> update-notes;
+    in property <bool> update-recheck;
+    callback update();
+    callback recheck-update();
+    callback cancel-update();
+    callback open-release();
+    callback spawn(float, float);  // точка мира
+}
+
+component AboutLine inherits Text {
+    font-size: Theme.body;
+    color: Theme.text;
+    overflow: elide;
+}
+
+// AboutSlint — условие Royalty-free лицензии Slint (виджет в «О программе»); под GPL не обязателен.
+export component AboutPage inherits Rectangle {
+    background: Theme.bg;
+    head := VerticalLayout {
+        x: 16px;
+        y: 16px;
+        width: root.width - 32px;
+        height: self.preferred-height;
+        spacing: 12px;
+        PageTitle { text: T.nav.about; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 8px;
+            // строки слева; справа внизу — обновление (состояние, кнопки) и рабочий каталог
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 8px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "XrayHub " + About.version;
+                        font-size: Theme.title;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    AboutLine { text: T.about.copyright; color: Theme.muted; }
+                    AboutLine { text: T.about.license; }
+                    AboutLine { text: T.about.warranty; }
+                    AboutLine { text: T.about.cores; }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 0;
+                    spacing: 8px;
+                    if About.update-text != "": Text {
+                        max-width: 480px;
+                        text: About.update-text;
+                        font-size: Theme.small;
+                        color: Theme.tone(About.update-tone);
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        if About.update-notes: Button {
+                            text: T.update.notes;
+                            clicked => { About.open-release(); }
+                        }
+                        if About.update-cancel: Button {
+                            text: T.update.cancel;
+                            clicked => { About.cancel-update(); }
+                        }
+                        Button {
+                            text: About.update-action;
+                            enabled: !About.update-busy;
+                            clicked => { About.update(); }
+                        }
+                        if About.update-recheck: IconButton {
+                            icon: @image-url("../icons/refresh.svg");
+                            hint: T.update.check;
+                            anchor: false;
+                            clicked => { About.recheck-update(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        Button {
+                            text: T.about.open_dir;
+                            clicked => { About.open-dir(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Небо под карточкой: диск мира наклонён (сжат по y) и вписан в небо; щелчок — новая планета.
+    sky := Rectangle {
+        x: 16px;
+        y: head.y + head.height + 12px;
+        width: root.width - 32px;
+        height: root.height - self.y - 16px;
+        background: Theme.space;
+        border-radius: 8px;
+        clip: true;
+        property <float> tilt: max(0.35, min(1.0, self.height / max(self.width, 1px) * 1.3));
+        property <length> scale: min(self.width / 2, self.height / 2 / self.tilt) / max(About.radius, 1);
+        for s in About.stars: Rectangle {
+            x: s.x * sky.width;
+            y: s.y * sky.height;
+            width: 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: white.with-alpha(s.alpha);
+        }
+        for b in About.bodies: Rectangle {
+            width: b.size * sky.scale;
+            height: self.width;
+            x: sky.width / 2 + b.x * sky.scale - self.width / 2;
+            y: sky.height / 2 + b.y * sky.scale * sky.tilt - self.height / 2;
+            border-radius: self.width / 2;
+            background: rgb(b.red, b.green, b.blue);
+            drop-shadow-color: rgb(b.red, b.green, b.blue);
+            drop-shadow-blur: b.glow * sky.scale;
+        }
+        TouchArea {
+            clicked => {
+                About.spawn((self.mouse-x - sky.width / 2) / sky.scale,
+                            (self.mouse-y - sky.height / 2) / (sky.scale * sky.tilt));
+            }
+        }
+    }
+    // Левый нижний угол неба, по низу строки справа.
+    Button {
+        x: 28px;
+        y: root.height - self.height - 28px;
+        text: T.about.open_license;
+        clicked => { About.open-license(); }
+    }
+    // Правый нижний угол неба, одной строкой: ссылка на репозиторий, кнопка, AboutSlint; ссылка и кнопка — по низу.
+    HorizontalLayout {
+        x: root.width - self.width - 28px;
+        y: root.height - self.height - 28px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: end;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: About.source;
+                    font-size: Theme.small;
+                    color: link-area.has-hover ? Theme.text : Theme.accent;
+                    vertical-alignment: center;
+                    link-area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { About.open-source(); }
+                    }
+                }
+                Button {
+                    text: T.about.open_source;
+                    clicked => { About.open-source(); }
+                }
+            }
+        }
+        AboutSlint { width: 150px; }
+    }
+}

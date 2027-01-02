@@ -1,12 +1,12 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme } from "kit/theme.slint";
-import { Icon, Pic, PageTitle, SortHeader, Dashed } from "kit/basic.slint";
-import { MenuArea } from "kit/hints.slint";
-import { IconButton, Segmented } from "kit/buttons.slint";
-import { PromptLine } from "kit/inputs.slint";
-import { Reveal } from "kit/scroll.slint";
+import { Theme } from "../kit/theme.slint";
+import { Icon, Pic, PageTitle, SortHeader, Dashed } from "../kit/basic.slint";
+import { MenuArea } from "../kit/hints.slint";
+import { IconButton, Segmented } from "../kit/buttons.slint";
+import { PromptLine } from "../kit/inputs.slint";
+import { Reveal } from "../kit/scroll.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -84,7 +84,7 @@ component SectionHead inherits Rectangle {
         padding-right: 4px;
         spacing: 6px;
         Icon {
-            source: root.item.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            source: root.item.collapsed ? @image-url("../icons/caret-right.svg") : @image-url("../icons/caret.svg");
         }
         if root.item.has_flag: Pic {
             source: root.item.flag;
@@ -120,19 +120,19 @@ component SectionHead inherits Rectangle {
             horizontal-stretch: 1;
         }
         if root.item.sub: IconButton {
-            icon: @image-url("icons/refresh.svg");
+            icon: @image-url("../icons/refresh.svg");
             hint: T.hint.sub_refresh;
             clicked => { Servers.head-refresh(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
         }
         IconButton {
-            icon: @image-url("icons/ping.svg");
+            icon: @image-url("../icons/ping.svg");
             hint: T.hint.sub_ping;
             clicked => { Servers.head-ping(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
         }
         if root.item.sub: IconButton {
-            icon: @image-url("icons/more.svg");
+            icon: @image-url("../icons/more.svg");
             hint: T.hint.sub_menu;
             clicked => { Servers.head-menu(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
@@ -203,7 +203,7 @@ component ServerLine inherits Rectangle {
                     padding-right: 8px;
                     spacing: 4px;
                     if root.item.mark_kind == "pinned": Icon {
-                        source: @image-url("icons/pin-filled.svg");
+                        source: @image-url("../icons/pin-filled.svg");
                         size: 11px;
                         tint: Theme.accent;
                     }
@@ -229,19 +229,19 @@ component ServerLine inherits Rectangle {
             width: Columns.buttons;
             alignment: end;
             IconButton {
-                icon: @image-url("icons/go.svg");
+                icon: @image-url("../icons/go.svg");
                 hint: T.section.pin_to;
                 clicked => { Servers.to-group(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
             }
             IconButton {
-                icon: @image-url("icons/ping.svg");
+                icon: @image-url("../icons/ping.svg");
                 hint: T.section.check_ping;
                 clicked => { Servers.ping(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
             }
             IconButton {
-                icon: @image-url("icons/more.svg");
+                icon: @image-url("../icons/more.svg");
                 hint: T.hint.sub_menu;
                 clicked => { Servers.menu(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
@@ -280,13 +280,13 @@ export component ServersPage inherits Rectangle {
             }
             Button {
                 text: T.subs.refresh;
-                icon: @image-url("icons/refresh.svg");
+                icon: @image-url("../icons/refresh.svg");
                 colorize-icon: true;
                 clicked => { Servers.refresh-all(); }
             }
             Button {
                 text: T.subs.ping;
-                icon: @image-url("icons/ping.svg");
+                icon: @image-url("../icons/ping.svg");
                 colorize-icon: true;
                 clicked => { Servers.ping-all(); }
             }

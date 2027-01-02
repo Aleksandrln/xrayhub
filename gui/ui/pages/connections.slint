@@ -2,11 +2,11 @@
 // видимые строки).
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
-import { Theme } from "kit/theme.slint";
-import { Icon, PageTitle, SortHeader, AppTile } from "kit/basic.slint";
-import { Anchor, MenuArea } from "kit/hints.slint";
-import { IconButton } from "kit/buttons.slint";
-import { PromptLine } from "kit/inputs.slint";
+import { Theme } from "../kit/theme.slint";
+import { Icon, PageTitle, SortHeader, AppTile } from "../kit/basic.slint";
+import { Anchor, MenuArea } from "../kit/hints.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { PromptLine } from "../kit/inputs.slint";
 
 // kind: head — приложение, conn — соединение. key: ключ приложения или id соединения.
 export struct ConnRow {
@@ -88,7 +88,7 @@ component RuleCell inherits Rectangle {
             horizontal-stretch: 1;
         }
         if root.item.routable: Icon {
-            source: @image-url("icons/caret.svg");
+            source: @image-url("../icons/caret.svg");
             size: 12px;
         }
     }
@@ -137,7 +137,7 @@ component Tail inherits HorizontalLayout {
         text: root.item.time;
     }
     IconButton {
-        icon: @image-url("icons/close.svg");
+        icon: @image-url("../icons/close.svg");
         size: 12px;
         hint: root.close-hint;
         danger: true;
@@ -159,7 +159,7 @@ component AppHead inherits Rectangle {
         padding-right: 4px;
         spacing: ConnColumns.spacing;
         Icon {
-            source: root.item.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            source: root.item.collapsed ? @image-url("../icons/caret-right.svg") : @image-url("../icons/caret.svg");
         }
         AppTile {
             letter: root.item.letter;
@@ -210,7 +210,7 @@ component ConnLine inherits Rectangle {
         padding-right: 4px;
         spacing: ConnColumns.spacing;
         IconButton {
-            icon: @image-url("icons/info.svg");
+            icon: @image-url("../icons/info.svg");
             size: 13px;
             hint: T.hint.conn_info;
             anchor: false;

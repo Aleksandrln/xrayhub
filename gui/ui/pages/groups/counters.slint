@@ -1,0 +1,58 @@
+// Скорость и объём трафика.
+import { T } from "texts.slint";
+import { Theme } from "../../kit/theme.slint";
+import { MenuArea } from "../../kit/hints.slint";
+
+component TrafficCell inherits Text {
+    font-family: Theme.mono;
+    horizontal-alignment: right;
+}
+
+component TrafficUnit inherits TrafficCell {
+    horizontal-alignment: left;
+}
+
+// Скорость (пока группа работает) над объёмом: стрелки — столбцами, числа — по правому краю, единицы — рядом
+// с числами по левому. cells — 6 строк по рядам (отправлено, получено, единица); щелчок — сброс объёма (hint).
+export component TrafficBox inherits Rectangle {
+    in property <[string]> cells;
+    in property <length> font-size: Theme.tiny;
+    in property <string> hint;
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    property <color> tint: area.has-hover ? Theme.text : Theme.muted;
+    property <bool> speed: root.cells[0] != "";
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: area.has-hover ? Theme.hover : transparent;
+    VerticalLayout {
+        alignment: center;
+        padding-left: 4px;
+        padding-right: 4px;
+        GridLayout {
+            spacing-horizontal: 3px;
+            Row {
+                TrafficCell { text: root.speed ? T.units.up : ""; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[0]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: root.speed ? T.units.down : ""; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[1]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[2]; font-size: root.font-size; color: root.tint; }
+            }
+            Row {
+                TrafficCell { text: T.units.up; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[3]; font-size: root.font-size; color: root.tint; }
+                Rectangle { width: 3px; }
+                TrafficCell { text: T.units.down; font-size: root.font-size; color: root.tint; }
+                TrafficCell { text: root.cells[4]; font-size: root.font-size; color: root.tint; }
+                TrafficUnit { text: root.cells[5]; font-size: root.font-size; color: root.tint; }
+            }
+        }
+    }
+    area := MenuArea {
+        mouse-cursor: pointer;
+        hint: root.hint;
+        clicked => { root.clicked(); }
+        menu => { root.menu(); }
+    }
+}
