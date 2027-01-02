@@ -1,0 +1,30 @@
+// Диалог выбора запущенного приложения.
+import { Button } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { ItemList } from "../kit/list.slint";
+import { Dialogs } from "data.slint";
+import { Card } from "frame.slint";
+
+export component Picker inherits Card {
+    title: T.proc_dialog.title;
+    card-width: 520px;
+    ItemList {
+        height: 398px;
+        items: Dialogs.picker-items;
+        search: true;
+        placeholder: T.proc_dialog.search;
+        query <=> Dialogs.picker-query;
+        empty: T.common.not_found;
+        list-background: Theme.card;
+        picked(e) => { Dialogs.picker-picked(e.id); }
+        searched(text) => { Dialogs.picker-searched(text); }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: T.common.cancel;
+            clicked => { Dialogs.picker = false; }
+        }
+    }
+}

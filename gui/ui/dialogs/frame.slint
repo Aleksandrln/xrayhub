@@ -1,0 +1,183 @@
+// Общее для диалогов: подложки, рамки, поля, кнопки.
+// Короткие диалоги (сведения, архив настроек, подтверждение) — Modal: 320px (архив — 460px, сведения — 620px),
+// кнопки в подвале; формы и списки — Card.
+import { Button, CheckBox } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { FlatButton } from "../kit/buttons.slint";
+import { Dialogs } from "data.slint";
+
+export component Backdrop inherits Rectangle {
+    background: Theme.backdrop;
+    // клики и прокрутка мимо карточки не доходят до окна
+    TouchArea {
+        scroll-event(e) => { accept }
+    }
+}
+
+// Затемнение короткого диалога: щелчок по нему — отмена.
+export component Veil inherits Rectangle {
+    callback clicked();
+    background: Theme.veil;
+    TouchArea {
+        clicked => { root.clicked(); }
+        scroll-event(e) => { accept }
+    }
+}
+
+// Пояснение или ошибка под полем.
+export component Note inherits Text {
+    font-size: Theme.small;
+    color: Theme.grey;
+    wrap: word-wrap;
+}
+
+// Короткий диалог: заголовок, содержимое, подвал с кнопками «Отмена» и ok-text (ok-kind — вид кнопки).
+export component Modal inherits Rectangle {
+    in property <string> title;
+    in property <string> ok-text;
+    in property <string> ok-kind;
+    in property <string> cancel-text: T.common.cancel;
+    in property <length> card-width: 320px;
+    callback ok();
+    callback cancel();
+    width: card-width;
+    height: body.preferred-height;
+    background: Theme.panel;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 40px;
+    drop-shadow-offset-y: 16px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea { }  // щелчок по диалогу его не закрывает
+    body := VerticalLayout {
+        VerticalLayout {
+            padding: 18px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            Text {
+                text: root.title;
+                font-size: Theme.title;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            @children
+        }
+        Rectangle {
+            height: 56px;
+            background: Theme.bg;
+            border-radius: 8px;
+            // скруглены только нижние углы: верх подвала закрыт полосой
+            Rectangle {
+                y: 0;
+                height: 8px;
+                background: Theme.bg;
+            }
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                alignment: end;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    FlatButton {
+                        text: root.cancel-text;
+                        clicked => { root.cancel(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    FlatButton {
+                        text: root.ok-text;
+                        kind: root.ok-kind;
+                        clicked => { root.ok(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 480px;
+    background: Theme.panel;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    width: card-width;
+    height: body.preferred-height;
+    TouchArea { }  // щелчок по диалогу его не закрывает
+    body := VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            font-size: Theme.title;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        @children
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    // Ширина задана явно: иначе в высоте окна Slint учитывает только первую строку пояснения, и кнопки вылезают за край.
+    in property <length> hint-width: 444px;
+    spacing: 4px;
+    alignment: start;  // поля рядом с пояснениями разной высоты не растягиваются
+    Text {
+        text: root.label;
+        font-size: Theme.small;
+        color: Theme.muted;
+    }
+    @children
+    if root.hint != "": Note {
+        width: root.hint-width;
+        text: root.hint;
+    }
+}
+
+// Флажок с пояснением.
+export component CheckField inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in-out property <bool> checked;
+    in property <length> hint-width;  // см. Field
+    spacing: 4px;
+    CheckBox {
+        text: root.text;
+        checked <=> root.checked;
+    }
+    Note {
+        width: root.hint-width;
+        text: root.hint;
+    }
+}
+
+export component Buttons inherits VerticalLayout {
+    spacing: 8px;
+    if Dialogs.error != "": Note { text: Dialogs.error; color: Theme.red; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: T.common.cancel;
+            clicked => { Dialogs.cancel(); }
+        }
+        Button {
+            text: Dialogs.ok-text;
+            primary: true;
+            clicked => { Dialogs.ok(); }
+        }
+    }
+}

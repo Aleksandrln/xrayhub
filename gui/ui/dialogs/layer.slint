@@ -1,0 +1,79 @@
+// Модальные диалоги поверх окна. Щелчок мимо — отмена у коротких диалогов, «Через» и выбора приложения (списки),
+// у форм и архива (поле пути) — нет.
+import { Theme } from "../kit/theme.slint";
+import { EscScope } from "../kit/hints.slint";
+import { Side } from "../kit/list.slint";
+import { Dialogs } from "data.slint";
+import { Backdrop, Veil, Modal } from "frame.slint";
+import { SubscriptionForm } from "subscription.slint";
+import { RuleForm } from "rule.slint";
+import { TargetForm } from "target.slint";
+import { Picker } from "picker.slint";
+import { InfoForm } from "info.slint";
+import { BackupForm } from "backup.slint";
+
+component Confirm inherits Modal {
+    title: Dialogs.confirm-title;
+    ok-text: Dialogs.confirm-ok;
+    ok-kind: "danger";
+    ok => { Dialogs.confirmed(); }
+    cancel => { Dialogs.confirm = ""; }
+    Text {
+        text: Dialogs.confirm;
+        font-size: Theme.body;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+// Слой диалогов на всё окно. Esc закрывает верхний диалог.
+export component DialogLayer inherits Rectangle {
+    // форма: щелчок мимо её не закрывает
+    property <bool> form: Dialogs.open == "sub" || Dialogs.open == "rule" || Dialogs.open == "backup";
+    if Dialogs.open != "": EscScope {
+        grab: Dialogs.open == "info" || Dialogs.open == "backup";  // у остальных фокус берёт поле
+        covered: Dialogs.target != "" || Dialogs.picker || Dialogs.confirm != "";
+        escape => { Dialogs.cancel(); }
+        if root.form: Backdrop { }
+        if !root.form: Veil {
+            clicked => { Dialogs.cancel(); }
+        }
+        if Dialogs.open == "sub": SubscriptionForm { }
+        if Dialogs.open == "rule": RuleForm { }
+        if Dialogs.open == "info": InfoForm { }
+        if Dialogs.open == "backup": BackupForm { }
+    }
+    if Dialogs.target != "": EscScope {
+        grab: true;
+        covered: Side.shown;
+        escape => { Dialogs.close-target(); }
+        Veil {
+            clicked => { Dialogs.close-target(); }
+        }
+        TargetForm { }
+    }
+    if Dialogs.picker: EscScope {
+        escape => { Dialogs.picker = false; }
+        Veil {
+            clicked => { Dialogs.picker = false; }
+        }
+        Picker { }
+    }
+    if Dialogs.confirm != "": EscScope {
+        escape => { Dialogs.confirm = ""; }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Return {
+                    Dialogs.confirmed();
+                    return accept;
+                }
+                reject
+            }
+            Veil {
+                clicked => { Dialogs.confirm = ""; }
+            }
+            Confirm { }
+        }
+    }
+}

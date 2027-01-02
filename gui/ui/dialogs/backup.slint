@@ -1,0 +1,95 @@
+// Диалоги архива настроек: сохранить, загрузить.
+import { Button, CheckBox } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { TextLine } from "../kit/inputs.slint";
+import { Dialogs } from "data.slint";
+import { Note, Modal, Field } from "frame.slint";
+
+// Часть архива настроек: галочка и пояснение под ней; нет в архиве — неактивна.
+component PartCheck inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    in property <length> indent;
+    in-out property <bool> checked;
+    padding-left: root.indent;
+    CheckBox {
+        text: root.text;
+        enabled: root.enabled;
+        checked <=> root.checked;
+    }
+    HorizontalLayout {
+        padding-left: 28px;
+        Text {
+            text: root.enabled ? root.hint : T.backup.absent;
+            font-size: Theme.small;
+            color: Theme.grey;
+            overflow: elide;
+        }
+    }
+}
+
+// «Сохранить в архив» / «Загрузить из архива»: что (части) и файл. Enter — OK.
+export component BackupForm inherits Modal {
+    title: Dialogs.title;
+    ok-text: Dialogs.ok-text;
+    ok-kind: "primary";
+    card-width: 460px;
+    ok => { Dialogs.ok(); }
+    cancel => { Dialogs.cancel(); }
+    PartCheck {
+        text: T.backup.settings;
+        hint: T.backup.settings_hint;
+        enabled: Dialogs.backup-has-settings;
+        checked <=> Dialogs.backup-settings;
+    }
+    PartCheck {
+        text: T.backup.subs;
+        hint: T.backup.subs_hint;
+        enabled: Dialogs.backup-has-subs;
+        checked <=> Dialogs.backup-subs;
+    }
+    PartCheck {
+        indent: 28px;
+        text: T.backup.servers;
+        hint: Dialogs.backup-load ? T.backup.servers_load_hint : T.backup.servers_hint;
+        enabled: Dialogs.backup-subs && Dialogs.backup-has-servers;
+        checked <=> Dialogs.backup-servers;
+    }
+    if Dialogs.backup-load: PartCheck {
+        indent: 28px;
+        text: T.backup.replace_subs;
+        hint: T.backup.replace_subs_hint;
+        enabled: Dialogs.backup-subs && Dialogs.backup-has-subs;
+        checked <=> Dialogs.backup-replace-subs;
+    }
+    PartCheck {
+        text: T.backup.groups;
+        hint: Dialogs.backup-load ? T.backup.groups_load_hint : T.backup.groups_hint;
+        enabled: Dialogs.backup-has-groups;
+        checked <=> Dialogs.backup-groups;
+    }
+    if Dialogs.backup-load: PartCheck {
+        indent: 28px;
+        text: T.backup.replace_groups;
+        hint: T.backup.replace_groups_hint;
+        enabled: Dialogs.backup-groups && Dialogs.backup-has-groups;
+        checked <=> Dialogs.backup-replace-groups;
+    }
+    Field {
+        label: T.backup.path;
+        HorizontalLayout {
+            spacing: 6px;
+            TextLine {
+                text <=> Dialogs.backup-path;
+                accepted => { Dialogs.ok(); }
+            }
+            if Dialogs.can-browse: Button {
+                text: T.settings.browse;
+                clicked => { Dialogs.backup-browse(); }
+            }
+        }
+    }
+    if Dialogs.error != "": Note { text: Dialogs.error; color: Theme.red; }
+}
