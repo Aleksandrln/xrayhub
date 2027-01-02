@@ -10,9 +10,9 @@ import { Reveal } from "../../kit/scroll.slint";
 import { Menu, Side } from "../../kit/menu.slint";
 import { Dialogs } from "../../dialogs/data.slint";
 import { Groups } from "data.slint";
-import { AppIcon, CountMark, NewDrop } from "apps.slint";
 import { TrafficBox } from "counters.slint";
 import { Card } from "card.slint";
+import { DragGhost, NewDrop } from "drop.slint";
 
 // «+ Группа»: пунктирная кнопка.
 component AddButton inherits Rectangle {
@@ -46,6 +46,92 @@ component AddButton inherits Rectangle {
     }
 }
 
+// Все группы: общая кнопка питания, состояние, скорость и объём.
+component PowerPlate inherits Rectangle {
+    background: Theme.card;
+    border-radius: 8px;
+    height: 68px;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        PowerButton {
+            tint: Theme.tone(Groups.power_tone);
+            on: Groups.power_on;
+            hint: T.hint.power_all;
+            clicked => { Groups.power(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: Groups.state;
+                font-size: Theme.title;
+                font-weight: 700;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: Groups.timer;
+                font-size: Theme.body;
+                color: Theme.tone(Groups.timer_tone);
+                overflow: elide;
+            }
+        }
+        if Groups.traffic.length > 0: VerticalLayout {
+            alignment: center;
+            TrafficBox {
+                cells: Groups.traffic;
+                font-size: Theme.small;
+                hint: T.hint.reset_volumes;
+                clicked => { Groups.reset-volume(""); }
+            }
+        }
+    }
+}
+
+// Режим выбора: сколько отмечено, «Отмена», «Перенести в».
+component SelectBar inherits Rectangle {
+    width: 380px;
+    height: 44px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.accent;
+    background: Theme.active;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+        Label {
+            text: Groups.picked_text;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            FlatButton {
+                width: 80px;
+                height: 28px;
+                text: T.common.cancel;
+                clicked => { Groups.select-cancel(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            FlatButton {
+                width: 150px;
+                height: 28px;
+                kind: "primary";
+                enabled: Groups.picked > 0;
+                text: T.groups.move_to;
+                icon: @image-url("../../icons/caret.svg");
+                clicked => {
+                    Groups.menu-app = "";  // меню отмеченных: чип прежнего меню не подсвечен
+                    Groups.select-move();
+                }
+            }
+        }
+    }
+}
+
 export component GroupsPanel inherits Rectangle {
     background: Theme.panel;
     // щелчок мимо карточек снимает выбор группы
@@ -63,47 +149,7 @@ export component GroupsPanel inherits Rectangle {
         VerticalLayout {
             padding-right: 10px;
             spacing: 10px;
-            Rectangle {
-                background: Theme.card;
-                border-radius: 8px;
-                height: 68px;
-                HorizontalLayout {
-                    padding: 10px;
-                    spacing: 12px;
-                    PowerButton {
-                        tint: Theme.tone(Groups.power_tone);
-                        on: Groups.power_on;
-                        hint: T.hint.power_all;
-                        clicked => { Groups.power(); }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: Groups.state;
-                            font-size: Theme.title;
-                            font-weight: 700;
-                            color: Theme.text;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: Groups.timer;
-                            font-size: Theme.body;
-                            color: Theme.tone(Groups.timer_tone);
-                            overflow: elide;
-                        }
-                    }
-                    if Groups.traffic.length > 0: VerticalLayout {
-                        alignment: center;
-                        TrafficBox {
-                            cells: Groups.traffic;
-                            font-size: Theme.small;
-                            hint: T.hint.reset_volumes;
-                            clicked => { Groups.reset-volume(""); }
-                        }
-                    }
-                }
-            }
+            PowerPlate { }
             HorizontalLayout {
                 spacing: 6px;
                 VerticalLayout {
@@ -163,47 +209,7 @@ export component GroupsPanel inherits Rectangle {
         if Groups.selecting: HorizontalLayout {
             padding-right: 10px;
             alignment: center;
-            Rectangle {
-                width: 380px;
-                height: 44px;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: Theme.accent;
-                background: Theme.active;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 8px;
-                    spacing: 8px;
-                    Label {
-                        text: Groups.picked_text;
-                        horizontal-stretch: 1;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        FlatButton {
-                            width: 80px;
-                            height: 28px;
-                            text: T.common.cancel;
-                            clicked => { Groups.select-cancel(); }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        FlatButton {
-                            width: 150px;
-                            height: 28px;
-                            kind: "primary";
-                            enabled: Groups.picked > 0;
-                            text: T.groups.move_to;
-                            icon: @image-url("../../icons/caret.svg");
-                            clicked => {
-                                Groups.menu-app = "";  // меню отмеченных: чип прежнего меню не подсвечен
-                                Groups.select-move();
-                            }
-                        }
-                    }
-                }
-            }
+            SelectBar { }
         }
     }
 
@@ -234,36 +240,9 @@ export component GroupsPanel inherits Rectangle {
         }
     }
 
-    // перетаскиваемое приложение — за курсором, с тенью и наклоном
-    if Groups.drag-app != "": Rectangle {
+    // за курсором
+    if Groups.drag-app != "": DragGhost {
         x: Groups.drag-x - root.absolute-position.x - 18px;
         y: Groups.drag-y - root.absolute-position.y - 12px;
-        width: 140px;
-        height: 24px;
-        border-radius: 6px;
-        border-width: 1px;
-        border-color: Theme.accent;
-        background: Theme.card;
-        transform-rotation: -3deg;
-        drop-shadow-blur: 20px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.shadow;
-        HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 8px;
-            spacing: 6px;
-            AppIcon {
-                letter: Groups.drag-letter;
-                hue: Groups.drag-hue;
-            }
-            Label {
-                text: Groups.drag-name;
-                font-size: Theme.small;
-            }
-            if Groups.drag-count != "": VerticalLayout {
-                alignment: center;
-                CountMark { count: Groups.drag-count; }
-            }
-        }
     }
 }

@@ -1,5 +1,5 @@
-"""Меню окна (слой в app.slint): список пунктов, шапка или заголовок; список пункта со стрелкой — боковой
-(gui/side.py)."""
+"""Меню окна (MenuLayer в kit/menu.slint): список пунктов, шапка или заголовок; список пункта со стрелкой —
+боковой (gui/side.py)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -12,9 +12,9 @@ from .kit.menu import TITLE_H, Item, ItemList, MenuHead, MenuItem, keeps_open
 if TYPE_CHECKING:
     from .window import MainWindow
 
-# Высоты в app.slint: шапка с разделителем, отступы рамки.
+# Высоты в ui/kit/menu.slint: шапка с разделителем, отступы рамки.
 _HEAD_H, _PAD_H = 61, 10
-# Метки шапки — по оценке ширины в app.slint (меню до 480px): место под имя и метки, знак имени и метки, поля и
+# Метки шапки — по оценке ширины в ui/kit/menu.slint (меню до 480px): место под имя и метки, знак имени и метки, поля и
 # промежуток метки, метка «+N».
 _TAGS_ROOM, _NAME_CH, _TAG_CH, _TAG_PAD, _MORE_W = 410, 8, 6.2, 14, 34
 

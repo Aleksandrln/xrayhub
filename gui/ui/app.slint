@@ -16,6 +16,8 @@ import { Groups } from "pages/groups/data.slint";
 import { GroupsPanel } from "pages/groups/panel.slint";
 import { DialogLayer } from "dialogs/layer.slint";
 import { DownView, DownToast, DownNotice } from "down.slint";
+import { ActionToast, Toast } from "toast.slint";
+import { EditShade } from "pages/groups/edit.slint";
 
 export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side, DownNotice }
 
@@ -235,88 +237,19 @@ export component MainWindow inherits Window {
         StatusBar { }
     }
 
-    // Правка порта или имени группы: щелчок мимо строки правки отменяет её и дальше не проходит.
-    if Groups.editing: Rectangle {
-        TouchArea {
-            height: Groups.hole-y;
-            y: 0;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            y: Groups.hole-y + Groups.hole-height;
-            height: root.height - self.y;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            x: 0;
-            y: Groups.hole-y;
-            width: Groups.hole-x;
-            height: Groups.hole-height;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            x: Groups.hole-x + Groups.hole-width;
-            y: Groups.hole-y;
-            width: root.width - self.x;
-            height: Groups.hole-height;
-            clicked => { Groups.cancel-edit(); }
-        }
-    }
+    if Groups.editing: EditShade { }
 
-    // Тост с кнопкой — на тёмном фоне, тон у текста: так кнопка видна.
-    if Status.toast != "" && Status.toast_action == "": Rectangle {
+    if Status.toast != "" && Status.toast_action == "": Toast {
         y: parent.height - self.height - 50px;
-        width: min(toast-text.preferred-width + 24px, 720px);
-        height: toast-text.preferred-height + 12px;
-        border-radius: 6px;
-        background: Theme.tone(Status.toast_tone);
-        toast-text := Text {
-            width: parent.width - 24px;
-            text: Status.toast;
-            font-size: Theme.body;
-            font-weight: 700;
-            color: Theme.bg;
-            wrap: word-wrap;
-        }
+        text: Status.toast;
+        tint: Theme.tone(Status.toast_tone);
     }
-    if Status.toast != "" && Status.toast_action != "": Rectangle {
+    if Status.toast != "" && Status.toast_action != "": ActionToast {
         y: parent.height - self.height - 50px;
-        width: min(row.preferred-width, 720px);
-        height: 38px;
-        border-radius: 8px;
-        background: Theme.badge;
-        border-width: 1px;
-        border-color: Theme.border;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }  // щелчок мимо кнопки не проходит к тому, что под тостом
-        row := HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 6px;
-            spacing: 10px;
-            Label { text: Status.toast; }
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    height: 26px;
-                    width: act.preferred-width + 20px;
-                    border-radius: 4px;
-                    background: act-area.has-hover ? Theme.accent.transparentize(0.9) : transparent;
-                    act := Text {
-                        text: Status.toast_action;
-                        font-size: Theme.body;
-                        font-weight: 600;
-                        color: Theme.accent;
-                    }
-                    act-area := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { Status.toast-act(); }
-                    }
-                }
-            }
-        }
+        text: Status.toast;
+        action: Status.toast_action;
+        clicked => { Status.toast-act(); }
     }
-
     for view in Status.down: DownToast {
         y: parent.height - self.height - 50px;
         view: view;

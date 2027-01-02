@@ -2,7 +2,7 @@
 import { T } from "texts.slint";
 import { Theme } from "../../kit/theme.slint";
 import { Pill, Dashed, Label } from "../../kit/basic.slint";
-import { Tip, MenuArea } from "../../kit/hints.slint";
+import { Tip, MenuArea, Area } from "../../kit/hints.slint";
 import { IconButton, SmallButton, PowerButton } from "../../kit/buttons.slint";
 import { Menu } from "../../kit/menu.slint";
 import { GroupCard, Groups } from "data.slint";
@@ -55,11 +55,8 @@ component CardTitle inherits HorizontalLayout {
         min-width: min(self.preferred-width, 90px);
         horizontal-stretch: 0;
         Tip {
-            text: root.card.fate != "" && root.hovered && !Menu.shown
-                && root.pointer-x >= status.absolute-position.x
-                && root.pointer-x < status.absolute-position.x + status.width
-                && root.pointer-y >= status.absolute-position.y
-                && root.pointer-y < status.absolute-position.y + status.height ? root.card.fate : "";
+            text: root.hovered && !Menu.shown && Area.holds(status.absolute-position, status.width, status.height,
+                root.pointer-x, root.pointer-y) ? root.card.fate : "";
             at-x: status.absolute-position.x;
             at-y: status.absolute-position.y + (status.height - 20px) / 2;
             above: true;
@@ -164,8 +161,7 @@ export component Card inherits Rectangle {
         }
     }
     property <bool> hit: Groups.drag-app != "" && Groups.drag-from != root.card.id
-        && Groups.drag-x >= root.absolute-position.x && Groups.drag-x < root.absolute-position.x + root.width
-        && Groups.drag-y >= root.absolute-position.y && Groups.drag-y < root.absolute-position.y + root.height;
+        && Area.holds(root.absolute-position, root.width, root.height, Groups.drag-x, Groups.drag-y);
     property <bool> over: Groups.drag-app != "" && Groups.drag-over == root.card.id;
     changed hit => {
         if self.hit {

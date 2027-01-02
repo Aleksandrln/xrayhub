@@ -1,11 +1,11 @@
 // Адрес порта и правка порта и имени группы.
 import { T } from "texts.slint";
 import { Theme } from "../../kit/theme.slint";
+import { Label } from "../../kit/basic.slint";
 import { MenuArea } from "../../kit/hints.slint";
 import { IconButton } from "../../kit/buttons.slint";
 import { InlineLine } from "../../kit/inputs.slint";
 import { Groups } from "data.slint";
-import { Label } from "../../kit/basic.slint";
 
 // Адрес порта: нажатие копирует socks5-адрес. Ширина — по тексту: карандаш и копирование вплотную к номеру.
 export component AddressButton inherits Rectangle {
@@ -121,5 +121,33 @@ export component FieldEditor inherits Rectangle {
                 clicked => { Groups.cancel-edit(); }
             }
         }
+    }
+}
+
+component EditGuard inherits TouchArea {
+    clicked => { Groups.cancel-edit(); }
+}
+
+// Слой на всё окно с вырезом под строку правки (Groups.hole-*): щелчок мимо неё отменяет правку и дальше не проходит.
+export component EditShade inherits Rectangle {
+    EditGuard {
+        y: 0;
+        height: Groups.hole-y;
+    }
+    EditGuard {
+        y: Groups.hole-y + Groups.hole-height;
+        height: root.height - self.y;
+    }
+    EditGuard {
+        x: 0;
+        y: Groups.hole-y;
+        width: Groups.hole-x;
+        height: Groups.hole-height;
+    }
+    EditGuard {
+        x: Groups.hole-x + Groups.hole-width;
+        y: Groups.hole-y;
+        width: root.width - self.x;
+        height: Groups.hole-height;
     }
 }

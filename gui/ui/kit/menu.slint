@@ -193,9 +193,9 @@ component MenuHead inherits VerticalLayout {
     }
 }
 
-// Меню и боковой список — слой на всё окно, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков,
-// а боковой список рядом с меню должен их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие бокового списка
-// пункта закрывает и меню, кроме повторного щелчка по пункту и перехода к списку другого пункта.
+// Меню и боковой список — слой на всё окно, не PopupWindow: пока открыт PopupWindow, остальное окно не получает
+// щелчков, а боковой список рядом с меню должен их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие
+// бокового списка пункта закрывает и меню, кроме повторного щелчка по пункту и перехода к списку другого пункта.
 export component MenuLayer inherits Rectangle {
     // по самому широкому пункту и шапке (рамка и отступы — 12px); с метками в шапке — шире
     property <length> menu-width: clamp(12px + max(items.preferred-width, head.preferred-width,
@@ -285,7 +285,7 @@ export component MenuLayer inherits Rectangle {
         covered: Side.shown;
         escape => { Menu.close(); }
         MenuFrame {
-            // высоты отступов, шапки и заголовка — как в MenuLayer (_PAD_H, _HEAD_H, TITLE_H)
+            // высоты отступов, шапки и заголовка — как в gui/menu_layer.py (_PAD_H, _HEAD_H, TITLE_H)
             inset: 5px;
             if Menu.head-name != "": VerticalLayout {
                 height: 61px;

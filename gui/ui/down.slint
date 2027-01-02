@@ -45,10 +45,7 @@ component DownServer inherits HorizontalLayout {
     in property <length> name-width;  // не больше
     in property <color> ink: Theme.text;
     spacing: 7px;
-    VerticalLayout {
-        alignment: center;
-        Pic { source: root.flag; }
-    }
+    Pic { source: root.flag; }
     DownText {
         max-width: root.name-width;
         text: root.name;
@@ -93,13 +90,10 @@ component DownAction inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         spacing: 8px;
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                source: @image-url("icons/go.svg");
-                size: 14px;
-                tint: root.card.left ? Theme.green : Theme.accent;
-            }
+        Icon {
+            source: @image-url("icons/go.svg");
+            size: 14px;
+            tint: root.card.left ? Theme.green : Theme.accent;
         }
         DownServer {
             horizontal-stretch: 1;

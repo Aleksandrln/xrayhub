@@ -1,0 +1,62 @@
+// Тосты: короткое сообщение внизу окна. О неотвечающих группах — DownToast (down.slint).
+import { Theme } from "kit/theme.slint";
+import { Label } from "kit/basic.slint";
+
+// Тост без кнопки: фон цвета тона.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+    width: min(label.preferred-width + 24px, 720px);
+    height: label.preferred-height + 12px;
+    border-radius: 6px;
+    background: root.tint;
+    label := Text {
+        width: parent.width - 24px;
+        text: root.text;
+        font-size: Theme.body;
+        font-weight: 700;
+        color: Theme.bg;
+        wrap: word-wrap;
+    }
+}
+
+// Тост с кнопкой — на тёмном фоне: так кнопка видна.
+export component ActionToast inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    callback clicked();
+    width: min(row.preferred-width, 720px);
+    height: 38px;
+    border-radius: 8px;
+    background: Theme.badge;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea { }  // щелчок мимо кнопки не проходит к тому, что под тостом
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 10px;
+        Label { text: root.text; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 26px;
+                width: act.preferred-width + 20px;
+                border-radius: 4px;
+                background: act-area.has-hover ? Theme.accent.transparentize(0.9) : transparent;
+                act := Text {
+                    text: root.action;
+                    font-size: Theme.body;
+                    font-weight: 600;
+                    color: Theme.accent;
+                }
+                act-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.clicked(); }
+                }
+            }
+        }
+    }
+}
