@@ -2,7 +2,8 @@
 import { Button } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
-import { ItemList, Side } from "../kit/list.slint";
+import { ItemList } from "../kit/list.slint";
+import { Side } from "../kit/menu.slint";
 import { Dialogs } from "data.slint";
 import { Card } from "frame.slint";
 
@@ -19,9 +20,7 @@ export component TargetForm inherits Card {
         list-background: Theme.card;
         picked(e, top) => {
             // панель «Новая группа…» открывается справа от строки
-            Side.x = self.absolute-position.x + self.width + 8px;
-            Side.left = self.absolute-position.x - 8px;
-            Side.y = top;
+            Side.beside(self.absolute-position.x, self.width, 8px, top);
             Dialogs.target-picked(e.id);
         }
         side-closed => { Side.shown = false; }

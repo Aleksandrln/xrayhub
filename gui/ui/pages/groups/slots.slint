@@ -4,7 +4,7 @@ import { Theme } from "../../kit/theme.slint";
 import { Icon, Pic, Divider, Label } from "../../kit/basic.slint";
 import { MenuArea } from "../../kit/hints.slint";
 import { IconButton } from "../../kit/buttons.slint";
-import { Side } from "../../kit/list.slint";
+import { Side } from "../../kit/menu.slint";
 import { SlotRow, GroupCard, Groups } from "data.slint";
 
 // Вертикальный пунктир слева у свободного слота.
@@ -137,9 +137,7 @@ component ServerSelect inherits Rectangle {
         hint: root.empty ? "" : root.name;
         clicked => {
             if root.enabled {
-                Side.x = root.absolute-position.x;
-                Side.left = root.absolute-position.x + root.width;
-                Side.y = root.absolute-position.y + root.height + 4px;
+                Side.under(root.absolute-position, root.width, root.height);
                 root.clicked();
             }
         }

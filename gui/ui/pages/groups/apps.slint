@@ -4,7 +4,7 @@ import { Theme } from "../../kit/theme.slint";
 import { Icon, AppTile, Dashed, Label } from "../../kit/basic.slint";
 import { Hint, Anchor, Tip, HintArea, MenuArea } from "../../kit/hints.slint";
 import { IconButton } from "../../kit/buttons.slint";
-import { Menu, Side } from "../../kit/list.slint";
+import { Menu, Side } from "../../kit/menu.slint";
 import { AppChip, AppSeg, GroupCard, Groups } from "data.slint";
 
 export component AppIcon inherits AppTile {
@@ -485,9 +485,7 @@ export component NewDrop inherits Rectangle {
     changed hit => {
         Groups.drag-new = self.hit;
         if self.hit {
-            Side.x = root.absolute-position.x;
-            Side.left = root.absolute-position.x + root.width;
-            Side.y = root.absolute-position.y + root.height + 4px;
+            Side.under(root.absolute-position, root.width, root.height);
         }
     }
     border-radius: 12px;

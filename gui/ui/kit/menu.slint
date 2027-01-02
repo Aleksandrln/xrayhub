@@ -1,0 +1,322 @@
+// Меню окна и боковой список: слой поверх окна (MenuLayer). Открывает и наполняет их Python: gui/menu_layer.py,
+// gui/side.py.
+import { T } from "texts.slint";
+import { Theme } from "theme.slint";
+import { Label, Pill, Tag, Divider } from "basic.slint";
+import { Anchor, EscScope } from "hints.slint";
+import { IconButton } from "buttons.slint";
+import { ListRow, ItemList, ItemsWidth } from "list.slint";
+
+// Боковой список (SidePanel, gui/side.py) у пункта меню, строки диалога или кнопки: справа от x, без места справа —
+// слева от left; верх — y, ставится при открытии (serial) и дальше не двигается: сворачивание раздела меняет только
+// низ. height — высота содержимого (поле поиска search, строки), её считает Python.
+export global Side {
+    in-out property <bool> shown;
+    in-out property <length> x;
+    in-out property <length> left;
+    in-out property <length> y;
+    in-out property <int> serial;
+    in-out property <[ListRow]> items;
+    in-out property <length> height;
+    in-out property <bool> search;
+    in-out property <string> query;
+    in-out property <string> placeholder;
+    callback picked(string);
+    callback searched(string);
+
+    // под элементом: at, width, height — его место в окне
+    public function under(at: Point, width: length, height: length) {
+        x = at.x;
+        left = at.x + width;
+        y = at.y + height + 4px;
+    }
+    // сбоку от списка (from, width — его край и ширина в окне) с промежутком gap
+    public function beside(from: length, width: length, gap: length, top: length) {
+        x = from + width + gap;
+        left = from - gap;
+        y = top;
+    }
+}
+
+// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-tags — метки после имени,
+// head-more — нажимаемая метка «+N» за ними ("" — нет), head-more-hint — её подсказка; head-delete — подсказка корзины,
+// "" — без корзины). height — высота содержимого, её считает Python по пунктам.
+// shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
+// beside — меню справа от нажатой IconButton (Anchor.right), первый пункт напротив неё: first-mid — середина первого
+// пункта от верха меню, её считает Python.
+export global Menu {
+    in-out property <string> title;
+    in-out property <string> head-name;
+    in-out property <string> head-status;
+    in-out property <string> head-tone;
+    in-out property <string> head-detail;
+    in-out property <[string]> head-tags;
+    in-out property <string> head-more;
+    in-out property <string> head-more-hint;
+    out property <bool> tagged: head-tags.length > 0 || head-more != "";
+    in-out property <string> head-delete;
+    in-out property <[ListRow]> items;
+    in-out property <length> height;
+    in-out property <bool> shown;
+    in-out property <string> active;
+    in-out property <bool> beside;
+    in-out property <length> first-mid;
+    callback picked(string);
+    callback head-deleted();
+    callback head-more-clicked();
+
+    // вместе с боковым списком рядом с меню
+    public function close() {
+        shown = false;
+        Side.shown = false;
+    }
+}
+
+// Заголовок меню (высота — TITLE_H в gui/kit/menu.py).
+component MenuTitle inherits HorizontalLayout {
+    in property <string> text;
+    height: 26px;
+    padding-left: 8px;
+    Label {
+        text: root.text;
+        font-size: Theme.small;
+        color: Theme.grey;
+    }
+}
+
+// Рамка меню и бокового списка. Щелчок мимо пунктов и прокрутка без списка (или на его краю) их не закрывают и не
+// уходят к окну под ними.
+component MenuFrame inherits Rectangle {
+    in property <length> inset;
+    background: Theme.badge;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.shadow;
+    TouchArea {
+        scroll-event(e) => { accept }
+    }
+    VerticalLayout {
+        padding: root.inset;
+        @children
+    }
+}
+
+// Боковой список (глобал Side) в окне area-width × area-height. Esc и пункт без keep закрывают список; щелчок мимо —
+// слой под ним (MenuLayer).
+component SidePanel inherits EscScope {
+    in property <length> area-width;
+    in property <length> area-height;
+    property <length> top;
+    property <int> serial: Side.serial;
+    changed serial => { root.place(); }
+    init => { root.place(); }
+    // верх — при открытии: сворачивание раздела меняет только низ
+    function place() {
+        root.top = max(8px, min(Side.y, root.area-height - Side.height - 20px));
+    }
+    x: Side.x + self.width <= root.area-width - 8px ? Side.x : max(8px, Side.left - self.width);
+    y: root.top;
+    width: 360px;
+    height: min(Side.height + 12px, root.area-height - root.top - 8px);
+    escape => { Side.shown = false; }
+    MenuFrame {
+        inset: 6px;
+        ItemList {
+            items: Side.items;
+            search: Side.search;
+            placeholder: Side.placeholder;
+            query <=> Side.query;
+            empty: T.common.not_found;
+            hover: Theme.border;
+            picked(e) => { Side.picked(e.id); }
+            searched(text) => { Side.searched(text); }
+        }
+    }
+}
+
+// Шапка меню: имя, метки, плашка состояния и корзина, под ними строка head-detail.
+component MenuHead inherits VerticalLayout {
+    height: 52px;
+    padding-left: 10px;
+    padding-right: 4px;
+    padding-top: 4px;
+    spacing: 2px;
+    HorizontalLayout {
+        height: 26px;
+        spacing: 8px;
+        Label {
+            text: Menu.head-name;
+            font-size: Theme.lead;
+            font-weight: 600;
+            horizontal-stretch: Menu.tagged ? 0 : 1;
+            min-width: Menu.tagged ? self.preferred-width : 0;
+        }
+        if Menu.tagged: HorizontalLayout {
+            alignment: start;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            for t in Menu.head-tags: Tag { text: t; }
+            if Menu.head-more != "": Tag {
+                text: Menu.head-more;
+                link: true;
+                hint: Menu.head-more-hint;
+                clicked => {
+                    Menu.close();
+                    Menu.head-more-clicked();
+                }
+            }
+        }
+        if Menu.head-status != "": Pill {
+            text: Menu.head-status;
+            tone: Menu.head-tone;
+            horizontal-stretch: 0;
+        }
+        if Menu.head-delete != "": IconButton {
+            icon: @image-url("../icons/trash.svg");
+            size: 14px;
+            hint: Menu.head-delete;
+            danger: true;
+            clicked => {
+                Menu.close();
+                Menu.head-deleted();
+            }
+        }
+    }
+    Text {
+        text: Menu.head-detail;
+        font-size: Theme.small;
+        font-family: Theme.mono;
+        color: Theme.grey;
+        overflow: elide;
+    }
+}
+
+// Меню и боковой список — слой на всё окно, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков,
+// а боковой список рядом с меню должен их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие бокового списка
+// пункта закрывает и меню, кроме повторного щелчка по пункту и перехода к списку другого пункта.
+export component MenuLayer inherits Rectangle {
+    // по самому широкому пункту и шапке (рамка и отступы — 12px); с метками в шапке — шире
+    property <length> menu-width: clamp(12px + max(items.preferred-width, head.preferred-width,
+        title.preferred-width + 8px), 200px, Menu.tagged ? 480px : 320px);
+    // выше — прокрутка; вложенный список с поиском — длинные списки
+    property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
+    // beside: справа от кнопки, не помещается — слева от неё; первый пункт напротив кнопки, насколько позволяет окно
+    property <length> menu-x: !Menu.beside ? max(0px, min(Anchor.x, root.width - root.menu-width - 4px))
+        : Anchor.right + 4px + root.menu-width <= root.width - 4px ? Anchor.right + 4px
+        : max(0px, Anchor.x - root.menu-width - 4px);
+    // под точкой Anchor, не помещается — над кнопкой, нигде не помещается — у нижнего края окна
+    property <length> menu-y: Menu.beside
+        ? max(4px, min(Anchor.mid - Menu.first-mid, root.height - root.menu-height - 4px))
+        : Anchor.y + root.menu-height <= root.height ? Anchor.y
+        : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
+        : max(0px, root.height - root.menu-height - 4px);
+    property <string> panel-of;  // id пункта, открывшего боковой список
+    property <bool> side: Side.shown;
+    changed side => {
+        if !self.side && root.panel-of != "" && Menu.active == root.panel-of {
+            Menu.close();
+        }
+    }
+
+    public function open() {
+        Menu.active = "";
+        root.panel-of = "";
+        Side.shown = false;
+        Menu.shown = true;
+    }
+
+    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся. Пункт keep
+    // меню не закрывает.
+    function pick(e: ListRow, top: length) {
+        if e.submenu {
+            root.panel-of = "";
+            Menu.active = e.id;
+            Side.beside(root.menu-x, root.menu-width, 4px, top - 6px);
+            root.panel-of = e.id;
+        } else if !e.keep {
+            Menu.close();
+        }
+        Menu.picked(e.id);
+    }
+
+    // Невидимые замеры ширины меню. Положение и размер заданы явно: иначе их ограничения переходят на окно, и оно
+    // сжимается до минимального.
+    items := ItemsWidth {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        items: Menu.items;
+    }
+    head := MenuHead {
+        x: 0;
+        y: 0;
+        width: 0;
+        visible: false;
+    }
+    title := MenuTitle {
+        x: 0;
+        y: 0;
+        width: 0;
+        visible: false;
+        text: Menu.title;
+    }
+
+    // щелчок мимо меню и его бокового списка
+    if Menu.shown: TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Menu.close();
+            }
+        }
+        scroll-event(e) => {
+            Menu.close();
+            accept
+        }
+    }
+    if Menu.shown: EscScope {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: root.menu-width;
+        height: root.menu-height;
+        grab: true;
+        covered: Side.shown;
+        escape => { Menu.close(); }
+        MenuFrame {
+            // высоты отступов, шапки и заголовка — как в MenuLayer (_PAD_H, _HEAD_H, TITLE_H)
+            inset: 5px;
+            if Menu.head-name != "": VerticalLayout {
+                height: 61px;
+                MenuHead { }
+                Rectangle {
+                    height: 9px;
+                    Divider { }
+                }
+            }
+            if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
+            ItemList {
+                items: Menu.items;
+                hover: Theme.border;
+                beside: Side.shown;
+                hover-open: true;
+                picked(e, top) => { root.pick(e, top); }
+                side-closed => {
+                    Menu.active = "";
+                    Side.shown = false;
+                }
+            }
+        }
+    }
+
+    // боковой список не из меню: щелчок мимо закрывает только его; у меню — слой меню выше
+    if Side.shown && !Menu.shown: TouchArea {
+        clicked => { Side.shown = false; }
+        scroll-event(e) => { accept }
+    }
+    if Side.shown: SidePanel {
+        area-width: root.width;
+        area-height: root.height;
+    }
+}
