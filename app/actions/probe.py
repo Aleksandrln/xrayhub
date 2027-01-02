@@ -77,6 +77,16 @@ class Probe:
     def ping_group(self, g: Group) -> None:
         self.ping(self._store.catalog.servers_of(g))
 
+    def _best(self, servers: list[Server]) -> tuple[int, Server] | None:
+        """Сервер с наименьшим пингом и его пинг, мс; None — ни один не ответил."""
+        ms = self._pings.ms
+        alive = [(delay, s) for s in servers if isinstance(delay := ms.get(s.id), int) and delay >= 0]
+        return min(alive, key=lambda x: x[0], default=None)
+
+    def spare(self, g: Group) -> tuple[int, Server] | None:
+        """На какой сервер группы перейти с рабочего: самый быстрый по последнему пингу."""
+        return self._best([s for s in self._store.catalog.servers_of(g) if s.id != g.working])
+
     def fastest(self, group_id: str) -> None:
         """«Выбрать самый быстрый»: пинг всех серверов группы, по его окончании — событие fastest
         (GUI вызывает choose_fastest в своём потоке)."""
@@ -93,13 +103,10 @@ class Probe:
         Заблокированная за время пинга группа не меняется."""
         if not (g := self._store.groups.get(group_id)) or g.locked:
             return
-        ms = self._pings.ms
-        alive = [(delay, s) for s in self._store.catalog.servers_of(g)
-                 if isinstance(delay := ms.get(s.id), int) and delay >= 0]
-        if not alive:
+        if not (found := self._best(self._store.catalog.servers_of(g))):
             self._changes.post_event(Event.ERROR, T.groups.no_alive)
             return
-        delay, best = min(alive, key=lambda x: x[0])
+        delay, best = found
         g.working = best.id
         self._changes.groups()
         self._changes.post_event(Event.INFO, T.groups.fastest.format(name=best.name, delay=T.units.ms.format(n=delay)))

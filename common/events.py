@@ -12,6 +12,7 @@ class Event(StrEnum):
     RULES = "rules"
     PING = "ping"          # (id сервера): пинг изменился
     FASTEST = "fastest"    # (id группы): «Выбрать самый быстрый» закончен
+    DOWN = "down"          # (id сервера): рабочий сервер групп перестал отвечать
     STATS = "stats"        # (скорость портов, системная статистика xray)
     CORE = "core"          # состояние xray
     TUN = "tun"            # состояние роутера (sing-box) и маршрутизации

@@ -18,6 +18,7 @@ from engine.status import CoreEvent, GroupStats, State, Status
 from engine.xray import config as xray_config
 from engine.xray.core import XrayCore
 from engine.xray.front import Fronts
+from engine.xray.probe import hub_answers
 from app.state.models import Group, Settings
 
 if TYPE_CHECKING:
@@ -52,11 +53,12 @@ class Ports:
     блокирующие, как у XrayCore: только в однопоточном пуле Controller._ops, строго по очереди. open — из любого
     фонового потока."""
 
-    def __init__(self, settings: Settings, post_event: PostEvent, on_changed: Callable[[], None]) -> None:
+    def __init__(self, settings: Settings, post_event: PostEvent, on_changed: Callable[[], None],
+                 on_stats: Callable[[dict[str, GroupStats]], None]) -> None:
         """on_changed — ядро вошло в State.FAILED или вышло из него (меняется up), сменило порт хаба: маршрутизацию
-        пересчитать. Из потока ядра."""
+        пересчитать; on_stats — трафик групп за интервал. Оба — из потока ядра."""
         self._post_event = post_event
-        self._on_changed = on_changed
+        self._on_changed, self._on_stats = on_changed, on_stats
         self.secret = secrets.token_hex(16)   # UUID пользователей хаба: на сеанс приложения
         self.status = Status()
         self.errors: dict[str, str] = {}       # id группы → почему её сервер не поднят
@@ -105,6 +107,11 @@ class Ports:
         with self._fronts.temporary(self._spec(g.id, loopback.HOST)) as port:
             yield port
 
+    def answers(self, g: Group, url: str, slow: tuple[float, Callable[[], None]] | None = None) -> bool:
+        """Отвечает ли сервер работающей группы: запрос в хаб под пользователем правил приложений — правила портов
+        (set_port_rules) его не касаются. Ждёт до 6 с; slow — см. hub_answers."""
+        return hub_answers(url, self.hub_port, loopback.user_id(self.secret, xray_config.app_user(g.id)), slow=slow)
+
     def _spec(self, group: str, listen: str) -> xray_config.FrontSpec:
         return xray_config.FrontSpec(listen, self.hub_port,
                                      loopback.user_id(self.secret, xray_config.port_user(group)), self._auth)
@@ -116,9 +123,13 @@ class Ports:
     def serving(self) -> dict[str, int]:
         """id сервера → порт, на котором ядро держит именно его (не прежний сервер группы, не принятый xray)
         и который слушает передний процесс."""
+        held = self.held()
+        return {held[group]: port for port, group in self._ports.items() if group in held and self._fronts.up(port)}
+
+    def held(self) -> dict[str, str]:
+        """id группы → id сервера, если ядро держит именно его, а не прежний."""
         live = self.core.live
-        return {p.key[0]: port for port, group in self._ports.items()
-                if (p := self._loaded.get(group)) and live.get(group) is p.fragment and self._fronts.up(port)}
+        return {g: p.key[0] for g, p in dict(self._loaded).items() if live.get(g) is p.fragment}
 
     def apply(self, want: list[tuple[Group, Server]], listen: str, auth: tuple[str, str] | None = None) -> None:
         """Включённые группы и их рабочие серверы, адрес прослушивания, логин и пароль портов; ядру — push."""
@@ -214,6 +225,7 @@ class Ports:
             self._post_event(Event.LOG, data["line"])
         elif kind == CoreEvent.STATS:
             self.stats = data["groups"]
+            self._on_stats(self.stats)
             self._post_event(Event.STATS, data["groups"], data.get("sys", {}))
         elif kind == CoreEvent.SERVER:
             group = data["group"]

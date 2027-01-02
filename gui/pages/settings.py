@@ -93,7 +93,8 @@ class SettingsPage:
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
         p.form = p.saved = {"xray": s.xray_path, "lan": s.listen_lan, "first_port": str(s.first_port),
                             "probe_url": s.probe_url, "ip_url": s.ip_url, "loglevel": s.loglevel,
-                            "tray": s.close_to_tray, "auto_refresh": s.auto_refresh, "autostart": autostart.enabled()}
+                            "tray": s.close_to_tray, "notify_down": s.notify_down, "auto_refresh": s.auto_refresh,
+                            "autostart": autostart.enabled()}
         p.port_auth = p.saved_port_auth = self._saved_port_auth()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
@@ -136,7 +137,7 @@ class SettingsPage:
             old, xray_path=xray, listen_lan=form.lan, loglevel=form.loglevel,
             port_login=auth[0], port_password=auth[1], probe_url=form.probe_url.strip() or old.probe_url,
             ip_url=form.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=form.tray,
-            auto_refresh=form.auto_refresh))
+            notify_down=form.notify_down, auto_refresh=form.auto_refresh))
         autostart_error = _set_autostart(form.autostart)
         self._show()   # в полях — то, что сохранено: без пробелов по краям, вместо пустых — прежние
         if autostart_error:

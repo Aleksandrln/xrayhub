@@ -14,7 +14,7 @@ from common import loopback
 from common.parser.models import Server
 from gui.kit.menu import Item, MenuItem
 from common.texts import T
-from gui.kit.theme import GREEN, YELLOW, app_hue, plain, split_flag
+from gui.kit.theme import GREEN, YELLOW, app_hue, plain, plain_name
 from gui.present import apps_text, exe_name, group_title, rule_title
 from gui.rows import group_entry
 
@@ -165,7 +165,7 @@ def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
 
 def undo_free(win: MainWindow, change: FreeChange) -> None:
     """Тост замены свободного сервера с «Вернуть»."""
-    old, new = (plain(split_flag(n)[1] or n) for n in (change.old_name, change.new_name))
+    old, new = map(plain_name, (change.old_name, change.new_name))
     win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
               (T.section.revert, lambda: _on_undo_free(win, change)))
 

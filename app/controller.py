@@ -1,6 +1,6 @@
 """Логика приложения между хранилищем, ядрами и GUI.
 
-Controller — оркестр: создаёт службы (ports, tun, routing, pings, conns, загрузка подписок) и команды GUI
+Controller — оркестр: создаёт службы (ports, tun, routing, pings, health, conns, загрузка подписок) и команды GUI
 по областям (subs, groups, apps, rules, probe, backup), приводит ядро и маршрутизацию к состоянию store. У каждой
 службы свой пул потоков (common.threads.ThreadPool); GUI получает события из self.events (queue) и читает состояние
 служб из своего потока.
@@ -25,6 +25,7 @@ from .actions.probe import Probe
 from .actions.rules import Rules
 from .actions.subs import Subscriptions
 from .services.conns import Connections
+from .services.health import HealthCheck
 from .services.loader import Loader
 from .services.ports import Ports
 from .services.routing import Routing
@@ -56,11 +57,13 @@ class Controller:
         s = store.settings
         if not s.xray_path:
             s.xray_path = exes.find_exe(exes.XRAY)
-        self.ports = Ports(s, self.post_event, self._resync_routing)   # сбой ядра — по on_port_down, новый порт хаба
+        self.ports = Ports(s, self.post_event, self._resync_routing,   # сбой ядра — по on_port_down, новый порт хаба
+                           lambda stats: self.health.tick(stats))
         self.tun = Tun(exes.find_exe(exes.ROUTER), store.singbox_config, self.post_event,
                        lambda: self.set_routing(False))
         self.routing = Routing(store, self.ports, self.tun)
         self.pings = Pings(self.post_event)
+        self.health = HealthCheck(store, self.ports, self.pings, self.post_event)
         self.conns = Connections(self.tun.ask, self.post_event)
         self._loader = Loader(store, self.post_event, self.sync, self._group_port)
         self.updates = Updates(store, self.post_event, self._group_port, self._block_network)
@@ -145,6 +148,7 @@ class Controller:
     def sync(self) -> None:
         """Привести ядро к желаемому состоянию: включённые группы → серверы и порты в xray,
         правила → роутер sing-box."""
+        self.health.sync()
         self._ops.submit(self._sync)
 
     def _sync(self) -> None:
@@ -156,10 +160,12 @@ class Controller:
             self.routing.sync()
         finally:
             self.ports.push()  # маршрутизация не дошла до хаба — группы всё равно в ядро
+        self.health.start()
 
     def restart_core(self) -> None:
         """Пересоздать ядро и передние процессы (при старте программы, после смены пути к xray, loglevel, адреса
         проверки)."""
+        self.health.sync()
         self._ops.submit(self._restart_core)
 
     def _restart_core(self) -> None:
@@ -195,7 +201,7 @@ class Controller:
         Отложенная запись state.json отменяется: состояние записывается сразу."""
         self._saves.close()
         self.store.save()
-        for part in (self._ops, self._loader, self.pings, self.conns, self.updates):
+        for part in (self._ops, self._loader, self.health, self.pings, self.conns, self.updates):
             part.close()
         self.tun.close()
         self.ports.close()

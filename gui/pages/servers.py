@@ -15,7 +15,7 @@ from app.state.catalog import MANUAL
 from common.parser.models import Server
 from gui.kit.flags import flag
 from common.texts import T
-from gui.kit.theme import MUTED, YELLOW, ping_text, plain, split_flag
+from gui.kit.theme import MUTED, YELLOW, ping_text, plain, plain_name, split_flag
 from gui.kit.ui import SEARCH_PAUSE, Rows
 from gui.present import ago, group_title, source_title, sub_usage
 from .groups.shared import pin_items, undo_free
@@ -267,7 +267,7 @@ class ServersPage:
             not server.is_json and (T.section.copy_link, lambda: win.on_copy(server.raw)),
             manual and "-",
             manual and (T.common.delete, lambda: self._on_delete_server(server)),
-        ], plain(split_flag(server.name)[1] or server.name))
+        ], plain_name(server.name))
 
     def _head_menu(self, sub_id: str) -> None:
         win = self._win

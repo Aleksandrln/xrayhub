@@ -1,5 +1,6 @@
-"""Меню значка в трее: состояние групп, подменю приложений с правилами и куда перевести каждое. Собирается в потоке трея
-при каждом открытии (wintray.Tray) — только чтение состояния; действия уходят в окно событием Event.TRAY."""
+"""Меню значка в трее: состояние групп, группы с неотвечающим сервером, подменю приложений с правилами и куда
+перевести каждое. Собирается в потоке трея при каждом открытии (wintray.Tray) — только чтение состояния; действия
+уходят в окно событием Event.TRAY."""
 from __future__ import annotations
 
 from app.controller import Controller
@@ -7,7 +8,7 @@ from app.state.models import GROUP, Rule
 from engine.routing.plan import BLOCK, DIRECT
 from common.texts import T
 from .kit.theme import GREEN, ping_text, plain, split_flag
-from .present import action_name, group_status, group_title, rule_target, rule_title
+from .present import action_name, group_status, group_title, rule_target, rule_title, silent_groups
 
 
 def _routes(ctrl: Controller, r: Rule) -> list:
@@ -33,7 +34,8 @@ def tray_menu(ctrl: Controller) -> list:
     running = sum(group_status(ctrl, g)[1] == GREEN for g in store.groups)
     apps = [(f"{plain(rule_title(r))}\t{plain(rule_target(ctrl, r)['target'])}", _routes(ctrl, r))
             for r in list(store.rules)]
-    items: list = [(T.tray.title.format(n=running), None), None]
+    down = [(f"{plain(group_title(g))}\t{state}", ("down", g.id)) for g, state in silent_groups(ctrl)]
+    items: list = [(T.tray.title.format(n=running), None), *down, None]
     if apps:
         items += [(T.tray.apps, apps), None]
     items += [(T.tray.show, "show"), (T.tray.exit, "exit")]

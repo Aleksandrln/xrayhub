@@ -207,6 +207,11 @@ def fragment(server: Server, group: str, gen: int) -> Fragment:
     return Fragment(group, [ob], [{"ruleTag": f"r-{group}-{gen}-0", "outboundTag": ob["tag"]}], gen=gen)
 
 
+def direct_fragment() -> Fragment:
+    """Мимо серверов: outbound direct из [base] (batch_config)."""
+    return Fragment("", [], [{"outboundTag": "direct"}])
+
+
 def hub_inbound(port: int, users: list[str], secret: str) -> dict:
     """Вход хаба с учётными записями users (логины): UUID — loopback.user_id(secret, логин), email — логин."""
     ib = _render(_TEMPLATES["hub"], port=port)

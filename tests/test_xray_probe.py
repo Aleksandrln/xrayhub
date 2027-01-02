@@ -3,6 +3,7 @@ import base64
 import contextlib
 import socket
 import threading
+import uuid
 
 import pytest
 
@@ -187,6 +188,29 @@ def test_check_xray_not_started(inline_pool, fake_xray, monkeypatch):
     assert ("error", "не удалось запустить xray: нет xray") in events and events[-1] == ("done", False)
 
 
+def test_auto_check_keeps_ping(fake_xray, monkeypatch):
+    """Автоматическая проверка: прежний пинг виден до нового, по одному событию на сервер; xray не запустился —
+    пинг прежний. Проверка кнопкой пинг сбрасывает."""
+    events, seen = [], []
+    pings = probe.Pings(lambda *e: events.append(e))
+    a, b, c = _server("a"), _server("b"), _server("c")
+    old = pings.ms = {a.id: 90, b.id: None}
+    monkeypatch.setattr(probe.Pings, "_delay_ms", staticmethod(lambda port, url: seen.append(dict(pings.ms)) or 5))
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(fake_xray, "start", lambda self, config: (_ for _ in ()).throw(OSError("нет xray")))
+            assert not pings.check_now([a, b, c], "xray", "http://x/", {}) and pings.ms == old == {a.id: 90, b.id: None}
+        events.clear()
+        assert pings.check_now([a, b, c], "xray", "http://x/", {})
+        assert not any(-1 in ms.values() for ms in seen) and len(seen) == 3
+        assert pings.ms == {a.id: 5, b.id: 5, c.id: 5} and len(events) == 3
+        done = threading.Event()
+        pings.check([a], "xray", done=lambda checked: done.set())
+        assert done.wait(5) and seen[-1][a.id] == -1
+    finally:
+        pings.close()
+
+
 def test_check_urls_way_not_opened(monkeypatch):
     """Путь, который не открылся, — ошибка на своём месте; остальные проверяются."""
     @contextlib.contextmanager
@@ -200,3 +224,50 @@ def test_check_urls_way_not_opened(monkeypatch):
     finally:
         pings.close()
     assert results == [probe.UrlCheck(0, 204), probe.UrlCheck(None, 0, "порт не открылся"), probe.UrlCheck(7, 204)]
+
+
+@pytest.mark.parametrize("url, address", [
+    ("http://a.com/x?y", b"\0\x50\2\5a.com"), ("http://a.com:8080", b"\x1f\x90\2\5a.com"),
+    ("http://1.2.3.4", b"\0\x50\1\1\2\3\4"), ("http://[::1]:81", b"\0\x51\3" + bytes(15) + b"\1"),
+    ("https://a.com", b"\x01\xbb\2\5a.com"),
+])
+def test_hub_answers(url, address):
+    """Заголовок VLESS и первые данные; ответ — только данные после двух байт заголовка."""
+    user = loopback.user_id("s", "app-g")
+    for reply, answered in ((b"\0\0HTTP/1.1 502 Bad", True), (b"\0\0", False), (None, False)):
+        got = []
+        with socket.create_server(("127.0.0.1", 0)) as hub:
+            def serve():
+                conn, _ = hub.accept()
+                with conn:
+                    got.append(conn.recv(65536))
+                    if reply:
+                        conn.sendall(reply)
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            assert probe.hub_answers(url, hub.getsockname()[1], user, timeout=3) is answered
+            t.join(3)
+        head = b"\0" + uuid.UUID(user).bytes + b"\0\1" + address
+        assert got[0].startswith(head)
+        assert got[0][len(head):].startswith(b"\x16\3" if url.startswith("https") else b"GET /")
+
+
+def test_hub_answers_slow():
+    """Ответа нет дольше срока — slow вызван один раз, ответ после него засчитан."""
+    with socket.create_server(("127.0.0.1", 0)) as hub:
+        conns, late = [], []
+
+        def slow():
+            late.append(1)
+            conns[0].sendall(b"\0\0HTTP/1.1 200")
+        t = threading.Thread(target=lambda: conns.append(hub.accept()[0]), daemon=True)
+        t.start()
+        assert probe.hub_answers("http://a.com", hub.getsockname()[1], loopback.user_id("s", "x"), 3, (0.2, slow))
+        t.join(3)
+        conns[0].close()
+    assert late == [1]
+
+
+def test_hub_answers_no_hub():
+    assert not probe.hub_answers("http://a.com", loopback.free_port(), loopback.user_id("s", "x"), timeout=1)
+    assert not probe.hub_answers("http://" + "a" * 70 + ".com", 1, loopback.user_id("s", "x"))   # адрес не тот

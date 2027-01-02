@@ -106,6 +106,17 @@ def test_all_form_fields_marked():
             assert re.search(rf"(saved:|!=) Prefs\.{saved}\.{name};", markup), name
 
 
+def test_notify_down_saved():
+    """«Уведомлять, если сервер не отвечает»: из настроек в форму и обратно."""
+    store = SimpleNamespace(settings=Settings(notify_down=False))
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new), check_cores=None)
+    page, prefs = _page(ctrl, lambda work, then: None)
+    assert prefs.form.notify_down is False
+    _edit(prefs, "form", notify_down=True)
+    page._on_save()
+    assert store.settings.notify_down
+
+
 def test_settings_cores_on_open():
     """Страница открыта: версия sing-box («…» — до ответа) и предупреждение под путём к xray, без тоста."""
     ctrl = SimpleNamespace(store=SimpleNamespace(settings=Settings()),

@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import {
     Theme, Hint, Anchor, Icon, Pic, IconButton, SmallButton, FlatButton, PowerButton, Pill, AppTile, Tip, HintArea,
-    MenuArea, Dashed, InlineLine, PromptLine,
+    MenuArea, Dashed, InlineLine, PromptLine, Reveal,
 } from "theme.slint";
 import { Menu, Side } from "list.slint";
 import { Dialogs } from "dialogs.slint";
@@ -73,6 +73,7 @@ export struct GroupCard {
     pinned_title: string,
     pinned: [SlotRow],
     free: SlotRow,
+    working: int,  // строка рабочего сервера в pinned; -1 — свободный слот или сервер не выбран
     chips: [AppChip],  // первые два приложения
     flow: [AppSeg],  // раскрыто: правила нескольких exe, за ними остальные
     more: string,
@@ -85,10 +86,12 @@ export struct GroupCard {
 
 export global Groups {
     in property <[GroupCard]> cards;
-    // id группы: список прокручивается к её карточке, затем ""; reveal-y — её верх в окне,
-    // после прокрутки — -100000px (иначе тот же верх в следующий раз не вызовет прокрутку)
+    // id группы: список прокручивается к её карточке (Reveal), затем "". Места от начала списка: reveal-row — строка
+    // рабочего сервера, reveal-y — карточка, после прокрутки — -1px (иначе та же карточка в следующий раз не вызовет
+    // прокрутку)
     in-out property <string> reveal;
-    in-out property <length> reveal-y: -100000px;
+    in-out property <length> reveal-row;
+    in-out property <length> reveal-y: -1px;
     in property <bool> empty;
     in property <bool> none-found;  // поиск не нашёл ни одной группы
     in-out property <string> search;
@@ -1195,6 +1198,9 @@ component CardAddress inherits Rectangle {
 // Свободный слот, затем закреплённые.
 component CardServers inherits Rectangle {
     in property <GroupCard> card;
+    // верх строки рабочего сервера; закреплённые — под свободным слотом и своим заголовком
+    out property <length> working-y: free.y
+        + (root.card.working < 0 ? 0px : free.height + 28px + root.card.working * free.height);
     border-radius: 10px;
     border-width: 1px;
     border-color: Theme.border;
@@ -1207,7 +1213,7 @@ component CardServers inherits Rectangle {
             text: T.groups.free;
             group: root.card.id;
         }
-        SlotLine {
+        free := SlotLine {
             group: root.card.id;
             s: root.card.free;
             free: true;
@@ -1307,7 +1313,8 @@ component Card inherits Rectangle {
     property <bool> reveal: Groups.reveal == root.card.id;
     changed reveal => {
         if self.reveal {
-            Groups.reveal-y = self.absolute-position.y;
+            Groups.reveal-row = self.y + servers.absolute-position.y - self.absolute-position.y + servers.working-y;
+            Groups.reveal-y = self.y;
             Groups.reveal = "";
         }
     }
@@ -1388,7 +1395,7 @@ component Card inherits Rectangle {
                     }
                 }
             }
-            CardServers { card: root.card; }
+            servers := CardServers { card: root.card; }
             // без приложений строки нет, «+» — в заголовке
             if root.card.chips.length > 0 || root.over || (root.card.expanded && !Groups.selecting): CardApps {
                 card: root.card;
@@ -1551,13 +1558,13 @@ export component GroupsPanel inherits Rectangle {
         if !Groups.empty: sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
-            // карточка Groups.reveal — вверху видимой части, в пределах списка
+            // карточка Groups.reveal — вверху видимой части
             property <length> reveal-y: Groups.reveal-y;
             changed reveal-y => {
-                if self.reveal-y > -100000px {
-                    self.content-y = max(min(0px, self.visible-height - self.content-height),
-                        min(0px, self.content-y - (self.reveal-y - self.absolute-position.y)));
-                    Groups.reveal-y = -100000px;
+                if self.reveal-y >= 0px {
+                    self.content-y = Reveal.scroll(self.content-y, self.visible-height, self.content-height,
+                        Groups.reveal-row, 34px, self.reveal-y);
+                    Groups.reveal-y = -1px;
                 }
             }
             content-height: list.preferred-height;

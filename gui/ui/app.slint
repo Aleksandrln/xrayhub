@@ -8,8 +8,9 @@ import { Rules, RulesPage } from "rules.slint";
 import { Conns, ConnectionsPage } from "conns.slint";
 import { About, AboutPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
 import { Dialogs, DialogLayer } from "dialogs.slint";
+import { DownView, DownToast, DownNotice } from "down.slint";
 
-export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side }
+export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side, DownNotice }
 
 export global Status {
     in property <string> core;
@@ -24,8 +25,11 @@ export global Status {
     in property <string> toast_tone;
     in property <string> toast_action;  // кнопка тоста: «Вернуть», «Отменить»; "" — нет
     in property <bool> repaint;  // смена — перерисовка всего окна (docs/gui.md, «Перерисовка»)
+    in property <[DownView]> down;  // тост о неотвечающих группах, пусто — нет
     callback nav(string);
     callback toast-act();
+    callback down-act(string);   // id группы
+    callback down-open(string);  // щелчок мимо кнопки
     callback restart-core();
     callback routing-changed(bool);
 }
@@ -365,6 +369,13 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    for view in Status.down: DownToast {
+        y: parent.height - self.height - 50px;
+        view: view;
+        act(id) => { Status.down-act(id); }
+        open(id) => { Status.down-open(id); }
     }
 
     DialogLayer { }

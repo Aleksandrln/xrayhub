@@ -9,9 +9,9 @@ from app.state.models import Group, Ref
 from common.parser.models import Server
 from gui.kit.flags import flag
 from common.texts import T
-from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, fmt_clock, ping_text, plain, split_flag
+from gui.kit.theme import ACCENT, GREEN, GREY, RED, YELLOW, fmt_clock, ping_text, plain_name, split_flag
 from gui.kit.ui import Rows
-from gui.present import group_status, group_title, off_fate, source_title
+from gui.present import group_status, group_title, off_fate, source_title, switch_status
 from .counters import Counters, traffic_cells
 from .edit import FieldEdit
 from .shared import apps_row, pin_items, undo_free
@@ -40,28 +40,31 @@ class Cards:
                          | apps_row(g, ctrl.store.rules.apps_in(g), picked, g.id == open_id, fate) for g in groups])
 
     def _card(self, g: Group, counters: Counters, fate: str) -> dict:
-        """traffic — скорость, пока группа работает, и объём с запуска приложения или сброса; fate — у выключенной
+        """Кнопка, время и скорость — по switch_status: смена сервера их не гасит; плашка и фон — по group_status.
+        traffic — скорость, пока группа включена, и объём с запуска приложения или сброса; fate — у выключенной
         группы: куда идёт трафик её приложений (present.off_fate)."""
         ctrl, store = self._win.ctrl, self._win.ctrl.store
         status, tone = group_status(ctrl, g)
-        live = tone == GREEN
+        switched = switch_status(ctrl, g)[1]
+        on = switched == GREEN
         found = store.catalog.found(g)
-        stats = ctrl.ports.stats.get(g.id) if live else None
+        stats = ctrl.ports.stats.get(g.id) if on else None
         up, down = counters.volume.get(g.id, (0, 0))
         return self._edit.fields(g) | {
-            "id": g.id, "name": group_title(g), "live": live, "enabled": g.enabled,
-            "power_tone": GREY if not g.enabled else tone if tone in (RED, YELLOW) else ACCENT,
+            "id": g.id, "name": group_title(g), "live": tone == GREEN, "enabled": g.enabled,
+            "power_tone": GREY if not g.enabled else switched if switched in (RED, YELLOW) else ACCENT,
             "port": str(g.port) if g.port else "",
             "dim": not g.refs, "selected": store.selected_group() is g, "locked": g.locked,
             "status": status, "status_tone": tone, "fate": "" if g.enabled else fate,
             "timer": fmt_clock(time.monotonic() - counters.since[g.id] if g.id in counters.since else 0),
-            "timer_tone": ACCENT if live else GREY,
+            "timer_tone": ACCENT if on else GREY,
             "listen": f"{store.settings.listen}:", "has_port": bool(g.port),
             "traffic": traffic_cells((stats.up, stats.down) if stats else None, (up, down))
             if stats or up or down else [],
             "pinned_title": T.groups.pinned.format(n=len(g.pinned)),
             "pinned": [self._slot(g, r, found) for r in g.pinned],
             "free": self._slot(g, g.free, found) if g.free else self._slot(g, Ref("", "", "", T.groups.free_empty), {}),
+            "working": next((i for i, r in enumerate(g.pinned) if g.working and r.server_id == g.working), -1),
         }
 
     def _slot(self, g: Group, ref: Ref, found: dict[str, Server]) -> dict:
@@ -121,7 +124,7 @@ class Cards:
             srv and (T.section.check_ping, lambda: self._on_slot_ping(group_id, server_id)),
             edit and "-",
             edit and (T.groups.menu_remove, lambda: self._on_remove(group_id, server_id)),
-        ], plain(split_flag(ref.name)[1] or ref.name))
+        ], plain_name(ref.name))
 
     def _on_change_free(self, group_id: str) -> None:
         """Выбор свободного сервера под кнопкой карточки (место панели — Side.*)."""

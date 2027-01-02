@@ -6,6 +6,7 @@ import time
 
 from app.controller import Controller
 from app.services.conns import Conn
+from app.services.health import Health
 from app.state.models import GROUP, OTHERS, Group, Rule, SubInfo
 from app.state.catalog import MANUAL
 from app.state.rules import is_folder, pure_path
@@ -25,8 +26,15 @@ _REASON_MAX = 120  # символов в строке причины сбоя si
 _STATE_TONE = {State.RUNNING: GREEN, State.STARTING: YELLOW, State.RESTARTING: YELLOW, State.FAILED: RED}
 
 
-def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
-    """Состояние группы и её порта."""
+def no_answer(ctrl: Controller, g: Group) -> tuple[str, str] | None:
+    """Рабочий сервер группы не отвечает: текст и тон; None — отвечает или ещё не проверен."""
+    return {Health.CHECKING: None, Health.OK: None, Health.DOWN: (T.status.no_answer, RED),
+            Health.OFFLINE: (T.status.offline, YELLOW)}[ctrl.health.state(g.working)]
+
+
+def switch_status(ctrl: Controller, g: Group) -> tuple[str, str]:
+    """Включена ли группа: GREEN — её сервер в ядре, порт открыт и трафик идёт через него, хотя бы сервер и не
+    отвечал."""
     if not g.refs:
         return T.status.empty, GREY
     if not g.enabled:
@@ -43,6 +51,13 @@ def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
     if st == State.FAILED:
         return T.status.failed, RED
     return T.status.waiting, YELLOW
+
+
+def group_status(ctrl: Controller, g: Group) -> tuple[str, str]:
+    """Состояние группы и её порта; у включённой — и её сервера. Он ещё проверяется — «работает»: трафик уже идёт
+    через него."""
+    status = switch_status(ctrl, g)
+    return status[1] == GREEN and no_answer(ctrl, g) or status
 
 
 def group_title(g: Group) -> str:
@@ -188,6 +203,11 @@ def off_fate(ctrl: Controller) -> str:
         else T.groups.off_direct
 
 
+def silent_groups(ctrl: Controller) -> list[tuple[Group, str]]:
+    """Включённые группы, рабочий сервер которых не отвечает, и текст об этом."""
+    return [(g, state[0]) for g in list(ctrl.store.groups) if g.enabled and (state := no_answer(ctrl, g))]
+
+
 def rule_target(ctrl: Controller, rule: Rule) -> dict:
     """Куда правило отправляет трафик: target — группа или действие; detail — сервер, пинг и порт или почему группа
     не работает и что вместо него: у выключенной группы — как у «Все остальные» (off_fate), иначе запасное
@@ -203,10 +223,11 @@ def rule_target(ctrl: Controller, rule: Rule) -> dict:
     srv = ctrl.store.catalog.resolve(g)
     out["target"] = group_title(g)
     if ctrl.ports.route_up(g):   # порт группы правилу не нужен, как и в Routing._target
-        ping = ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
+        state, tone = no_answer(ctrl, g) or ("", GREEN)
+        ping = state or ping_text(ctrl.pings.ms.get(srv.id, False))[0] if srv else ""
         name = split_flag(srv.name)[1] if srv else ""
         detail = " · ".join(x for x in (name, ping, f":{g.port}" if g.port else "") if x)
-        return out | {"detail": detail, "dot_tone": GREEN}
+        return out | {"detail": detail, "dot_tone": tone} | ({"detail_tone": tone} if state else {})
     status, tone = group_status(ctrl, g)
     action = fallback if g.enabled or rule.id == OTHERS else off_fate(ctrl)
     return out | {"detail": T.rules.down_state.format(status=status, action=action), "detail_tone": tone,

@@ -63,6 +63,11 @@ def _to_slint(value: object) -> object:
     return value
 
 
+def model(items: list) -> slint.ListModel:
+    """Новая модель: Slint создаёт элементы строк заново."""
+    return _to_slint(items)
+
+
 class Rows(slint.Model):
     """Строки модели — dict (структура Slint), list (массив) или значение. Хранятся как есть (для сравнения),
     вложенные списки становятся моделями при выдаче строки. `show` сообщает интерфейсу только об изменённых

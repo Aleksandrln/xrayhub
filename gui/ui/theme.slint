@@ -741,6 +741,18 @@ export component SortHeader inherits Text {
     }
 }
 
+// Прокрутка списка к элементу (Servers.reveal, Groups.reveal): новое content-y. Строка видна целиком — прежнее, список
+// не дёргается; иначе вверху видимой части — место to, в пределах списка. row, to — от начала списка.
+export global Reveal {
+    pure public function scroll(content-y: length, visible: length, content: length,
+                                row: length, height: length, to: length) -> length {
+        if row + content-y >= 0px && row + height + content-y <= visible {
+            return content-y;
+        }
+        return max(min(0px, visible - content), min(0px, -to));
+    }
+}
+
 // Тонкая полоса прокрутки поверх правого края списка (ListView с vertical-scrollbar-policy: always-off): у std она
 // широкая на тёмном фоне меню и видна уже при переполнении на пиксель. Ползунок тянется, колесо над полосой
 // прокручивает список. Не нужна — не видна и щелчков не забирает.

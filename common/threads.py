@@ -1,10 +1,20 @@
 """Именованный пул потоков для фоновых задач."""
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
+import contextlib
+from collections.abc import Iterable
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from typing import Callable
 
 from .events import Event
+
+
+def join(futures: Iterable[Future[None]]) -> None:
+    """Ждёт задачи пулов; отменённые закрытием пула не ждёт — concurrent.futures.wait на них висит вечно и не даёт
+    процессу выйти."""
+    for f in futures:
+        with contextlib.suppress(CancelledError):
+            f.result()
 
 
 class ThreadPool:
