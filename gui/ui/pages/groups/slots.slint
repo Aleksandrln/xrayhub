@@ -1,0 +1,305 @@
+// Серверы карточки: свободный слот и закреплённые.
+import { T } from "texts.slint";
+import { Theme } from "../../kit/theme.slint";
+import { Icon, Pic, Divider, Label } from "../../kit/basic.slint";
+import { MenuArea } from "../../kit/hints.slint";
+import { IconButton } from "../../kit/buttons.slint";
+import { Side } from "../../kit/menu.slint";
+import { SlotRow, GroupCard, Groups } from "data.slint";
+
+// Вертикальный пунктир слева у свободного слота.
+component DashStripe inherits Rectangle {
+    width: 2px;
+    for i in 5: Rectangle {
+        x: 0;
+        y: 2px + i * 7px;
+        width: 2px;
+        height: 4px;
+        background: Theme.line;
+    }
+}
+
+// Заголовок раздела слотов; group — колонка пинга с кнопкой пинга серверов группы.
+component ListHead inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> group;
+    in property <bool> top-line;
+    height: 28px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Icon {
+            source: root.icon;
+            size: 12px;
+            tint: Theme.grey;
+        }
+        Label {
+            text: root.text;
+            font-size: Theme.small;
+            color: Theme.grey;
+            horizontal-stretch: 1;
+        }
+        if root.group != "": Text {
+            text: T.view.ping;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+        // кнопка — над кнопками пинга строк (SlotLine: spacing 10px)
+        if root.group != "": Rectangle {
+            width: 30px;
+            IconButton {
+                x: 4px;
+                icon: @image-url("../../icons/ping.svg");
+                size: 14px;
+                hint: T.hint.group_ping;
+                clicked => { Groups.ping(root.group); }
+                menu => { Groups.menu(root.group); }
+            }
+        }
+    }
+    if root.top-line: Divider { y: 0; }
+    Divider { y: parent.height - 1px; }
+}
+
+// Выбор сервера: флаг (без страны — глобус), имя, подписка, ▾. Список серверов — под кнопкой (Side.*),
+// его открывает clicked. empty — сервер не выбран: name — приглашение.
+component ServerSelect inherits Rectangle {
+    in property <image> flag;
+    in property <bool> has-flag;
+    in property <string> name;
+    in property <string> source;
+    in property <bool> missing;  // сервера нет в подписке: имя зачёркнуто
+    in property <bool> gone;  // SlotRow.gone
+    in property <bool> empty;
+    in property <bool> enabled: true;  // false — без ▾, щелчок не открывает список
+    callback clicked();
+    callback menu();  // правый щелчок, см. MenuArea
+    property <bool> hot: area.has-hover && root.enabled;
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.hot ? Theme.border : transparent;
+    background: root.hot ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Rectangle {
+            width: 20px;
+            if root.has-flag: Pic {
+                source: root.flag;
+                w: 20px;
+                h: 14px;
+                opacity: root.missing ? 0.5 : 1;
+            }
+            if !root.has-flag: Icon {
+                source: root.empty ? @image-url("../../icons/slot.svg") : @image-url("../../icons/globe.svg");
+                size: 15px;
+                tint: Theme.grey;
+            }
+        }
+        // минимумы имени и подписки вместе — до 136px: больше в строке карточки не остаётся
+        name := Label {
+            min-width: min(self.preferred-width, 88px);
+            max-width: self.preferred-width;
+            horizontal-stretch: 1;
+            text: root.name;
+            font-size: root.empty ? Theme.small : Theme.body;
+            color: root.missing || root.empty ? Theme.muted : Theme.text;
+            // зачёркивание: у Text его нет
+            if root.missing: Rectangle {
+                x: 0;
+                width: min(name.preferred-width, name.width);
+                height: 1px;
+                background: Theme.muted;
+            }
+        }
+        Label {
+            min-width: min(self.preferred-width, 48px);
+            max-width: self.preferred-width;
+            horizontal-stretch: 1;
+            text: root.source;
+            font-size: Theme.small;
+            color: root.gone ? Theme.yellow : Theme.grey;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.enabled: Icon {
+            source: @image-url("../../icons/caret.svg");
+            size: 14px;
+            tint: Theme.grey;
+        }
+    }
+    area := MenuArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        hint: root.empty ? "" : root.name;
+        clicked => {
+            if root.enabled {
+                Side.under(root.absolute-position, root.width, root.height);
+                root.clicked();
+            }
+        }
+        menu => { root.menu(); }
+    }
+}
+
+// Строка сервера в карточке: булавка, кружок рабочего, флаг, имя, подписка, пинг. У свободного вместо флага,
+// имени и подписки — выбор сервера (флаг совпадает по краю с флагами закреплённых); пустой — без булавки и кружка.
+// locked — группа заблокирована: булавка — только значок, щелчок и выбор сервера не действуют.
+component SlotLine inherits Rectangle {
+    in property <string> group;
+    in property <SlotRow> s;
+    in property <bool> free;
+    in property <bool> last;
+    in property <bool> locked;
+    property <bool> empty: root.s.key == "";
+    property <bool> active: !root.empty && !root.locked;
+    height: 34px;
+    background: s.working ? Theme.active : area.has-hover && root.active ? Theme.badge : transparent;
+    area := MenuArea {
+        mouse-cursor: root.active ? pointer : default;
+        clicked => {
+            if root.active {
+                Groups.slot-pick(root.group, root.s.key);
+            }
+        }
+        menu => { Groups.slot-menu(root.group, root.s.key); }
+    }
+    if root.free: DashStripe { x: 0; }
+    HorizontalLayout {
+        padding-left: 3px;  // значок булавки — под значком заголовка
+        padding-right: 10px;
+        spacing: 10px;
+        if root.empty: Rectangle { width: 52px; }  // булавка и кружок
+        if !root.empty && root.locked: Icon {
+            width: 26px;  // как у IconButton
+            source: root.free ? @image-url("../../icons/pin.svg") : @image-url("../../icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+        }
+        if root.active: IconButton {
+            icon: root.free ? @image-url("../../icons/pin.svg") : @image-url("../../icons/pin-filled.svg");
+            size: 14px;
+            tint: root.free ? Theme.grey : Theme.accent;
+            hint: root.free ? T.hint.pin : T.hint.unpin;
+            clicked => { Groups.slot-pin(root.group, root.s.key); }
+            menu => { Groups.slot-menu(root.group, root.s.key); }
+        }
+        // кружок: сервер рабочий
+        if !root.empty: Rectangle {
+            width: 16px;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: root.s.working ? Theme.accent : Theme.grey;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.s.working ? Theme.accent : transparent;
+                }
+            }
+        }
+        if root.free: Rectangle {
+            horizontal-stretch: 1;
+            ServerSelect {
+                x: -9px;  // внутренний отступ и рамка кнопки
+                width: parent.width + 9px;
+                flag: root.s.flag;
+                has-flag: root.s.has_flag;
+                name: root.s.name;
+                source: root.s.detail;
+                missing: root.s.missing;
+                gone: root.s.gone;
+                empty: root.empty;
+                enabled: !root.locked;
+                clicked => { Groups.change-free(root.group); }
+                menu => { Groups.slot-menu(root.group, root.s.key); }
+            }
+        }
+        if !root.free: Pic {
+            source: root.s.flag;
+            w: 20px;
+            h: 14px;
+        }
+        if !root.free: Label {
+            text: root.s.name;
+            color: root.s.missing ? Theme.red : Theme.text;
+            horizontal-stretch: 1;
+        }
+        if !root.free: Label {
+            text: root.s.detail;
+            font-size: Theme.small;
+            color: root.s.missing ? Theme.red : root.s.gone ? Theme.yellow : Theme.grey;
+            max-width: 100px;
+            horizontal-stretch: 0;
+        }
+        Text {
+            width: 48px;
+            text: root.s.ping;
+            font-size: Theme.small;
+            font-family: Theme.mono;
+            color: Theme.tone(root.s.ping_tone);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        // у пустого слота и сервера, которого нет в подписке, пинговать нечего: на месте кнопки пусто
+        Rectangle {
+            width: 26px;
+            if !root.empty && !root.s.missing: IconButton {
+                icon: @image-url("../../icons/ping.svg");
+                size: 14px;
+                hint: T.section.check_ping;
+                clicked => { Groups.slot-ping(root.group, root.s.key); }
+                menu => { Groups.slot-menu(root.group, root.s.key); }
+            }
+        }
+    }
+    if !root.last: Divider {
+        y: parent.height - 1px;
+        background: Theme.badge;
+    }
+}
+
+// Свободный слот, затем закреплённые.
+export component CardServers inherits Rectangle {
+    in property <GroupCard> card;
+    // верх строки рабочего сервера; закреплённые — под свободным слотом и своим заголовком
+    out property <length> working-y: free.y
+        + (root.card.working < 0 ? 0px : free.height + 28px + root.card.working * free.height);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.hover;
+    clip: true;
+    VerticalLayout {
+        padding: 1px;
+        ListHead {
+            icon: @image-url("../../icons/slot.svg");
+            text: T.groups.free;
+            group: root.card.id;
+        }
+        free := SlotLine {
+            group: root.card.id;
+            s: root.card.free;
+            free: true;
+            last: true;
+            locked: root.card.locked;
+        }
+        if root.card.pinned.length > 0: ListHead {
+            icon: @image-url("../../icons/pin-filled.svg");
+            text: root.card.pinned_title;
+            top-line: true;
+        }
+        for s[i] in root.card.pinned: SlotLine {
+            group: root.card.id;
+            s: s;
+            last: i == root.card.pinned.length - 1;
+            locked: root.card.locked;
+        }
+    }
+}

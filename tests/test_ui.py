@@ -8,7 +8,8 @@ from gui.kit import menu, ui
 from gui.pages import connections, servers
 from helpers import ROOT
 
-_APP = ROOT / "gui" / "ui" / "app.slint"
+_UI = ROOT / "gui" / "ui"
+_APP = _UI / "app.slint"
 
 
 class _Rows(ui.Rows):
@@ -106,16 +107,21 @@ def test_rows_have_all_struct_fields():
     assert all(set(r) == _fields("ListRow") for r in rows)
 
 
+def _markup() -> dict[str, str]:
+    """Файл разметки от gui/ui → его текст."""
+    return {p.relative_to(_UI).as_posix(): p.read_text(encoding="utf-8") for p in _UI.rglob("*.slint")}
+
+
 def test_inputs_only_through_wrappers():
-    """Поля ввода — только в theme.slint: обёртки TextLine/TextBox/InlineLine держат Ctrl+C/V/X при кириллице.
+    """Поля ввода — только в kit/inputs.slint: обёртки TextLine/TextBox/InlineLine держат Ctrl+C/V/X при кириллице.
     Исключение — скрытый TextInput буфера обмена в app.slint."""
-    used = {p.name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", p.read_text(encoding="utf-8"))
-            for p in _APP.parent.glob("*.slint") if p.name != "theme.slint"}
+    used = {name: re.findall(r"\b(?:LineEdit|TextEdit|TextInput)\b", text)
+            for name, text in _markup().items() if name != "kit/inputs.slint"}
     assert {k: v for k, v in used.items() if v} == {"app.slint": ["TextInput"]}
 
 
 def test_hints_only_through_tip():
-    """Подсказку показывает только Tip (HintArea, MenuArea) в theme.slint: он убирает её и после удаления элемента."""
-    shown = {p.name for p in _APP.parent.glob("*.slint")
-             if re.search(r'\bHint\.text = (?!"";)', p.read_text(encoding="utf-8"))}
-    assert shown == {"theme.slint"}
+    """Подсказку показывает только Tip (HintArea, MenuArea) в kit/hints.slint: он убирает её и после удаления
+    элемента."""
+    shown = {name for name, text in _markup().items() if re.search(r'\bHint\.text = (?!"";)', text)}
+    assert shown == {"kit/hints.slint"}

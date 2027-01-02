@@ -1,0 +1,238 @@
+// Значки, картинки, метки, заголовки. Мелкие элементы здесь и в buttons.slint занимают ячейку раскладки по высоте
+// целиком, а рисунок центрируют: в раскладке элемент фиксированной высоты прижимается к верху ячейки.
+import { T } from "texts.slint";
+import { Theme } from "theme.slint";
+import { HintArea } from "hints.slint";
+
+// Строка текста: по середине высоты, длинная обрезается.
+export component Label inherits Text {
+    font-size: Theme.body;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Значок из icons/: одноцветный SVG, цвет задаёт tint.
+export component Icon inherits Rectangle {
+    in property <image> source;
+    in property <color> tint: Theme.muted;
+    in property <length> size: 16px;
+    width: size;
+    min-height: size;
+    Image {
+        source: root.source;
+        width: root.size;
+        height: root.size;
+        colorize: root.tint;
+    }
+}
+
+// Картинка (флаг) размером w×h.
+export component Pic inherits Rectangle {
+    in property <image> source;
+    in property <length> w: 20px;
+    in property <length> h: 15px;
+    width: w;
+    min-height: h;
+    Image {
+        source: root.source;
+        width: root.w;
+        height: root.h;
+    }
+}
+
+// Значок приложения: первая буква на цветном квадрате; выключенное — серое.
+export component AppTile inherits Rectangle {
+    in property <string> letter;
+    in property <int> hue;
+    in property <bool> dim;
+    in property <length> size: 28px;
+    in property <length> font-size: Theme.body;
+    width: size;
+    min-height: size;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 4;
+        background: root.dim ? Theme.badge : Theme.app(root.hue);
+        Text {
+            text: root.letter;
+            font-size: root.font-size;
+            font-weight: 700;
+            color: root.dim ? Theme.muted : Theme.text;
+        }
+    }
+}
+
+export component Dot inherits Rectangle {
+    in property <color> tint: Theme.grey;
+    in property <length> size: 8px;
+    width: size;
+    min-height: size;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: root.tint;
+    }
+}
+
+// Пунктирная рамка размером с родителя: границы Slint только сплошные. Штрихи 4px через 3px по сторонам,
+// скруглённые углы — дугами; stroke — толщина.
+export component Dashed inherits Rectangle {
+    in property <color> tint: Theme.line;
+    in property <length> radius: 8px;
+    in property <length> stroke: 1px;
+    property <length> step: 7px;
+    property <int> nx: Math.max(0, Math.floor((self.width - 2 * self.radius + 3px) / self.step));
+    property <int> ny: Math.max(0, Math.floor((self.height - 2 * self.radius + 3px) / self.step));
+    property <length> ox: (self.width - self.nx * self.step + 3px) / 2;
+    property <length> oy: (self.height - self.ny * self.step + 3px) / 2;
+    for i in root.nx: Rectangle {
+        x: root.ox + i * root.step;
+        y: 0;
+        width: 4px;
+        height: root.stroke;
+        background: root.tint;
+    }
+    for i in root.nx: Rectangle {
+        x: root.ox + i * root.step;
+        y: root.height - root.stroke;
+        width: 4px;
+        height: root.stroke;
+        background: root.tint;
+    }
+    for i in root.ny: Rectangle {
+        x: 0;
+        y: root.oy + i * root.step;
+        width: root.stroke;
+        height: 4px;
+        background: root.tint;
+    }
+    for i in root.ny: Rectangle {
+        x: root.width - root.stroke;
+        y: root.oy + i * root.step;
+        width: root.stroke;
+        height: 4px;
+        background: root.tint;
+    }
+    for c in [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}, {x: 1, y: 1}]: Rectangle {
+        x: c.x * (root.width - root.radius);
+        y: c.y * (root.height - root.radius);
+        width: root.radius;
+        height: root.radius;
+        clip: true;
+        Rectangle {
+            x: -c.x * root.radius;
+            y: -c.y * root.radius;
+            width: 2 * root.radius;
+            height: 2 * root.radius;
+            border-radius: root.radius;
+            border-width: root.stroke;
+            border-color: root.tint;
+        }
+    }
+}
+
+// Плашка состояния: точка и текст цвета тона на его полупрозрачном фоне; серый тон — на фоне бейджа.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> tone;
+    property <color> c: tone == "grey" ? Theme.muted : Theme.tone(tone);
+    min-height: 20px;
+    preferred-width: label.preferred-width + 30px;
+    min-width: 40px;
+    Rectangle {
+        height: 20px;
+        border-radius: 10px;
+        background: root.tone == "grey" ? Theme.badge : root.c.transparentize(0.86);
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 5px;
+            Dot {
+                size: 6px;
+                tint: root.c;
+            }
+            label := Label {
+                text: root.text;
+                font-size: Theme.small;
+                color: root.c;
+            }
+        }
+    }
+}
+
+// Метка: мелкий моноширинный текст на подложке (на фоне меню и бейджа видна). link — нажимается (под курсором
+// светлее, hint — подсказка).
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> link;
+    in property <string> hint;
+    callback clicked();
+    horizontal-stretch: 0;
+    min-width: label.preferred-width + 10px;
+    preferred-width: self.min-width;
+    min-height: 18px;
+    face := Rectangle {
+        height: 18px;
+        border-radius: 4px;
+        background: area.has-hover ? Theme.line : Theme.border;
+        label := Text {
+            text: root.text;
+            font-size: Theme.tiny;
+            font-family: Theme.mono;
+            color: root.link ? Theme.text : Theme.muted;
+            vertical-alignment: center;
+        }
+        area := HintArea {
+            enabled: root.link;
+            mouse-cursor: root.link ? pointer : default;
+            hint: root.hint;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// Вместо пустого списка: пояснение вверху его места.
+export component EmptyText inherits Text {
+    font-size: Theme.body;
+    color: Theme.muted;
+    wrap: word-wrap;
+    vertical-stretch: 1;
+    vertical-alignment: top;
+}
+
+// Линия 1px: между строками, по краю блока.
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// Заголовок страницы.
+export component PageTitle inherits Text {
+    font-size: Theme.page;
+    font-weight: 700;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+// Заголовок колонки, щелчок — сортировка. sort — «ключ» (по возрастанию) или «-ключ». Стрелка — после текста, у
+// колонки с выравниванием вправо — перед ним: текст стоит над числами.
+export component SortHeader inherits Text {
+    in property <string> key;
+    in property <string> label;
+    in property <string> sort;
+    callback clicked(string);
+    property <string> mark: root.sort == root.key ? T.units.up
+        : root.sort == "-" + root.key ? T.units.down : "";
+    text: root.mark == "" ? root.label : root.horizontal-alignment == TextHorizontalAlignment.right
+        ? root.mark + " " + root.label : root.label + " " + root.mark;
+    font-size: Theme.small;
+    color: Theme.grey;
+    vertical-alignment: center;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.key); }
+    }
+}

@@ -1,0 +1,51 @@
+// Диалог подписки.
+import { Button } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { TextLine } from "../kit/inputs.slint";
+import { Dialogs } from "data.slint";
+import { Card, Field, Buttons } from "frame.slint";
+
+export component SubscriptionForm inherits Card {
+    title: Dialogs.title;
+    init => { url.focus(); }
+    Field {
+        label: T.common.name;
+        hint: T.sub_dialog.name_hint;
+        TextLine {
+            text <=> Dialogs.sub-name;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.url;
+        hint: T.sub_dialog.url_hint;
+        url := TextLine {
+            text <=> Dialogs.url;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.ua;
+        hint: T.sub_dialog.ua_hint;
+        TextLine {
+            text <=> Dialogs.ua;
+            accepted => { Dialogs.ok(); }
+        }
+    }
+    Field {
+        label: T.sub_dialog.hwid;
+        hint: T.sub_dialog.hwid_hint;
+        HorizontalLayout {
+            spacing: 6px;
+            TextLine {
+                text <=> Dialogs.hwid;
+                accepted => { Dialogs.ok(); }
+            }
+            Button {
+                text: T.sub_dialog.hwid_generate;
+                clicked => { Dialogs.generate-hwid(); }
+            }
+        }
+    }
+    Buttons { }
+}

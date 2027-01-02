@@ -97,7 +97,7 @@ def test_picked_xray_in_form():
 
 def test_all_form_fields_marked():
     """Каждое поле структур формы в разметке сравнивается с сохранённым: без этого у него нет жёлтой рамки."""
-    markup = (ROOT / "gui" / "ui" / "pages.slint").read_text(encoding="utf-8")
+    markup = (ROOT / "gui" / "ui" / "pages" / "settings.slint").read_text(encoding="utf-8")
     for struct, form, saved in (("PrefsForm", "form", "saved"), ("PortAuth", "port-auth", "saved-port-auth")):
         fields = re.findall(r"^ +([\w-]+):", re.search(rf"struct {struct} \{{(.*?)\n\}}", markup, re.S)[1], re.M)
         assert fields

@@ -1,0 +1,153 @@
+// Адрес порта и правка порта и имени группы.
+import { T } from "texts.slint";
+import { Theme } from "../../kit/theme.slint";
+import { Label } from "../../kit/basic.slint";
+import { MenuArea } from "../../kit/hints.slint";
+import { IconButton } from "../../kit/buttons.slint";
+import { InlineLine } from "../../kit/inputs.slint";
+import { Groups } from "data.slint";
+
+// Адрес порта: нажатие копирует socks5-адрес. Ширина — по тексту: карандаш и копирование вплотную к номеру.
+export component AddressButton inherits Rectangle {
+    in property <string> group;
+    in property <string> listen;
+    in property <string> port;
+    width: min(180px, row.preferred-width);
+    min-height: 28px;
+    face := Rectangle {
+        height: 28px;
+        border-radius: 6px;
+        background: area.has-hover ? Theme.badge : transparent;
+        row := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            Label {
+                text: root.listen;
+                font-size: Theme.lead;
+                font-weight: 600;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                horizontal-stretch: 0;
+            }
+            Text {
+                text: root.port;
+                font-size: Theme.lead;
+                font-weight: 600;
+                font-family: Theme.mono;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+        area := MenuArea {
+            mouse-cursor: pointer;
+            hint: T.hint.copy;
+            clicked => { Groups.copy(root.group); }
+            menu => { Groups.menu(root.group); }
+        }
+    }
+}
+
+// Правка в строке группы (field: port, name): Enter и галочка сохраняют, Esc и крестик отменяют.
+export component FieldEditor inherits Rectangle {
+    in property <string> group;
+    in property <string> field: "port";
+    in property <string> listen;  // перед полем порта
+    in property <string> draft;
+    in property <string> error;
+    in property <Point> area-origin;  // строка правки в окне
+    in property <length> area-width;
+    in property <length> area-height;
+    function publish() {
+        Groups.hole-x = root.area-origin.x;
+        Groups.hole-y = root.area-origin.y;
+        Groups.hole-width = root.area-width;
+        Groups.hole-height = root.area-height;
+    }
+    init => { root.publish(); }
+    changed area-origin => { root.publish(); }
+    changed area-width => { root.publish(); }
+    changed area-height => { root.publish(); }
+    FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                Groups.cancel-edit();
+                return accept;
+            }
+            reject
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 4px;
+            if root.listen != "": Text {
+                text: root.listen;
+                font-size: Theme.lead;
+                font-family: Theme.mono;
+                color: Theme.grey;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                input := InlineLine {
+                    width: root.field == "port" ? 64px : 180px;
+                    input-type: root.field == "port" ? InputType.number : InputType.text;
+                    mono: root.field == "port";
+                    font-size: root.field == "port" ? Theme.lead : Theme.title;
+                    font-weight: root.field == "port" ? 600 : 700;
+                    text: root.draft;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted(text) => { Groups.save-edit(root.group, root.field, text); }
+                    edited => {
+                        if (root.error != "") {
+                            Groups.edit-typed(root.group);
+                        }
+                    }
+                }
+            }
+            IconButton {
+                icon: @image-url("../../icons/check.svg");
+                size: 15px;
+                tint: Theme.accent;
+                hint: T.common.save;
+                clicked => { Groups.save-edit(root.group, root.field, input.text); }
+            }
+            IconButton {
+                icon: @image-url("../../icons/close.svg");
+                size: 15px;
+                hint: T.common.cancel;
+                clicked => { Groups.cancel-edit(); }
+            }
+        }
+    }
+}
+
+component EditGuard inherits TouchArea {
+    clicked => { Groups.cancel-edit(); }
+}
+
+// Слой на всё окно с вырезом под строку правки (Groups.hole-*): щелчок мимо неё отменяет правку и дальше не проходит.
+export component EditShade inherits Rectangle {
+    EditGuard {
+        y: 0;
+        height: Groups.hole-y;
+    }
+    EditGuard {
+        y: Groups.hole-y + Groups.hole-height;
+        height: root.height - self.y;
+    }
+    EditGuard {
+        x: 0;
+        y: Groups.hole-y;
+        width: Groups.hole-x;
+        height: Groups.hole-height;
+    }
+    EditGuard {
+        x: Groups.hole-x + Groups.hole-width;
+        y: Groups.hole-y;
+        width: root.width - self.x;
+        height: Groups.hole-height;
+    }
+}

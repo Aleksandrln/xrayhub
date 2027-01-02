@@ -1,0 +1,157 @@
+// Данные панели «Группы»: строки карточек и глобал Groups.
+
+// Сервер в карточке: закреплённый или свободный. key — id сервера, "" — свободный слот пуст (name — приглашение).
+export struct SlotRow {
+    key: string,
+    name: string,
+    detail: string,  // подписка или «нет в подписке»
+    missing: bool,
+    gone: bool,  // нет в подписке, но группа на нём работает
+    flag: image,
+    has_flag: bool,
+    ping: string,
+    ping_tone: string,
+    working: bool,
+}
+
+// Приложение группы: key — id правила (у правила нескольких exe в раскрытой группе — и у чипов его exe), значок —
+// буква на цветном квадрате (Theme.app). Меню и перенос через меню — всего правила.
+export struct AppChip {
+    key: string,
+    name: string,
+    letter: string,
+    hue: int,
+    checked: bool,  // отмечено в режиме выбора
+    count: string,  // свёрнутое правило нескольких exe: их число, щелчок — раскрыть группу; "" — нет
+    exe: string,  // чип exe правила нескольких (раскрытая группа): перенос и отметка — только он; "" — всё правило
+    stay: string,  // у такого чипа: сколько exe останется в правиле (плашка цели)
+    hint: string,  // подсказка чипа: «правило выключено», exe правила через запятую; "" — нет
+    off: bool,  // правило выключено или выключена группа: чип серый
+}
+
+// Приложение раскрытой группы в общем потоке (AppPiece). У правила нескольких exe — по элементу на exe на кусках
+// общей подложки: правило переносится на следующую строку посреди, как текст.
+export struct AppSeg {
+    app: AppChip,
+    head: AppChip,  // правило целиком: перетаскивание, меню и отметка всех exe — за подложку и ручку
+    framed: bool,  // exe правила нескольких: на подложке
+    first: bool,  // первый exe правила: ручка, скругление слева
+    last: bool,  // последний: скругление справа, промежуток до следующего
+    note: string,  // у last: подсказка справа, пока курсор над правилом — куда идёт трафик выключенного; "" — нет
+}
+
+export struct GroupCard {
+    id: string,
+    name: string,
+    dim: bool,
+    selected: bool,
+    live: bool,
+    enabled: bool,
+    locked: bool,  // замок: серверы и рабочий не меняются
+    power_tone: string,
+    status: string,
+    status_tone: string,
+    fate: string,  // выключенная группа: куда идёт трафик её приложений — подсказка над плашкой состояния
+    timer: string,
+    timer_tone: string,
+    listen: string,  // «127.0.0.1:»
+    port: string,
+    has_port: bool,
+    editing: string,  // правка в карточке: port, name; "" — нет
+    draft: string,
+    error: string,
+    traffic: [string],  // ячейки TrafficBox; пусто — блока нет
+    pinned_title: string,
+    pinned: [SlotRow],
+    free: SlotRow,
+    working: int,  // строка рабочего сервера в pinned; -1 — свободный слот или сервер не выбран
+    chips: [AppChip],  // первые два приложения
+    flow: [AppSeg],  // раскрыто: правила нескольких exe, за ними остальные
+    more: string,
+    rest: string,
+    expanded: bool,
+    gone: string,
+    drop: string,
+    drop_port: string,
+}
+
+export global Groups {
+    in property <[GroupCard]> cards;
+    // id группы: список прокручивается к её карточке (Reveal), затем "". Места от начала списка: reveal-row — строка
+    // рабочего сервера, reveal-y — карточка, после прокрутки — -1px (иначе та же карточка в следующий раз не вызовет
+    // прокрутку)
+    in-out property <string> reveal;
+    in-out property <length> reveal-row;
+    in-out property <length> reveal-y: -1px;
+    in property <bool> empty;
+    in property <bool> none-found;  // поиск не нашёл ни одной группы
+    in-out property <string> search;
+    in property <string> state;
+    in property <string> timer;
+    in property <string> timer_tone;
+    in property <string> power_tone;
+    in property <bool> power_on;
+    in property <[string]> traffic;  // ячейки TrafficBox плашки; пусто — блока нет
+    // Правка порта или имени: слой поверх окна отменяет её щелчком мимо строки правки (hole — её место в окне).
+    in property <bool> editing;
+    in-out property <length> hole-x;
+    in-out property <length> hole-y;
+    in-out property <length> hole-width;
+    in-out property <length> hole-height;
+    callback power();
+    callback add();
+    callback search-edited(string);
+    callback select(string);
+    callback menu(string);
+    callback switch(string, bool);
+    callback lock(string, bool);
+    callback copy(string);
+    callback edit(string, string);  // группа, port или name
+    callback open-port(string);
+    callback save-edit(string, string, string);
+    callback cancel-edit();
+    callback edit-typed(string);
+    callback slot-pick(string, string);
+    callback slot-pin(string, string);
+    callback slot-menu(string, string);
+    callback slot-ping(string, string);
+    callback ping(string);  // пинг серверов группы
+    callback change-free(string);  // выбор свободного сервера (место — Side.*)
+    // раскрытие, меню приложения, «+» и «+ Приложение» (диалог приложений группы), «все N — в «Правилах»»
+    callback toggle(string);
+    callback app-menu(string, string);
+    callback add-app(string);
+    callback all-apps(string);  // страница «Правила» с правилами группы
+    callback reset-volume(string);  // сброс объёма трафика группы; "" — всех (плашка)
+    // Перетаскивание приложения (AppGrip): drag-app — id правила ("" — не тянут), drag-exe — его exe, если тянут
+    // только его (AppChip.exe), drag-from — группа-источник, drag-name/letter/hue/count — чип за курсором,
+    // drag-gone — имя источника, если он опустеет, drag-stay — сколько exe останется в правиле (плашка цели);
+    // drag-x/y — курсор в окне, drag-over — группа под курсором, drag-new — курсор на пустом месте под
+    // группами. Бросок — drop(правило, exe, группа или ""), на пустое место — drop-new(правило, exe).
+    in-out property <string> drag-app;
+    in-out property <string> drag-exe;
+    in-out property <string> drag-count;
+    in-out property <string> drag-stay;
+    in-out property <string> drag-from;
+    in-out property <string> drag-name;
+    in-out property <string> drag-letter;
+    in-out property <int> drag-hue;
+    in-out property <string> drag-gone;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    in-out property <string> drag-over;
+    in-out property <bool> drag-new;
+    callback drop(string, string, string);
+    callback drop-new(string, string);
+    in-out property <string> menu-app;  // приложение, чьё меню открыто: чип подсвечен, пока Menu.shown
+    in-out property <string> hover-app;  // правило чипа под курсором: правило показывает note
+    in-out property <string> hover-frame;  // правило, над подложкой которого курсор: подсвечены все её куски
+    // Режим выбора: группы раскрыты, у приложений флажки, внизу плашка «Выбрано: N». pick-app — правило и exe,
+    // "" — правило целиком.
+    in property <bool> selecting;
+    in property <int> picked;
+    in property <string> picked_text;
+    callback pick-app(string, string);
+    callback select-cancel();
+    callback select-move();
+}

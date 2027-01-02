@@ -1,14 +1,23 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
-import { Theme, Icon, IconButton, Toggle, Dot, HintArea, Pill, Tag, EscScope, Anchor, Hint, HintLayer } from "theme.slint";
-import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "list.slint";
-import { Servers, ServersPage } from "servers.slint";
-import { Groups, GroupsPanel } from "groups.slint";
-import { Rules, RulesPage } from "rules.slint";
-import { Conns, ConnectionsPage } from "conns.slint";
-import { About, AboutPage, Log, LogPage, Prefs, SettingsPage } from "pages.slint";
-import { Dialogs, DialogLayer } from "dialogs.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Dot, Divider, Label } from "kit/basic.slint";
+import { HintArea, Hint, HintLayer } from "kit/hints.slint";
+import { IconButton, Toggle } from "kit/buttons.slint";
+import { Menu, Side, MenuLayer } from "kit/menu.slint";
+import { Dialogs } from "dialogs/data.slint";
+import { Servers, ServersPage } from "pages/servers.slint";
+import { Rules, RulesPage } from "pages/rules.slint";
+import { Conns, ConnectionsPage } from "pages/connections.slint";
+import { Log, LogPage } from "pages/log.slint";
+import { Prefs, SettingsPage } from "pages/settings.slint";
+import { About, AboutPage } from "pages/about.slint";
+import { Groups } from "pages/groups/data.slint";
+import { GroupsPanel } from "pages/groups/panel.slint";
+import { DialogLayer } from "dialogs/layer.slint";
 import { DownView, DownToast, DownNotice } from "down.slint";
+import { ActionToast, Toast } from "toast.slint";
+import { EditShade } from "pages/groups/edit.slint";
 
 export { T, Servers, Groups, Rules, Conns, Log, Prefs, About, Dialogs, Menu, Side, DownNotice }
 
@@ -75,9 +84,8 @@ component NavItem inherits Rectangle {
 component StatusBar inherits Rectangle {
     height: 34px;
     background: Theme.panel;
-    Rectangle {
+    Divider {
         y: 0;
-        height: 1px;
         background: Theme.hover;
     }
     HorizontalLayout {
@@ -87,12 +95,10 @@ component StatusBar inherits Rectangle {
         Dot {
             tint: Theme.tone(Status.core_tone);
         }
-        Text {
+        Label {
             text: Status.core;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 3;
         }
         IconButton {
@@ -105,12 +111,10 @@ component StatusBar inherits Rectangle {
         Dot {
             tint: Theme.tone(Status.tun_tone);
         }
-        Text {
+        Label {
             text: Status.tun;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 2;
             HintArea { hint: Status.tun_hint; }
         }
@@ -131,60 +135,8 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: Theme.body;
 
-    // по самому широкому пункту и шапке (рамка и отступы меню — 12px); с метками в шапке — шире
-    property <length> menu-width: clamp(12px + max(menu-items.preferred-width,
-        menu-head.preferred-width, menu-detail.preferred-width + 14px, menu-title.preferred-width + 16px),
-        200px, Menu.head-tags.length > 0 || Menu.head-more != "" ? 480px : 320px);
-    // выше — прокрутка; вложенный список с поиском — длинные списки
-    property <length> menu-height: min(Menu.height, 520px, root.height - 8px);
-    // beside: справа от кнопки, не помещается — слева от неё; первый пункт напротив кнопки, насколько позволяет окно
-    property <length> menu-x: !Menu.beside ? max(0px, min(Anchor.x, root.width - root.menu-width - 4px))
-        : Anchor.right + 4px + root.menu-width <= root.width - 4px ? Anchor.right + 4px
-        : max(0px, Anchor.x - root.menu-width - 4px);
-    // под точкой Anchor, не помещается — над кнопкой, нигде не помещается — у нижнего края окна
-    property <length> menu-y: Menu.beside
-        ? max(4px, min(Anchor.mid - Menu.first-mid, root.height - root.menu-height - 4px))
-        : Anchor.y + root.menu-height <= root.height ? Anchor.y
-        : Anchor.y - root.menu-height - 32px >= 0px ? Anchor.y - root.menu-height - 32px
-        : max(0px, root.height - root.menu-height - 4px);
-    // Меню — слой окна, не PopupWindow: пока открыт PopupWindow, остальное окно не получает щелчков, а боковой
-    // список рядом с меню должен их получать. Меню закрывают щелчок мимо, Esc и пункт; закрытие бокового списка
-    // пункта закрывает и меню, кроме повторного щелчка по пункту и перехода к списку другого пункта. Открыто —
-    // Menu.shown.
-    property <string> panel-of;  // id пункта, открывшего боковой список
-    property <bool> side: Side.shown;
-    changed side => {
-        if !self.side && root.panel-of != "" && Menu.active == root.panel-of {
-            root.close-menu();
-        }
-    }
-
     public function open-menu() {
-        Menu.active = "";
-        root.panel-of = "";
-        Side.shown = false;
-        Menu.shown = true;
-    }
-
-    function close-menu() {
-        Menu.shown = false;
-        Side.shown = false;
-    }
-
-    // Пункт со стрелкой: боковой список рядом с ним (справа от меню, без места — слева), меню остаётся. Пункт keep
-    // меню не закрывает.
-    function pick(e: ListRow, top: length) {
-        if e.submenu {
-            root.panel-of = "";
-            Menu.active = e.id;
-            Side.x = root.menu-x + root.menu-width + 4px;
-            Side.left = root.menu-x - 4px;
-            Side.y = top - 6px;
-            root.panel-of = e.id;
-        } else if !e.keep {
-            root.close-menu();
-        }
-        Menu.picked(e.id);
+        menu.open();
     }
 
     // Копирование в буфер обмена: у Python-API Slint своего нет, поэтому через скрытое поле ввода.
@@ -285,94 +237,19 @@ export component MainWindow inherits Window {
         StatusBar { }
     }
 
-    // Правка порта или имени группы: щелчок мимо строки правки отменяет её и дальше не проходит.
-    if Groups.editing: Rectangle {
-        TouchArea {
-            height: Groups.hole-y;
-            y: 0;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            y: Groups.hole-y + Groups.hole-height;
-            height: root.height - self.y;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            x: 0;
-            y: Groups.hole-y;
-            width: Groups.hole-x;
-            height: Groups.hole-height;
-            clicked => { Groups.cancel-edit(); }
-        }
-        TouchArea {
-            x: Groups.hole-x + Groups.hole-width;
-            y: Groups.hole-y;
-            width: root.width - self.x;
-            height: Groups.hole-height;
-            clicked => { Groups.cancel-edit(); }
-        }
-    }
+    if Groups.editing: EditShade { }
 
-    // Тост с кнопкой — на тёмном фоне, тон у текста: так кнопка видна.
-    if Status.toast != "" && Status.toast_action == "": Rectangle {
+    if Status.toast != "" && Status.toast_action == "": Toast {
         y: parent.height - self.height - 50px;
-        width: min(toast-text.preferred-width + 24px, 720px);
-        height: toast-text.preferred-height + 12px;
-        border-radius: 6px;
-        background: Theme.tone(Status.toast_tone);
-        toast-text := Text {
-            width: parent.width - 24px;
-            text: Status.toast;
-            font-size: Theme.body;
-            font-weight: 700;
-            color: Theme.bg;
-            wrap: word-wrap;
-        }
+        text: Status.toast;
+        tint: Theme.tone(Status.toast_tone);
     }
-    if Status.toast != "" && Status.toast_action != "": Rectangle {
+    if Status.toast != "" && Status.toast_action != "": ActionToast {
         y: parent.height - self.height - 50px;
-        width: min(row.preferred-width, 720px);
-        height: 38px;
-        border-radius: 8px;
-        background: Theme.badge;
-        border-width: 1px;
-        border-color: Theme.border;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: Theme.shadow;
-        TouchArea { }  // щелчок мимо кнопки не проходит к тому, что под тостом
-        row := HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 6px;
-            spacing: 10px;
-            Text {
-                text: Status.toast;
-                font-size: Theme.body;
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    height: 26px;
-                    width: act.preferred-width + 20px;
-                    border-radius: 4px;
-                    background: act-area.has-hover ? Theme.accent.transparentize(0.9) : transparent;
-                    act := Text {
-                        text: Status.toast_action;
-                        font-size: Theme.body;
-                        font-weight: 600;
-                        color: Theme.accent;
-                    }
-                    act-area := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { Status.toast-act(); }
-                    }
-                }
-            }
-        }
+        text: Status.toast;
+        action: Status.toast_action;
+        clicked => { Status.toast-act(); }
     }
-
     for view in Status.down: DownToast {
         y: parent.height - self.height - 50px;
         view: view;
@@ -383,174 +260,7 @@ export component MainWindow inherits Window {
 
     DialogLayer { }
 
-    // Невидимые замеры ширины меню. Положение и размер заданы явно: иначе их ограничения переходят на окно, и оно
-    // сжимается до минимального.
-    menu-items := ItemsWidth {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        items: Menu.items;
-    }
-    // шапка: имя, метки, плашка, корзина (26px) — как в меню ниже
-    menu-head := HorizontalLayout {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        visible: false;
-        padding-left: 10px;
-        padding-right: 4px;
-        spacing: 8px;
-        Text {
-            text: Menu.head-name;
-            font-size: Theme.lead;
-            font-weight: 600;
-        }
-        if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
-            spacing: 4px;
-            for t in Menu.head-tags: Tag { text: t; }
-            if Menu.head-more != "": Tag { text: Menu.head-more; }
-        }
-        if Menu.head-status != "": Pill { text: Menu.head-status; }
-        if Menu.head-delete != "": Rectangle { width: 26px; }
-    }
-    menu-detail := Text {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        visible: false;
-        text: Menu.head-detail;
-        font-size: Theme.small;
-        font-family: Theme.mono;
-    }
-    menu-title := Text {
-        x: 0;
-        y: 0;
-        width: 0;
-        height: 0;
-        visible: false;
-        text: Menu.title;
-        font-size: Theme.small;
-    }
-
-    // щелчок мимо меню и его бокового списка
-    if Menu.shown: TouchArea {
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.close-menu();
-            }
-        }
-        scroll-event(e) => {
-            root.close-menu();
-            accept
-        }
-    }
-
-    if Menu.shown: EscScope {
-        x: root.menu-x;
-        y: root.menu-y;
-        width: root.menu-width;
-        height: root.menu-height;
-        grab: true;
-        covered: Side.shown;
-        escape => { root.close-menu(); }
-        MenuFrame {
-            // высоты отступов, шапки и заголовка — как в MenuLayer (_PAD_H, _HEAD_H, TITLE_H)
-            inset: 5px;
-            if Menu.head-name != "": VerticalLayout {
-                height: 61px;
-                VerticalLayout {
-                    height: 52px;
-                    padding-left: 10px;
-                    padding-right: 4px;
-                    padding-top: 4px;
-                    spacing: 2px;
-                    HorizontalLayout {
-                        height: 26px;
-                        spacing: 8px;
-                        Text {
-                            text: Menu.head-name;
-                            font-size: Theme.lead;
-                            font-weight: 600;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: Menu.head-tags.length > 0 || Menu.head-more != "" ? 0 : 1;
-                            min-width: Menu.head-tags.length > 0 || Menu.head-more != "" ? self.preferred-width : 0;
-                        }
-                        if Menu.head-tags.length > 0 || Menu.head-more != "": HorizontalLayout {
-                            spacing: 4px;
-                            horizontal-stretch: 1;
-                            for t in Menu.head-tags: Tag { text: t; }
-                            if Menu.head-more != "": Tag {
-                                text: Menu.head-more;
-                                link: true;
-                                hint: Menu.head-more-hint;
-                                clicked => {
-                                    root.close-menu();
-                                    Menu.head-more-clicked();
-                                }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                        if Menu.head-status != "": Pill {
-                            text: Menu.head-status;
-                            tone: Menu.head-tone;
-                            horizontal-stretch: 0;
-                        }
-                        if Menu.head-delete != "": IconButton {
-                            icon: @image-url("icons/trash.svg");
-                            size: 14px;
-                            hint: Menu.head-delete;
-                            danger: true;
-                            clicked => {
-                                root.close-menu();
-                                Menu.head-deleted();
-                            }
-                        }
-                    }
-                    Text {
-                        text: Menu.head-detail;
-                        font-size: Theme.small;
-                        font-family: Theme.mono;
-                        color: Theme.grey;
-                        overflow: elide;
-                    }
-                }
-                Rectangle {
-                    height: 9px;
-                    Rectangle {
-                        height: 1px;
-                        background: Theme.border;
-                    }
-                }
-            }
-            if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }
-            ItemList {
-                items: Menu.items;
-                hover: Theme.border;
-                beside: Side.shown;
-                hover-open: true;
-                picked(e, top) => { root.pick(e, top); }
-                side-closed => {
-                    Menu.active = "";
-                    Side.shown = false;
-                }
-            }
-        }
-    }
-
-    // боковой список не из меню: щелчок мимо закрывает только его; у меню — слой меню выше
-    if Side.shown && !Menu.shown: TouchArea {
-        clicked => { Side.shown = false; }
-        scroll-event(e) => { accept }
-    }
-    if Side.shown: SidePanel {
-        area-width: root.width;
-        area-height: root.height;
-    }
+    menu := MenuLayer { }
 
     HintLayer { }  // поверх меню и диалогов
 

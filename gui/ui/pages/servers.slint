@@ -1,10 +1,12 @@
 // Страница «Серверы»: разделы и строки серверов одним списком (ListView создаёт только видимые строки).
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
-import {
-    Theme, Icon, Pic, IconButton, Segmented, PageTitle, MenuArea, SortHeader, PromptLine, Dashed,
-    Reveal
-} from "theme.slint";
+import { Theme } from "../kit/theme.slint";
+import { Icon, Pic, PageTitle, SortHeader, Dashed, Divider, EmptyText, Label } from "../kit/basic.slint";
+import { MenuArea } from "../kit/hints.slint";
+import { IconButton, Segmented } from "../kit/buttons.slint";
+import { PromptLine } from "../kit/inputs.slint";
+import { Reveal } from "../kit/scroll.slint";
 
 // kind: head — заголовок раздела, row — сервер, empty — пустой раздел. key: ключ раздела или id сервера.
 export struct ServerRow {
@@ -82,20 +84,15 @@ component SectionHead inherits Rectangle {
         padding-right: 4px;
         spacing: 6px;
         Icon {
-            source: root.item.collapsed ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            source: root.item.collapsed ? @image-url("../icons/caret-right.svg") : @image-url("../icons/caret.svg");
         }
         if root.item.has_flag: Pic {
             source: root.item.flag;
-            w: 20px;
-            h: 15px;
         }
-        Text {
+        Label {
             text: root.item.title;
             font-size: Theme.title;
             font-weight: 700;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
         }
         Text {
             text: root.item.count;
@@ -109,28 +106,26 @@ component SectionHead inherits Rectangle {
             color: Theme.tone(root.item.usage_tone);
             vertical-alignment: center;
         }
-        Text {
+        Label {
             text: root.item.meta;
             font-size: Theme.small;
             color: Theme.tone(root.item.meta_tone);
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
         if root.item.sub: IconButton {
-            icon: @image-url("icons/refresh.svg");
+            icon: @image-url("../icons/refresh.svg");
             hint: T.hint.sub_refresh;
             clicked => { Servers.head-refresh(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
         }
         IconButton {
-            icon: @image-url("icons/ping.svg");
+            icon: @image-url("../icons/ping.svg");
             hint: T.hint.sub_ping;
             clicked => { Servers.head-ping(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
         }
         if root.item.sub: IconButton {
-            icon: @image-url("icons/more.svg");
+            icon: @image-url("../icons/more.svg");
             hint: T.hint.sub_menu;
             clicked => { Servers.head-menu(root.item.key); }
             menu => { Servers.head-menu(root.item.key); }
@@ -158,8 +153,6 @@ component ServerLine inherits Rectangle {
             width: Columns.flag;
             Pic {
                 source: root.item.flag;
-                w: 20px;
-                h: 15px;
             }
         }
         VerticalLayout {
@@ -178,13 +171,11 @@ component ServerLine inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.show-source: Text {
+        if root.show-source: Label {
             width: Columns.source;
             text: root.item.source;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
         }
         // метка выбранной группы: закреплён или свободный
         Rectangle {
@@ -201,16 +192,14 @@ component ServerLine inherits Rectangle {
                     padding-right: 8px;
                     spacing: 4px;
                     if root.item.mark_kind == "pinned": Icon {
-                        source: @image-url("icons/pin-filled.svg");
+                        source: @image-url("../icons/pin-filled.svg");
                         size: 11px;
                         tint: Theme.accent;
                     }
-                    Text {
+                    Label {
                         text: root.item.mark;
                         font-size: Theme.tiny;
                         color: root.item.mark_kind == "pinned" ? Theme.accent : Theme.muted;
-                        vertical-alignment: center;
-                        overflow: elide;
                     }
                 }
             }
@@ -227,30 +216,26 @@ component ServerLine inherits Rectangle {
             width: Columns.buttons;
             alignment: end;
             IconButton {
-                icon: @image-url("icons/go.svg");
+                icon: @image-url("../icons/go.svg");
                 hint: T.section.pin_to;
                 clicked => { Servers.to-group(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
             }
             IconButton {
-                icon: @image-url("icons/ping.svg");
+                icon: @image-url("../icons/ping.svg");
                 hint: T.section.check_ping;
                 clicked => { Servers.ping(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
             }
             IconButton {
-                icon: @image-url("icons/more.svg");
+                icon: @image-url("../icons/more.svg");
                 hint: T.hint.sub_menu;
                 clicked => { Servers.menu(root.item.key); }
                 menu => { Servers.menu(root.item.key); }
             }
         }
     }
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.border;
-    }
+    Divider { y: parent.height - 1px; }
 }
 
 component Header inherits SortHeader {
@@ -278,13 +263,13 @@ export component ServersPage inherits Rectangle {
             }
             Button {
                 text: T.subs.refresh;
-                icon: @image-url("icons/refresh.svg");
+                icon: @image-url("../icons/refresh.svg");
                 colorize-icon: true;
                 clicked => { Servers.refresh-all(); }
             }
             Button {
                 text: T.subs.ping;
-                icon: @image-url("icons/ping.svg");
+                icon: @image-url("../icons/ping.svg");
                 colorize-icon: true;
                 clicked => { Servers.ping-all(); }
             }
@@ -343,14 +328,7 @@ export component ServersPage inherits Rectangle {
             }
             Rectangle { width: Columns.buttons + 4px; }
         }
-        if Servers.empty: Text {
-            text: T.subs.empty;
-            color: Theme.muted;
-            font-size: Theme.body;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            vertical-alignment: top;
-        }
+        if Servers.empty: EmptyText { text: T.subs.empty; }
         if !Servers.empty: ListView {
             vertical-stretch: 1;
             // строка Servers.reveal — посередине видимой части

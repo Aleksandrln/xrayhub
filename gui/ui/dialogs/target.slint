@@ -1,0 +1,35 @@
+// Диалог цели правила.
+import { Button } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { ItemList } from "../kit/list.slint";
+import { Side } from "../kit/menu.slint";
+import { Dialogs } from "data.slint";
+import { Card } from "frame.slint";
+
+// Цель правила («Через», «Действие» окна правила): группы, «Новая группа…» — панель серверов справа, «Напрямую»,
+// «Блокировать».
+export component TargetForm inherits Card {
+    title: Dialogs.target;
+    card-width: 400px;
+    ItemList {
+        height: 458px;
+        items: Dialogs.target-items;
+        beside: Side.shown;
+        hover-open: true;
+        list-background: Theme.card;
+        picked(e, top) => {
+            // панель «Новая группа…» открывается справа от строки
+            Side.beside(self.absolute-position.x, self.width, 8px, top);
+            Dialogs.target-picked(e.id);
+        }
+        side-closed => { Side.shown = false; }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: T.common.cancel;
+            clicked => { Dialogs.close-target(); }
+        }
+    }
+}

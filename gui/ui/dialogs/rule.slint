@@ -1,0 +1,143 @@
+// Диалог правила.
+import { Button, CheckBox } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { Icon, Pic, Label } from "../kit/basic.slint";
+import { TextLine, TextBox } from "../kit/inputs.slint";
+import { Dialogs } from "data.slint";
+import { Note, Card, Field, CheckField, Buttons } from "frame.slint";
+
+// Действие в окне правила: флаг, текст или приглашение, порт, ▾; щелчок — окно цели.
+component ActionButton inherits Rectangle {
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: area.has-hover ? Theme.line : Theme.border;
+    background: area.has-hover ? Theme.hover : Theme.badge;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+        if Dialogs.action-has-flag: Pic {
+            source: Dialogs.action-flag;
+            w: 20px;
+            h: 14px;
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: Dialogs.action-text != "" ? Dialogs.action-text : T.rule_dialog.no_action;
+            color: Dialogs.action-text != "" ? Theme.text : Theme.muted;
+        }
+        if Dialogs.action-port != "": Text {
+            text: Dialogs.action-port;
+            font-size: Theme.small;
+            color: Theme.grey;
+            vertical-alignment: center;
+        }
+        Icon { source: @image-url("../icons/caret.svg"); size: 14px; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Dialogs.action-pick(); }
+    }
+}
+
+export component RuleForm inherits Card {
+    title: Dialogs.title;
+    card-width: 600px;
+    property <length> inner: self.card-width - 36px;  // без полей карточки
+    init => { name.focus(); }
+    Field {
+        label: T.common.name;
+        name := TextLine { text <=> Dialogs.rule-name; }
+    }
+    if !Dialogs.rule-site: VerticalLayout {
+        spacing: 10px;
+        Field {
+            label: T.rule_dialog.processes;
+            hint: T.rule_dialog.processes_hint;
+            hint-width: root.inner;
+            TextBox {
+                height: 96px;
+                text <=> Dialogs.procs;
+                wrap: no-wrap;
+                edited => { Dialogs.procs-edited(); }
+            }
+            if Dialogs.procs-note != "": Note { text: Dialogs.procs-note; color: Theme.yellow; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Button {
+                    text: T.rule_dialog.running;
+                    clicked => { Dialogs.running(); }
+                }
+                if Dialogs.can-browse: Button {
+                    text: T.rule_dialog.browse;
+                    clicked => { Dialogs.browse(); }
+                }
+                if Dialogs.can-browse: Button {
+                    text: T.rule_dialog.browse_folder;
+                    clicked => { Dialogs.browse-folder(); }
+                }
+            }
+        }
+        CheckField {
+            text: T.rule_dialog.children;
+            hint: T.rule_dialog.children_hint;
+            hint-width: root.inner;
+            checked <=> Dialogs.rule-children;
+        }
+        CheckField {
+            text: T.rule_dialog.over_parent;
+            hint: T.rule_dialog.over_parent_hint;
+            hint-width: root.inner;
+            checked <=> Dialogs.rule-over-parent;
+        }
+    }
+    if Dialogs.rule-site: VerticalLayout {
+        spacing: 10px;
+        Field {
+            label: T.rule_dialog.domains;
+            hint: T.rule_dialog.domains_hint;
+            hint-width: root.inner;
+            TextLine { text <=> Dialogs.domains; }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Field {
+                label: T.rule_dialog.ip;
+                hint: T.rule_dialog.ip_hint;
+                hint-width: (root.inner - 12px) / 2;
+                TextLine { text <=> Dialogs.ip; }
+            }
+            Field {
+                label: T.rule_dialog.ports;
+                hint: T.rule_dialog.ports_hint;
+                hint-width: (root.inner - 12px) / 2;
+                TextLine { text <=> Dialogs.ports; }
+            }
+        }
+        Field {
+            label: T.rule_dialog.via;
+            hint: T.rule_dialog.via_hint;
+            hint-width: root.inner;
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                CheckBox {
+                    text: T.rules.via_tun;
+                    checked <=> Dialogs.rule-tun;
+                }
+                CheckBox {
+                    text: T.rule_dialog.via_ports;
+                    checked <=> Dialogs.rule-ports;
+                }
+            }
+        }
+    }
+    Field {
+        label: T.rule_dialog.action;
+        ActionButton { }
+    }
+    Buttons { }
+}

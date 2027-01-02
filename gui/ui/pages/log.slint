@@ -1,0 +1,154 @@
+// Страница «Лог».
+import { Button, ListView } from "std-widgets.slint";
+import { T } from "texts.slint";
+import { Theme } from "../kit/theme.slint";
+import { PageTitle } from "../kit/basic.slint";
+import { Segmented, Choice } from "../kit/buttons.slint";
+import { PromptLine } from "../kit/inputs.slint";
+
+export struct LogRow {
+    text: string,
+    tone: string,
+}
+
+export global Log {
+    in property <[LogRow]> lines;  // прошедшие фильтр
+    in-out property <string> level: "all";  // all, info, warning, error: этот уровень и важнее
+    in-out property <string> source: "all";  // all, app, xray, sing-box
+    in-out property <string> search;
+    callback filter-changed();
+    callback clear();
+    callback copy();
+    callback show-file();  // файл лога в проводнике
+}
+
+// Строка фильтра: подпись, варианты и то, что справа от них.
+component LogFilter inherits HorizontalLayout {
+    in property <string> label;
+    in property <length> label-width;
+    out property <length> text-width: caption.preferred-width;
+    in property <[Choice]> items;
+    in property <string> value;
+    callback picked(string);
+    spacing: 10px;
+    caption := Text {
+        text: root.label;
+        width: root.label-width;
+        font-size: Theme.small;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        Segmented {
+            items: root.items;
+            value: root.value;
+            picked(key) => { root.picked(key); }
+        }
+    }
+    @children
+}
+
+export component LogPage inherits Rectangle {
+    background: Theme.bg;
+    property <bool> follow: true;  // список прокручен к концу; прокрутили вверх — новые строки его не сдвигают
+    property <length> label-width: max(level.text-width, source.text-width);
+    // Python вызывает после добавления строк и смены фильтра.
+    public function scroll-end() {
+        if (root.follow) {
+            list.content-y = min(0px, list.visible-height - list.content-height);
+        }
+    }
+    function filter() {
+        root.follow = true;
+        Log.filter-changed();
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        PageTitle {
+            text: T.nav.log;
+            height: 32px;   // как у страниц с кнопками в строке заголовка
+        }
+        VerticalLayout {
+            spacing: 8px;
+            level := LogFilter {
+                label: T.log.level;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "info", text: T.log.info },
+                    { key: "warning", text: T.log.warning },
+                    { key: "error", text: T.log.error },
+                ];
+                value: Log.level;
+                picked(key) => {
+                    Log.level = key;
+                    root.filter();
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: end;
+                    spacing: 8px;
+                    Button {
+                        text: T.log.show_file;
+                        clicked => { Log.show-file(); }
+                    }
+                    Button {
+                        text: T.common.copy;
+                        clicked => { Log.copy(); }
+                    }
+                    Button {
+                        text: T.log.clear;
+                        clicked => {
+                            root.follow = true;
+                            Log.clear();
+                        }
+                    }
+                }
+            }
+            source := LogFilter {
+                label: T.log.source;
+                label-width: root.label-width;
+                items: [
+                    { key: "all", text: T.log.all },
+                    { key: "app", text: "XrayHub" },
+                    { key: "xray", text: "xray" },
+                    { key: "sing-box", text: "sing-box" },
+                ];
+                value: Log.source;
+                picked(key) => {
+                    Log.source = key;
+                    root.filter();
+                }
+                PromptLine {
+                    horizontal-stretch: 1;
+                    placeholder: T.log.search;
+                    text <=> Log.search;
+                    edited => { root.filter(); }
+                }
+            }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 6px;
+            vertical-stretch: 1;
+            list := ListView {
+                scrolled => { root.follow = self.content-y <= self.visible-height - self.content-height + 18px; }
+                for line in Log.lines: Text {
+                    x: 8px;
+                    height: 18px;
+                    text: line.text;
+                    font-size: Theme.small;
+                    color: Theme.tone(line.tone);
+                    vertical-alignment: center;
+                }
+            }
+            if Log.lines.length == 0 && (Log.level != "all" || Log.source != "all" || Log.search != ""): Text {
+                text: T.common.not_found;
+                font-size: Theme.body;
+                color: Theme.muted;
+            }
+        }
+    }
+}

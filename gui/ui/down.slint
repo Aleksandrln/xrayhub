@@ -1,7 +1,9 @@
 // Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и
 // окно-уведомление поверх других программ (DownNotice). В обоих — заголовок и таблица, строка — группа.
 import { T } from "texts.slint";
-import { Theme, Icon, Pic, HintArea, HintLayer } from "theme.slint";
+import { Theme } from "kit/theme.slint";
+import { Icon, Pic, Divider } from "kit/basic.slint";
+import { HintArea, HintLayer } from "kit/hints.slint";
 
 // other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
 export struct DownCard {
@@ -43,10 +45,7 @@ component DownServer inherits HorizontalLayout {
     in property <length> name-width;  // не больше
     in property <color> ink: Theme.text;
     spacing: 7px;
-    VerticalLayout {
-        alignment: center;
-        Pic { source: root.flag; }
-    }
+    Pic { source: root.flag; }
     DownText {
         max-width: root.name-width;
         text: root.name;
@@ -91,13 +90,10 @@ component DownAction inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         spacing: 8px;
-        VerticalLayout {
-            alignment: center;
-            Icon {
-                source: @image-url("icons/go.svg");
-                size: 14px;
-                tint: root.card.left ? Theme.green : Theme.accent;
-            }
+        Icon {
+            source: @image-url("icons/go.svg");
+            size: 14px;
+            tint: root.card.left ? Theme.green : Theme.accent;
         }
         DownServer {
             horizontal-stretch: 1;
@@ -150,9 +146,8 @@ component DownTable inherits Rectangle {
         y: i * Sizes.row;
         height: Sizes.row;
         background: area.has-hover ? Theme.hover : transparent;
-        Rectangle {
+        Divider {
             y: 0;
-            height: 1px;
             background: Theme.edge;
         }
         area := TouchArea {

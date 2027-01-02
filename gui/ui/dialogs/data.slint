@@ -1,0 +1,85 @@
+// Данные диалогов: глобал Dialogs. Открытый диалог — Dialogs.open; поверх него — цель правила, выбор приложения и
+// подтверждение.
+import { ListRow } from "../kit/list.slint";
+import { Side } from "../kit/menu.slint";
+
+// Строка «Сведений»: подпись и значение.
+export struct InfoRow {
+    label: string,
+    value: string,
+}
+
+export global Dialogs {
+    in-out property <string> open;  // sub, rule, info, backup; "" — закрыт
+    in property <string> title;
+    in property <string> ok-text;
+    in-out property <string> error;
+    in property <bool> can-browse;
+    // подписка
+    in-out property <string> url;
+    in-out property <string> sub-name;
+    in-out property <string> ua;
+    in-out property <string> hwid;
+    // правило
+    in-out property <string> rule-name;
+    in property <bool> rule-site;  // правило адресов и сетей (хосты, IP, порты), иначе приложений
+    in-out property <string> procs;
+    in property <string> procs-note;  // у каких exe уже есть правило и куда они перейдут
+    in-out property <bool> rule-children;  // правило приложений действует и на запущенные ими процессы
+    in-out property <bool> rule-over-parent;  // оно важнее правила запустившей программы (не Rule.obey)
+    in-out property <string> domains;
+    in-out property <string> ip;
+    in-out property <string> ports;
+    in-out property <bool> rule-tun;  // правило адресов и сетей действует на трафик TUN
+    in-out property <bool> rule-ports;  // и на трафик портов групп
+    in property <string> action-text;  // выбранное действие: группа, «Напрямую», «Блокировать», «Новая группа · сервер»
+    in property <string> action-port;  // ":порт" выбранной группы
+    in property <image> action-flag;  // флаг сервера новой группы
+    in property <bool> action-has-flag;
+    // цель правила: заголовок, "" — закрыто
+    in-out property <string> target;
+    in property <[ListRow]> target-items;
+
+    in property <[InfoRow]> info-rows;
+    // архив настроек: части, файл; backup-load — загрузка, backup-has-* — часть есть в архиве
+    in property <bool> backup-load;
+    in-out property <string> backup-path;
+    in-out property <bool> backup-settings;
+    in-out property <bool> backup-subs;
+    in-out property <bool> backup-servers;
+    in-out property <bool> backup-replace-subs;
+    in-out property <bool> backup-replace-groups;
+    in-out property <bool> backup-groups;
+    in property <bool> backup-has-settings;
+    in property <bool> backup-has-subs;
+    in property <bool> backup-has-servers;
+    in property <bool> backup-has-groups;
+    // выбор приложения
+    in-out property <bool> picker;
+    in-out property <string> picker-query;
+    in property <[ListRow]> picker-items;
+    // подтверждение
+    in property <string> confirm-title;
+    in-out property <string> confirm;  // текст; "" — закрыто
+    in property <string> confirm-ok;
+    callback ok();
+    callback cancel();
+    callback generate-hwid();
+    callback browse();
+    callback browse-folder();
+    callback running();
+    callback procs-edited();
+    callback action-pick();
+    callback picker-searched(string);
+    callback picker-picked(string);
+    callback confirmed();
+    callback target-picked(string);
+
+    // закрыть окно цели и панель серверов рядом с ним
+    public function close-target() {
+        target = "";
+        Side.shown = false;
+    }
+    callback info-copy(int);
+    callback backup-browse();
+}

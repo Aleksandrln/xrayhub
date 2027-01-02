@@ -1,8 +1,10 @@
 // Список пунктов: общий у меню, бокового списка, «Через» и выбора приложения. Строки строит ItemList
 // (gui/kit/menu.py), высоты строк — там же (_*_H).
 import { ListView } from "std-widgets.slint";
-import { T } from "texts.slint";
-import { Theme, Icon, Pic, Dot, AppTile, EscScope, PromptLine, ScrollThumb } from "theme.slint";
+import { Theme } from "theme.slint";
+import { Icon, Pic, Dot, AppTile, Divider, Label } from "basic.slint";
+import { PromptLine } from "inputs.slint";
+import { ScrollThumb } from "scroll.slint";
 
 // Строка списка: id — ключ пункта в Python. kind: item — пункт, sep — разделитель, label — заголовок раздела,
 // note — пояснение мелким текстом, fold — заголовок сворачиваемого раздела (right — число пунктов), app — процесс.
@@ -38,65 +40,6 @@ export struct ListRow {
     running: bool,
 }
 
-// Меню: заголовок (title) или шапка (head-*: имя, плашка состояния, строка под ними; head-tags — метки после имени,
-// head-more — нажимаемая метка «+N» за ними ("" — нет), head-more-hint — её подсказка; head-delete — подсказка корзины,
-// "" — без корзины). height — высота содержимого, её считает Python по пунктам.
-// shown — меню открыто: по нему подсвечивается то, что его открыло; active — пункт, чей боковой список открыт.
-// beside — меню справа от нажатой IconButton (Anchor.right), первый пункт напротив неё: first-mid — середина первого
-// пункта от верха меню, её считает Python.
-export global Menu {
-    in-out property <string> title;
-    in-out property <string> head-name;
-    in-out property <string> head-status;
-    in-out property <string> head-tone;
-    in-out property <string> head-detail;
-    in-out property <[string]> head-tags;
-    in-out property <string> head-more;
-    in-out property <string> head-more-hint;
-    in-out property <string> head-delete;
-    in-out property <[ListRow]> items;
-    in-out property <length> height;
-    in-out property <bool> shown;
-    in-out property <string> active;
-    in-out property <bool> beside;
-    in-out property <length> first-mid;
-    callback picked(string);
-    callback head-deleted();
-    callback head-more-clicked();
-}
-
-// Боковой список (SidePanel, gui/side.py) у пункта меню, строки диалога или кнопки: справа от x, без места справа —
-// слева от left; верх — y, ставится при открытии (serial) и дальше не двигается: сворачивание раздела меняет только
-// низ. height — высота содержимого (поле поиска search, строки), её считает Python.
-export global Side {
-    in-out property <bool> shown;
-    in-out property <length> x;
-    in-out property <length> left;
-    in-out property <length> y;
-    in-out property <int> serial;
-    in-out property <[ListRow]> items;
-    in-out property <length> height;
-    in-out property <bool> search;
-    in-out property <string> query;
-    in-out property <string> placeholder;
-    callback picked(string);
-    callback searched(string);
-}
-
-// Заголовок меню (высота — TITLE_H в gui/kit/menu.py).
-export component MenuTitle inherits HorizontalLayout {
-    in property <string> text;
-    height: 26px;
-    padding-left: 8px;
-    Text {
-        text: root.text;
-        font-size: Theme.small;
-        color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 // Строка списка. hover — фон под курсором (зависит от фона списка), active — рядом открыт её список или панель.
 component ListItem inherits Rectangle {
     in property <ListRow> e;
@@ -114,10 +57,7 @@ component ListItem inherits Rectangle {
         : root.live && (area.has-hover || root.active) ? root.hover : transparent;
     border-width: e.selected ? 1px : 0;
     border-color: Theme.accent;
-    if e.kind == "sep": Rectangle {
-        height: 1px;
-        background: Theme.border;
-    }
+    if e.kind == "sep": Divider { }
     if e.kind == "note": Text {
         x: 10px;
         width: parent.width - 20px;
@@ -127,7 +67,7 @@ component ListItem inherits Rectangle {
         wrap: word-wrap;
         vertical-alignment: center;
     }
-    if e.kind == "label": Text {
+    if e.kind == "label": Label {
         x: 10px;
         y: 6px;
         width: parent.width - 20px;
@@ -135,25 +75,19 @@ component ListItem inherits Rectangle {
         text: root.e.text;
         font-size: Theme.tiny;
         color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
     }
     if e.kind == "fold": HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
         Icon {
-            source: root.e.folded ? @image-url("icons/caret-right.svg") : @image-url("icons/caret.svg");
+            source: root.e.folded ? @image-url("../icons/caret-right.svg") : @image-url("../icons/caret.svg");
             size: 14px;
             tint: Theme.accent;
         }
-        Text {
+        Label {
             text: root.e.text;
-            font-size: Theme.body;
             font-weight: 700;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
         Text {
@@ -218,12 +152,12 @@ component ListItem inherits Rectangle {
         if root.e.checked || root.e.submenu || root.e.right != "": Rectangle {
             width: 14px;
             if root.e.checked: Icon {
-                source: @image-url("icons/check.svg");
+                source: @image-url("../icons/check.svg");
                 size: 14px;
                 tint: Theme.accent;
             }
             if root.e.submenu: Icon {
-                source: @image-url("icons/caret-right.svg");
+                source: @image-url("../icons/caret-right.svg");
                 size: 14px;
             }
         }
@@ -260,27 +194,21 @@ component ListItem inherits Rectangle {
                 }
             }
         }
-        Text {
+        Label {
             text: root.e.text;
-            font-size: Theme.body;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
-        if root.e.hint != "": Text {
+        if root.e.hint != "": Label {
             text: root.e.hint;
             font-size: Theme.small;
             color: Theme.grey;
-            vertical-alignment: center;
-            overflow: elide;
             max-width: 130px;
             horizontal-stretch: 0;
         }
         Rectangle {
             width: 14px;
             if root.e.checked: Icon {
-                source: @image-url("icons/check.svg");
+                source: @image-url("../icons/check.svg");
                 size: 14px;
                 tint: Theme.accent;
             }
@@ -438,58 +366,6 @@ export component ItemList inherits VerticalLayout {
             color: Theme.muted;
             wrap: word-wrap;
             vertical-alignment: center;
-        }
-    }
-}
-
-// Рамка меню и бокового списка. Щелчок мимо пунктов и прокрутка без списка (или на его краю) их не закрывают и не
-// уходят к окну под ними.
-export component MenuFrame inherits Rectangle {
-    in property <length> inset;
-    background: Theme.badge;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: Theme.edge;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: Theme.shadow;
-    TouchArea {
-        scroll-event(e) => { accept }
-    }
-    VerticalLayout {
-        padding: root.inset;
-        @children
-    }
-}
-
-// Боковой список (глобал Side) в окне area-width × area-height. Esc и пункт без keep закрывают список; щелчок мимо —
-// слой под ним (app.slint).
-export component SidePanel inherits EscScope {
-    in property <length> area-width;
-    in property <length> area-height;
-    property <length> top;
-    property <int> serial: Side.serial;
-    changed serial => { root.place(); }
-    init => { root.place(); }
-    // верх — при открытии: сворачивание раздела меняет только низ
-    function place() {
-        root.top = max(8px, min(Side.y, root.area-height - Side.height - 20px));
-    }
-    x: Side.x + self.width <= root.area-width - 8px ? Side.x : max(8px, Side.left - self.width);
-    y: root.top;
-    width: 360px;
-    height: min(Side.height + 12px, root.area-height - root.top - 8px);
-    escape => { Side.shown = false; }
-    MenuFrame {
-        inset: 6px;
-        ItemList {
-            items: Side.items;
-            search: Side.search;
-            placeholder: Side.placeholder;
-            query <=> Side.query;
-            empty: T.common.not_found;
-            hover: Theme.border;
-            picked(e) => { Side.picked(e.id); }
-            searched(text) => { Side.searched(text); }
         }
     }
 }
