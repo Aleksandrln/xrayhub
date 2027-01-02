@@ -10,6 +10,13 @@ from common.texts import T
 from .errors import LinkError
 from .models import Server, flatten, main_outbound, ob_address
 
+# Виды масок finalmask, которые знает xray из сборки (deploy/config/cores.toml).
+_MASKS = {
+    "tcp": {"filter", "header-custom", "fragment", "sudoku", "xmc"},
+    "udp": {"filter", "header-custom", "mkcp-legacy", "noise", "salamander", "sudoku", "xdns", "xicmp", "realm",
+            "udphop"},
+}
+
 
 def _b64decode(s: str) -> bytes:
     s = "".join(s.split())
@@ -35,6 +42,28 @@ def _tls(q: dict, server_name: str | None) -> dict:
         "pinnedPeerCertSha256": q.get("pcs") or q.get("pinSHA256"),
         "verifyPeerCertByName": q.get("vcn"),
     })
+
+
+def _finalmask(text: str) -> dict:
+    """Маскировка трафика из параметра fm: JSON блока finalmask. Вид маски проверяется здесь: xray с неизвестным не
+    запускается, и общий процесс пинга не проверил бы ни одного сервера."""
+    try:
+        fm = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise LinkError(T.parse.fm_json.format(error=e)) from e
+    if not isinstance(fm, dict):
+        raise LinkError(T.parse.fm_json.format(error=text[:40]))
+    for net, known in _MASKS.items():
+        masks = fm.get(net)
+        if masks is None:
+            continue
+        if not isinstance(masks, list):
+            raise LinkError(T.parse.fm_json.format(error=net))
+        for mask in masks:
+            kind = mask.get("type") if isinstance(mask, dict) else None
+            if str(kind).lower() not in known:
+                raise LinkError(T.parse.fm_mask.format(net=net, kind=kind))
+    return fm
 
 
 def _stream(q: dict, address: str) -> dict:
@@ -84,6 +113,8 @@ def _stream(q: dict, address: str) -> dict:
             "spiderX": q.get("spx"),
             "mldsa65Verify": q.get("pqv"),
         })
+    if q.get("fm") and (fm := _finalmask(q["fm"])):
+        ss["finalmask"] = fm
     return ss
 
 
