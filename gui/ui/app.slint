@@ -30,6 +30,7 @@ export global Status {
     callback toast-act();
     callback down-act(string);   // id группы
     callback down-open(string);  // щелчок мимо кнопки
+    callback down-close();
     callback restart-core();
     callback routing-changed(bool);
 }
@@ -338,6 +339,7 @@ export component MainWindow inherits Window {
         border-color: Theme.border;
         drop-shadow-blur: 12px;
         drop-shadow-color: Theme.shadow;
+        TouchArea { }  // щелчок мимо кнопки не проходит к тому, что под тостом
         row := HorizontalLayout {
             padding-left: 12px;
             padding-right: 6px;
@@ -376,6 +378,7 @@ export component MainWindow inherits Window {
         view: view;
         act(id) => { Status.down-act(id); }
         open(id) => { Status.down-open(id); }
+        close => { Status.down-close(); }
     }
 
     DialogLayer { }

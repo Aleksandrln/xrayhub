@@ -1,16 +1,17 @@
-// Группы, рабочий сервер которых не отвечает: тост в окне (DownToast) и окно-уведомление поверх других программ
+// Группы, рабочий сервер которых не отвечает или не отвечал, и с него ушли (left): тост в окне (DownToast) и окно-уведомление поверх других программ
 // (DownNotice). В обоих — заголовок и таблица, строка — группа.
 import { T } from "texts.slint";
 import { Theme, Icon, Pic } from "theme.slint";
 
-// spare — на какой сервер перейти, "" — не на что, почему — note.
+// other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
 export struct DownCard {
     id: string,  // группы
     group: string,
     name: string,
     flag: image,
-    spare: string,
-    spare_flag: image,
+    left: bool,
+    other: string,
+    other_flag: image,
     ping: string,
     ping_tone: string,
     note: string,
@@ -20,6 +21,7 @@ export struct DownCard {
 // считало бы, что он всё ещё над кнопкой.
 export struct DownView {
     cards: [DownCard],
+    down: int,     // групп, где неотвечающий сервер ещё рабочий
     more: string,  // «ещё N»: групп больше, чем строк
 }
 
@@ -34,6 +36,7 @@ component DownServer inherits HorizontalLayout {
     in property <image> flag;
     in property <string> name;
     in property <length> name-width;  // не больше
+    in property <color> ink: Theme.text;
     spacing: 7px;
     VerticalLayout {
         alignment: center;
@@ -43,7 +46,7 @@ component DownServer inherits HorizontalLayout {
         max-width: root.name-width;
         text: root.name;
         font-weight: 600;
-        color: Theme.text;
+        color: root.ink;
         overflow: elide;
     }
 }
@@ -70,8 +73,8 @@ component DownButton inherits Rectangle {
             }
         }
         DownServer {
-            flag: root.card.spare_flag;
-            name: root.card.spare;
+            flag: root.card.other_flag;
+            name: root.card.other;
             name-width: root.name-width;
         }
         DownText {
@@ -88,7 +91,9 @@ component DownButton inherits Rectangle {
     }
 }
 
-component OpenButton inherits Rectangle {
+// «Открыть», «Вернуть».
+component TextButton inherits Rectangle {
+    in property <string> text;
     callback clicked();
     width: label.preferred-width + 22px;
     border-radius: 7px;
@@ -96,13 +101,40 @@ component OpenButton inherits Rectangle {
     border-width: 1px;
     border-color: area.has-hover ? Theme.line : Theme.edge;
     label := DownText {
-        text: T.health.open;
+        text: root.text;
         font-weight: 600;
         color: Theme.text;
     }
     area := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+// «✓ новый сервер, Вернуть».
+component LeftCell inherits HorizontalLayout {
+    in property <DownCard> card;
+    in property <length> name-width;
+    callback back();
+    padding-left: 11px;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            source: @image-url("icons/check.svg");
+            size: 14px;
+            tint: Theme.green;
+        }
+    }
+    DownServer {
+        horizontal-stretch: 1;
+        flag: root.card.other_flag;
+        name: root.card.other;
+        name-width: root.name-width;
+    }
+    TextButton {
+        text: T.section.revert;
+        clicked => { root.back(); }
     }
 }
 
@@ -122,8 +154,8 @@ component DownTitle inherits HorizontalLayout {
     alignment: start;
     spacing: 8px;
     DownText {
-        text: root.view.cards.length == 1 ? T.health.title_one : T.health.title;
-        color: Theme.red;
+        text: root.view.down == 0 ? T.health.switched : root.view.down == 1 ? T.health.title_one : T.health.title;
+        color: root.view.down == 0 ? Theme.green : Theme.red;
     }
     DownText { text: root.view.more; }
 }
@@ -168,6 +200,7 @@ component DownTable inherits Rectangle {
                 height: root.line;
                 flag: card.flag;
                 name: card.name;
+                ink: card.left ? Theme.muted : Theme.text;
                 name-width: root.name-width;
             }
         }
@@ -176,12 +209,17 @@ component DownTable inherits Rectangle {
                 height: root.line;
                 padding-top: 5px;
                 padding-bottom: 4px;
-                if card.spare != "": DownButton {
+                if card.left: LeftCell {
+                    card: card;
+                    name-width: root.name-width;
+                    back => { root.act(card.id); }
+                }
+                if !card.left && card.other != "": DownButton {
                     card: card;
                     name-width: root.name-width;
                     clicked => { root.act(card.id); }
                 }
-                if card.spare == "": DownText {
+                if card.other == "": DownText {
                     text: card.note;
                     horizontal-alignment: right;
                 }
@@ -193,13 +231,15 @@ component DownTable inherits Rectangle {
 export component DownToast inherits Rectangle {
     in property <DownView> view;
     callback act(string);   // id группы
-    callback open(string);  // щелчок мимо кнопки
+    callback open(string);  // щелчок по строке мимо кнопки
+    callback close();
     width: face.preferred-width;
     height: face.preferred-height;
     border-radius: 10px;
     background: Theme.badge;
     drop-shadow-blur: 12px;
     drop-shadow-color: Theme.shadow;
+    TouchArea { }  // щелчок и наведение не проходят к тому, что под тостом
     face := Rectangle {
         border-radius: 10px;
         clip: true;
@@ -207,7 +247,10 @@ export component DownToast inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 padding-left: 14px;
+                padding-right: 10px;
+                spacing: 8px;
                 DownTitle { view: root.view; }
+                CloseButton { clicked => { root.close(); } }
             }
             DownTable {
                 cards: root.view.cards;
@@ -249,7 +292,10 @@ export component DownNotice inherits Window {
                 padding-bottom: 6px;
                 spacing: 8px;
                 DownTitle { view: view; }
-                OpenButton { clicked => { root.open(view.cards[0].id); } }
+                TextButton {
+                    text: T.health.open;
+                    clicked => { root.open(view.cards[0].id); }
+                }
                 CloseButton { clicked => { root.dismiss(); } }
             }
             DownTable {
@@ -267,6 +313,6 @@ export component DownNotice inherits Window {
     Rectangle {
         x: 0;
         width: 3px;
-        background: Theme.red;
+        background: root.views[0].down == 0 ? Theme.green : Theme.red;
     }
 }

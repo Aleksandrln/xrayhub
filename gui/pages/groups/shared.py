@@ -164,7 +164,10 @@ def _on_undo_free(win: MainWindow, change: FreeChange) -> None:
 
 
 def undo_free(win: MainWindow, change: FreeChange) -> None:
-    """Тост замены свободного сервера с «Вернуть»."""
+    """Тост замены свободного сервера с «Вернуть». Прежний не отвечал — вместо него сообщение о нём: возвращает
+    оттуда."""
+    if win.offers_back(change.group_id, change.working):
+        return
     old, new = map(plain_name, (change.old_name, change.new_name))
     win.toast(T.section.free_changed.format(old=old, new=new), GREEN,
               (T.section.revert, lambda: _on_undo_free(win, change)))

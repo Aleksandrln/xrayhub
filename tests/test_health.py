@@ -14,6 +14,7 @@ from fakes import FakeCore, FakeFronts, drain, servers
 from gui import notice, window
 from gui.kit.theme import GREEN, RED, YELLOW
 from gui.pages.groups.counters import Counters
+from gui.pages.groups.shared import undo_free
 from gui.present import group_status, rule_target, switch_status
 from gui.tray import tray_menu
 
@@ -318,10 +319,11 @@ def faces(net, monkeypatch):
     n.alerts = win._alerts = notice.DownAlerts(win, SimpleNamespace(DownNotice=lambda: face))
 
     def cards(views):
-        return [(c["group"], c["name"], c["spare"]) for v in views for c in v["cards"]]
+        """У группы, которая ушла с неотвечающего сервера, — ещё "left"."""
+        return [(c["group"], c["name"], c["other"], *["left"] * c["left"]) for v in views for c in v["cards"]]
 
     n.toast = lambda: cards(status.down)
-    n.notice = lambda: cards(face.views) if n.alerts._notice._groups else []
+    n.notice = lambda: cards(face.views) if n.alerts._notice.shown else []
     return n
 
 
@@ -336,12 +338,12 @@ def test_down_rows(net, monkeypatch):
     assert down.update() and not down.update()
     first, second = down.model()[0]["cards"]
     ping = T.units.ms.format(n=5)
-    assert [first[k] for k in ("group", "name", "spare", "ping", "ping_tone")] == ["g", "a", "b", ping, GREEN]
-    assert [second[k] for k in ("group", "name", "spare", "note")] == ["h", "a", "", T.health.no_spare]
+    assert [first[k] for k in ("group", "name", "other", "ping", "ping_tone")] == ["g", "a", "b", ping, GREEN]
+    assert [second[k] for k in ("group", "name", "other", "note")] == ["h", "a", "", T.health.no_spare]
     net.g.locked = True
     assert down.update()
     first = down.model()[0]["cards"][0]
-    assert (first["spare"], first["note"]) == ("", T.health.locked)
+    assert (first["other"], first["note"]) == ("", T.health.locked)
     down._rows *= 4
     view = down.model()[0]
     assert len(view["cards"]) == 5 and view["more"] == T.groups.more.format(n=3)
@@ -379,8 +381,8 @@ def test_where_shown(net, faces):
 
 
 def test_toast_on_open(net, faces):
-    """Пользователь перешёл в окно, а сервер не сменён — тост вместо уведомления, по одному на переход. Сменил —
-    строки нет; другой тост («Вернуть») не затирается, этот — после него."""
+    """Пользователь перешёл в окно, а сервер не сменён — тост вместо уведомления, по одному на переход; другой тост
+    («Вернуть») не затирается, этот — после него. Группу выключили — строки нет; крестик убирает весь тост."""
     win, alerts, rows = faces.win, faces.alerts, [("g", "a", "b"), ("h", "a", "")]
     net.up = {"b"}
     net.tick()
@@ -405,39 +407,138 @@ def test_toast_on_open(net, faces):
     alerts.open(net.h.id)   # «Открыть» в уведомлении, пункт меню трея
     assert faces.calls[-2:] == ["up", net.h.id] and faces.toast() == rows and not faces.status.toast
     alerts._on_act(net.g.id)
-    assert net.g.working == net.b.id and faces.toast() == rows[1:]
+    left = [("g", "a", "b", "left"), rows[1]]
+    assert net.g.working == net.b.id and faces.toast() == left
     alerts._on_open(net.h.id)   # щелчок по строке
-    assert faces.calls[-1] == net.h.id and faces.toast() == rows[1:]
+    assert faces.calls[-1] == net.h.id and faces.toast() == left
     net.c.groups.set_enabled(net.h.id, False)
+    alerts.refresh()
+    assert faces.toast() == left[:1]
+    alerts._on_close()
     alerts.refresh()
     assert faces.toast() == []
 
 
 def test_notice_window(net, faces):
-    """Уведомление: кнопка меняет сервер группы, не открывая окно, строки остальных остаются; под курсором не
-    исчезает; сервер снова отвечает — закрывается."""
-    n = faces.alerts._notice
-    n.show()
-    n.refresh()
+    """Уведомление: кнопка меняет сервер группы, не открывая окно, и становится «Вернуть»; та возвращает и сервер, и
+    прежнюю строку; под курсором не исчезает; сервер снова отвечает — закрывается."""
+    n, alerts, rows = faces.alerts._notice, faces.alerts, [("g", "a", "b"), ("h", "a", "")]
+    alerts.tell()
+    alerts.refresh()
     assert faces.calls == []   # серверы отвечают
     net.up = {"b"}
     net.tick()
-    n.show()
-    n.show()
-    assert faces.calls == ["show"] and faces.notice() == [("g", "a", "b"), ("h", "a", "")]
+    alerts.tell()
+    alerts.tell()
+    assert faces.calls == ["show"] and faces.notice() == rows
     faces.hovered = True
     faces.timers[-1]()
     assert faces.calls == ["show"]
+    asked = len(faces.timers)
     n._on_act(net.g.id)
     assert faces.calls == ["show", net.g.id] and net.g.working == net.b.id
-    assert faces.notice() == [("h", "a", "")]
+    assert faces.notice() == [("g", "a", "b", "left"), rows[1]] and len(faces.timers) == asked + 1
+    n._on_act(net.g.id)
+    assert net.g.working == net.a.id and faces.notice() == rows
     net.up = {"a", "b"}
-    net.tick(h=REPLY)
-    n.refresh()
-    assert faces.calls[2:] == ["hide"]
-    n.refresh()
+    net.tick(g=REPLY, h=REPLY)
+    net.tick(g=REPLY, h=REPLY)
+    alerts.refresh()
+    assert faces.calls[3:] == ["hide"]
+    alerts.refresh()
     n.hide()
-    assert faces.calls[2:] == ["hide"]
+    assert faces.calls[3:] == ["hide"]
+
+
+def test_back_checked_again(net, faces):
+    """Вернули неотвечающий сервер: строка видна и пока он проверяется; ответил — исчезает."""
+    net.h.enabled = False
+    net.c.sync()
+    net.up, faces.front = {"b"}, True
+    net.tick()
+    faces.alerts.tell()
+    faces.alerts._on_act(net.g.id)
+    net.c.sync()
+    net.tick()
+    faces.alerts.refresh()
+    assert faces.toast() == [("g", "a", "b", "left")]
+    faces.alerts._on_act(net.g.id)
+    net.c.sync()
+    assert net.state() == Health.CHECKING and faces.toast() == [("g", "a", "b")]
+    faces.alerts.refresh()
+    assert faces.toast() == [("g", "a", "b")]
+    net.up.add("a")
+    net.tick()
+    faces.alerts.refresh()
+    assert net.state() == Health.OK and faces.toast() == []
+
+
+def test_back_while_core_switches(net, faces, monkeypatch):
+    """Вернули сервер, который не отвечает и в другой группе, а ядро ещё ведёт группу через замену: строка та же."""
+    net.up, faces.front = {"b"}, True
+    net.tick()
+    faces.alerts.tell()
+    rows = faces.toast()
+    faces.alerts._on_act(net.g.id)
+    net.c.sync()
+    monkeypatch.setattr(net.c.ports, "held", lambda: {net.g.id: net.b.id, net.h.id: net.a.id})
+    faces.alerts._on_act(net.g.id)
+    faces.alerts.refresh()
+    assert net.state() == Health.DOWN and faces.toast() == rows
+
+
+def test_left_in_window(net, faces):
+    """С неотвечающего сервера ушли щелчком в окне, тоста о нём уже нет — он появляется с «Вернуть». Ушли с
+    работающего или уведомления выключены — нет; закрылся — вернуться уже нельзя."""
+    alerts, back = faces.alerts, [("g", "a", "b", "left")]
+    faces.front = True
+
+    def go(server):
+        net.c.groups.pick(net.g.id, server.id)
+        net.c.sync()
+        alerts.refresh()
+        return [x for x in faces.toast() if x[0] == "g"]
+
+    net.tick()
+    alerts.refresh()
+    assert go(net.b) == go(net.a) == []
+    net.up = {"b"}
+    net.tick()
+    alerts.refresh()
+    assert faces.toast() == [] and go(net.b) == back
+    assert go(net.a) == [("g", "a", "b")]
+    net.tick()
+    faces.win._on_toast_timeout()
+    net.c.store.settings.notify_down = False
+    assert go(net.b) == []
+    net.c.store.settings.notify_down = True
+    alerts.refresh()
+    assert faces.toast() == []
+
+
+def test_back_to_replaced_free(net, faces):
+    """Неотвечающий свободный сервер заменён другим: «Вернуть» — в сообщении о нём, а не в отдельном тосте, и ставит
+    его в слот снова. Закреплённый убран из группы — возвращать некуда."""
+    c, g = net.c, net.g
+    c.store.groups[:] = [g]
+    g.pinned, g.free, faces.front, net.up = [], c.store.catalog.ref(net.a), True, {"b"}
+    c.sync()
+    net.tick()
+    faces.alerts.refresh()
+    undo_free(faces.win, c.groups.set_free(g.id, net.b))
+    assert faces.toast() == [("g", "a", "b", "left")] and not faces.status.toast and g.free.server_id == net.b.id
+    faces.alerts._on_act(g.id)
+    assert (g.free.server_id, g.working) == (net.a.id, net.a.id) and [x[:2] for x in faces.toast()] == [("g", "a")]
+    change = c.groups.set_free(g.id, net.b)
+    faces.alerts.refresh()
+    assert not faces.win.offers_back(g.id, net.b.id)   # замена другого сервера: у неё свой тост
+    c.groups.revert_free(change)
+    c.groups.pin(g.id)
+    c.groups.add_pinned(g.id, net.b)
+    faces.alerts.refresh()
+    c.groups.remove_server(g.id, net.a.id)
+    faces.alerts.refresh()
+    assert g.working == net.b.id and faces.toast() == []
 
 
 def test_shown_in_rules_and_tray(net):

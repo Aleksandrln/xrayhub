@@ -119,6 +119,10 @@ class MainWindow:
         self._alerts.clear_toast()
         self._toast_timer.start(slint.TimerMode.SingleShot, _TOAST, self._on_toast_timeout)
 
+    def offers_back(self, group_id: str, server_id: str) -> bool:
+        """С сервера группы ушли, и вернуться на него предлагает сообщение о неотвечающих (DownAlerts)."""
+        return self._alerts.offers_back(group_id, server_id)
+
     def menu(self, items: list[MenuItem], title: str = "", head: MenuHead | None = None, beside: bool = False) -> None:
         """Меню у точки Anchor (кнопка или правый клик, которые его открыли). head — шапка вместо title; beside —
         справа от нажатой IconButton, первый пункт напротив неё."""

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -30,34 +30,35 @@ _LINGER = timedelta(seconds=2)   # ещё столько — после того
 
 @dataclass(frozen=True)
 class _DownGroup:
-    """Рабочий сервер группы не отвечает: server — он; spare — самый быстрый из остальных и его пинг, None — замены нет
-    или группа с замком."""
+    """Рабочий сервер группы не отвечает: server — он, was_free — был в свободном слоте. now — на какой с него ушли,
+    None — он ещё рабочий; spare — самый быстрый из остальных и его пинг, None — замены нет или группа с замком."""
     group: Group
     server: Server
-    spare: tuple[int, Server] | None
+    was_free: bool
+    now: Server | None = None
+    spare: tuple[int, Server] | None = None
 
     @property
-    def key(self) -> tuple[str, str, str]:
+    def key(self) -> tuple[str, str, str, str]:
         """Меняется — сообщение пора перерисовать; новый пинг той же замены — не повод."""
-        return self.group.id, self.server.id, self.spare[1].id if self.spare else ""
+        return (self.group.id, self.server.id, self.now.id if self.now else "", self.spare[1].id if self.spare else "")
 
     @property
     def card(self) -> dict:
         """Поля DownCard (down.slint)."""
-        card = {"id": self.group.id, "group": group_title(self.group), "name": plain_name(self.server.name),
-                "flag": flag(split_flag(self.server.name)[0]), "spare": "", "spare_flag": flag(""), "ping": "",
-                "ping_tone": "", "note": T.health.locked if self.group.locked else T.health.no_spare}
-        if self.spare:
-            ms, srv = self.spare
-            ping, tone = ping_text(ms)
-            card |= {"spare": plain_name(srv.name), "spare_flag": flag(split_flag(srv.name)[0]), "ping": ping,
-                     "ping_tone": tone}
-        return card
+        ms, other = self.spare or (False, self.now)
+        ping, tone = ping_text(ms)
+        return {"id": self.group.id, "group": group_title(self.group), "name": plain_name(self.server.name),
+                "flag": flag(split_flag(self.server.name)[0]), "left": bool(self.now),
+                "other": plain_name(other.name) if other else "",
+                "other_flag": flag(split_flag(other.name)[0] if other else ""), "ping": ping, "ping_tone": tone,
+                "note": T.health.locked if self.group.locked else T.health.no_spare}
 
 
 class _DownGroups:
-    """Группы одного сообщения, пусто — оно скрыто. Своя строка у каждой: замена у каждой своя, даже если сервер
-    общий. Сменили сервер или он снова отвечает — строки нет."""
+    """Группы сообщения, одни на тост и уведомление. Своя строка у каждой: замена у каждой своя, даже если сервер
+    общий. С неотвечающего сервера ушли — строка остаётся, чтобы на него можно было вернуться; вернулись — она снова
+    прежняя, пока проверка не покажет, что сервер отвечает."""
 
     def __init__(self, win: MainWindow) -> None:
         self._win = win
@@ -66,95 +67,110 @@ class _DownGroups:
     def __bool__(self) -> bool:
         return bool(self._rows)
 
-    def update(self) -> bool:
-        """Взять нынешние; False — те же группы и замены, перерисовывать нечего."""
-        ctrl, was = self._win.ctrl, self._rows
-        self._rows = [_DownGroup(g, srv, None if g.locked else ctrl.probe.spare(g)) for g in ctrl.store.groups
-                      if ctrl.health.state(g.working) == Health.DOWN and g in ctrl.health.groups(g.working)
-                      and (srv := ctrl.store.catalog.resolve(g))]
-        return [x.key for x in was] != [x.key for x in self._rows]
+    @property
+    def left(self) -> bool:
+        """С какого-то из неотвечающих серверов ушли."""
+        return any(x.now for x in self._rows)
 
-    def clear(self) -> None:
-        self._rows = []
+    def update(self) -> bool:
+        """Взять нынешние; False — те же группы и серверы, перерисовывать нечего."""
+        was = {x.group.id: x for x in self._rows}
+        keys = [x.key for x in self._rows]
+        self._rows = [x for g in self._win.ctrl.store.groups if (x := self._group(g, was.get(g.id)))]
+        return keys != [x.key for x in self._rows]
+
+    def _group(self, g: Group, was: _DownGroup | None) -> _DownGroup | None:
+        ctrl = self._win.ctrl
+        if not g.enabled or not (srv := ctrl.store.catalog.resolve(g)):
+            return None
+        same = was is not None and was.server.id == srv.id
+        # прежняя строка — и пока ядро переводит группу на возвращённый сервер, и пока он проверяется
+        if self._down(g) or same and ctrl.health.state(srv.id) in (Health.DOWN, Health.CHECKING):
+            return _DownGroup(g, srv, g.free is not None and g.free.server_id == srv.id,
+                              spare=None if g.locked else ctrl.probe.spare(g))
+        if not was or same or g.locked or not ctrl.store.catalog.find(ctrl.store.catalog.ref(was.server)):
+            return None
+        # закреплённый убрали из группы — возвращать некуда, свободный — встанет на своё место
+        return replace(was, now=srv, spare=None) if was.was_free or g.ref(was.server.id) else None
+
+    def _down(self, g: Group) -> bool:
+        health = self._win.ctrl.health
+        return health.state(g.working) == Health.DOWN and g in health.groups(g.working)
+
+    def forget(self) -> None:
+        """Сообщение закрылось: вернуться уже нельзя, остаются только неотвечающие сейчас."""
+        self._rows = [x for x in self._rows if not x.now and self._down(x.group)]
 
     def model(self) -> slint.ListModel:
         """[DownView] (down.slint)."""
         more = len(self._rows) - _ROWS
-        return ui.model([{"cards": [x.card for x in self._rows[:_ROWS]],
+        return ui.model([{"cards": [x.card for x in self._rows[:_ROWS]], "down": sum(not x.now for x in self._rows),
                           "more": T.groups.more.format(n=more) if more > 0 else ""}] if self._rows else [])
 
     def switch(self, group_id: str) -> bool:
-        """Перевести группу на замену; False — её нет."""
-        if spare := next((x.spare for x in self._rows if x.group.id == group_id), None):
-            self._win.ctrl.groups.pick(group_id, spare[1].id)
-            self._win.show_group(group_id)
-        return bool(spare)
+        """Кнопка строки: перевести группу на замену или вернуть неотвечающий сервер; False — строки или замены нет."""
+        groups = self._win.ctrl.groups
+        match next((x for x in self._rows if x.group.id == group_id), None):
+            case _DownGroup(server=server, now=Server()):
+                groups.put_back(group_id, server)
+            case _DownGroup(spare=(_, server)):
+                groups.pick(group_id, server.id)
+            case _:
+                return False
+        self._win.show_group(group_id)
+        return True
+
+    def left_from(self, group_id: str, server_id: str) -> bool:
+        return any(x.now and (x.group.id, x.server.id) == (group_id, server_id) for x in self._rows)
 
 
 class _Notice:
-    """Окно-уведомление: одно на программу, все неотвечающие группы — в нём. Кнопка с заменой меняет сервер, не
-    открывая главное окно, «Открыть» — on_open(id группы)."""
+    """Окно-уведомление: одно на программу, все группы сообщения — в нём. on_act(id группы) — кнопка строки: меняет
+    сервер, не открывая главное окно; on_open(id группы) — «Открыть»; on_end — закрылось само или крестиком."""
 
-    def __init__(self, win: MainWindow, module: ModuleType, on_open: Callable[[str], None]) -> None:
-        self._win, self._module, self._on_open = win, module, on_open
+    def __init__(self, win: MainWindow, module: ModuleType, on_act: Callable[[str], None],
+                 on_open: Callable[[str], None], on_end: Callable[[], None]) -> None:
+        self._win, self._module = win, module
+        self._on_act, self._on_open, self._on_end = on_act, on_open, on_end
         self._ui = None   # окно создаётся при первом показе
         self._popup = winpopup.Popup()
         self._timer = slint.Timer()
-        self._groups = _DownGroups(win)
+        self.shown = False
 
-    def show(self) -> None:
+    def show(self, views: slint.ListModel) -> None:
         """Показать или обновить; отсчёт времени — заново."""
-        shown = bool(self._groups)
-        self._groups.update()
-        if self._groups:
-            self._draw()
-            self._timer.start(slint.TimerMode.SingleShot, _SHOWN, self._on_timeout)
-            if not shown:
-                self._popup.watch(self._ui.tall)
-                self._ui.show()
-        elif shown:
-            self._close()
+        self.draw(views)
+        self._timer.start(slint.TimerMode.SingleShot, _SHOWN, self._on_timeout)
+        if not self.shown:
+            self.shown = True
+            self._popup.watch(self._ui.tall)
+            self._ui.show()
 
-    def refresh(self) -> None:
-        """Группы изменились: показанное — обновить, скрытое не появляется."""
-        if self._groups and self._groups.update():
-            if self._groups:
-                self._draw()
-            else:
-                self._close()
-
-    def hide(self) -> None:
-        if self._groups:
-            self._groups.clear()
-            self._close()
-
-    def _draw(self) -> None:
+    def draw(self, views: slint.ListModel) -> None:
         if not self._ui:
             self._ui = self._module.DownNotice()
             self._ui.framed = not winpopup.ROUNDED
             self._win.bind(self._ui, act=self._on_act, open=self._on_open, dismiss=self._on_dismiss)
         ui.retranslate(self._ui)
-        self._ui.views = self._groups.model()
+        self._ui.views = views
 
-    def _close(self) -> None:
+    def hide(self) -> None:
         """Главное окно скрыто — цикл событий завершается, MainWindow.run запускает его снова."""
-        self._timer.stop()
-        self._popup.unwatch()
-        self._ui.hide()
+        if self.shown:
+            self.shown = False
+            self._timer.stop()
+            self._popup.unwatch()
+            self._ui.hide()
 
     def _on_timeout(self) -> None:
         if self._popup.hovered():
             self._timer.start(slint.TimerMode.SingleShot, _LINGER, self._on_timeout)
         else:
-            self.hide()
+            self._on_dismiss()
 
     def _on_dismiss(self) -> None:
         self.hide()
-
-    def _on_act(self, group_id: str) -> None:
-        """Строка группы исчезает, остальные остаются."""
-        if self._groups.switch(group_id):
-            self.refresh()
+        self._on_end()
 
 
 class DownAlerts:
@@ -163,12 +179,14 @@ class DownAlerts:
 
     def __init__(self, win: MainWindow, module: ModuleType) -> None:
         self._win = win
-        self._toast = _DownGroups(win)
-        self._notice = _Notice(win, module, self.open)
+        self._groups = _DownGroups(win)
+        self._toast = False   # тост показан
+        self._notice = _Notice(win, module, self._on_act, self.open, self._on_end)
         self._held = False    # экран занят: сообщить, когда освободится
         self._front = False   # окно впереди других программ
         self._remind = False  # пользователь перешёл в окно: напомнить
-        win.bind(win.ui.Status, down_act=self._on_act, down_open=self._on_open)
+        win.bind(win.ui.Status, down_act=self._on_act, down_open=self._on_open,
+                 down_close=self._on_close)
 
     def tell(self) -> None:
         """Рабочий сервер групп перестал отвечать. Экран занят (игра, видео, блокировка) — уведомление ждёт."""
@@ -178,7 +196,7 @@ class DownAlerts:
         elif self._win.ctrl.store.settings.notify_down:
             self._held = winpopup.busy()
             if not self._held:
-                self._notice.show()
+                self._show_notice()
 
     def tell_held(self) -> None:
         """Отложенное уведомление, если экран освободился."""
@@ -203,39 +221,81 @@ class DownAlerts:
         self._show_toast()
 
     def refresh(self) -> None:
-        """Группы изменились: в показанных тосте и уведомлении остаются только неотвечающие."""
-        self._notice.refresh()
-        if self._toast and self._toast.update():
-            self._draw_toast()
+        """Группы изменились: показанное сообщение — обновить. Не показано, а с неотвечающего сервера ушли в окне
+        программы — тост с «Вернуть»."""
+        changed = self._groups.update()
+        if self._toast or self._notice.shown:
+            if changed:
+                self._draw()
+        elif self._groups.left and self._in_front():
+            self._show_toast()
+        self._on_end()
+
+    def offers_back(self, group_id: str, server_id: str) -> bool:
+        """С неотвечающего сервера группы только что ушли, и «Вернуть» уже есть в сообщении о нём."""
+        self.refresh()
+        return self._toast and self._groups.left_from(group_id, server_id)
 
     def hide_notice(self) -> None:
         self._notice.hide()
 
     def clear_toast(self) -> None:
         if self._toast:
-            self._toast.clear()
-            self._draw_toast()
+            self._hide_toast()
+            self._on_end()
 
     def _in_front(self) -> bool:
         return self._win.visible and winapi.in_front()
 
     def _show_toast(self) -> None:
-        """Тост, если есть о ком; прежний тост окна уходит, время показа — как у него."""
+        """Тост, если есть о ком; прежний тост окна уходит, время показа — как у него, заново."""
         if not self._win.ctrl.store.settings.notify_down:
             return
-        groups = _DownGroups(self._win)
-        if groups.update():
+        self._groups.update()
+        if self._groups:
+            self._toast = False   # иначе clear_toast закончил бы это сообщение
             self._win.toast("")
-            self._toast = groups
-            self._draw_toast()
+            self._toast = True
+        self._draw()
 
-    def _draw_toast(self) -> None:
-        self._win.ui.Status.down = self._toast.model()
+    def _show_notice(self) -> None:
+        self._groups.update()
+        if self._groups:
+            self._notice.show(self._groups.model())
+        self._draw()
+
+    def _draw(self) -> None:
+        """Показанное — по нынешним группам; их нет — скрыть."""
+        if not self._groups:
+            self._notice.hide()
+            self._hide_toast()
+            return
+        if self._toast:
+            self._win.ui.Status.down = self._groups.model()
+        if self._notice.shown:
+            self._notice.draw(self._groups.model())
+
+    def _hide_toast(self) -> None:
+        if self._toast:
+            self._toast = False
+            self._win.ui.Status.down = ui.model([])
+
+    def _on_end(self) -> None:
+        if not (self._toast or self._notice.shown):
+            self._groups.forget()
 
     def _on_act(self, group_id: str) -> None:
-        if self._toast.switch(group_id):
-            self.refresh()
+        """Кнопка строки. Отсчёт — заново: есть время передумать."""
+        if self._groups.switch(group_id):
+            if self._notice.shown:
+                self._show_notice()
+            if self._toast:
+                self._show_toast()
 
     def _on_open(self, group_id: str) -> None:
-        """Щелчок по тосту мимо кнопки."""
+        """Щелчок по строке тоста мимо кнопки."""
         self._win.show_group(group_id)
+
+    def _on_close(self) -> None:
+        """Крестик тоста."""
+        self.clear_toast()
