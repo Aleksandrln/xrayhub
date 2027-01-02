@@ -1,7 +1,7 @@
 // Карточка группы.
 import { T } from "texts.slint";
 import { Theme } from "../../kit/theme.slint";
-import { Pill, Dashed } from "../../kit/basic.slint";
+import { Pill, Dashed, Label } from "../../kit/basic.slint";
 import { Tip, MenuArea } from "../../kit/hints.slint";
 import { IconButton, SmallButton, PowerButton } from "../../kit/buttons.slint";
 import { Menu } from "../../kit/list.slint";
@@ -23,15 +23,13 @@ component CardTitle inherits HorizontalLayout {
     // карандаш вплотную к имени; правка имени — поле на месте имени и плашки
     if root.card.editing != "name": HorizontalLayout {
         horizontal-stretch: 0;
-        Text {
+        Label {
             // минимумы имени и плашки вместе — до 180px: больше в строке карточки не остаётся
             min-width: min(self.preferred-width, 90px);
             text: root.card.name;
             font-size: Theme.title;
             font-weight: 700;
             color: root.card.dim ? Theme.muted : Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
         }
         IconButton {
             icon: @image-url("../../icons/pencil.svg");

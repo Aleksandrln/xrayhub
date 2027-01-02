@@ -1,13 +1,25 @@
 // Подсказки, правый щелчок и точка меню, закрытие по Esc.
 import { Theme } from "theme.slint";
 
-// Точка, под которой открывается меню: левый нижний угол нажатой кнопки или место правого клика. right и mid —
-// правый край и середина по высоте нажатой IconButton: меню сбоку от неё (Menu.beside).
+// Точка, под которой открывается меню: левый нижний угол нажатой кнопки (under) или место правого клика (pointer).
+// right и mid — правый край и середина по высоте кнопки: меню сбоку от неё (Menu.beside).
 export global Anchor {
     in-out property <length> x;
     in-out property <length> y;
     in-out property <length> right;
     in-out property <length> mid;
+    // at, width, height — кнопка в окне
+    public function under(at: Point, width: length, height: length) {
+        x = at.x;
+        y = at.y + height;
+        right = at.x + width;
+        mid = at.y + height / 2;
+    }
+    // at — элемент в окне, dx, dy — указатель от него
+    public function pointer(at: Point, dx: length, dy: length) {
+        x = at.x + dx;
+        y = at.y + dy;
+    }
 }
 
 // Подсказка: одна на окно, рисуется поверх страниц, показывает её Tip. above — над y (y — верх элемента), иначе
@@ -116,8 +128,7 @@ export component MenuArea inherits HintArea {
     pointer-event(e) => {
         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
             Hint.text = "";
-            Anchor.x = self.absolute-position.x + self.mouse-x;
-            Anchor.y = self.absolute-position.y + self.mouse-y;
+            Anchor.pointer(self.absolute-position, self.mouse-x, self.mouse-y);
             root.menu();
         }
     }

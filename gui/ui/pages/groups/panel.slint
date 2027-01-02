@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../../kit/theme.slint";
-import { Icon, Dashed } from "../../kit/basic.slint";
+import { Icon, Dashed, EmptyText, Label } from "../../kit/basic.slint";
 import { FlatButton, PowerButton } from "../../kit/buttons.slint";
 import { PromptLine } from "../../kit/inputs.slint";
 import { Reveal } from "../../kit/scroll.slint";
@@ -34,12 +34,10 @@ component AddButton inherits Rectangle {
             size: 14px;
             tint: area.has-hover ? Theme.accent : Theme.muted;
         }
-        Text {
+        Label {
             text: T.groups.add;
             font-size: Theme.small;
             color: area.has-hover ? Theme.accent : Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
         }
     }
     area := TouchArea {
@@ -126,14 +124,7 @@ export component GroupsPanel inherits Rectangle {
             font-size: Theme.body;
             color: Theme.muted;
         }
-        if Groups.empty: Text {
-            text: T.groups.empty;
-            font-size: Theme.body;
-            color: Theme.muted;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            vertical-alignment: top;
-        }
+        if Groups.empty: EmptyText { text: T.groups.empty; }
         if !Groups.empty: sv := ScrollView {
             vertical-stretch: 1;
             content-width: self.visible-width;
@@ -183,12 +174,8 @@ export component GroupsPanel inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 8px;
                     spacing: 8px;
-                    Text {
+                    Label {
                         text: Groups.picked_text;
-                        font-size: Theme.body;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
                         horizontal-stretch: 1;
                     }
                     VerticalLayout {
@@ -269,12 +256,9 @@ export component GroupsPanel inherits Rectangle {
                 letter: Groups.drag-letter;
                 hue: Groups.drag-hue;
             }
-            Text {
+            Label {
                 text: Groups.drag-name;
                 font-size: Theme.small;
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
             }
             if Groups.drag-count != "": VerticalLayout {
                 alignment: center;

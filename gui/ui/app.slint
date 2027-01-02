@@ -1,7 +1,7 @@
 // Главное окно: навигация, страницы, строка состояния, тост, меню, подсказка, диалоги.
 import { T } from "texts.slint";
 import { Theme } from "kit/theme.slint";
-import { Icon, Dot, Pill, Tag } from "kit/basic.slint";
+import { Icon, Dot, Pill, Tag, Divider, Label } from "kit/basic.slint";
 import { HintArea, EscScope, Anchor, Hint, HintLayer } from "kit/hints.slint";
 import { IconButton, Toggle } from "kit/buttons.slint";
 import { Menu, Side, ListRow, ItemList, ItemsWidth, MenuFrame, MenuTitle, SidePanel } from "kit/list.slint";
@@ -82,9 +82,8 @@ component NavItem inherits Rectangle {
 component StatusBar inherits Rectangle {
     height: 34px;
     background: Theme.panel;
-    Rectangle {
+    Divider {
         y: 0;
-        height: 1px;
         background: Theme.hover;
     }
     HorizontalLayout {
@@ -94,12 +93,10 @@ component StatusBar inherits Rectangle {
         Dot {
             tint: Theme.tone(Status.core_tone);
         }
-        Text {
+        Label {
             text: Status.core;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 3;
         }
         IconButton {
@@ -112,12 +109,10 @@ component StatusBar inherits Rectangle {
         Dot {
             tint: Theme.tone(Status.tun_tone);
         }
-        Text {
+        Label {
             text: Status.tun;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 2;
             HintArea { hint: Status.tun_hint; }
         }
@@ -351,13 +346,7 @@ export component MainWindow inherits Window {
             padding-left: 12px;
             padding-right: 6px;
             spacing: 10px;
-            Text {
-                text: Status.toast;
-                font-size: Theme.body;
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+            Label { text: Status.toast; }
             VerticalLayout {
                 alignment: center;
                 Rectangle {
@@ -477,13 +466,10 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         height: 26px;
                         spacing: 8px;
-                        Text {
+                        Label {
                             text: Menu.head-name;
                             font-size: Theme.lead;
                             font-weight: 600;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
                             horizontal-stretch: Menu.head-tags.length > 0 || Menu.head-more != "" ? 0 : 1;
                             min-width: Menu.head-tags.length > 0 || Menu.head-more != "" ? self.preferred-width : 0;
                         }
@@ -528,10 +514,7 @@ export component MainWindow inherits Window {
                 }
                 Rectangle {
                     height: 9px;
-                    Rectangle {
-                        height: 1px;
-                        background: Theme.border;
-                    }
+                    Divider { }
                 }
             }
             if Menu.head-name == "" && Menu.title != "": MenuTitle { text: Menu.title; }

@@ -3,7 +3,7 @@
 import { ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "theme.slint";
-import { Icon, Pic, Dot, AppTile } from "basic.slint";
+import { Icon, Pic, Dot, AppTile, Divider, Label } from "basic.slint";
 import { EscScope } from "hints.slint";
 import { PromptLine } from "inputs.slint";
 import { ScrollThumb } from "scroll.slint";
@@ -92,12 +92,10 @@ export component MenuTitle inherits HorizontalLayout {
     in property <string> text;
     height: 26px;
     padding-left: 8px;
-    Text {
+    Label {
         text: root.text;
         font-size: Theme.small;
         color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
     }
 }
 
@@ -118,10 +116,7 @@ component ListItem inherits Rectangle {
         : root.live && (area.has-hover || root.active) ? root.hover : transparent;
     border-width: e.selected ? 1px : 0;
     border-color: Theme.accent;
-    if e.kind == "sep": Rectangle {
-        height: 1px;
-        background: Theme.border;
-    }
+    if e.kind == "sep": Divider { }
     if e.kind == "note": Text {
         x: 10px;
         width: parent.width - 20px;
@@ -131,7 +126,7 @@ component ListItem inherits Rectangle {
         wrap: word-wrap;
         vertical-alignment: center;
     }
-    if e.kind == "label": Text {
+    if e.kind == "label": Label {
         x: 10px;
         y: 6px;
         width: parent.width - 20px;
@@ -139,8 +134,6 @@ component ListItem inherits Rectangle {
         text: root.e.text;
         font-size: Theme.tiny;
         color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
     }
     if e.kind == "fold": HorizontalLayout {
         padding-left: 10px;
@@ -151,13 +144,9 @@ component ListItem inherits Rectangle {
             size: 14px;
             tint: Theme.accent;
         }
-        Text {
+        Label {
             text: root.e.text;
-            font-size: Theme.body;
             font-weight: 700;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
         Text {
@@ -264,20 +253,14 @@ component ListItem inherits Rectangle {
                 }
             }
         }
-        Text {
+        Label {
             text: root.e.text;
-            font-size: Theme.body;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
-        if root.e.hint != "": Text {
+        if root.e.hint != "": Label {
             text: root.e.hint;
             font-size: Theme.small;
             color: Theme.grey;
-            vertical-alignment: center;
-            overflow: elide;
             max-width: 130px;
             horizontal-stretch: 0;
         }

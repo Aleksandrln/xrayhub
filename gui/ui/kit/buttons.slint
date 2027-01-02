@@ -1,6 +1,6 @@
 // Кнопки и переключатели.
 import { Theme } from "theme.slint";
-import { Icon } from "basic.slint";
+import { Icon, Label } from "basic.slint";
 import { Anchor, MenuArea } from "hints.slint";
 
 export struct Choice {
@@ -34,10 +34,7 @@ export component IconButton inherits Rectangle {
             hint: root.hint;
             clicked => {
                 if root.anchor {
-                    Anchor.x = face.absolute-position.x;
-                    Anchor.y = face.absolute-position.y + face.height;
-                    Anchor.right = face.absolute-position.x + face.width;
-                    Anchor.mid = face.absolute-position.y + face.height / 2;
+                    Anchor.under(face.absolute-position, face.width, face.height);
                 }
                 root.clicked();
             }
@@ -67,20 +64,16 @@ export component SmallButton inherits Rectangle {
             size: 12px;
             tint: Theme.text;
         }
-        Text {
+        Label {
             text: root.text;
-            color: Theme.text;
             font-size: Theme.small;
-            vertical-alignment: center;
-            overflow: elide;
         }
     }
     area := MenuArea {
         mouse-cursor: pointer;
         hint: root.hint;
         clicked => {
-            Anchor.x = root.absolute-position.x;
-            Anchor.y = root.absolute-position.y + root.height;
+            Anchor.under(root.absolute-position, root.width, root.height);
             root.clicked();
         }
         menu => { root.menu(); }
@@ -110,13 +103,10 @@ export component FlatButton inherits Rectangle {
         padding-right: 10px;
         spacing: 6px;
         alignment: center;
-        label := Text {
+        label := Label {
             text: root.text;
-            font-size: Theme.body;
             font-weight: root.kind == "" ? 400 : 600;
             color: root.ink;
-            vertical-alignment: center;
-            overflow: elide;
         }
         if root.icon.width > 0: Icon {
             source: root.icon;
@@ -128,8 +118,7 @@ export component FlatButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => {
-            Anchor.x = root.absolute-position.x;
-            Anchor.y = root.absolute-position.y + root.height;
+            Anchor.under(root.absolute-position, root.width, root.height);
             root.clicked();
         }
     }

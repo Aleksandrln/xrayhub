@@ -4,7 +4,7 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
-import { Icon, Dot, PageTitle, Dashed, AppTile } from "../kit/basic.slint";
+import { Icon, Dot, PageTitle, Dashed, AppTile, Divider, Label } from "../kit/basic.slint";
 import { HintArea, MenuArea } from "../kit/hints.slint";
 import { IconButton, Toggle, Segmented } from "../kit/buttons.slint";
 import { PromptLine } from "../kit/inputs.slint";
@@ -194,9 +194,8 @@ component RuleLine inherits Rectangle {
     }
     height: RuleColumns.row;
     background: root.on ? Theme.active : area.has-hover ? Theme.hover : transparent;
-    if root.top-line: Rectangle {
+    if root.top-line: Divider {
         y: 0;
-        height: 1px;
         background: Theme.badge;
     }
     area := MenuArea {
@@ -546,12 +545,9 @@ export component RulesPage inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 2px;
                     spacing: 2px;
-                    Text {
+                    Label {
                         text: Rules.filter;
                         font-size: Theme.small;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
                         max-width: 360px;
                     }
                     IconButton {

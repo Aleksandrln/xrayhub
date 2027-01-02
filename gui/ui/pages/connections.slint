@@ -3,7 +3,7 @@
 import { Button, ListView } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
-import { Icon, PageTitle, SortHeader, AppTile } from "../kit/basic.slint";
+import { Icon, PageTitle, SortHeader, AppTile, Divider, EmptyText, Label } from "../kit/basic.slint";
 import { Anchor, MenuArea } from "../kit/hints.slint";
 import { IconButton } from "../kit/buttons.slint";
 import { PromptLine } from "../kit/inputs.slint";
@@ -59,11 +59,9 @@ global ConnColumns {
     out property <length> scroll: 14px;  // место под полосу прокрутки справа от списка
 }
 
-component Cell inherits Text {
+component Cell inherits Label {
     font-size: Theme.small;
     color: Theme.muted;
-    vertical-alignment: center;
-    overflow: elide;
 }
 
 component Num inherits Cell {
@@ -96,8 +94,7 @@ component RuleCell inherits Rectangle {
         enabled: root.item.routable;
         mouse-cursor: root.item.routable ? pointer : default;
         clicked => {
-            Anchor.x = root.absolute-position.x;
-            Anchor.y = root.absolute-position.y + root.height;
+            Anchor.under(root.absolute-position, root.width, root.height);
             Conns.rule-menu(root.item.key);
         }
         menu => { Conns.menu(root.item.key); }
@@ -168,13 +165,9 @@ component AppHead inherits Rectangle {
         HorizontalLayout {
             horizontal-stretch: 1;
             spacing: 8px;
-            Text {
+            Label {
                 text: root.item.title;
-                font-size: Theme.body;
                 font-weight: 700;
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
             }
             Text {
                 text: root.item.count;
@@ -182,13 +175,11 @@ component AppHead inherits Rectangle {
                 color: Theme.muted;
                 vertical-alignment: center;
             }
-            Text {
+            Label {
                 text: root.item.host;
                 font-size: Theme.tiny;
                 font-family: Theme.mono;
                 color: Theme.grey;
-                vertical-alignment: center;
-                overflow: elide;
                 horizontal-stretch: 1;
             }
         }
@@ -239,11 +230,7 @@ component ConnLine inherits Rectangle {
             close-hint: T.hint.conn_close;
         }
     }
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.border;
-    }
+    Divider { y: parent.height - 1px; }
 }
 
 component Header inherits SortHeader {
@@ -322,14 +309,7 @@ export component ConnectionsPage inherits Rectangle {
             }
             Rectangle { width: ConnColumns.close; }
         }
-        if Conns.empty != "": Text {
-            text: Conns.empty;
-            color: Theme.muted;
-            font-size: Theme.body;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            vertical-alignment: top;
-        }
+        if Conns.empty != "": EmptyText { text: Conns.empty; }
         if Conns.empty == "": ListView {
             vertical-stretch: 1;
             for row in Conns.rows: Rectangle {

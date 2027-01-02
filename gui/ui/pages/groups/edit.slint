@@ -5,6 +5,7 @@ import { MenuArea } from "../../kit/hints.slint";
 import { IconButton } from "../../kit/buttons.slint";
 import { InlineLine } from "../../kit/inputs.slint";
 import { Groups } from "data.slint";
+import { Label } from "../../kit/basic.slint";
 
 // Адрес порта: нажатие копирует socks5-адрес. Ширина — по тексту: карандаш и копирование вплотную к номеру.
 export component AddressButton inherits Rectangle {
@@ -20,14 +21,12 @@ export component AddressButton inherits Rectangle {
         row := HorizontalLayout {
             padding-left: 8px;
             padding-right: 8px;
-            Text {
+            Label {
                 text: root.listen;
                 font-size: Theme.lead;
                 font-weight: 600;
                 font-family: Theme.mono;
                 color: Theme.grey;
-                vertical-alignment: center;
-                overflow: elide;
                 horizontal-stretch: 0;
             }
             Text {

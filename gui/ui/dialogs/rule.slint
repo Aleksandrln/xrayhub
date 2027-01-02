@@ -2,7 +2,7 @@
 import { Button, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
-import { Icon, Pic } from "../kit/basic.slint";
+import { Icon, Pic, Label } from "../kit/basic.slint";
 import { TextLine, TextBox } from "../kit/inputs.slint";
 import { Dialogs } from "data.slint";
 import { Note, Card, Field, CheckField, Buttons } from "frame.slint";
@@ -23,13 +23,10 @@ component ActionButton inherits Rectangle {
             w: 20px;
             h: 14px;
         }
-        Text {
+        Label {
             horizontal-stretch: 1;
             text: Dialogs.action-text != "" ? Dialogs.action-text : T.rule_dialog.no_action;
-            font-size: Theme.body;
             color: Dialogs.action-text != "" ? Theme.text : Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
         }
         if Dialogs.action-port != "": Text {
             text: Dialogs.action-port;

@@ -2,7 +2,7 @@
 // окно-уведомление поверх других программ (DownNotice). В обоих — заголовок и таблица, строка — группа.
 import { T } from "texts.slint";
 import { Theme } from "kit/theme.slint";
-import { Icon, Pic } from "kit/basic.slint";
+import { Icon, Pic, Divider } from "kit/basic.slint";
 import { HintArea, HintLayer } from "kit/hints.slint";
 
 // other — на какой сервер перейти, "" — не на что, почему — note; у left — на какой уже перешли.
@@ -152,9 +152,8 @@ component DownTable inherits Rectangle {
         y: i * Sizes.row;
         height: Sizes.row;
         background: area.has-hover ? Theme.hover : transparent;
-        Rectangle {
+        Divider {
             y: 0;
-            height: 1px;
             background: Theme.edge;
         }
         area := TouchArea {

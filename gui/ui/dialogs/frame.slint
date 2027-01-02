@@ -6,6 +6,7 @@ import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
 import { FlatButton } from "../kit/buttons.slint";
 import { Dialogs } from "data.slint";
+import { Divider } from "../kit/basic.slint";
 
 export component Backdrop inherits Rectangle {
     background: Theme.backdrop;
@@ -75,11 +76,7 @@ export component Modal inherits Rectangle {
                 height: 8px;
                 background: Theme.bg;
             }
-            Rectangle {
-                y: 0;
-                height: 1px;
-                background: Theme.border;
-            }
+            Divider { y: 0; }
             HorizontalLayout {
                 padding-left: 18px;
                 padding-right: 18px;

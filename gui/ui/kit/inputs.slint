@@ -1,6 +1,7 @@
 // Поля ввода.
 import { LineEdit, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Label } from "basic.slint";
 
 // Сочетания полей ввода при кириллической раскладке. Slint узнаёт Ctrl+C/V/X/A/Z/Y по символу клавиши,
 // а при ЙЦУКЕН на тех же клавишах приходят «с», «м», «ч», «ф», «я», «н»: поле такое нажатие пропускает.
@@ -48,15 +49,12 @@ export component PromptLine inherits Rectangle {
         height: 100%;
         edited(text) => { root.edited(text); }
     }
-    if root.text == "": Text {
+    if root.text == "": Label {
         x: 12px;
         width: parent.width - 24px;
         height: 100%;
         text: root.placeholder;
-        font-size: Theme.body;
         color: Theme.grey;
-        vertical-alignment: center;
-        overflow: elide;
     }
 }
 

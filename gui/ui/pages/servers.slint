@@ -2,7 +2,7 @@
 import { Button, ListView, CheckBox } from "std-widgets.slint";
 import { T } from "texts.slint";
 import { Theme } from "../kit/theme.slint";
-import { Icon, Pic, PageTitle, SortHeader, Dashed } from "../kit/basic.slint";
+import { Icon, Pic, PageTitle, SortHeader, Dashed, Divider, EmptyText, Label } from "../kit/basic.slint";
 import { MenuArea } from "../kit/hints.slint";
 import { IconButton, Segmented } from "../kit/buttons.slint";
 import { PromptLine } from "../kit/inputs.slint";
@@ -88,16 +88,11 @@ component SectionHead inherits Rectangle {
         }
         if root.item.has_flag: Pic {
             source: root.item.flag;
-            w: 20px;
-            h: 15px;
         }
-        Text {
+        Label {
             text: root.item.title;
             font-size: Theme.title;
             font-weight: 700;
-            color: Theme.text;
-            vertical-alignment: center;
-            overflow: elide;
         }
         Text {
             text: root.item.count;
@@ -111,12 +106,10 @@ component SectionHead inherits Rectangle {
             color: Theme.tone(root.item.usage_tone);
             vertical-alignment: center;
         }
-        Text {
+        Label {
             text: root.item.meta;
             font-size: Theme.small;
             color: Theme.tone(root.item.meta_tone);
-            vertical-alignment: center;
-            overflow: elide;
             horizontal-stretch: 1;
         }
         if root.item.sub: IconButton {
@@ -160,8 +153,6 @@ component ServerLine inherits Rectangle {
             width: Columns.flag;
             Pic {
                 source: root.item.flag;
-                w: 20px;
-                h: 15px;
             }
         }
         VerticalLayout {
@@ -180,13 +171,11 @@ component ServerLine inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.show-source: Text {
+        if root.show-source: Label {
             width: Columns.source;
             text: root.item.source;
             font-size: Theme.small;
             color: Theme.muted;
-            vertical-alignment: center;
-            overflow: elide;
         }
         // метка выбранной группы: закреплён или свободный
         Rectangle {
@@ -207,12 +196,10 @@ component ServerLine inherits Rectangle {
                         size: 11px;
                         tint: Theme.accent;
                     }
-                    Text {
+                    Label {
                         text: root.item.mark;
                         font-size: Theme.tiny;
                         color: root.item.mark_kind == "pinned" ? Theme.accent : Theme.muted;
-                        vertical-alignment: center;
-                        overflow: elide;
                     }
                 }
             }
@@ -248,11 +235,7 @@ component ServerLine inherits Rectangle {
             }
         }
     }
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.border;
-    }
+    Divider { y: parent.height - 1px; }
 }
 
 component Header inherits SortHeader {
@@ -345,14 +328,7 @@ export component ServersPage inherits Rectangle {
             }
             Rectangle { width: Columns.buttons + 4px; }
         }
-        if Servers.empty: Text {
-            text: T.subs.empty;
-            color: Theme.muted;
-            font-size: Theme.body;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            vertical-alignment: top;
-        }
+        if Servers.empty: EmptyText { text: T.subs.empty; }
         if !Servers.empty: ListView {
             vertical-stretch: 1;
             // строка Servers.reveal — посередине видимой части
