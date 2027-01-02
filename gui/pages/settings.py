@@ -79,14 +79,15 @@ class SettingsPage:
         p.router_note = T.settings.router_note.format(version=exes.number(router)) if ok else router
 
     def _show(self) -> None:
-        """Поля формы — из настроек."""
+        """Поля формы — из настроек; saved — с чем разметка их сравнивает."""
         p, s = self._win.ui.Prefs, self._win.ctrl.store.settings
-        p.xray = s.xray_path
-        p.lan, p.first_port, p.probe_url, p.ip_url = s.listen_lan, str(s.first_port), s.probe_url, s.ip_url
+        p.saved = saved = {"xray": s.xray_path, "lan": s.listen_lan, "first_port": str(s.first_port),
+                           "probe_url": s.probe_url, "ip_url": s.ip_url, "loglevel": s.loglevel,
+                           "tray": s.close_to_tray, "auto_refresh": s.auto_refresh, "autostart": autostart.enabled()}
+        for name, value in saved.items():
+            setattr(p, name, value)
         p.port_login, p.port_password, p.port_lock = s.port_login, s.port_password, bool(s.port_password)
         self._show_saved_port_auth()
-        p.loglevel, p.tray, p.auto_refresh = s.loglevel, s.close_to_tray, s.auto_refresh
-        p.autostart = autostart.enabled()
         p.language = p.saved_language = self._langs.index(s.language) if s.language in self._langs else 0
 
     def _show_saved_port_auth(self) -> None:
@@ -123,21 +124,23 @@ class SettingsPage:
                 return
         self._save_language()
         old = ctrl.store.settings
-        p.xray = p.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
+        xray = p.xray.strip() or exes.find_exe(exes.XRAY)   # поле очищено — встроенный
         ctrl.update_settings(replace(
-            old, xray_path=p.xray, listen_lan=p.lan, loglevel=p.loglevel,
+            old, xray_path=xray, listen_lan=p.lan, loglevel=p.loglevel,
             port_login=auth[0], port_password=auth[1], probe_url=p.probe_url.strip() or old.probe_url,
             ip_url=p.ip_url.strip() or old.ip_url, first_port=first_port, close_to_tray=p.tray,
             auto_refresh=p.auto_refresh))
-        self._show_saved_port_auth()
+        autostart_error = ""
         if p.autostart != autostart.enabled():
             try:
                 autostart.set_enabled(p.autostart)
             except OSError as e:
-                p.autostart = not p.autostart
-                win.toast(T.settings.autostart_error.format(error=e), RED)
-                self.check_cores()   # без тоста «Сохранено»
-                return
+                autostart_error = T.settings.autostart_error.format(error=e)
+        self._show()   # в полях — то, что сохранено: без пробелов по краям, вместо пустых — прежние
+        if autostart_error:
+            win.toast(autostart_error, RED)
+            self.check_cores()   # без тоста «Сохранено»
+            return
         win.background(ctrl.check_cores, self._on_checked)
 
     def _save_language(self) -> None:

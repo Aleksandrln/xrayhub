@@ -1,4 +1,5 @@
 """gui/pages/settings.py: сохранение, версии ядер, язык."""
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ from common.texts import T
 from engine.exes import XrayPick
 from gui.kit.theme import GREEN, RED, YELLOW
 from gui.pages import settings
+from helpers import ROOT
 
 _XRAY = XrayPick("/x/xray.exe", "1.0", "")
 _CORES = _XRAY, (True, "sb-router, sing-box v1.14.2")   # ответ Controller.check_cores: всё в порядке
@@ -50,6 +52,33 @@ def test_empty_xray_path_is_bundled(monkeypatch):
     prefs.xray = " "
     page._on_save()
     assert store.settings.xray_path == prefs.xray == "own"
+
+
+def test_form_is_saved_state_after_save(monkeypatch):
+    """После сохранения форма равна saved (напоминания нет): пробелы убраны, вместо пустого URL — прежний,
+    автозапуск не записался — переключатель возвращается, вместо «Сохранено» — тост с ошибкой."""
+    def fail(on: bool) -> None:
+        raise OSError("реестр")
+    monkeypatch.setattr(settings.autostart, "set_enabled", fail)
+    store, toasts = SimpleNamespace(settings=Settings(xray_path="x")), []
+    ctrl = SimpleNamespace(store=store, update_settings=lambda new: setattr(store, "settings", new), check_cores=None)
+    page, p = _page(ctrl, lambda work, then: None, toast=lambda *a: toasts.append(a))
+    p.first_port, p.probe_url, p.ip_url, p.lan, p.autostart = " 2000 ", " http://a ", "", True, True
+    page._on_save()
+    assert {name: getattr(p, name) for name in p.saved} == p.saved
+    assert p.saved | {"first_port": "2000", "probe_url": "http://a", "ip_url": Settings.ip_url, "lan": True,
+                      "autostart": False} == p.saved
+    assert toasts == [(T.settings.autostart_error.format(error="реестр"), RED)]
+
+
+def test_all_form_fields_in_changed():
+    """Каждое поле формы (in-out у Prefs) участвует в Prefs.changed — иначе о его правке не напомнят."""
+    markup = (ROOT / "gui" / "ui" / "pages.slint").read_text(encoding="utf-8")
+    prefs = re.search(r"export global Prefs \{(.*?)\n\}", markup, re.S)[1]
+    fields = set(re.findall(r"in-out property <[^>]+> ([\w-]+)", prefs))
+    compared = {name for prop in ("changed", "port-auth-changed")
+                for name in re.findall(r"[\w.-]+", re.search(rf"out property <bool> {prop}:(.*?);", prefs, re.S)[1])}
+    assert fields and not fields - compared
 
 
 def test_settings_cores_on_open():

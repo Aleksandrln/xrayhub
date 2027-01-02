@@ -156,6 +156,19 @@ export struct CheckLine {
     tone: string,
 }
 
+// Поля формы, как в настройках: отличается от Prefs — не сохранено.
+export struct SavedPrefs {
+    autostart: bool,
+    xray: string,
+    lan: bool,
+    first-port: string,
+    probe-url: string,
+    ip-url: string,
+    loglevel: string,
+    tray: bool,
+    auto-refresh: bool,
+}
+
 export global Prefs {
     in property <bool> can-browse;
     in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
@@ -182,6 +195,12 @@ export global Prefs {
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
     in property <int> saved-language;  // пункт языка из настроек: другой выбран — ApplyButtons
+    in property <SavedPrefs> saved;
+    // в форме есть несохранённое — напоминание у «Сохранить»
+    out property <bool> changed: language != saved-language || port-auth-changed
+        || autostart != saved.autostart || xray != saved.xray || lan != saved.lan || first-port != saved.first-port
+        || probe-url != saved.probe-url || ip-url != saved.ip-url || loglevel != saved.loglevel
+        || tray != saved.tray || auto-refresh != saved.auto-refresh;
     callback browse-xray();
     callback save();
     callback apply-language();
@@ -328,12 +347,13 @@ component Section inherits VerticalLayout {
 export component SettingsPage inherits Rectangle {
     background: Theme.bg;
     // «Общие» — узкие, «Ядра» и «Порты» — остаток; «Проверка серверов» — во всю ширину.
-    // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа.
+    // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа; кнопки видны всегда.
     flick := Flickable {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.height - footer.height;
         content-width: self.width;
-        content-height: form.preferred-height + 32px;
+        content-height: form.preferred-height + 16px;
         form := VerticalLayout {
             x: 16px;
             y: 16px;
@@ -487,29 +507,42 @@ export component SettingsPage inherits Rectangle {
                     text <=> Prefs.ip-url;
                 }
             }
-            // архив настроек — слева, сохранение формы — справа
-            HorizontalLayout {
-                spacing: 8px;
-                Button {
-                    text: T.backup.save;
-                    clicked => { Prefs.backup-save(); }
-                }
-                Button {
-                    text: T.backup.load;
-                    clicked => { Prefs.backup-load(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Button {
-                    text: T.common.save;
-                    primary: true;
-                    clicked => { Prefs.save(); }
-                }
-            }
+        }
+    }
+    // Под формой, а если она не влезла — у нижнего края: архив настроек — слева, сохранение формы — справа.
+    footer := HorizontalLayout {
+        y: min(flick.content-height, flick.height);
+        width: root.width;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        Button {
+            text: T.backup.save;
+            clicked => { Prefs.backup-save(); }
+        }
+        Button {
+            text: T.backup.load;
+            clicked => { Prefs.backup-load(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: Prefs.changed ? T.settings.unsaved : "";
+            font-size: Theme.body;
+            color: Theme.yellow;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Button {
+            text: T.common.save;
+            primary: true;
+            clicked => { Prefs.save(); }
         }
     }
     ScrollThumb {
         x: root.width - self.width;
-        height: root.height;
+        y: 0;
+        height: flick.height;
         content-height: flick.content-height;
         visible-height: flick.height;
         content-y <=> flick.content-y;

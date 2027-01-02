@@ -568,6 +568,7 @@ auto_refresh = "Update subscriptions automatically"
 auto_refresh_hint = "At the interval set by the provider, otherwise every 12 hours"
 autostart_error = "Autostart not changed: {error}"
 saved = "Saved · {version}"
+unsaved = "Press “Save” to apply the changes"
 
 [backup]
 save = "Save to archive…"
