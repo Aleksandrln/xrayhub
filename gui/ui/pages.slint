@@ -156,32 +156,46 @@ export struct CheckLine {
     tone: string,
 }
 
+// Поля, которые применяет только «Сохранить».
+export struct PrefsForm {
+    autostart: bool,
+    xray: string,
+    lan: bool,
+    first-port: string,
+    probe-url: string,
+    ip-url: string,
+    loglevel: string,
+    tray: bool,
+    auto-refresh: bool,
+}
+
+// Порты групп — по логину и паролю; в настройках lock нет: пустой пароль — порты без него.
+export struct PortAuth {
+    lock: bool,
+    login: string,
+    password: string,
+}
+
+// saved* — то же из настроек: отличается от формы — не сохранено.
 export global Prefs {
     in property <bool> can-browse;
     in property <bool> can-autostart;  // Windows: значение в HKCU\...\Run (common/autostart.py)
-    in-out property <bool> autostart;
-    in-out property <string> xray;
+    in-out property <PrefsForm> form: { loglevel: "warning" };
+    in property <PrefsForm> saved;
     in property <string> xray-warning;  // свой xray не подходит, не найден или не проверялся; "" — всё в порядке
     in property <string> router-note;  // версия sing-box в роутере или почему он не запускается
-    in-out property <bool> lan;
-    in-out property <bool> port-lock;  // порты групп — по логину и паролю
-    in-out property <string> port-login;
-    in-out property <string> port-password;
-    in property <string> saved-port-login;     // из настроек; отличается от формы — ApplyButtons
-    in property <string> saved-port-password;  // "" — порты без пароля
-    out property <bool> port-auth-changed: port-lock != (saved-port-password != "")
-        || (port-lock && (port-login != saved-port-login || port-password != saved-port-password));
+    in-out property <PortAuth> port-auth;
+    in property <PortAuth> saved-port-auth;
+    // пароль выключен — скрытые логин и пароль не важны
+    out property <bool> port-auth-changed: port-auth.lock != saved-port-auth.lock
+        || (port-auth.lock && port-auth != saved-port-auth);
     callback port-lock-toggled();
     callback apply-port-auth();
-    in-out property <string> first-port;
-    in-out property <string> probe-url;
-    in-out property <string> ip-url;
-    in-out property <string> loglevel: "warning";
-    in-out property <bool> tray;
-    in-out property <bool> auto-refresh;
     in property <[string]> languages;  // «как в системе», затем common.texts.LANGS
     in-out property <int> language;
-    in property <int> saved-language;  // пункт языка из настроек: другой выбран — ApplyButtons
+    in property <int> saved-language;
+    out property <bool> language-changed: language != saved-language;
+    out property <bool> changed: form != saved || language-changed || port-auth-changed;
     callback browse-xray();
     callback save();
     callback apply-language();
@@ -229,19 +243,52 @@ component Field inherits VerticalLayout {
     if root.hint != "": FieldHint { text: root.hint; }
 }
 
+// Рамка несохранённого значения.
+component ChangedFrame inherits Rectangle {
+    border-width: 2px;
+    border-color: Theme.yellow;
+    border-radius: 4px;
+}
+
+// Элемент формы: changed — рамка поверх него.
+component Marked inherits Rectangle {
+    in property <bool> changed;
+    HorizontalLayout { @children }
+    if root.changed: ChangedFrame { }
+}
+
+// Поле ввода формы; saved — его сохранённое значение.
+component FormLine inherits Marked {
+    in-out property <string> text;
+    in property <string> saved;
+    changed: root.text != root.saved;
+    TextLine {
+        min-width: 0px;  // своя минимальная ширина больше поля порта
+        text <=> root.text;
+    }
+}
+
 component TextField inherits Field {
     in-out property <string> text;
-    TextLine { text <=> root.text; }
+    in property <string> saved;
+    FormLine {
+        text <=> root.text;
+        saved: root.saved;
+    }
 }
 
 // Путь к файлу: поле и, где есть диалог выбора, «Обзор…».
 component PathField inherits Field {
     in-out property <string> path;
+    in property <string> saved;
     in property <string> warning;
     callback browse();
     HorizontalLayout {
         spacing: 6px;
-        TextLine { text <=> root.path; }
+        FormLine {
+            text <=> root.path;
+            saved: root.saved;
+        }
         if Prefs.can-browse: Button {
             text: T.settings.browse;
             clicked => { root.browse(); }
@@ -292,10 +339,19 @@ component ApplyButtons inherits HorizontalLayout {
 
 component SwitchField inherits RowField {
     in-out property <bool> checked;
+    in property <bool> saved;
     callback toggled();
-    Switch {
-        checked <=> root.checked;
-        toggled => { root.toggled(); }
+    Rectangle {
+        horizontal-stretch: 0;
+        switch := Switch {
+            checked <=> root.checked;
+            toggled => { root.toggled(); }
+        }
+        if root.checked != root.saved: ChangedFrame {
+            width: switch.width + 8px;
+            height: switch.preferred-height + 8px;
+            border-radius: self.height / 2;
+        }
     }
 }
 
@@ -328,12 +384,13 @@ component Section inherits VerticalLayout {
 export component SettingsPage inherits Rectangle {
     background: Theme.bg;
     // «Общие» — узкие, «Ядра» и «Порты» — остаток; «Проверка серверов» — во всю ширину.
-    // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа.
+    // Не влезает по высоте (две колонки, низкое окно) — прокрутка колесом и полосой справа; кнопки видны всегда.
     flick := Flickable {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.height - footer.height;
         content-width: self.width;
-        content-height: form.preferred-height + 32px;
+        content-height: form.preferred-height + 16px;
         form := VerticalLayout {
             x: 16px;
             y: 16px;
@@ -351,12 +408,15 @@ export component SettingsPage inherits Rectangle {
                         HorizontalLayout {
                             alignment: start;
                             spacing: 6px;
-                            ComboBox {
-                                width: 240px;
-                                model: Prefs.languages;
-                                current-index <=> Prefs.language;
+                            Marked {
+                                changed: Prefs.language-changed;
+                                ComboBox {
+                                    width: 240px;
+                                    model: Prefs.languages;
+                                    current-index <=> Prefs.language;
+                                }
                             }
-                            if Prefs.language != Prefs.saved-language: ApplyButtons {
+                            if Prefs.language-changed: ApplyButtons {
                                 apply => { Prefs.apply-language(); }
                                 cancel => { Prefs.language = Prefs.saved-language; }
                             }
@@ -365,26 +425,32 @@ export component SettingsPage inherits Rectangle {
                     SwitchField {
                         label: T.settings.tray;
                         hint: T.settings.tray_hint;
-                        checked <=> Prefs.tray;
+                        checked <=> Prefs.form.tray;
+                        saved: Prefs.saved.tray;
                     }
                     if Prefs.can-autostart: SwitchField {
                         label: T.settings.autostart;
                         hint: T.settings.autostart_hint;
-                        checked <=> Prefs.autostart;
+                        checked <=> Prefs.form.autostart;
+                        saved: Prefs.saved.autostart;
                     }
                     SwitchField {
                         label: T.settings.auto_refresh;
                         hint: T.settings.auto_refresh_hint;
-                        checked <=> Prefs.auto-refresh;
+                        checked <=> Prefs.form.auto-refresh;
+                        saved: Prefs.saved.auto-refresh;
                     }
                     Field {
                         label: T.settings.loglevel;
                         HorizontalLayout {
                             alignment: start;
-                            ComboBox {
-                                width: 160px;
-                                model: ["debug", "info", "warning", "error", "none"];
-                                current-value <=> Prefs.loglevel;
+                            Marked {
+                                changed: Prefs.form.loglevel != Prefs.saved.loglevel;
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["debug", "info", "warning", "error", "none"];
+                                    current-value <=> Prefs.form.loglevel;
+                                }
                             }
                         }
                     }
@@ -399,7 +465,8 @@ export component SettingsPage inherits Rectangle {
                             label: T.settings.xray;
                             hint: T.settings.xray_hint;
                             warning: Prefs.xray-warning;
-                            path <=> Prefs.xray;
+                            path <=> Prefs.form.xray;
+                            saved: Prefs.saved.xray;
                             browse => { Prefs.browse-xray(); }
                         }
                         Field {
@@ -414,42 +481,43 @@ export component SettingsPage inherits Rectangle {
                             label: T.settings.first_port;
                             hint: T.settings.first_port_hint;
                             note: T.settings.ports_note;
-                            TextLine {
+                            FormLine {
                                 width: 100px;
-                                text <=> Prefs.first-port;
+                                text <=> Prefs.form.first-port;
+                                saved: Prefs.saved.first-port;
                             }
                         }
                         SwitchField {
                             label: T.settings.lan;
                             hint: T.settings.lan_hint;
-                            checked <=> Prefs.lan;
+                            checked <=> Prefs.form.lan;
+                            saved: Prefs.saved.lan;
                         }
                         SwitchField {
                             label: T.settings.port_password_ask;
                             hint: T.settings.port_password_hint;
-                            checked <=> Prefs.port-lock;
+                            checked <=> Prefs.port-auth.lock;
+                            saved: Prefs.saved-port-auth.lock;
                             toggled => { Prefs.port-lock-toggled(); }
                         }
-                        if Prefs.port-lock: HorizontalLayout {
+                        if Prefs.port-auth.lock: HorizontalLayout {
                             spacing: 16px;
                             TextField {
                                 label: T.settings.port_login;
-                                text <=> Prefs.port-login;
+                                text <=> Prefs.port-auth.login;
+                                saved: Prefs.saved-port-auth.login;
                             }
                             TextField {
                                 label: T.settings.port_pass;
-                                text <=> Prefs.port-password;
+                                text <=> Prefs.port-auth.password;
+                                saved: Prefs.saved-port-auth.password;
                             }
                         }
                         if Prefs.port-auth-changed: HorizontalLayout {
                             alignment: end;
                             ApplyButtons {
                                 apply => { Prefs.apply-port-auth(); }
-                                cancel => {
-                                    Prefs.port-lock = Prefs.saved-port-password != "";
-                                    Prefs.port-login = Prefs.saved-port-login;
-                                    Prefs.port-password = Prefs.saved-port-password;
-                                }
+                                cancel => { Prefs.port-auth = Prefs.saved-port-auth; }
                             }
                         }
                     }
@@ -462,7 +530,10 @@ export component SettingsPage inherits Rectangle {
                     hint: T.settings.probe_url_hint;
                     HorizontalLayout {
                         spacing: 6px;
-                        TextLine { text <=> Prefs.probe-url; }
+                        FormLine {
+                            text <=> Prefs.form.probe-url;
+                            saved: Prefs.saved.probe-url;
+                        }
                         Button {
                             text: T.settings.check_url;
                             clicked => { Prefs.check-url(); }
@@ -484,32 +555,45 @@ export component SettingsPage inherits Rectangle {
                 TextField {
                     label: T.settings.ip_url;
                     note: T.settings.ip_url_note;
-                    text <=> Prefs.ip-url;
-                }
-            }
-            // архив настроек — слева, сохранение формы — справа
-            HorizontalLayout {
-                spacing: 8px;
-                Button {
-                    text: T.backup.save;
-                    clicked => { Prefs.backup-save(); }
-                }
-                Button {
-                    text: T.backup.load;
-                    clicked => { Prefs.backup-load(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Button {
-                    text: T.common.save;
-                    primary: true;
-                    clicked => { Prefs.save(); }
+                    text <=> Prefs.form.ip-url;
+                    saved: Prefs.saved.ip-url;
                 }
             }
         }
     }
+    // Под формой, а если она не влезла — у нижнего края: архив настроек — слева, сохранение формы — справа.
+    footer := HorizontalLayout {
+        y: min(flick.content-height, flick.height);
+        width: root.width;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        Button {
+            text: T.backup.save;
+            clicked => { Prefs.backup-save(); }
+        }
+        Button {
+            text: T.backup.load;
+            clicked => { Prefs.backup-load(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Prefs.changed: Text {
+            text: T.settings.unsaved;
+            font-size: Theme.body;
+            color: Theme.yellow;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Button {
+            text: T.common.save;
+            primary: true;
+            clicked => { Prefs.save(); }
+        }
+    }
     ScrollThumb {
         x: root.width - self.width;
-        height: root.height;
+        y: 0;
+        height: flick.height;
         content-height: flick.content-height;
         visible-height: flick.height;
         content-y <=> flick.content-y;
