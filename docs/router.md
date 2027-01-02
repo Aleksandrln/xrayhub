@@ -7,6 +7,7 @@
 - **Outbound `xrayhub`** (`router.go`) — единственный выход (`route.final`). Правила в конфиге — только `sniff` и `hijack-dns`. Соединение передаётся в `group-<id>` (VLESS в хаб xray, создаётся командой) или `direct`, либо получает отказ.
 - **`PlatformInterface`** (`platform.go`) — поиск программы и `MyInterfaceAddress` (адреса TUN). Без второго sing-box первое время после запуска не ищет программу: адреса TUN ещё нет в списке интерфейсов, соединение считается чужим.
 - **Части sing-box** (`registry.go`) — только нужные конфигу: входы `tun`, `mixed`, выходы `direct`, `vless`, DNS `local`, `fakeip`. Другой тип в конфиге — ошибка запуска: сначала зарегистрировать его там. Со всеми протоколами (`include`) exe вдвое больше.
+- **Смена DNS в Windows** (`dns.go`, `dns_windows.go`) — подписка на изменения реестра, где Windows хранит адреса DNS адаптеров. Они отличаются от тех, что запомнил DNS `local`, — он перечитывает их. Сам sing-box делает это, только когда меняется основной сетевой интерфейс. Открытые соединения не закрываются. Подписка не удалась — событие `warning`.
 - Лог — всегда в stderr, `log.output` из конфига не действует: с `PlatformInterface` sing-box по умолчанию его отбрасывает, а stdout занят ответами.
 - `PlatformInterface` — внутренний интерфейс sing-box. После смены версии в `go.mod` — тесты: `TestPlatformAnswersEverything` ловит новые методы `Use*`.
 
@@ -137,7 +138,7 @@ Linux, TUN, тот же хаб xray 26.11.9; прежняя схема — оф�
   go test -race -tags with_gvisor .
   ```
 
-- Windows (PowerShell; 5.1 не знает `&&`, а `GOOS=…` перед командой не понимает и 7). `proc_windows_test.go` выполняется только здесь:
+- Windows (PowerShell; 5.1 не знает `&&`, а `GOOS=…` перед командой не понимает и 7). `proc_windows_test.go` и `dns_windows_test.go` выполняются только здесь:
 
   ```
   go vet -tags with_gvisor .

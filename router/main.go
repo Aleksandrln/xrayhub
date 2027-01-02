@@ -62,9 +62,13 @@ type app struct {
 	router  *router
 	events  *events
 	unwatch func() // nil — события о процессах не приходят
+	stopDNS func() // nil — смена DNS не отслеживается
 }
 
 func (a *app) close() {
+	if a.stopDNS != nil {
+		a.stopDNS()
+	}
 	if a.box != nil {
 		a.box.Close()
 	}
@@ -173,6 +177,11 @@ func (a *app) serve(in io.Reader) error {
 			return err
 		}
 		started = true
+		if stop, err := watchDNS(a.router.ctx, a.router.logger); err != nil {
+			a.events.send(event{Event: "warning", Error: "DNS Windows: " + err.Error()})
+		} else {
+			a.stopDNS = stop
+		}
 		a.events.send(event{Event: "ready"})
 	}
 	return lines.Err()
