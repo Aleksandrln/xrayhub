@@ -111,7 +111,7 @@ component TextButton inherits Rectangle {
     }
 }
 
-// «✓ новый сервер, Вернуть».
+// «→ новый сервер, Вернуть»: стрелка — там же, где у DownButton.
 component LeftCell inherits HorizontalLayout {
     in property <DownCard> card;
     in property <length> name-width;
@@ -121,7 +121,7 @@ component LeftCell inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         Icon {
-            source: @image-url("icons/check.svg");
+            source: @image-url("icons/go.svg");
             size: 14px;
             tint: Theme.green;
         }
