@@ -33,7 +33,7 @@ func watchDNS(ctx context.Context, logger log.ContextLogger) (func(), error) {
 		now := source.Configuration()
 		for _, t := range service.FromContext[adapter.DNSTransportManager](ctx).Transports() {
 			if local, ok := t.(systemDNS); ok && t.Type() == C.DNSTypeLocal && refreshDNS(now.Signature(), local) {
-				logger.Info("DNS Windows сменился: ", strings.Join(F.MapToString(now.Servers), ", "))
+				logger.Warn("DNS Windows сменился: ", strings.Join(F.MapToString(now.Servers), ", "))
 			}
 		}
 	})
